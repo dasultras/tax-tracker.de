@@ -33,7 +33,8 @@
         "yzhang.markdown-all-in-one",
         "esbenp.prettier-vscode",
         "github.vscode-github-actions",
-        "dbaeumer.vscode-eslint"
+        "dbaeumer.vscode-eslint",
+        "ms-dotnettools.csdevkit"
       ]
     }
   }
