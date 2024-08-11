@@ -6,9 +6,17 @@ services:
     image: dasultras/devcontainer-dotnet-npm:latest
     volumes:
       - ..:/workspaces:cached
+      - next:/workspaces/frontend/.next
+      - node_modules:/workspaces/frontend/node_modules
     environment:
       - TZ=Europe/Berlin
-    command: sleep infinity
+      # FIX for WSL2 (https://github.com/vercel/next.js/issues/36774)
+      - NEXT_WEBPACK_USEPOLLING=true
+    command: >
+      sh -c "
+      chown -R vscode:vscode /workspaces/frontend/node_modules && 
+      chown -R vscode:vscode /workspaces/frontend/.next && 
+      sleep infinity"
     ports:
       - "5432:5432"
 
@@ -19,6 +27,8 @@ services:
       - POSTGRES_DB=App
       - POSTGRES_USER=user
       - POSTGRES_PASSWORD=password
+    depends_on:
+      - dev
     # Runs app on the same network as the database container, allows "forwardPorts" in devcontainer.json function.
     network_mode: service:dev
     # ports:
@@ -27,5 +37,7 @@ services:
       - db:/var/lib/postgresql/data
 
 volumes:
+  next:
+  node_modules:
   db:
 

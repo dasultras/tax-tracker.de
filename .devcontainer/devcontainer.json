@@ -2,7 +2,7 @@
 // README at: https://github.com/devcontainers/templates/tree/main/src/dotnet
 {
   "name": "C# (.NET) & NPM (TypeScript) - devcontainer",
-  
+
   "dockerComposeFile": ["docker-compose.yml"],
   "service": "dev",
   "runServices": ["dev", "db"],
@@ -28,11 +28,51 @@
         "eamodio.gitlens",
         "GitHub.copilot",
         "yzhang.markdown-all-in-one",
-        "esbenp.prettier-vscode",
         "github.vscode-github-actions",
+        "ms-dotnettools.csdevkit",
         "dbaeumer.vscode-eslint",
-        "ms-dotnettools.csdevkit"
-      ]
+        "esbenp.prettier-vscode",
+        "bradlc.vscode-tailwindcss"
+      ],
+      "settings": {
+        // General settings
+        "files.eol": "\n",
+        "editor": {
+          "codeActionsOnSave": {
+            "source.organizeImports": true,
+            "source.fixAll.eslint": true
+          },
+          "defaultFormatter": "esbenp.prettier-vscode",
+          "formatOnSave": true
+        },
+        // Default Language settings
+        "[json]": {
+          // JSON
+          "editor.defaultFormatter": "esbenp.prettier-vscode"
+        },
+        "[jsonc]": {
+          // JSON with comments
+          "editor.defaultFormatter": "esbenp.prettier-vscode"
+        },
+        "[markdown]": {
+          "editor.defaultFormatter": "esbenp.prettier-vscode"
+        },
+        "[dockercompose]": {
+          "editor.defaultFormatter": "esbenp.prettier-vscode"
+        },
+        "[typescript]": {
+          "editor.defaultFormatter": "esbenp.prettier-vscode"
+        },
+        "[typescriptreact]": {
+          "editor.defaultFormatter": "esbenp.prettier-vscode"
+        },
+        "[javascript]": {
+          "editor.defaultFormatter": "esbenp.prettier-vscode"
+        },
+        "[css]": {
+          "editor.defaultFormatter": "esbenp.prettier-vscode"
+        }
+      }
     }
   }
 
