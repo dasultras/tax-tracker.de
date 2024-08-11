@@ -1,11 +1,11 @@
 // For format details, see https://aka.ms/devcontainer.json. For config options, see the
 // README at: https://github.com/devcontainers/templates/tree/main/src/dotnet
 {
-  "name": "C# (.NET)",
-
+  "name": "C# (.NET) & NPM (TypeScript) - devcontainer",
+  
   "dockerComposeFile": ["docker-compose.yml"],
   "service": "dev",
-  "runServices": ["dev"],
+  "runServices": ["dev", "db"],
   "workspaceFolder": "/workspaces",
 
   "onCreateCommand": "git config --global --add safe.directory /workspaces && git config commit.gpgsign false",
@@ -20,9 +20,6 @@
   //			"protocol": "https"
   //		}
   // }
-
-  // Use 'postCreateCommand' to run commands after the container is created.
-  // "postCreateCommand": "dotnet restore",
 
   // Configure tool-specific properties.
   "customizations": {
