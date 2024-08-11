@@ -1,0 +1,6 @@
+@tax_tracker_backend_HostAddress = http://localhost:5212
+
+GET {{tax_tracker_backend_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
