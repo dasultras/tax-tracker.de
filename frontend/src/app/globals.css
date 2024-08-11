@@ -1,0 +1,16 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  @apply min-w-[320px];
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* CSS-Reset für padding und margin */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
