@@ -1,4 +1,4 @@
-namespace WebApplication1
+namespace tax_tracker_backend
 {
     public class WeatherForecast
     {
