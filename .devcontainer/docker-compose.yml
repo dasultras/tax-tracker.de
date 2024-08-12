@@ -8,6 +8,7 @@ services:
       - ..:/workspaces:cached
       - next:/workspaces/frontend/.next
       - node_modules:/workspaces/frontend/node_modules
+      - node_modules_app:/workspaces/app/node_modules
     environment:
       - TZ=Europe/Berlin
       # FIX for WSL2 (https://github.com/vercel/next.js/issues/36774)
@@ -16,9 +17,12 @@ services:
       sh -c "
       chown -R vscode:vscode /workspaces/frontend/node_modules && 
       chown -R vscode:vscode /workspaces/frontend/.next && 
+      chown -R vscode:vscode /workspaces/app/node_modules &&
       sleep infinity"
     ports:
-      - "5432:5432"
+      - "3000:3000" # Next.js
+      - "8081:8081" # React Native
+      - "5432:5432" # DB
 
   db:
     image: postgres:16.4-bookworm
@@ -39,5 +43,5 @@ services:
 volumes:
   next:
   node_modules:
+  node_modules_app:
   db:
-
