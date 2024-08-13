@@ -1,10 +1,8 @@
-import { Image, Platform, StyleSheet } from "react-native";
-
+import { Image, StyleSheet, Platform } from "react-native";
 import { HelloWave } from "@/components/HelloWave";
 import ParallaxScrollView from "@/components/ParallaxScrollView";
 import { ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
-import { Link } from "expo-router";
 
 export default function HomeScreen() {
   return (
@@ -51,16 +49,6 @@ export default function HomeScreen() {
           <ThemedText type="defaultSemiBold">app-example</ThemedText>.
         </ThemedText>
       </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 4: Learn more</ThemedText>
-        <ThemedText>
-          Visit <ThemedText type="defaultSemiBold">https://expo.dev</ThemedText>{" "}
-          to learn more about Expo.
-        </ThemedText>
-      </ThemedView>
-      <Link href="../cam/" style={{ padding: 16 }}>
-        <ThemedText type="subtitle">Go to Camera Example</ThemedText>
-      </Link>
     </ParallaxScrollView>
   );
 }
