@@ -8,8 +8,8 @@ services:
       - TZ=Europe/Berlin
     command: sleep infinity
     ports:
-      - "3000:3000" # Next.js
       - "8081:8081" # React Native
+      - "5212:5212" # .NET Core
       - "5432:5432" # DB
 
   db:
