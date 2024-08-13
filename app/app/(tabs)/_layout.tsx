@@ -17,13 +17,13 @@ export default function TabLayout() {
           </div>
 
           <nav className="flex flex-row justify-center space-x-5">
-            <Link href="/" className="dark:text-white  hover:underline">
+            <Link href="/" className="hover:underline dark:text-white">
               Home
             </Link>
-            <Link className="dark:text-white  hover:underline" href="/photo">
+            <Link className="hover:underline dark:text-white" href="/photo">
               Photo
             </Link>
-            <Link className="dark:text-white  hover:underline" href="/explore">
+            <Link className="hover:underline dark:text-white" href="/explore">
               Explore
             </Link>
           </nav>
@@ -54,12 +54,7 @@ export default function TabLayout() {
         name="index"
         options={{
           title: "Home",
-          tabBarIcon: ({ color, focused }) => (
-            <TabBarIcon
-              name={focused ? "home" : "home-outline"}
-              color={color}
-            />
-          ),
+          tabBarIcon: ({ color, focused }) => <TabBarIcon name={focused ? "home" : "home-outline"} color={color} />,
         }}
       />
       <Tabs.Screen
@@ -67,10 +62,7 @@ export default function TabLayout() {
         options={{
           title: "Photo",
           tabBarIcon: ({ color, focused }) => (
-            <TabBarIcon
-              name={focused ? "phone-landscape" : "phone-landscape-outline"}
-              color={color}
-            />
+            <TabBarIcon name={focused ? "phone-landscape" : "phone-landscape-outline"} color={color} />
           ),
         }}
       />
@@ -79,10 +71,7 @@ export default function TabLayout() {
         options={{
           title: "Explore",
           tabBarIcon: ({ color, focused }) => (
-            <TabBarIcon
-              name={focused ? "code-slash" : "code-slash-outline"}
-              color={color}
-            />
+            <TabBarIcon name={focused ? "code-slash" : "code-slash-outline"} color={color} />
           ),
         }}
       />
