@@ -33,7 +33,10 @@ export default function RootLayout() {
   return (
     <ThemeProvider value={colorScheme === "dark" ? DarkTheme : DefaultTheme}>
       <Stack>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false  , presentation:"modal"}} />
+        <Stack.Screen
+          name="(tabs)"
+          options={{ headerShown: false, presentation: "modal" }}
+        />
         <Stack.Screen name="+not-found" options={{ headerShown: false }} />
       </Stack>
     </ThemeProvider>
