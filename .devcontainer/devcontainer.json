@@ -5,7 +5,7 @@
 
   "dockerComposeFile": ["docker-compose.yml"],
   "service": "dev",
-  "runServices": ["dev", "db"],
+  "runServices": ["dev", "db", "caddy"],
   "workspaceFolder": "/workspaces",
 
   "onCreateCommand": "git config --global --add safe.directory /workspaces && git config commit.gpgsign false",
@@ -32,7 +32,8 @@
         "ms-dotnettools.csdevkit",
         "dbaeumer.vscode-eslint",
         "esbenp.prettier-vscode",
-        "bradlc.vscode-tailwindcss"
+        "bradlc.vscode-tailwindcss",
+        "ms-azuretools.vscode-docker"
       ],
       "settings": {
         // General settings

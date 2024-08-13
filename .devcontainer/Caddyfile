@@ -1,0 +1,13 @@
+(handle_expo) {
+  bind {$ADDRESS}
+  reverse_proxy * {$PROXY_HOST}:8081
+  tls internal
+}
+
+localhost:8080 {
+    import handle_expo
+}
+
+pc.lokal:8080 {
+    import handle_expo
+}
