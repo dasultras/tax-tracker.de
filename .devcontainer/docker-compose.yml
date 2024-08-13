@@ -40,6 +40,16 @@ services:
     volumes:
       - db:/var/lib/postgresql/data
 
+  caddy:
+    image: caddy
+    restart: unless-stopped
+    environment:
+      - PROXY_HOST=dev
+    ports:
+      - 8080:8080
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+
 volumes:
   next:
   node_modules:
