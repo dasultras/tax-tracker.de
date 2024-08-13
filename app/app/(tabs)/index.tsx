@@ -2,7 +2,8 @@ import { HelloWave } from "@/components/HelloWave";
 import ParallaxScrollView from "@/components/ParallaxScrollView";
 import { ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
-import { Image, Platform, StyleSheet } from "react-native";
+import { Link } from "expo-router";
+import { Image, Platform, StyleSheet, Text, View } from "react-native";
 
 export default function HomeScreen() {
   return (
@@ -35,6 +36,11 @@ export default function HomeScreen() {
           <ThemedText type="defaultSemiBold">app-example</ThemedText>.
         </ThemedText>
       </ThemedView>
+      <View>
+        <Link href="../(auth)/login">
+          <Text className="dark:text-white">Go to Login</Text>
+        </Link>
+      </View>
     </ParallaxScrollView>
   );
 }
