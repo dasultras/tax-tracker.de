@@ -1,9 +1,8 @@
 import Snackbar from "@/components/Snackbar";
 import { StyledText, StyledTextInput, StyledView } from "@/components/StyledComponents";
-import axiosInstance from "@/services/axios";
-import axios from "axios";
+import { useAuth } from "@/context/AuthProvider";
 import { useState } from "react";
-import { Alert, Pressable } from "react-native";
+import { Pressable } from "react-native";
 
 const styles = {
   textInput: "mb-4 rounded-lg border p-4 dark:text-white dark:border-white",
@@ -15,29 +14,13 @@ export default function LoginPage() {
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
 
+  const { onLogin } = useAuth();
+
   async function handleLogin() {
     setLoading(true);
-    try {
-      const res = await axiosInstance.post("/login", { email, password });
-      console.log(res);
-      setMessage("Login successful!");
-    } catch (error) {
-      if (error instanceof Error) {
-        if (axios.isAxiosError(error)) {
-          if (error.response?.status === 401) {
-            setMessage("Invalid credentials");
-            Alert.alert("Invalid credentials");
-            return;
-          }
-        }
-        setMessage(error.message);
-      } else {
-        console.error(error);
-        setMessage("Unknown error!");
-      }
-    } finally {
-      setLoading(false);
-    }
+    const res = await onLogin!(email, password);
+    setMessage(res.message);
+    setLoading(false);
   }
 
   return (
