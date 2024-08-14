@@ -4,7 +4,7 @@ import { Colors } from "@/constants/Colors";
 import { useAuth } from "@/context/AuthProvider";
 import { useColorScheme } from "@/hooks/useColorScheme";
 import { Ionicons } from "@expo/vector-icons";
-import { Link, Slot, Tabs, useRouter } from "expo-router";
+import { Link, Redirect, Slot, Tabs, useRouter } from "expo-router";
 import React from "react";
 import { Platform } from "react-native";
 
@@ -18,7 +18,7 @@ export default function TabLayout() {
 
   const router = useRouter();
 
-  if (!authState?.authenticated) router.replace("/(auth)/login");
+  if (!authState?.authenticated) return <Redirect href="/login" />;
 
   if (Platform.OS === "web") {
     return (
