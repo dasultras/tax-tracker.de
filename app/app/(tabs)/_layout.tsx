@@ -1,12 +1,24 @@
 import { TabBarIcon } from "@/components/navigation/TabBarIcon";
+import { StyledLink } from "@/components/StyledComponents";
 import { Colors } from "@/constants/Colors";
+import { useAuth } from "@/context/AuthProvider";
 import { useColorScheme } from "@/hooks/useColorScheme";
-import { Link, Slot, Tabs } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import { Link, Slot, Tabs, useRouter } from "expo-router";
 import React from "react";
 import { Platform } from "react-native";
 
+const styles = {
+  authButton: "rounded-xl bg-blue-500 p-3 hover:opacity-60",
+};
+
 export default function TabLayout() {
   const colorScheme = useColorScheme();
+  const { authState, onLogout } = useAuth();
+
+  const router = useRouter();
+
+  if (!authState?.authenticated) router.replace("/(auth)/login");
 
   if (Platform.OS === "web") {
     return (
@@ -29,7 +41,15 @@ export default function TabLayout() {
           </nav>
 
           <div className="flex justify-center space-x-20 md:space-x-4">
-            <p>Login / Logout</p>
+            {authState?.authenticated ? (
+              <button className={styles.authButton} onClick={onLogout}>
+                Logout
+              </button>
+            ) : (
+              <StyledLink href="/(auth)/login" className={styles.authButton}>
+                Login
+              </StyledLink>
+            )}
           </div>
         </header>
         <Slot />
@@ -46,6 +66,7 @@ export default function TabLayout() {
   return (
     <Tabs
       screenOptions={{
+        tabBarStyle: { paddingVertical: 5, height: Platform.OS === "ios" ? 80 : 60 },
         tabBarActiveTintColor: Colors[colorScheme ?? "light"].tint,
         headerShown: false,
       }}
@@ -54,7 +75,9 @@ export default function TabLayout() {
         name="index"
         options={{
           title: "Home",
-          tabBarIcon: ({ color, focused }) => <TabBarIcon name={focused ? "home" : "home-outline"} color={color} />,
+          tabBarIcon: ({ color, focused }) => (
+            <TabBarIcon name={focused ? "home" : "home-outline"} color={color} size={32} />
+          ),
         }}
       />
       <Tabs.Screen
@@ -62,7 +85,7 @@ export default function TabLayout() {
         options={{
           title: "Photo",
           tabBarIcon: ({ color, focused }) => (
-            <TabBarIcon name={focused ? "phone-landscape" : "phone-landscape-outline"} color={color} />
+            <TabBarIcon name={focused ? "phone-landscape" : "phone-landscape-outline"} color={color} size={32} />
           ),
         }}
       />
@@ -71,7 +94,16 @@ export default function TabLayout() {
         options={{
           title: "Explore",
           tabBarIcon: ({ color, focused }) => (
-            <TabBarIcon name={focused ? "code-slash" : "code-slash-outline"} color={color} />
+            <TabBarIcon name={focused ? "code-slash" : "code-slash-outline"} color={color} size={32} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="settings"
+        options={{
+          title: "Settings",
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons name={focused ? "settings" : "settings-outline"} color={color} size={32} />
           ),
         }}
       />
