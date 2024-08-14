@@ -35,14 +35,14 @@ builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
-// use CORS Policy
-app.UseCors(MyCorsPolicy);
-
 app.MapIdentityApi<IdentityUser>();
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
+    // use CORS Policy
+    app.UseCors(MyCorsPolicy);
+
     app.UseSwagger();
     app.UseSwaggerUI();
 }
