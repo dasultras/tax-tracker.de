@@ -10,6 +10,7 @@ import { useEffect } from "react";
 import { Pressable } from "react-native";
 import "react-native-reanimated";
 import "../styles/styles.css";
+import LoadingPage from "./loading";
 
 // Set up axios defaults.
 axios.defaults.baseURL = process.env.EXPO_PUBLIC_API_URL || "http://localhost:5000/";
@@ -31,7 +32,7 @@ export default function RootLayout() {
   }, [loaded]);
 
   if (!loaded) {
-    return null;
+    return <LoadingPage />;
   }
 
   return (
