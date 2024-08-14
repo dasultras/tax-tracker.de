@@ -1,4 +1,3 @@
-import { StyledText, StyledView } from "@/components/StyledComponents";
 import AuthProvider, { useAuth } from "@/context/AuthProvider";
 import { useColorScheme } from "@/hooks/useColorScheme";
 import { DarkTheme, DefaultTheme, ThemeProvider } from "@react-navigation/native";
@@ -7,7 +6,6 @@ import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect } from "react";
-import { Pressable } from "react-native";
 import "react-native-reanimated";
 import "../styles/styles.css";
 import LoadingPage from "./loading";
@@ -57,13 +55,7 @@ export function NavigationLayout() {
         <Stack.Screen
           name="(tabs)"
           options={{
-            headerRight: () => (
-              <StyledView>
-                <Pressable onPress={onLogout}>
-                  <StyledText>Logout</StyledText>
-                </Pressable>
-              </StyledView>
-            ),
+            headerShown: false,
           }}
         />
       ) : (
