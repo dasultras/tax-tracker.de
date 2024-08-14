@@ -1,4 +1,3 @@
-import axiosInstance from "@/services/axios";
 import axios from "axios";
 import { createContext, ReactNode, useContext, useEffect, useState } from "react";
 
@@ -44,7 +43,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
 
   async function onRegister(email: string, password: string): Promise<AuthResponse> {
     try {
-      const res = await axiosInstance.post("/register", { email, password });
+      const res = await axios.post("/register", { email, password });
       return { message: "Registration successful!", status: res.status };
     } catch (error) {
       if (error instanceof Error) {
@@ -62,7 +61,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
 
   async function onLogin(email: string, password: string): Promise<AuthResponse> {
     try {
-      const res = await axiosInstance.post("/login", { email, password });
+      const res = await axios.post("/login", { email, password });
       const data = res.data as SuccessfulLoginResponse;
       setAuthState({ authenticated: true, ...data });
       console.log("Login successful!");

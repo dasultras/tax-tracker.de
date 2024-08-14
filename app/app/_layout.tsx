@@ -2,6 +2,7 @@ import { StyledText, StyledView } from "@/components/StyledComponents";
 import AuthProvider, { useAuth } from "@/context/AuthProvider";
 import { useColorScheme } from "@/hooks/useColorScheme";
 import { DarkTheme, DefaultTheme, ThemeProvider } from "@react-navigation/native";
+import axios from "axios";
 import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
@@ -9,6 +10,10 @@ import { useEffect } from "react";
 import { Pressable } from "react-native";
 import "react-native-reanimated";
 import "../styles/styles.css";
+
+// Set up axios defaults.
+axios.defaults.baseURL = process.env.EXPO_PUBLIC_API_URL || "http://localhost:5000/";
+axios.defaults.timeout = 5000;
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
