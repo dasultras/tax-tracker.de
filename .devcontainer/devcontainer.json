@@ -8,7 +8,7 @@
   "runServices": ["dev", "db", "caddy"],
   "workspaceFolder": "/workspaces",
 
-  "onCreateCommand": "git config --global --add safe.directory /workspaces && git config commit.gpgsign false",
+  "onCreateCommand": "git config commit.gpgsign false",
 
   // Features to add to the dev container. More info: https://containers.dev/features.
   // "features": {},
