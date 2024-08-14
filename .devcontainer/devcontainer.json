@@ -8,6 +8,7 @@
   "runServices": ["dev", "db", "caddy"],
   "workspaceFolder": "/workspaces",
 
+  // Disable git commit signing by default (1)
   "onCreateCommand": "git config commit.gpgsign false",
 
   // Features to add to the dev container. More info: https://containers.dev/features.
@@ -36,6 +37,8 @@
         "ms-azuretools.vscode-docker"
       ],
       "settings": {
+        // Disable git commit signing by default (2)
+        "git.enableCommitSigning": true,
         // General settings
         "files.eol": "\n",
         "editor": {
