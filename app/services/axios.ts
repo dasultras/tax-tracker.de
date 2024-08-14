@@ -1,7 +1,7 @@
 import axios from "axios";
 
 const instance = axios.create({
-  baseURL: "http://localhost:5212/",
+  baseURL: "http://pc.lokal:5000/",
   timeout: 5000,
 });
 
