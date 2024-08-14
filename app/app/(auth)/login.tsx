@@ -1,7 +1,9 @@
-import { StyledButton, StyledText, StyledTextInput, StyledView } from "@/components/StyledComponents";
+import Snackbar from "@/components/Snackbar";
+import { StyledText, StyledTextInput, StyledView } from "@/components/StyledComponents";
 import axiosInstance from "@/services/axios";
 import axios from "axios";
 import { useState } from "react";
+import { Alert, Pressable } from "react-native";
 
 const styles = {
   textInput: "mb-4 rounded-lg border p-4 dark:text-white dark:border-white",
@@ -10,19 +12,31 @@ const styles = {
 export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [message, setMessage] = useState("");
+  const [loading, setLoading] = useState(false);
 
   async function handleLogin() {
-    // Hier kommt die Login-Logik hin
-    console.log("Login started!");
+    setLoading(true);
     try {
       const res = await axiosInstance.post("/login", { email, password });
-      console.log(res.statusText);
+      console.log(res);
+      setMessage("Login successful!");
     } catch (error) {
       if (error instanceof Error) {
-        console.error(error.message + (axios.isAxiosError(error) && `: ${error.response?.data.message}`));
+        if (axios.isAxiosError(error)) {
+          if (error.response?.status === 401) {
+            setMessage("Invalid credentials");
+            Alert.alert("Invalid credentials");
+            return;
+          }
+        }
+        setMessage(error.message);
       } else {
         console.error(error);
+        setMessage("Unknown error!");
       }
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -35,7 +49,7 @@ export default function LoginPage() {
         placeholder="Email"
         value={email}
         onChangeText={setEmail}
-        keyboardType="email-address"
+        inputMode="email"
       />
 
       <StyledTextInput
@@ -46,9 +60,13 @@ export default function LoginPage() {
         secureTextEntry
       />
 
-      <StyledView className="w-full rounded-lg bg-blue-500">
-        <StyledButton title="Login" onPress={handleLogin} className="w-full p-4" />
+      <StyledView className={`w-full rounded-lg bg-blue-500 hover:opacity-90 ${loading && "opacity-80"}`}>
+        <Pressable onPress={handleLogin} disabled={loading}>
+          <StyledText className="w-full p-4 text-center font-bold">Login</StyledText>
+        </Pressable>
       </StyledView>
+
+      <Snackbar open={message !== ""} message={message} severity={"error"} onClose={() => setMessage("")} />
     </StyledView>
   );
 }
