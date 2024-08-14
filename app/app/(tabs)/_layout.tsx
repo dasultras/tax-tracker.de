@@ -23,16 +23,16 @@ export default function TabLayout() {
   if (Platform.OS === "web") {
     return (
       <div>
-        <header className="sticky top-0 z-40 flex w-full flex-col justify-between space-y-5 bg-black p-5 text-white shadow-md shadow-black md:flex-row md:items-center md:space-x-5 md:px-8">
+        <header className="sticky top-0 z-40 flex w-full flex-col justify-between space-y-5 bg-neutral-200 p-5 text-black shadow-md shadow-black dark:bg-black dark:text-white md:flex-row md:items-center md:space-x-5">
           <div>
-            <h1>Tax Tracker</h1>
+            <h1 className="w-full text-center text-2xl md:w-fit">Tax Tracker</h1>
           </div>
 
-          <nav className="flex flex-row justify-center space-x-5">
+          <nav className="flex flex-row justify-center space-x-5 text-black dark:text-white">
             <Link href="/" className="hover:underline dark:text-white">
               Home
             </Link>
-            <Link className="hover:underline dark:text-white" href="/photo">
+            <Link className="text-black hover:underline dark:text-white" href="/photo">
               Photo
             </Link>
             <Link className="hover:underline dark:text-white" href="/explore">
