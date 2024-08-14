@@ -12,10 +12,20 @@ dotnet watch run
 
 Execute in Package-Manager Console:
 
-```pm
+```pmc
 Add-Migration Initial
 ```
 
-```pm
+Remove All Migrations
+
+```pmc
+Remove-Migration
+```
+
+```bash
+dotnet ef migrations remove
+```
+
+```pmc
 update-database
 ```
