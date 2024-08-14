@@ -2,9 +2,21 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using tax_tracker_backend.Data;
 
+var MyCorsPolicy = "_allowEveryOrigin";
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
+
+// Configure CORS
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy(name: MyCorsPolicy,
+                      policy =>
+                      {
+                          policy.AllowAnyOrigin().AllowAnyHeader().WithMethods("GET", "POST", "DELETE", "PATCH");
+                      });
+});
 
 // Add SQL Server
 builder.Services.AddDbContext<AuthDbContext>(options =>
@@ -22,6 +34,9 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
+
+// use CORS Policy
+app.UseCors(MyCorsPolicy);
 
 app.MapIdentityApi<IdentityUser>();
 
