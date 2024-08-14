@@ -5,10 +5,23 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "C#: Debug",
+      "name": ".NET: Launch",
       "type": "dotnet",
       "request": "launch",
       "projectPath": "${workspaceFolder}/backend/tax-tracker-backend.csproj"
+    },
+    {
+      "name": "Launch Chrome (Swagger)",
+      "request": "launch",
+      "type": "chrome",
+      "url": "http://localhost:5000/swagger/index.html",
+      "webRoot": "${workspaceFolder}"
+    }
+  ],
+  "compounds": [
+    {
+      "name": ".Net Core & Chrome",
+      "configurations": [".NET: Launch", "Launch Chrome (Swagger)"]
     }
   ]
 }

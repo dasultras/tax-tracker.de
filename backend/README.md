@@ -1,5 +1,13 @@
 # Backend
 
+## Getting Started
+
+Start Project
+
+```bash
+dotnet watch run
+```
+
 ## Created EntityFramework Databases
 
 Execute in Package-Manager Console:

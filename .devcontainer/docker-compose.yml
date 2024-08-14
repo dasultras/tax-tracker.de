@@ -9,7 +9,7 @@ services:
     command: sleep infinity
     ports:
       - "8081:8081" # React Native
-      # - "5212:5212" # .NET Core
+      - "5000:5000" # .NET Core
       - "5432:5432" # DB
 
   db:
