@@ -1,10 +1,20 @@
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.EntityFrameworkCore;
 using tax_tracker_backend.Data;
+using tax_tracker_backend.Services;
 
 var MyCorsPolicy = "_allowEveryOrigin";
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Add Environment Variables to Configuration
+builder.Configuration.AddEnvironmentVariables();
+
+foreach (var kvp in builder.Configuration.AsEnumerable())
+{
+    Console.WriteLine($"{kvp.Key}: {kvp.Value}");
+}
 
 // Add services to the container.
 
@@ -20,20 +30,20 @@ builder.Services.AddCors(options =>
 
 // Add SQL Server
 builder.Services.AddDbContext<AuthDbContext>(options =>
-    options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection"))
+    options.UseNpgsql(builder.Configuration.GetConnectionString("DbConnection"))
 );
 
-// Konfiguriere Identity Services
-builder.Services.AddIdentity<IdentityUser, IdentityRole>()
-    .AddEntityFrameworkStores<AuthDbContext>()
-    .AddDefaultTokenProviders();
-
-builder.Services.AddAuthentication(options =>
+// Add SMTP Service
+if (builder.Configuration["Smtp:Enabled"] == "true")
 {
-    options.DefaultAuthenticateScheme = IdentityConstants.ApplicationScheme;
-    options.DefaultChallengeScheme = IdentityConstants.ApplicationScheme;
-    options.DefaultSignInScheme = IdentityConstants.ExternalScheme;
-}).AddIdentityCookies();
+    builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
+}
+
+// Konfiguriere Identity Services
+builder.Services.AddAuthentication();
+
+builder.Services.AddIdentityApiEndpoints<IdentityUser>()
+    .AddEntityFrameworkStores<AuthDbContext>();
 
 builder.Services.AddAuthorization();
 
