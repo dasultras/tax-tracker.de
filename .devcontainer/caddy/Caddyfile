@@ -4,10 +4,10 @@
   tls internal
 }
 
-localhost:8080 {
+localhost:8443 {
     import handle_expo
 }
 
-pc.lokal:8080 {
+pc.lokal:8443 {
     import handle_expo
 }
