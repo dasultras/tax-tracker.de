@@ -1,9 +1,12 @@
+import { StyledText, StyledView } from "@/components/StyledComponents";
+import AuthProvider, { useAuth } from "@/context/AuthProvider";
 import { useColorScheme } from "@/hooks/useColorScheme";
 import { DarkTheme, DefaultTheme, ThemeProvider } from "@react-navigation/native";
 import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect } from "react";
+import { Pressable } from "react-native";
 import "react-native-reanimated";
 import "../styles/styles.css";
 
@@ -28,11 +31,39 @@ export default function RootLayout() {
 
   return (
     <ThemeProvider value={colorScheme === "dark" ? DarkTheme : DefaultTheme}>
-      <Stack>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="(auth)" options={{ headerShown: false }} />
-        <Stack.Screen name="+not-found" options={{ headerShown: false }} />
-      </Stack>
+      <AuthProvider>
+        <NavigationLayout />
+      </AuthProvider>
     </ThemeProvider>
+  );
+}
+
+export function NavigationLayout() {
+  const { authState, onLogout } = useAuth();
+
+  useEffect(() => {
+    console.log("Auth state changed", authState);
+  }, [authState]);
+
+  return (
+    <Stack>
+      {authState?.authenticated ? (
+        <Stack.Screen
+          name="(tabs)"
+          options={{
+            headerRight: () => (
+              <StyledView>
+                <Pressable onPress={onLogout}>
+                  <StyledText>Logout</StyledText>
+                </Pressable>
+              </StyledView>
+            ),
+          }}
+        />
+      ) : (
+        <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+      )}
+      <Stack.Screen name="+not-found" options={{ headerShown: false }} />
+    </Stack>
   );
 }

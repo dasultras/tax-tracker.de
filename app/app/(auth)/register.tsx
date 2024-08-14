@@ -1,6 +1,5 @@
 import { StyledText, StyledTextInput, StyledView } from "@/components/StyledComponents";
-import axiosInstance from "@/services/axios";
-import axios from "axios";
+import { useAuth } from "@/context/AuthProvider";
 import { useEffect, useState } from "react";
 import { Pressable } from "react-native";
 
@@ -14,23 +13,12 @@ export default function RegisterPage() {
   const [message, setMessage] = useState("");
   const [severity, setServerity] = useState<"success" | "error">("success");
 
+  const { onRegister } = useAuth();
+
   async function handleRegister() {
-    try {
-      const res = await axiosInstance.post("/register", { email, password });
-      console.log(res.statusText);
-      setMessage("Registration successful!");
-      setServerity("success");
-    } catch (error) {
-      setMessage("");
-      setServerity("error");
-      if (error instanceof Error) {
-        if (axios.isAxiosError(error)) {
-          if (error.response?.status === 400) {
-            setMessage("Fehlerhafte Eingabe: " + JSON.stringify(error.response.data?.errors));
-          }
-        } else setMessage(`Unknown error: ${error.message}`);
-      } else setMessage(`Unknown error!`);
-    }
+    const res = await onRegister!(email, password);
+    setMessage(res.message);
+    setServerity(res.status === 200 ? "success" : "error");
   }
 
   useEffect(() => {
