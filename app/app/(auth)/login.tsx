@@ -7,7 +7,7 @@ const styles = {
   textInput: "mb-4 rounded-lg border p-4 dark:text-white dark:border-white",
 };
 
-export default function App() {
+export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
@@ -15,11 +15,11 @@ export default function App() {
     // Hier kommt die Login-Logik hin
     console.log("Login started!");
     try {
-      const response = await axiosInstance.post("/login", { email, password });
-      console.log(response);
+      const res = await axiosInstance.post("/login", { email, password });
+      console.log(res.statusText);
     } catch (error) {
-      if (error instanceof Error && axios.isAxiosError(error)) {
-        console.error(error.message, ": ", error.response?.data);
+      if (error instanceof Error) {
+        console.error(error.message + (axios.isAxiosError(error) && `: ${error.response?.data.message}`));
       } else {
         console.error(error);
       }
