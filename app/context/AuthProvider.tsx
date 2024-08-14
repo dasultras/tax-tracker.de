@@ -1,3 +1,5 @@
+import LoadingPage from "@/app/loading";
+import * as SecureStorage from "@/services/secureStorage";
 import axios from "axios";
 import { createContext, ReactNode, useContext, useEffect, useState } from "react";
 
@@ -30,14 +32,29 @@ export const useAuth = () => useContext(AuthContext);
 
 export default function AuthProvider({ children }: { children: ReactNode }) {
   const [authState, setAuthState] = useState<AuthStateType>({ authenticated: false });
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (authState.authenticated && authState.accessToken && authState.tokenType) {
+    async function loadAuthState() {
+      const authState = await SecureStorage.getAsync("authState");
+      if (authState) {
+        setAuthState(JSON.parse(authState));
+        console.debug("Loaded auth state from storage");
+      }
+    }
+
+    loadAuthState().finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    if (
+      authState.authenticated &&
+      authState.accessToken &&
+      authState.tokenType &&
+      axios.defaults.headers.common["Authorization"] !== `${authState.tokenType} ${authState?.accessToken}`
+    ) {
       console.debug("Setting Authorization header");
       axios.defaults.headers.common["Authorization"] = `${authState.tokenType} ${authState?.accessToken}`;
-    } else if (axios.defaults.headers.common["Authorization"]) {
-      console.debug("Removing Authorization header");
-      delete axios.defaults.headers.common["Authorization"];
     }
   }, [authState]);
 
@@ -63,7 +80,9 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const res = await axios.post("/login", { email, password });
       const data = res.data as SuccessfulLoginResponse;
-      setAuthState({ authenticated: true, ...data });
+      const newAuthState = { authenticated: true, ...data };
+      setAuthState(newAuthState);
+      SecureStorage.setAsync("authState", JSON.stringify(newAuthState));
       console.log("Login successful!");
       return { message: "Login successful!", status: 200 };
     } catch (error) {
@@ -85,7 +104,12 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
 
     // Clear AuthState
     setAuthState({ authenticated: false });
+
+    // Clear AuthState from storage
+    SecureStorage.deleteAsync("authState");
   }
+
+  if (loading) return <LoadingPage />;
 
   return <AuthContext.Provider value={{ authState, onRegister, onLogin, onLogout }}>{children}</AuthContext.Provider>;
 }
