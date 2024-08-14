@@ -34,7 +34,8 @@
         "dbaeumer.vscode-eslint",
         "esbenp.prettier-vscode",
         "bradlc.vscode-tailwindcss",
-        "ms-azuretools.vscode-docker"
+        "ms-azuretools.vscode-docker",
+        "ms-dotnettools.vscodeintellicode-csharp"
       ],
       "settings": {
         // Disable git commit signing by default (2)
