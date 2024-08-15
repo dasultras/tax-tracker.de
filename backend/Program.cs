@@ -1,10 +1,15 @@
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.EntityFrameworkCore;
 using tax_tracker_backend.Data;
+using tax_tracker_backend.Services;
 
 var MyCorsPolicy = "_allowEveryOrigin";
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Add Environment Variables to Configuration
+builder.Configuration.AddEnvironmentVariables();
 
 // Add services to the container.
 
@@ -20,13 +25,22 @@ builder.Services.AddCors(options =>
 
 // Add SQL Server
 builder.Services.AddDbContext<AuthDbContext>(options =>
-    options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection"))
+    options.UseNpgsql(builder.Configuration.GetConnectionString("DbConnection"))
 );
 
+// Add SMTP Service
+if (builder.Configuration["SMTP_ENABLED"] == "true")
+{
+    builder.Services.AddTransient<IEmailSender, SmtpEmailSender>();
+}
+
+// Konfiguriere Identity Services
 builder.Services.AddAuthentication();
 
 builder.Services.AddIdentityApiEndpoints<IdentityUser>()
     .AddEntityFrameworkStores<AuthDbContext>();
+
+builder.Services.AddAuthorization();
 
 builder.Services.AddControllers();
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
@@ -47,6 +61,7 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();

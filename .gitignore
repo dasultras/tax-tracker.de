@@ -3,3 +3,6 @@
 .idea/
 # Visual Studio
 .vs/
+
+# .local files
+*.local
