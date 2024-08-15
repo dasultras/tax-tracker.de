@@ -1,8 +1,8 @@
 import Snackbar from "@/components/Snackbar";
 import { StyledText, StyledTextInput, StyledView } from "@/components/StyledComponents";
 import { useAuth } from "@/context/AuthProvider";
-import { useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { Redirect, useRouter } from "expo-router";
+import { useState } from "react";
 import { Pressable } from "react-native";
 
 const styles = {
@@ -18,6 +18,10 @@ export default function RegisterPage() {
 
   const { authState, onRegister, onLogin } = useAuth();
   const router = useRouter();
+
+  if (authState?.authenticated) {
+    return <Redirect href="/" />;
+  }
 
   async function handleRegister() {
     setLoading(true);
@@ -41,12 +45,6 @@ export default function RegisterPage() {
     }
     setLoading(false);
   }
-
-  useEffect(() => {
-    if (authState?.authenticated) {
-      router.replace("/");
-    }
-  }, [authState]);
 
   return (
     <StyledView className="rounded-xl bg-white p-5 shadow-xl dark:bg-neutral-900">

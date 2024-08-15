@@ -4,19 +4,18 @@ import { Colors } from "@/constants/Colors";
 import { useAuth } from "@/context/AuthProvider";
 import { useColorScheme } from "@/hooks/useColorScheme";
 import { Ionicons } from "@expo/vector-icons";
-import { Link, Redirect, Slot, Tabs, useRouter } from "expo-router";
+import { Link, Redirect, Slot, Tabs } from "expo-router";
 import React from "react";
 import { Platform } from "react-native";
 
 const styles = {
   authButton: "rounded-xl bg-blue-500 p-3 hover:opacity-60",
+  headerTextLink: "no-underline hover:underline text-black dark:text-white",
 };
 
 export default function TabLayout() {
   const colorScheme = useColorScheme();
   const { authState, onLogout } = useAuth();
-
-  const router = useRouter();
 
   if (!authState?.authenticated) return <Redirect href="/login" />;
 
@@ -29,14 +28,17 @@ export default function TabLayout() {
           </div>
 
           <nav className="flex flex-row justify-center space-x-5 text-black dark:text-white">
-            <Link href="/" className="hover:underline dark:text-white">
+            <Link className={styles.headerTextLink} href="/">
               Home
             </Link>
-            <Link className="text-black hover:underline dark:text-white" href="/photo">
+            <Link className={styles.headerTextLink} href="/photo">
               Photo
             </Link>
-            <Link className="hover:underline dark:text-white" href="/explore">
+            <Link className={styles.headerTextLink} href="/explore">
               Explore
+            </Link>
+            <Link className={styles.headerTextLink} href="/settings">
+              Settings
             </Link>
           </nav>
 
