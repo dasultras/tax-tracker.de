@@ -25,17 +25,21 @@ export default function RegisterPage() {
     setMessage(res.message);
     setServerity(res.status === 200 || res.status === 201 ? "success" : "error");
 
-    const timeout = setTimeout(async () => {
-      const login = await onLogin!(email, password);
-      if (login.status === 200) {
-        router.replace("/");
-      } else {
-        setMessage(login.message);
-        setServerity("error");
-      }
-    }, 2000);
+    if (res.status === 200 || res.status === 201) {
+      const timeout = setTimeout(async () => {
+        const login = await onLogin!(email, password);
+        if (login.status === 200) {
+          router.replace("/");
+        } else {
+          setMessage(login.message);
+          setServerity("error");
+        }
+      }, 2000);
+
+      setLoading(false);
+      return () => clearTimeout(timeout);
+    }
     setLoading(false);
-    return () => clearTimeout(timeout);
   }
 
   useEffect(() => {
