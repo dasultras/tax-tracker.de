@@ -60,6 +60,13 @@ export default function SlideSnackbar({
     open = false;
   }
 
+  const styles = {
+    success: "bg-green-500",
+    error: "bg-red-500",
+    warning: "bg-orange-600",
+    info: "bg-white dark:bg-black",
+  };
+
   function getSeverityStyle(severity: string) {
     switch (severity) {
       case "success":
@@ -77,7 +84,7 @@ export default function SlideSnackbar({
   return (
     <StyledComponent
       component={Animated.View}
-      className={`bottom-4 right-4 top-4 z-50 rounded-lg p-4 ${getSeverityStyle(severity)}`}
+      className={`bottom-4 right-4 top-4 z-50 rounded-lg ${getSeverityStyle(severity)}`}
       style={{ transform: [{ translateX: slideAnim }] }}
     >
       <Pressable onPress={handleClose}>
@@ -86,10 +93,3 @@ export default function SlideSnackbar({
     </StyledComponent>
   );
 }
-
-const styles = {
-  success: "bg-green-500",
-  error: "bg-red-500",
-  warning: "bg-orange-600",
-  info: "bg-white dark:bg-black",
-};
