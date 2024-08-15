@@ -7,6 +7,8 @@ services:
     environment:
       - TZ=Europe/Berlin
       - EXPO_PUBLIC_API_URL=http://pc.lokal:5000
+    env_file:
+      - .env.local
     command: sleep infinity
     ports:
       - "8081:8081" # React Native
