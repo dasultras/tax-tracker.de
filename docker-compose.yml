@@ -2,7 +2,7 @@ services:
   frontend:
     build:
       context: app
-    image: dasultras/tax-tracker-frontend:latest
+    image: dasultras/tax-tracker-app:latest
     restart: unless-stopped
     environment:
       - TZ=Europe/Berlin
