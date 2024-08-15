@@ -6,6 +6,7 @@ services:
     image: dasultras/devcontainer-dotnet-npm:latest
     environment:
       - TZ=Europe/Berlin
+      # Expo App
       - EXPO_PUBLIC_API_URL=http://pc.lokal:5000
     env_file:
       - .env.local

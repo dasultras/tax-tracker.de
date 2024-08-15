@@ -12,11 +12,11 @@ namespace tax_tracker_backend.Services
         public SmtpEmailSender(IConfiguration configuration)
         {
             // Host und andere Werte aus der Konfiguration holen
-            string host = configuration["SMTP_HOST"] ?? throw new InvalidOperationException("SMTP Host is not configured.");
-            string portString = configuration["SMTP_PORT"] ?? throw new InvalidOperationException("SMTP Port is not configured.");
-            string username = configuration["SMTP_USER"] ?? throw new InvalidOperationException("SMTP Username is not configured.");
-            string password = configuration["SMTP_PASS"] ?? throw new InvalidOperationException("SMTP Password is not configured.");
-            _from = configuration["SMTP_FROM"] ?? throw new InvalidOperationException("SMTP From address is not configured.");
+            string host = configuration["SMTP:HOST"] ?? throw new InvalidOperationException("SMTP Host is not configured.");
+            string portString = configuration["SMTP:PORT"] ?? throw new InvalidOperationException("SMTP Port is not configured.");
+            string username = configuration["SMTP:USER"] ?? throw new InvalidOperationException("SMTP Username is not configured.");
+            string password = configuration["SMTP:PASS"] ?? throw new InvalidOperationException("SMTP Password is not configured.");
+            _from = configuration["SMTP:FROM"] ?? throw new InvalidOperationException("SMTP From address is not configured.");
 
             // Port konvertieren und sicherstellen, dass es eine gültige Zahl ist
             if (!int.TryParse(portString, out int port))
@@ -28,7 +28,7 @@ namespace tax_tracker_backend.Services
             _client = new SmtpClient(host, port)
             {
                 Credentials = new NetworkCredential(username, password),
-                EnableSsl = bool.Parse(configuration["SMTP_SSL"] ?? "true"), // Standardwert true
+                EnableSsl = bool.Parse(configuration["SMTP:SSL"] ?? "true"), // Standardwert true
                 Timeout = 10000,
                 UseDefaultCredentials = false,
                 DeliveryMethod = SmtpDeliveryMethod.Network

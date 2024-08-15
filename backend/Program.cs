@@ -54,6 +54,13 @@ builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
+// Automatische Anwendung von Datenbankmigrationen
+using (var scope = app.Services.CreateScope())
+{
+    var dbContext = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+    dbContext.Database.Migrate();
+}
+
 app.MapIdentityApi<IdentityUser>();
 
 // Configure the HTTP request pipeline.

@@ -11,7 +11,7 @@ import "../styles/styles.css";
 import LoadingPage from "./loading";
 
 // Set up axios defaults.
-axios.defaults.baseURL = process.env.EXPO_PUBLIC_API_URL || "http://localhost:5000/";
+axios.defaults.baseURL = process.env.EXPO_PUBLIC_API_URL || "/api";
 axios.defaults.timeout = 5000;
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
