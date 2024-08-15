@@ -38,6 +38,7 @@ if (builder.Configuration["SMTP_ENABLED"] == "true")
 builder.Services.AddAuthentication();
 
 builder.Services.AddIdentityApiEndpoints<IdentityUser>()
+    .AddRoles<IdentityRole>()
     .AddEntityFrameworkStores<AuthDbContext>();
 
 builder.Services.AddAuthorization();
