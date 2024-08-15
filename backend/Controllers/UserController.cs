@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Linq;
+using System.Security.Claims;
 using System.Threading.Tasks;
 
 namespace YourNamespace.Controllers
@@ -34,7 +35,7 @@ namespace YourNamespace.Controllers
             // Retrieve the user from the database
             var user = await _userManager.Users
                 .Where(u => u.UserName == userId)
-                .Select(u => new 
+                .Select(u => new
                 {
                     u.Id,
                     u.UserName,
@@ -82,4 +83,11 @@ namespace YourNamespace.Controllers
             return Ok(roles);
         }
     }
+}
+
+public class UpdateUserInfoModel
+{
+    public string? UserName { get; set; }
+    public string? Email { get; set; }
+    public string? PhoneNumber { get; set; }
 }

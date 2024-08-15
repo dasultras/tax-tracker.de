@@ -12,11 +12,17 @@ dotnet watch run
 
 Execute in Package-Manager Console:
 
+Add Migration:
+
 ```pmc
 Add-Migration Initial
 ```
 
-Remove All Migrations
+```bash
+dotnet ef migrations add Initial
+```
+
+Remove All Migrations:
 
 ```pmc
 Remove-Migration
@@ -26,6 +32,12 @@ Remove-Migration
 dotnet ef migrations remove
 ```
 
+The following updates your database to the latest migration:
+
 ```pmc
 update-database
+```
+
+```bash
+dotnet ef database update
 ```
