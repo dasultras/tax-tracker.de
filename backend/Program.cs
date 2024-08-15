@@ -11,11 +11,6 @@ var builder = WebApplication.CreateBuilder(args);
 // Add Environment Variables to Configuration
 builder.Configuration.AddEnvironmentVariables();
 
-foreach (var kvp in builder.Configuration.AsEnumerable())
-{
-    Console.WriteLine($"{kvp.Key}: {kvp.Value}");
-}
-
 // Add services to the container.
 
 // Configure CORS
@@ -34,9 +29,9 @@ builder.Services.AddDbContext<AuthDbContext>(options =>
 );
 
 // Add SMTP Service
-if (builder.Configuration["Smtp:Enabled"] == "true")
+if (builder.Configuration["SMTP_ENABLED"] == "true")
 {
-    builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
+    builder.Services.AddTransient<IEmailSender, SmtpEmailSender>();
 }
 
 // Konfiguriere Identity Services
