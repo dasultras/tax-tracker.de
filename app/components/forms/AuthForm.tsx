@@ -9,7 +9,7 @@ export interface FormInputs {
 }
 
 const styles = {
-  textInput: "rounded-lg border p-4 dark:text-white dark:border-white w-full dark:bg-neutral-900",
+  textInput: "w-full border-spacing-2 rounded-lg border p-4 dark:bg-neutral-900 dark:text-white",
   submitButton: "w-full rounded-lg bg-blue-500",
   submitButtonText: "w-full text-center text-black text-lg p-3 font-bold",
 };
