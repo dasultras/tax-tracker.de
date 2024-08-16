@@ -7,14 +7,14 @@ services:
     environment:
       - TZ=Europe/Berlin
       # Expo App
-      - EXPO_PUBLIC_API_URL=http://pc.lokal:5000
+      - EXPO_PUBLIC_API_URL=http://pc.lokal:8080
     env_file:
       - .env.local
     command: sleep infinity
     ports:
-      - "8081:8081" # React Native
-      - "5000:5000" # .NET Core
       - "5432:5432" # DB
+      - "8080:8080" # .NET Core
+      - "8081:8081" # React Native
 
   db:
     image: postgres:16.4-bookworm
