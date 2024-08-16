@@ -35,7 +35,7 @@
       ],
       "settings": {
         // Disable git commit signing by default (2)
-        "git.enableCommitSigning": true,
+        "git.enableCommitSigning": false,
         // General settings
         "files.eol": "\n",
         "editor": {
