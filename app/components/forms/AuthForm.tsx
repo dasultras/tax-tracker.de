@@ -20,6 +20,10 @@ const styles = StyleSheet.create({
     padding: 12,
     borderRadius: 12,
   },
+  errorText: {
+    color: "red",
+    marginTop: 4,
+  },
 });
 
 export default function AuthForm({
@@ -51,7 +55,7 @@ export default function AuthForm({
             style={{ backgroundColor: colorScheme === "dark" ? "#262626 " : "#FFFFFF" }}
             {...register("email", { required: true, validate: validateEmail })}
           />
-          {errors.email && <StyledText className="mt-1 text-red-500">{errors.email.message}</StyledText>}
+          {errors.email && <StyledText style={styles.errorText}>{errors.email.message}</StyledText>}
         </div>
         <div>
           <input
@@ -61,7 +65,7 @@ export default function AuthForm({
             style={{ backgroundColor: colorScheme === "dark" ? "#262626 " : "#FFFFFF" }}
             {...register("password", { required: true, validate: validatePassword })}
           />
-          {errors.password && <StyledText className="mt-1 text-red-500">{errors.password.message}</StyledText>}
+          {errors.password && <StyledText style={styles.errorText}>{errors.password.message}</StyledText>}
         </div>
         <button className={twStyles.submitButton} type="submit" disabled={isSubmitting}>
           <p className={twStyles.submitButtonText}>{submitButtonText}</p>
@@ -74,6 +78,7 @@ export default function AuthForm({
       <StyledView>
         <Controller
           control={control}
+          name="email"
           rules={{
             required: true,
             validate: validateEmail,
@@ -89,14 +94,14 @@ export default function AuthForm({
               value={value}
             />
           )}
-          name="email"
         />
-        {errors.email && <StyledText className="mt-1 text-red-500">{errors.email.message}</StyledText>}
+        {errors.email && <StyledText style={styles.errorText}>{errors.email.message}</StyledText>}
       </StyledView>
 
       <StyledView>
         <Controller
           control={control}
+          name="password"
           rules={{
             required: true,
             minLength: 8,
@@ -114,9 +119,8 @@ export default function AuthForm({
               value={value}
             />
           )}
-          name="password"
         />
-        {errors.password && <StyledText className="mt-1 text-red-500">{errors.password.message}</StyledText>}
+        {errors.password && <StyledText style={styles.errorText}>{errors.password.message}</StyledText>}
       </StyledView>
 
       <StyledView className={`${twStyles.submitButton}`}>
