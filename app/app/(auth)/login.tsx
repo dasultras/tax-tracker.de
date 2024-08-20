@@ -30,8 +30,8 @@ export default function LoginPage() {
   }
 
   return (
-    <StyledView className="space-y-6">
-      <StyledText className="mb-2 text-center text-3xl font-bold underline dark:text-white">Login</StyledText>
+    <StyledView>
+      <StyledText className="mb-4 text-center text-3xl font-bold underline dark:text-white">Login</StyledText>
 
       <AuthForm form={form} onSubmit={handleLogin} submitButtonText="Login" />
 
@@ -40,6 +40,7 @@ export default function LoginPage() {
           <StyledText className="text-blue-500 underline">Noch kein Account? Register dich hier!</StyledText>
         </Pressable>
       </StyledView>
+
       <Snackbar open={message !== ""} message={message} severity={severity} onClose={() => setMessage("")} />
     </StyledView>
   );
