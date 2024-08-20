@@ -43,8 +43,8 @@ export default function RegisterPage() {
   }
 
   return (
-    <StyledView className="space-y-6">
-      <StyledText className="mb-2 text-center text-3xl font-bold underline dark:text-white">Register</StyledText>
+    <StyledView>
+      <StyledText className="mb-4 text-center text-3xl font-bold underline dark:text-white">Register</StyledText>
 
       <AuthForm form={form} onSubmit={handleRegister} submitButtonText="Register" />
 
