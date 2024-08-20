@@ -1,18 +1,26 @@
 import { StyledText, StyledTextInput, StyledView } from "@/components/StyledComponents";
 import { validateEmail, validatePassword } from "@/utils/validation";
 import { Controller, UseFormReturn } from "react-hook-form";
-import { Platform, Pressable } from "react-native";
+import { Platform, Pressable, StyleSheet, useColorScheme } from "react-native";
 
 export interface FormInputs {
   email: string;
   password: string;
 }
 
-const styles = {
-  textInput: "w-full border-spacing-2 rounded-lg border p-4 dark:bg-neutral-900 dark:text-white",
+const twStyles = {
+  outerContainer: "w-full space-y-5",
+  textInput: "dark:text-white w-full rounded-xl p-3 dark:text-white",
   submitButton: "w-full rounded-lg bg-blue-500",
   submitButtonText: "w-full text-center text-black text-lg p-3 font-bold",
 };
+const styles = StyleSheet.create({
+  textInput: {
+    borderWidth: 1,
+    padding: 12,
+    borderRadius: 12,
+  },
+});
 
 export default function AuthForm({
   form,
@@ -30,14 +38,17 @@ export default function AuthForm({
     formState: { errors, isSubmitting },
   } = form;
 
+  const colorScheme = useColorScheme();
+
   if (Platform.OS === "web")
     return (
-      <form onSubmit={handleSubmit(onSubmit)} className="w-full space-y-5">
+      <form onSubmit={handleSubmit(onSubmit)} className={twStyles.outerContainer}>
         <div>
           <input
             type="email"
             placeholder="Email"
-            className={styles.textInput}
+            className={twStyles.textInput}
+            style={{ backgroundColor: colorScheme === "dark" ? "#262626 " : "#FFFFFF" }}
             {...register("email", { required: true, validate: validateEmail })}
           />
           {errors.email && <StyledText className="mt-1 text-red-500">{errors.email.message}</StyledText>}
@@ -46,52 +57,55 @@ export default function AuthForm({
           <input
             type="password"
             placeholder="Password"
-            className={styles.textInput}
+            className={twStyles.textInput}
+            style={{ backgroundColor: colorScheme === "dark" ? "#262626 " : "#FFFFFF" }}
             {...register("password", { required: true, validate: validatePassword })}
           />
           {errors.password && <StyledText className="mt-1 text-red-500">{errors.password.message}</StyledText>}
         </div>
-        <button className={styles.submitButton} type="submit" disabled={isSubmitting}>
-          <p className={styles.submitButtonText}>{submitButtonText}</p>
+        <button className={twStyles.submitButton} type="submit" disabled={isSubmitting}>
+          <p className={twStyles.submitButtonText}>{submitButtonText}</p>
         </button>
       </form>
     );
 
   return (
-    <>
-      <Controller
-        control={control}
-        rules={{
-          required: true,
-          validate: validateEmail,
-        }}
-        render={({ field: { onChange, onBlur, value } }) => (
-          <StyledView>
+    <StyledView className={twStyles.outerContainer}>
+      <StyledView>
+        <Controller
+          control={control}
+          rules={{
+            required: true,
+            validate: validateEmail,
+          }}
+          render={({ field: { onChange, onBlur, value } }) => (
             <StyledTextInput
-              className={styles.textInput}
+              className={twStyles.textInput}
+              style={{ ...styles.textInput, borderColor: colorScheme === "dark" ? "white" : "black" }}
               placeholder="Email"
               inputMode="email"
               onBlur={onBlur}
               onChangeText={onChange}
               value={value}
             />
-            {errors.email && <StyledText className="mt-1 text-red-500">{errors.email.message}</StyledText>}
-          </StyledView>
-        )}
-        name="email"
-      />
+          )}
+          name="email"
+        />
+        {errors.email && <StyledText className="mt-1 text-red-500">{errors.email.message}</StyledText>}
+      </StyledView>
 
-      <Controller
-        control={control}
-        rules={{
-          required: true,
-          minLength: 8,
-          validate: validatePassword,
-        }}
-        render={({ field: { onChange, onBlur, value } }) => (
-          <StyledView>
+      <StyledView>
+        <Controller
+          control={control}
+          rules={{
+            required: true,
+            minLength: 8,
+            validate: validatePassword,
+          }}
+          render={({ field: { onChange, onBlur, value } }) => (
             <StyledTextInput
-              className={styles.textInput}
+              className={twStyles.textInput}
+              style={{ ...styles.textInput, borderColor: colorScheme === "dark" ? "white" : "black" }}
               placeholder="Password"
               inputMode="text"
               secureTextEntry
@@ -99,21 +113,21 @@ export default function AuthForm({
               onChangeText={onChange}
               value={value}
             />
-            {errors.password && <StyledText className="mt-1 text-red-500">{errors.password.message}</StyledText>}
-          </StyledView>
-        )}
-        name="password"
-      />
+          )}
+          name="password"
+        />
+        {errors.password && <StyledText className="mt-1 text-red-500">{errors.password.message}</StyledText>}
+      </StyledView>
 
-      <StyledView className={`${styles.submitButton}`}>
+      <StyledView className={`${twStyles.submitButton}`}>
         <Pressable
           className="hover:opacity-90 disabled:opacity-75"
           onPress={handleSubmit(onSubmit)}
           disabled={isSubmitting}
         >
-          <StyledText className={styles.submitButtonText}>{submitButtonText}</StyledText>
+          <StyledText className={twStyles.submitButtonText}>{submitButtonText}</StyledText>
         </Pressable>
       </StyledView>
-    </>
+    </StyledView>
   );
 }
