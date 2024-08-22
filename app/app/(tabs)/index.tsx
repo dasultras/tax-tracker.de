@@ -1,11 +1,34 @@
 import { HelloWave } from "@/components/HelloWave";
 import ParallaxScrollView from "@/components/ParallaxScrollView";
+import { StyledText, StyledView } from "@/components/StyledComponents";
 import { ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
-import { Link } from "expo-router";
-import { Image, Platform, StyleSheet, Text, View } from "react-native";
+import axios from "axios";
+import { useEffect, useState } from "react";
+import { Image, Pressable, StyleSheet, Text } from "react-native";
 
 export default function HomeScreen() {
+  const [data, setData] = useState({});
+  const [disabled, setDisabled] = useState(false);
+
+  async function loadData() {
+    setDisabled(true);
+    try {
+      const res = await axios.get("/user");
+      setData(res.data);
+    } catch (err) {
+      console.error(err);
+    }
+    const timeout = setTimeout(() => {
+      setDisabled(false);
+    }, 5000);
+    return () => clearTimeout(timeout);
+  }
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
   return (
     <ParallaxScrollView
       headerBackgroundColor={{ light: "#A1CEDC", dark: "#1D3D47" }}
@@ -15,32 +38,13 @@ export default function HomeScreen() {
         <ThemedText type="title">Welcome!</ThemedText>
         <HelloWave />
       </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes. Press{" "}
-          <ThemedText type="defaultSemiBold">{Platform.select({ ios: "cmd + d", android: "cmd + m" })}</ThemedText> to
-          open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-        <ThemedText>Tap the Explore tab to learn more about what's included in this starter app.</ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          When you're ready, run <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{" "}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{" "}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{" "}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-      <View>
-        <Link href="../(auth)/login">
-          <Text className="dark:text-white">Go to Login</Text>
-        </Link>
-      </View>
+
+      <Text className="dark:text-white">{JSON.stringify(data)}</Text>
+      <StyledView className={`mt-4 ${disabled && "opacity-75"}`}>
+        <Pressable onPress={loadData} disabled={disabled}>
+          <StyledText className="text-blue-500 underline">Reload</StyledText>
+        </Pressable>
+      </StyledView>
     </ParallaxScrollView>
   );
 }
@@ -50,10 +54,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-  },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
   },
   reactLogo: {
     height: 178,
