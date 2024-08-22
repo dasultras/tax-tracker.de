@@ -1,4 +1,5 @@
 import { StyledView } from "@/components/StyledComponents";
+import axios from "axios";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { useState } from "react";
@@ -22,6 +23,26 @@ async function uriToFile(url: string, fileName: string): Promise<File> {
   const blob = await uriToBlob(url);
   const file = blobToFile(blob, fileName);
   return file;
+}
+
+async function uploadFiles(files: File[]) {
+  const formData = new FormData();
+
+  // Dateien zum FormData-Objekt hinzufügen
+  files.forEach((file) => {
+    formData.append("files", file);
+  });
+
+  try {
+    const response = await axios.post("/media", formData, {
+      headers: {
+        "Content-Type": "multipart/form-data",
+      },
+    });
+    console.log("Upload successful:", JSON.stringify(response.data));
+  } catch (error) {
+    console.error("Upload failed:", JSON.stringify(error));
+  }
 }
 
 export default function PhotoPage() {
@@ -82,6 +103,10 @@ export default function PhotoPage() {
     setFiles(selectedFiles);
   }
 
+  async function handleUpload() {
+    await uploadFiles(files);
+  }
+
   if (Platform.OS === "web")
     return (
       <div>
@@ -102,6 +127,9 @@ export default function PhotoPage() {
               )}
             </div>
           ))}
+        </div>
+        <div>
+          <button onClick={handleUpload}>Upload</button>
         </div>
       </div>
     );
@@ -124,6 +152,7 @@ export default function PhotoPage() {
           )}
         </StyledView>
       ))}
+      <Button title="Upload" onPress={handleUpload} />
     </View>
   );
 }
