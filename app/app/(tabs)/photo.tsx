@@ -1,39 +1,145 @@
-import { StyledText, StyledView } from "@/components/StyledComponents";
-import axios from "axios";
-import { useEffect, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { StyledView } from "@/components/StyledComponents";
+import * as DocumentPicker from "expo-document-picker";
+import * as ImagePicker from "expo-image-picker";
+import { useState } from "react";
+import { Button, Image, Linking, Platform, StyleSheet, Text, View } from "react-native";
 
-export default function Photo() {
-  const [data, setData] = useState({});
-  const [disabled, setDisabled] = useState(false);
+async function uriToBlob(url: string): Promise<Blob> {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error("Failed to fetch the image");
+  }
+  const blob = await response.blob();
+  return blob;
+}
 
-  async function loadData() {
-    setDisabled(true);
-    try {
-      const res = await axios.get("/user");
-      setData(res.data);
-    } catch (err) {
-      console.error(err);
+function blobToFile(blob: Blob, fileName: string): File {
+  const file = new File([blob], fileName, { type: blob.type });
+  return file;
+}
+
+async function uriToFile(url: string, fileName: string): Promise<File> {
+  const blob = await uriToBlob(url);
+  const file = blobToFile(blob, fileName);
+  return file;
+}
+
+export default function PhotoPage() {
+  const [files, setFiles] = useState<File[]>([]);
+
+  async function handleImagePickerResult(result: ImagePicker.ImagePickerResult): Promise<File[] | undefined> {
+    if (!result.canceled) {
+      return await Promise.all(
+        result.assets.map(async (asset) => {
+          return await uriToFile(asset.uri, asset.fileName || `image_${new Date().getTime()}.jpg`);
+        }),
+      );
     }
-    const timeout = setTimeout(() => {
-      setDisabled(false);
-    }, 5000);
-    return () => clearTimeout(timeout);
   }
 
-  useEffect(() => {
-    loadData();
-  }, []);
+  async function pickImage() {
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsMultipleSelection: true,
+      quality: 1,
+    });
+
+    const fileArray = await handleImagePickerResult(result);
+    if (fileArray) setFiles(fileArray);
+  }
+
+  async function takeImage() {
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsMultipleSelection: true,
+      quality: 1,
+    });
+
+    const fileArray = await handleImagePickerResult(result);
+    if (fileArray) setFiles(fileArray);
+  }
+
+  async function pickDocument() {
+    const result = await DocumentPicker.getDocumentAsync({
+      type: "application/pdf",
+      multiple: true,
+    });
+
+    if (!result.canceled) {
+      const fileArray = await Promise.all(
+        result.assets.map(async (asset) => {
+          return await uriToFile(asset.uri, asset.name || `document_${new Date().getTime()}.jpg`);
+        }),
+      );
+
+      setFiles(fileArray);
+    }
+  }
+
+  function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const selectedFiles = event.target.files ? Array.from(event.target.files) : [];
+
+    setFiles(selectedFiles);
+  }
+
+  if (Platform.OS === "web")
+    return (
+      <div>
+        <input type="file" accept="image/*,application/pdf" multiple onChange={handleFileChange} />
+        <div>
+          {files.map((file, index) => (
+            <div key={index} style={{ marginTop: "10px" }}>
+              {file.type.startsWith("image/") ? (
+                <img
+                  src={URL.createObjectURL(file)}
+                  alt={`preview ${index}`}
+                  style={{ width: "200px", height: "auto" }}
+                />
+              ) : (
+                <a href={URL.createObjectURL(file)} target="_blank" rel="noopener noreferrer">
+                  {file.name}
+                </a>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
 
   return (
-    <View className="m-10">
-      <Text className="text-6xl font-bold dark:text-white">Photo</Text>
-      <Text className="dark:text-white">{JSON.stringify(data)}</Text>
-      <StyledView className={`mt-4 ${disabled && "opacity-75"}`}>
-        <Pressable onPress={loadData} disabled={disabled}>
-          <StyledText className="text-blue-500 underline">Reload</StyledText>
-        </Pressable>
-      </StyledView>
+    <View style={styles.container}>
+      <Button title="Pick an image from camera roll" onPress={pickImage} />
+      <Button title="Pick a PDF document" onPress={pickDocument} />
+      <Button title="Take a Photo" onPress={takeImage} />
+      {files.map((file, index) => (
+        <StyledView key={index} style={{ marginTop: 10 }}>
+          {file.type.startsWith("image/") ? (
+            <Image source={{ uri: URL.createObjectURL(file) }} style={styles.image} />
+          ) : file.type === "application/pdf" ? (
+            <Text style={styles.pdfLink} onPress={() => Linking.openURL(URL.createObjectURL(file))}>
+              View PDF: {file.name || `Document ${index + 1}`}
+            </Text>
+          ) : (
+            <Text>Invalid Input: {file.name || `Document ${index + 1}`}</Text>
+          )}
+        </StyledView>
+      ))}
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  image: {
+    width: 200,
+    height: 200,
+  },
+  pdfLink: {
+    color: "blue",
+    textDecorationLine: "underline",
+  },
+});
