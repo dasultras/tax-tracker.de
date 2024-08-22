@@ -6,7 +6,7 @@ using System.Linq;
 using System.Security.Claims;
 using System.Threading.Tasks;
 
-namespace YourNamespace.Controllers
+namespace tax_tracker_backend.Controllers
 {
     [ApiController]
     [Route("[controller]")]
