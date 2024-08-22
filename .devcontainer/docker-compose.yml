@@ -7,28 +7,11 @@ services:
     environment:
       - TZ=Europe/Berlin
     env_file:
-      - .env.local
+      - .env
     command: sleep infinity
     ports:
-      - "5432:5432" # DB
       - "8080:8080" # .NET Core
       - "8081:8081" # React Native
-
-  db:
-    image: postgres:16.4-bookworm
-    restart: unless-stopped
-    environment:
-      - POSTGRES_DB=App
-      - POSTGRES_USER=user
-      - POSTGRES_PASSWORD=password
-    depends_on:
-      - dev
-    # Runs app on the same network as the database container, allows "forwardPorts" in devcontainer.json function.
-    network_mode: service:dev
-    # ports:
-    #   - "5432:5432"
-    volumes:
-      - db:/var/lib/postgresql/data
 
   caddy:
     image: custom-caddy
@@ -41,5 +24,45 @@ services:
     depends_on:
       - dev
 
+  db:
+    image: postgres:16.4-bookworm
+    restart: unless-stopped
+    environment:
+      - POSTGRES_DB=App
+      - POSTGRES_USER=user
+      - POSTGRES_PASSWORD=password
+    ports:
+      - "5432:5432"
+    volumes:
+      - db:/var/lib/postgresql/data
+
+  # More info: https://min.io/docs/minio/container/index.html
+  minio:
+    image: minio/minio
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${MINIO__USER}
+      MINIO_ROOT_PASSWORD: ${MINIO__PASS}
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio:/data
+
+  minio-create-bucket:
+    image: minio/mc
+    depends_on:
+      - minio
+    env_file:
+      - .env
+    entrypoint: >
+      /bin/sh -c "
+      /usr/bin/mc config host add my-server http://minio:9000 $${MINIO__USER} $${MINIO__PASS};
+      /usr/bin/mc mb --ignore-existing my-server/$${MINIO__NAME};
+      exit 0;
+      "
+
 volumes:
   db:
+  minio:

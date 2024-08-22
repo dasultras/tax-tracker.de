@@ -5,11 +5,10 @@
 
   "dockerComposeFile": ["docker-compose.yml"],
   "service": "dev",
-  "runServices": ["dev", "db", "caddy"],
   "workspaceFolder": "/workspaces",
 
   // Copy env files before starting the container. More info: https://containers.dev/implementors/json_reference/#lifecycle-scripts
-  "initializeCommand": "if [ ! -f .devcontainer/.env.local ]; then cp .devcontainer/.env.local.example .devcontainer/.env.local; chown 1000:1000 .devcontainer/.env.local; fi",
+  "initializeCommand": "if [ ! -f .devcontainer/.env ]; then cp .devcontainer/.env.example .devcontainer/.env; chown 1000:1000 .devcontainer/.env; fi",
   // Disable git commit signing by default (1)
   "onCreateCommand": "git config commit.gpgsign false",
 
