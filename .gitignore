@@ -4,5 +4,5 @@
 # Visual Studio
 .vs/
 
-# .local files
-*.local
+# .env file
+.devcontainer/.env

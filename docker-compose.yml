@@ -17,7 +17,7 @@ services:
     restart: unless-stopped
     environment:
       - TZ=Europe/Berlin
-      - CONNECTIONSTRINGS__DBCONNECTION=Host=db;Port=5432;Database=App;Username=user;Password=password
+      - CONNECTIONSTRINGS__DBCONNECTION=server=db;Port=5432;Database=App;Username=user;Password=password
 
   db:
     image: postgres:16.4-bookworm
