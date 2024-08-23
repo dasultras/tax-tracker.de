@@ -2,9 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using System.Linq;
-using System.Security.Claims;
-using System.Threading.Tasks;
+using tax_tracker_backend.Extensions;
 
 namespace tax_tracker_backend.Controllers
 {
@@ -25,7 +23,7 @@ namespace tax_tracker_backend.Controllers
         public async Task<IActionResult> GetCurrentUserInfo()
         {
             // Get the current user's ID from the authentication token
-            var userId = User?.Identity?.Name;
+            var userId = User.GetUserId();
 
             if (userId == null)
             {
@@ -33,29 +31,18 @@ namespace tax_tracker_backend.Controllers
             }
 
             // Retrieve the user from the database
-            var user = await _userManager.Users
-                .Where(u => u.UserName == userId)
-                .Select(u => new
-                {
-                    u.Id,
-                    u.UserName,
-                    u.Email,
-                    u.PhoneNumber,
-                    u.EmailConfirmed,
-                    u.PhoneNumberConfirmed,
-                    u.TwoFactorEnabled,
-                    u.LockoutEnd,
-                    u.AccessFailedCount,
-                    u.LockoutEnabled,
-                    u.ConcurrencyStamp,
-                    u.SecurityStamp
-                })
-                .FirstOrDefaultAsync();
+            var user = await _userManager.FindByIdAsync(userId);
 
             if (user == null)
             {
                 return NotFound("User not found.");
             }
+
+            // Remove critical values
+            user.PasswordHash = null;
+            user.SecurityStamp = null;
+            user.ConcurrencyStamp = null;
+            user.AccessFailedCount = 0;
 
             return Ok(user);
         }
@@ -64,14 +51,14 @@ namespace tax_tracker_backend.Controllers
         [HttpGet("roles")]
         public async Task<IActionResult> GetCurrentUserRoles()
         {
-            var userId = User?.Identity?.Name;
+            var userId = User.GetUserId();
 
             if (userId == null)
             {
                 return Unauthorized();
             }
 
-            var user = await _userManager.FindByNameAsync(userId);
+            var user = await _userManager.FindByIdAsync(userId);
 
             if (user == null)
             {
