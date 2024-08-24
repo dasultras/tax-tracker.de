@@ -2,13 +2,13 @@ import { StyledView } from "@/components/StyledComponents";
 import axios from "axios";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
-import { useState } from "react";
-import { Button, Image, Linking, Platform, StyleSheet, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Alert, Animated, Button, Image, Linking, Platform, StyleSheet, Text, View } from "react-native";
 
 async function uriToBlob(url: string): Promise<Blob> {
   const response = await fetch(url);
   if (!response.ok) {
-    throw new Error("Failed to fetch the image");
+    throw new Error("Failed to fetch the file");
   }
   const blob = await response.blob();
   return blob;
@@ -25,40 +25,43 @@ async function uriToFile(url: string, fileName: string): Promise<File> {
   return file;
 }
 
-async function uploadFiles(files: File[]) {
-  const formData = new FormData();
-
-  // Dateien zum FormData-Objekt hinzufügen
-  files.forEach((file) => {
-    formData.append("files", file);
-  });
-
-  try {
-    const response = await axios.post("/media", formData, {
-      headers: {
-        "Content-Type": "multipart/form-data",
-      },
-    });
-    console.log("Upload successful:", JSON.stringify(response.data));
-  } catch (error) {
-    console.error("Upload failed:", JSON.stringify(error));
-  }
-}
-
 export default function PhotoPage() {
-  const [files, setFiles] = useState<File[]>([]);
+  const [files, setFiles] = useState<{ uri: string; file: File }[]>([]);
+  const [message, setMessage] = useState<string>("");
 
-  async function handleImagePickerResult(result: ImagePicker.ImagePickerResult): Promise<File[] | undefined> {
+  useEffect(() => {
+    console.log("Files:", JSON.stringify(files));
+  }, [files]);
+
+  async function handleImagePickerResult(
+    result: ImagePicker.ImagePickerResult,
+  ): Promise<{ uri: string; file: File }[] | undefined> {
     if (!result.canceled) {
-      return await Promise.all(
+      const fileArray = await Promise.all(
         result.assets.map(async (asset) => {
-          return await uriToFile(asset.uri, asset.fileName || `image_${new Date().getTime()}.jpg`);
+          const file = await uriToFile(asset.uri, asset.fileName || `image_${new Date().getTime()}.jpg`);
+
+          // Überprüfe die Dateigröße und warne, wenn sie 0 ist
+          if (file.size === 0) {
+            Alert.alert("Error", "Selected file is empty. Please try selecting another file.");
+            return null; // Rückgabe von null, um zu signalisieren, dass die Datei ungültig ist
+          }
+
+          return { uri: asset.uri, file };
         }),
       );
+      // Filtere ungültige Dateien heraus
+      return fileArray.filter((item): item is { uri: string; file: File } => item !== null);
     }
   }
 
   async function pickImage() {
+    const mediaLibraryPermission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!mediaLibraryPermission.granted) {
+      Alert.alert("Permission Denied", "Permission to access media library is required.");
+      return;
+    }
+
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       allowsMultipleSelection: true,
@@ -70,6 +73,12 @@ export default function PhotoPage() {
   }
 
   async function takeImage() {
+    const cameraPermission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!cameraPermission.granted) {
+      Alert.alert("Permission Denied", "Permission to access the camera is required.");
+      return;
+    }
+
     const result = await ImagePicker.launchCameraAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       allowsMultipleSelection: true,
@@ -80,16 +89,17 @@ export default function PhotoPage() {
     if (fileArray) setFiles(fileArray);
   }
 
-  async function pickDocument() {
+  async function pickDocument(accept: string | string[] | undefined = "application/pdf") {
     const result = await DocumentPicker.getDocumentAsync({
-      type: "application/pdf",
+      type: accept,
       multiple: true,
     });
 
     if (!result.canceled) {
       const fileArray = await Promise.all(
         result.assets.map(async (asset) => {
-          return await uriToFile(asset.uri, asset.name || `document_${new Date().getTime()}.jpg`);
+          const file = await uriToFile(asset.uri, asset.name || `document_${new Date().getTime()}.jpg`);
+          return { uri: asset.uri, file };
         }),
       );
 
@@ -97,63 +107,69 @@ export default function PhotoPage() {
     }
   }
 
-  function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
-    const selectedFiles = event.target.files ? Array.from(event.target.files) : [];
-
-    setFiles(selectedFiles);
-  }
-
   async function handleUpload() {
-    await uploadFiles(files);
-  }
+    const formData = new FormData();
 
-  if (Platform.OS === "web")
-    return (
-      <div>
-        <input type="file" accept="image/*,application/pdf" multiple onChange={handleFileChange} />
-        <div>
-          {files.map((file, index) => (
-            <div key={index} style={{ marginTop: "10px" }}>
-              {file.type.startsWith("image/") ? (
-                <img
-                  src={URL.createObjectURL(file)}
-                  alt={`preview ${index}`}
-                  style={{ width: "200px", height: "auto" }}
-                />
-              ) : (
-                <a href={URL.createObjectURL(file)} target="_blank" rel="noopener noreferrer">
-                  {file.name}
-                </a>
-              )}
-            </div>
-          ))}
-        </div>
-        <div>
-          <button onClick={handleUpload}>Upload</button>
-        </div>
-      </div>
-    );
+    // To understand why we treat files differently on web, see: https://dev.to/naderalfakesh/uploading-files-in-react-native-470m
+    files.forEach((item) => {
+      if (Platform.OS === "web") {
+        formData.append("files", item.file);
+      } else {
+        formData.append("files", {
+          name: item.file.name,
+          type: item.file.type,
+          uri: Platform.OS === "ios" ? item.uri.replace("file://", "") : item.uri,
+        });
+      }
+    });
+
+    try {
+      const response = await axios.post("/Document", formData, {
+        headers: {
+          "Content-Type": "multipart/form-data",
+        },
+      });
+      console.log("Upload successful:", JSON.stringify(response.data));
+      setMessage("Upload successful: " + JSON.stringify(response.data));
+    } catch (error) {
+      if (error instanceof Error) {
+        setMessage("Upload failed: " + error.message);
+      } else {
+        setMessage("Upload failed: Unknown error");
+      }
+      console.error("Upload failed:", JSON.stringify(error));
+    }
+  }
 
   return (
-    <View style={styles.container}>
-      <Button title="Pick an image from camera roll" onPress={pickImage} />
-      <Button title="Pick a PDF document" onPress={pickDocument} />
-      <Button title="Take a Photo" onPress={takeImage} />
-      {files.map((file, index) => (
-        <StyledView key={index} style={{ marginTop: 10 }}>
-          {file.type.startsWith("image/") ? (
-            <Image source={{ uri: URL.createObjectURL(file) }} style={styles.image} />
-          ) : file.type === "application/pdf" ? (
-            <Text style={styles.pdfLink} onPress={() => Linking.openURL(URL.createObjectURL(file))}>
-              View PDF: {file.name || `Document ${index + 1}`}
-            </Text>
-          ) : (
-            <Text>Invalid Input: {file.name || `Document ${index + 1}`}</Text>
-          )}
-        </StyledView>
-      ))}
-      <Button title="Upload" onPress={handleUpload} />
-    </View>
+    <Animated.ScrollView scrollEventThrottle={16}>
+      <View style={styles.container}>
+        {Platform.OS === "web" ? (
+          <Button title="Pick a document" onPress={async () => await pickDocument(["image/*", "application/pdf"])} />
+        ) : (
+          <>
+            <Button title="Pick an image from camera roll" onPress={pickImage} />
+            <Button title="Pick a PDF document" onPress={async () => await pickDocument()} />
+            <Button title="Take a Photo" onPress={takeImage} />
+          </>
+        )}
+        {files.map((item, index) => (
+          <StyledView key={index} style={{ marginTop: 10 }}>
+            {item.file.type.startsWith("image/") ? (
+              <Image source={{ uri: item.uri }} style={styles.image} />
+            ) : item.file.type === "application/pdf" ? (
+              <Text style={styles.pdfLink} onPress={() => Linking.openURL(item.uri)}>
+                View PDF: {item.file.name || `Document ${index + 1}`}
+              </Text>
+            ) : (
+              <Text>Invalid Input: {item.file.name || `Document ${index + 1}`}</Text>
+            )}
+          </StyledView>
+        ))}
+        <Button title="Upload" onPress={handleUpload} />
+        {message ? <Text className="w-full text-center dark:text-white">{message}</Text> : null}
+      </View>
+    </Animated.ScrollView>
   );
 }
 
@@ -162,6 +178,9 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
+    overflow: "hidden",
+    margin: 20,
+    paddingVertical: 32,
   },
   image: {
     width: 200,
