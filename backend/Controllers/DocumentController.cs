@@ -1,11 +1,9 @@
-﻿using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
-using Minio.DataModel.Args;
 using Minio;
-using tax_tracker_backend.Models;
-using Minio.DataModel;
+using Minio.DataModel.Args;
 using Minio.Exceptions;
+using tax_tracker_backend.Models;
 
 namespace tax_tracker_backend.Controllers
 {
@@ -48,16 +46,16 @@ namespace tax_tracker_backend.Controllers
         [HttpPost]
         public async Task<IActionResult> UploadFiles(List<IFormFile> files)
         {
+            // Liste zum Speichern der erfolgreich hochgeladenen Dateinamen
+            var uploadedFileNames = new List<string>();
+
             try
             {
-                string[] fileNames = new string[files.Count];
-
-                for (int i = 0; i < files.Count; i++)
+                foreach (var file in files)
                 {
-                    var file = files[i];
                     if (file.Length > 0)
                     {
-                        // Generiere einen einzigartigen Dateinamen mit einer UUID
+                        // Generiere einen einzigartigen Dateinamen mit einem Zeitstempel
                         var fileName = $"{DateTime.UtcNow.Ticks}_{Path.GetFileName(file.FileName)}";
                         await using var stream = file.OpenReadStream();
 
@@ -69,14 +67,42 @@ namespace tax_tracker_backend.Controllers
                             .WithObjectSize(file.Length)
                             .WithContentType(file.ContentType));
 
-                        fileNames[i] = fileName;
+                        // Speichere den Dateinamen in der Liste der hochgeladenen Dateien
+                        uploadedFileNames.Add(fileName);
+                    }
+                    else
+                    {
+                        // Rollback: Lösche alle zuvor hochgeladenen Dateien
+                        foreach (var uploadedFileName in uploadedFileNames)
+                        {
+                            await _minioClient.RemoveObjectAsync(new RemoveObjectArgs()
+                                .WithBucket(_bucketName)
+                                .WithObject(uploadedFileName));
+                        }
+                        // Rückgabe einer Fehlermeldung, da eine leere Datei gefunden wurde
+                        return BadRequest(new { message = "Upload failed: One or more files are empty." });
                     }
                 }
 
-                return Ok(new { message = "Files uploaded successfully", fileNames });
+                return Ok(new { message = "Files uploaded successfully", fileNames = uploadedFileNames });
             }
             catch (Exception ex)
             {
+                // Falls ein Fehler auftritt, versuche alle hochgeladenen Dateien zu löschen
+                try
+                {
+                    foreach (var uploadedFileName in uploadedFileNames)
+                    {
+                        await _minioClient.RemoveObjectAsync(new RemoveObjectArgs()
+                            .WithBucket(_bucketName)
+                            .WithObject(uploadedFileName));
+                    }
+                }
+                catch (Exception rollbackEx)
+                {
+                    // Hier könntest du Logging für Rollback-Fehler hinzufügen
+                    Console.WriteLine($"Rollback failed: {rollbackEx.Message}");
+                }
                 return StatusCode(StatusCodes.Status500InternalServerError, new { message = ex.Message });
             }
         }
