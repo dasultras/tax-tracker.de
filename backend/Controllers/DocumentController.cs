@@ -60,7 +60,7 @@ namespace tax_tracker_backend.Controllers
                         await using var stream = file.OpenReadStream();
 
                         // Upload to MinIO
-                        await _minioClient.PutObjectAsync(new PutObjectArgs()
+                        var res = await _minioClient.PutObjectAsync(new PutObjectArgs()
                             .WithBucket(_bucketName)
                             .WithObject(fileName)
                             .WithStreamData(stream)
@@ -68,22 +68,17 @@ namespace tax_tracker_backend.Controllers
                             .WithContentType(file.ContentType));
 
                         // Speichere den Dateinamen in der Liste der hochgeladenen Dateien
+                        if (res == null || res.Etag == null || res.ObjectName == null)
+                        {
+                            throw new Exception("Error at uploading file");
+                        }
                         uploadedFileNames.Add(fileName);
                     }
                     else
                     {
-                        // Rollback: Lösche alle zuvor hochgeladenen Dateien
-                        foreach (var uploadedFileName in uploadedFileNames)
-                        {
-                            await _minioClient.RemoveObjectAsync(new RemoveObjectArgs()
-                                .WithBucket(_bucketName)
-                                .WithObject(uploadedFileName));
-                        }
-                        // Rückgabe einer Fehlermeldung, da eine leere Datei gefunden wurde
-                        return BadRequest(new { message = "Upload failed: One or more files are empty." });
+                        throw new Exception("Upload failed: One or more files are empty.");
                     }
                 }
-
                 return Ok(new { message = "Files uploaded successfully", fileNames = uploadedFileNames });
             }
             catch (Exception ex)
