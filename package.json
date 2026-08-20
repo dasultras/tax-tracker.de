@@ -1,0 +1,9 @@
+{
+  "name": "tax-tracker",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "eric:extract": "bash scripts/extract-eric.sh"
+  }
+}
