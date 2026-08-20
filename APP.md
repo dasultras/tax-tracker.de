@@ -5,6 +5,9 @@
 - App, die beim Erstellen der deutschen Einkommensteuererklärung hilft
 - Belege/Daten werden strukturiert erfasst und für die Steuererklärung aufbereitet
 - Hauptschnittstelle ist **nicht** die GUI, sondern ein LLM-Chat (Claude / ChatGPT)
+- Hauptfeature ist die **direkte ELSTER-Übermittlung** (über ERiC), nicht nur eine
+  Übersicht zum Abtippen — die strukturierte Schnittstelle ist so einfach gehalten,
+  dass optional auch das KI-Tool des Vertrauens die Erklärung direkt einreichen kann
 
 ## Bedienkonzept
 
