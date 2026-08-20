@@ -9,3 +9,12 @@
 
 # OS generated files
 .DS_Store
+
+# Dependencies
+node_modules/
+
+# Native ERiC-Bibliotheken (aus dem SDK-Jar extrahiert, nicht weitergeben)
+vendor/
+
+# Build output
+dist/
