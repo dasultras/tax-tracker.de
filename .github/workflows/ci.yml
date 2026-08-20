@@ -1,4 +1,4 @@
-name: Docker Image CI
+name: Continuous Integration
 
 on:
   # Runs on pushes targeting the default branch
