@@ -30,34 +30,6 @@ Kapitalgesellschaften oder die Grundsteuer betrifft, ist nicht Scope.
 Nur OTTER und RABE sind echtes REST. Alles andere läuft über ERiC oder das
 TH11-XML-Protokoll.
 
-## Was archiviert wurde
-
-Unter `docs/Elster/_archiv/` liegt, was außerhalb des Scopes liegt —
-verschoben statt gelöscht, weil ein erneuter Download einen Portal-Login
-braucht. Wenn du sicher bist:
-
-```bash
-rm -rf "docs/Elster/_archiv"
-```
-
-| Archiviert                              | Größe  | Warum                                                       |
-| --------------------------------------- | ------ | ----------------------------------------------------------- |
-| `ERiC-44.2.4.0-Windows-x86_64.jar`      | 513 MB | lokal macOS, Docker/CI Linux, Devcontainer deckt Windows ab |
-| Vordrucke VZ 2015–2020                  | 682 MB | vor unserem Veranlagungszeitraum                            |
-| FEIN, KSt, KSt_Zerlegung                | 250 MB | Personengesellschaften, Kapitalgesellschaften               |
-| Grundsteuer (3 Ordner)                  | 15 MB  | eigenes Verfahren, nicht Einkommensteuer                    |
-| `VZ_unabhaengig`                        | 19 MB  | Körperschaft-, Fonds-, Grundsteuerverfahren                 |
-| ElsterLohn Lohnsteuerbescheinigung 1.36 | 137 MB | Arbeitgeber stellt aus, wir sind Empfänger                  |
-| v201 (LAVENDEL/ELStAM)                  | 8,8 MB | Arbeitnehmer an-/abmelden, Payroll                          |
-| Anlage_13a, Anlage_34a                  | —      | Land-/Forstwirtschaft, Thesaurierung                        |
-| GewSt_Zerlegung                         | —      | Zerlegung auf mehrere Gemeinden                             |
-| LStA, StAbS50a, KapEStA, KapEStInvStG   | —      | Anmeldungssteuern für Arbeitgeber und Banken                |
-| Bescheidnummern GSt, USt                | —      | ESt-Variante bleibt                                         |
-
-Behalten wurde je Jahr: **ESt, EUER, GewSt, USt** (Erklärungssteuern) und
-**UStVA** (Anmeldungssteuern). Ergebnis: 3,0 GB → 1,4 GB, davon 1,3 GB die zwei
-ERiC-Jars.
-
 ## ERiC — Erkenntnisse aus der Anbindung
 
 Umgesetzt in [`packages/eric`](../packages/eric/README.md).
