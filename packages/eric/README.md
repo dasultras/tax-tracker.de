@@ -1,6 +1,6 @@
 # @tax-tracker/eric
 
-Minimale `bun:ffi`-Anbindung an ERiC (ElsterRichClient) 44.2.4.0.
+Minimale `bun:ffi`-Anbindung an ERiC (ElsterRichClient) 44.3.6.0.
 
 ERiC ist eine native C-Bibliothek. Das ausgelieferte `.jar` ist nur das
 Distributionsformat (signiertes Zip) - es wird **nicht** als Java-Library
@@ -13,7 +13,7 @@ zum mitgelieferten Python-Beispiel (`ctypes`). Keine JVM, kein JNI.
 bun run eric:extract     # entpackt die nativen Libs nach vendor/eric/
 ```
 
-Erwartet die SDK-Jars unter `docs/Elster/ERiC Client/`. Auf macOS entfernt das
+Erwartet die SDK-Jars unter `docs/Elster/`. Auf macOS entfernt das
 Script anschliessend das Quarantaeneflag - ohne das verweigert Gatekeeper das
 Laden der ad-hoc signierten Dylibs (`library load disallowed by system policy`).
 
@@ -41,6 +41,7 @@ if (!r.ok) {
 bun run --cwd packages/eric checks      # formale Pruefungen (IdNr, StNr, IBAN, BIC)
 bun run --cwd packages/eric validate    # Plausibilitaetspruefung ESt_2020
 bun run --cwd packages/eric behaviour   # Lebenszyklus, Durchsatz, Nebenlaeufigkeit
+bun run --cwd packages/eric stnr        # echte Steuernummer interaktiv pruefen (temporaeres Log, maskierte Ausgabe)
 ```
 
 ## Gemessenes Verhalten
@@ -54,7 +55,7 @@ bun run --cwd packages/eric behaviour   # Lebenszyklus, Durchsatz, Nebenlaeufigk
 | RSS nach 50 Validierungen | 106 MB | stabil, keine Leaks erkennbar |
 
 Daraus folgt der Zuschnitt fuers Backend: ERiC laeuft **nicht** inline im
-Hono-Prozess, sondern in einem eigenen Service mit serialisierter Queue bzw.
+Elysia-Prozess, sondern in einem eigenen Service mit serialisierter Queue bzw.
 einem Pool aus mehreren Prozessen.
 
 ## Hersteller-ID
@@ -76,6 +77,6 @@ im Testmerker-Kontext eines vollstaendigen Datensatzes.
 | Variable | Default |
 | --- | --- |
 | `ERIC_LIB_DIR` | `vendor/eric/ERiC-<version>/<platform>/lib` |
-| `ERIC_VERSION` | `44.2.4.0` |
+| `ERIC_VERSION` | `44.3.6.0` |
 | `ERIC_LOG_DIR` | `/tmp/eric-log` (nur Tests) |
 | `ERIC_HERSTELLER_ID` | `99999` (nur Tests) |

@@ -9,7 +9,7 @@ export function resolveLibDir(): string {
   const fromEnv = process.env.ERIC_LIB_DIR;
   if (fromEnv) return fromEnv;
 
-  const version = process.env.ERIC_VERSION ?? "44.2.4.0";
+  const version = process.env.ERIC_VERSION ?? "44.3.6.0";
   const platform = process.platform === "darwin" ? "Darwin-universal" : "Linux-x86_64";
   // vendor/ liegt im Repo-Root, dieses File in packages/eric/src/
   const candidate = join(

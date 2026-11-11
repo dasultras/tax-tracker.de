@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Extrahiert die nativen ERiC-Bibliotheken aus dem SDK-Jar nach vendor/eric/.
-# Die Jars liegen (gitignored) unter docs/Elster/ERiC Client/.
+# Die Jars liegen (gitignored) unter docs/Elster/.
 set -euo pipefail
 
-ERIC_VERSION="${ERIC_VERSION:-44.2.4.0}"
-JAR_DIR="${JAR_DIR:-docs/Elster/ERiC Client}"
+ERIC_VERSION="${ERIC_VERSION:-44.3.6.0}"
+JAR_DIR="${JAR_DIR:-docs/Elster}"
 OUT="${OUT:-vendor/eric}"
 
 case "$(uname -s)" in
@@ -35,6 +35,8 @@ unzip -o -q "$JAR" "$BASE/lib/*.$LIBEXT" "$BASE/include/*" \
 for p in "${PLUGINS[@]}"; do
   unzip -o -q "$JAR" "$BASE/lib/plugins/$p" -d "$OUT"
 done
+# Beispieldatensatz (ESt_2020.xml) fuer packages/eric/test/validate.ts
+unzip -o -q "$JAR" "$BASE/Beispiel/ericdemo-python/*" -d "$OUT"
 
 # macOS: Die Dylibs sind nur ad-hoc signiert. Ohne Entfernen des
 # Quarantaeneflags verweigert Gatekeeper das dlopen mit

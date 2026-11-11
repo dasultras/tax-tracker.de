@@ -12,6 +12,7 @@
     "checks": "bun run test/checks.ts",
     "validate": "bun run test/validate.ts",
     "behaviour": "bun run test/behaviour.ts",
+    "stnr": "bun run test/stnr.ts",
     "test": "bun run test/checks.ts && bun run test/validate.ts"
   }
 }
