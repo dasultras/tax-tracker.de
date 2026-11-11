@@ -25,7 +25,7 @@ in `scripts/extract-eric.sh` ergaenzen.
 ```ts
 import { getEric, Flag } from "@tax-tracker/eric";
 
-const eric = getEric();
+using eric = getEric();
 const r = eric.bearbeiteVorgang(xml, "ESt_2020", Flag.VALIDIERE | Flag.PRUEFE_HINWEISE);
 
 if (!r.ok) {
@@ -35,6 +35,22 @@ if (!r.ok) {
 }
 ```
 
+## Logging and input safety
+
+Without an explicit log path, each instance creates a private temporary directory
+with no access for other users. `close()`, `closeEric()` and `Symbol.dispose` remove
+these logs; failed initialization also removes the temporary directory. Closing the
+shared instance clears the cache, so the next `getEric()` initializes a new instance.
+Use `using` or `try`/`finally` to close instances. A forced process termination can
+leave temporary logs behind.
+
+ERiC logs tax numbers in plain text. If you pass a log directory explicitly, its
+permissions, retention and cleanup are your responsibility; the wrapper never
+deletes caller-owned directories. Do not put persistent logs in the checkout.
+
+Strings containing embedded null characters throw `TypeError` before their content
+reaches ERiC. This also applies to the boolean identifier checks.
+
 ## Tests
 
 ```bash
@@ -43,6 +59,11 @@ bun run --cwd packages/eric validate    # Plausibilitaetspruefung ESt_2020
 bun run --cwd packages/eric behaviour   # Lebenszyklus, Durchsatz, Nebenlaeufigkeit
 bun run --cwd packages/eric stnr        # echte Steuernummer interaktiv pruefen (temporaeres Log, maskierte Ausgabe)
 ```
+
+`bun run test:native` also checks all C-string boundaries, private log cleanup,
+failed initialization and shared-instance reuse. Validation tests assert native
+error/hint content and field mappings, not only return codes. `bun run test` runs
+the SDK-independent string-encoding and parser tests.
 
 ## Gemessenes Verhalten
 
@@ -78,5 +99,5 @@ im Testmerker-Kontext eines vollstaendigen Datensatzes.
 | --- | --- |
 | `ERIC_LIB_DIR` | `vendor/eric/ERiC-<version>/<platform>/lib` |
 | `ERIC_VERSION` | `44.3.6.0` |
-| `ERIC_LOG_DIR` | `/tmp/eric-log` (nur Tests) |
+| `ERIC_LOG_DIR` | Private temporary directory, removed on close (native tests only) |
 | `ERIC_HERSTELLER_ID` | `99999` (nur Tests) |

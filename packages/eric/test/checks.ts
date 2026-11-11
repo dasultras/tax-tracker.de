@@ -3,8 +3,8 @@
  */
 import { Eric } from "../src/index";
 
-const logDir = process.env.ERIC_LOG_DIR ?? "/tmp/eric-log";
-await Bun.$`mkdir -p ${logDir}`.quiet();
+const logDir = process.env.ERIC_LOG_DIR;
+if (logDir) await Bun.$`mkdir -p ${logDir}`.quiet();
 
 const eric = new Eric(logDir);
 let fehler = 0;

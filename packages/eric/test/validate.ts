@@ -6,13 +6,14 @@
  * Test-Hersteller-ID 99999 ein; fuer den Produktivbetrieb wird eine eigene
  * Hersteller-ID benoetigt (ERIC_HERSTELLER_ID).
  */
+import assert from "node:assert/strict";
 import { join } from "node:path";
-import { Eric, Flag, type VorgangResult } from "../src/index";
+import { Eric, Flag, type Meldung, type VorgangResult } from "../src/index";
 import { resolveLibDir } from "../src/ffi";
 
-const logDir = process.env.ERIC_LOG_DIR ?? "/tmp/eric-log";
+const logDir = process.env.ERIC_LOG_DIR;
 const herstellerId = process.env.ERIC_HERSTELLER_ID ?? "99999";
-await Bun.$`mkdir -p ${logDir}`.quiet();
+if (logDir) await Bun.$`mkdir -p ${logDir}`.quiet();
 
 const roh = await Bun.file(join(resolveLibDir(), "..", "Beispiel", "ericdemo-python", "ESt_2020.xml")).text();
 const xml = roh.replace(/<HerstellerID>[\s\S]*?<\/HerstellerID>/, `<HerstellerID>${herstellerId}</HerstellerID>`);
@@ -20,9 +21,30 @@ const xml = roh.replace(/<HerstellerID>[\s\S]*?<\/HerstellerID>/, `<HerstellerID
 const eric = new Eric(logDir);
 let fehlgeschlagen = 0;
 
-function report(titel: string, r: VorgangResult, erwartet: string) {
+function report(
+  titel: string,
+  r: VorgangResult,
+  erwartet: string,
+  expectedMessage?: Pick<Meldung, "feldkennung" | "vordruckZeilennummer" | "fehlerId">,
+) {
   const trifft = r.codeName === erwartet;
   if (!trifft) fehlgeschlagen++;
+  const kind = erwartet === "ERIC_GLOBAL_HINWEISE" ? "hinweis" : "fehler";
+  const messages = kind === "fehler" ? r.fehler : r.hinweise;
+  if (erwartet === "ERIC_GLOBAL_PRUEF_FEHLER" || erwartet === "ERIC_GLOBAL_HINWEISE") {
+    assert.ok(messages.length > 0, `${titel}: missing ${kind} messages`);
+    for (const message of messages) {
+      assert.equal(message.art, kind);
+      assert.ok(message.fehlerId, `${titel}: missing message ID`);
+      assert.ok(message.text.trim(), `${titel}: missing message text`);
+    }
+  }
+  if (expectedMessage) {
+    const actual = messages.find((message) => message.fehlerId === expectedMessage.fehlerId);
+    assert.ok(actual, `${titel}: missing ${expectedMessage.fehlerId}`);
+    const { feldkennung, vordruckZeilennummer, fehlerId } = actual;
+    assert.deepEqual({ feldkennung, vordruckZeilennummer, fehlerId }, expectedMessage);
+  }
   console.log(`\n${trifft ? "  ok" : "FAIL"}  ${titel}`);
   console.log(`        ${r.codeName} (${r.code})${trifft ? "" : `  erwartet: ${erwartet}`}`);
   for (const m of [...r.fehler, ...r.hinweise]) {
@@ -40,6 +62,7 @@ try {
     "Ungueltiges Datum (32.13.1955)",
     eric.bearbeiteVorgang(xml.replace("05.05.1955", "32.13.1955"), "ESt_2020", Flag.VALIDIERE),
     "ERIC_GLOBAL_PRUEF_FEHLER",
+    { feldkennung: "E0100401", vordruckZeilennummer: 7, fehlerId: "datumFormatFalsch" },
   );
 
   report(
@@ -50,12 +73,14 @@ try {
       Flag.VALIDIERE,
     ),
     "ERIC_GLOBAL_PRUEF_FEHLER",
+    { feldkennung: "E0200201", vordruckZeilennummer: 6, fehlerId: "zahlHatUngueltigeZeichen" },
   );
 
   report(
     "Ungueltige IBAN",
     eric.bearbeiteVorgang(xml.replace("DE91100000000123456789", "DE00000000000000000000"), "ESt_2020", Flag.VALIDIERE),
     "ERIC_GLOBAL_PRUEF_FEHLER",
+    { feldkennung: "E0102102", vordruckZeilennummer: 31, fehlerId: "ungueltigeIBAN" },
   );
 
   report(
@@ -72,6 +97,7 @@ try {
     "Mit PRUEFE_HINWEISE",
     eric.bearbeiteVorgang(xml, "ESt_2020", Flag.VALIDIERE | Flag.PRUEFE_HINWEISE),
     "ERIC_GLOBAL_HINWEISE",
+    { feldkennung: "E0107601", vordruckZeilennummer: 4, fehlerId: "101180001" },
   );
 
   report(
