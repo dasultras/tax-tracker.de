@@ -1,0 +1,60 @@
+import Link from "next/link";
+import { Brand } from "@/components/brand";
+import { Button } from "@/components/ui/button";
+
+export function SiteFooter() {
+  return (
+    <footer className="bg-primary text-primary-foreground">
+      <div className="mx-auto max-w-[76rem] px-5 py-16 sm:px-8 sm:py-20">
+        <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
+          <p className="max-w-[16ch] text-[clamp(1.875rem,2.4vw+1rem,3.25rem)] leading-[1.08] font-extrabold tracking-[-0.03em] text-balance">
+            Der nächste Beleg kann schon der erste sein.
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <Button asChild variant="accent" size="xl">
+              <a href="#installation">Selbst hosten</a>
+            </Button>
+            <Button
+              asChild
+              size="xl"
+              className="border-primary-border bg-transparent hover:bg-primary-raised focus-visible:border-accent-subtle"
+            >
+              <Link href="/app">Demo ansehen</Link>
+            </Button>
+          </div>
+        </div>
+
+        <div className="mt-16 grid gap-x-16 gap-y-10 border-t border-primary-border pt-10 lg:grid-cols-12">
+          <div className="lg:col-span-4">
+            <Brand />
+            <p className="mt-4 max-w-[26rem] text-sm leading-relaxed text-primary-muted-foreground">
+              Tax-Tracker ist im Aufbau. Diese Seite zeigt den geplanten Funktionsumfang, alle Zahlen in den Beispielen
+              sind erfunden.
+            </p>
+          </div>
+          <ol className="flex flex-col gap-4 text-sm leading-relaxed text-primary-muted-foreground lg:col-span-8">
+            <li id="fn-1" className="flex gap-3">
+              <span aria-hidden="true" className="font-mono font-semibold text-primary-foreground">
+                1
+              </span>
+              <p className="max-w-[70ch]">
+                Tax-Tracker ist keine Steuerberatung im Sinne des Steuerberatungsgesetzes (StBerG). Der Server
+                berechnet, sortiert und validiert deine Angaben nach festen Regeln. Er bewertet nicht, was du ansetzen
+                solltest.
+              </p>
+            </li>
+            <li className="flex gap-3">
+              <span aria-hidden="true" className="font-mono font-semibold text-primary-foreground">
+                2
+              </span>
+              <p className="max-w-[70ch]">
+                Was du im Chat schreibst, verarbeitet der Modellanbieter, den du gewählt hast. Steuernummer, Adresse,
+                IBAN und Zertifikat gibst du deshalb nur in der Web-App ein.
+              </p>
+            </li>
+          </ol>
+        </div>
+      </div>
+    </footer>
+  );
+}
