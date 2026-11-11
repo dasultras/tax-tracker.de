@@ -19,7 +19,7 @@ Kapitalgesellschaften oder die Grundsteuer betrifft, ist nicht Scope.
 
 | Schnittstelle                                           | Typ           | Für uns                                                                  |
 | ------------------------------------------------------- | ------------- | ------------------------------------------------------------------------ |
-| **ERiC 44.2.4.0**                                       | native C-Lib  | **Kern** — validieren, signieren, übermitteln                            |
+| **ERiC 44.3.6.0**                                       | native C-Lib  | **Kern** — validieren, signieren, übermitteln                            |
 | **v11** (Auth, TransferHeader, ELSTER-Token)            | XML           | **Pflicht** — Auth-Layer unter fast allem                                |
 | **ElsterObjektspeicher (OTTER) v1.4.6**                 | REST, OpenAPI | Objekt-Up-/Download, mTLS + Custom-Header                                |
 | **RABE-Belegdatenhaltung v2.3**                         | REST, OpenAPI | Belege an Formularfelder hängen (`referenzId`)                           |
@@ -97,6 +97,29 @@ Mit `Flag.PRUEFE_HINWEISE` kommen zusätzlich `<Hinweis>`-Blöcke —
 plausibilitätskonform, aber fachlich auffällig (z. B. Kirchensteuer in Anlage N
 angegeben, aber nicht bei den Sonderausgaben). Für die App die interessanteren
 Meldungen.
+
+### eric.log enthält Klartextdaten
+
+ERiC protokolliert Aufrufe mit ihren Parametern auf Level INFO, z. B.
+`makeElsterStnr  Steuernr. ='133/5762/0123', Landesnr. ='51', Bundesfinanzamtsnr. ='5133'`.
+Das Log-Verzeichnis gehört damit zu den schützenswerten Daten: im Backend
+nicht dauerhaft aufheben, nicht in Container-Images oder Backups mitnehmen.
+`packages/eric/test/stnr.ts` nutzt deshalb ein temporäres Log-Verzeichnis und
+löscht es am Ende.
+
+Über `EricEinstellungSetzen` ließ sich das nicht abstellen (getestet
+15.10.2026, SDK 44.3.6.0):
+
+| Einstellung    | Standard | Ergebnis                                                                 |
+| -------------- | -------- | ------------------------------------------------------------------------ |
+| `log.detailed` | `nein`   | `ja` vergrößert das Log; die Steuernummer steht in beiden Fällen drin     |
+| `log.filter`   | leer     | nimmt `ERROR`, `WARN`, `FATAL` an, die Steuernummer steht trotzdem drin  |
+| `log.level`, `log.aktiv`, `log.ebene`, `log.maxsize` | – | unbekannter Name (`610001860`)                         |
+
+`EricPruefeIBAN` schreibt die IBAN dagegen nicht ins Log. Die gültigen Werte
+für `log.filter` stehen vermutlich im Entwicklerhandbuch (Kapitel „Bedeutung
+der ERiC-Einstellungen“), das noch fehlt. Bis dahin gilt: Log-Verzeichnis
+kurzlebig halten.
 
 ### Test-IdNr sind absichtlich ungültig
 
