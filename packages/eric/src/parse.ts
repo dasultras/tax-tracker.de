@@ -38,9 +38,7 @@ function feldkennung(pfad?: string): string | undefined {
 }
 
 function bloecke(xml: string, element: string): string[] {
-  return [...xml.matchAll(new RegExp(`<${element}>([\\s\\S]*?)</${element}>`, "g"))].map(
-    (m) => m[1]!,
-  );
+  return [...xml.matchAll(new RegExp(`<${element}>([\\s\\S]*?)</${element}>`, "g"))].map((m) => m[1]!);
 }
 
 function meldung(block: string, art: Meldung["art"]): Meldung {

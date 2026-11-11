@@ -2,7 +2,7 @@ import { dlopen, FFIType, type Pointer } from "bun:ffi";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-const { cstring, i32, u32, ptr, u64 } = FFIType;
+const { cstring, i32, u32, ptr } = FFIType;
 
 /** Verzeichnis mit libericapi + lib/plugins. Ueber ERIC_LIB_DIR ueberschreibbar. */
 export function resolveLibDir(): string {
@@ -12,14 +12,11 @@ export function resolveLibDir(): string {
   const version = process.env.ERIC_VERSION ?? "44.3.6.0";
   const platform = process.platform === "darwin" ? "Darwin-universal" : "Linux-x86_64";
   // vendor/ liegt im Repo-Root, dieses File in packages/eric/src/
-  const candidate = join(
-    import.meta.dir, "..", "..", "..",
-    "vendor", "eric", `ERiC-${version}`, platform, "lib",
-  );
+  const candidate = join(import.meta.dir, "..", "..", "..", "vendor", "eric", `ERiC-${version}`, platform, "lib");
   if (!existsSync(candidate)) {
     throw new Error(
       `ERiC-Bibliotheken nicht gefunden unter ${candidate}. ` +
-      `Erst "bun run eric:extract" ausfuehren oder ERIC_LIB_DIR setzen.`,
+        `Erst "bun run eric:extract" ausfuehren oder ERIC_LIB_DIR setzen.`,
     );
   }
   return candidate;

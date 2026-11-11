@@ -1,27 +1,25 @@
 {
-  // Use IntelliSense to learn about possible attributes.
-  // Hover to view descriptions of existing attributes.
-  // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
   "version": "0.2.0",
   "configurations": [
     {
-      "name": ".NET: Launch",
-      "type": "dotnet",
+      "name": "Bun: API",
+      "type": "bun",
       "request": "launch",
-      "projectPath": "${workspaceFolder}/backend/tax-tracker-backend.csproj"
+      "program": "${workspaceFolder}/apps/api/src/index.ts",
+      "cwd": "${workspaceFolder}"
     },
     {
-      "name": "Launch Chrome (Swagger)",
+      "name": "Bun: ERiC service",
       "request": "launch",
-      "type": "chrome",
-      "url": "http://localhost:5000/swagger/index.html",
-      "webRoot": "${workspaceFolder}"
+      "type": "bun",
+      "program": "${workspaceFolder}/apps/eric/src/index.ts",
+      "cwd": "${workspaceFolder}"
     }
   ],
   "compounds": [
     {
-      "name": ".Net Core & Chrome",
-      "configurations": [".NET: Launch", "Launch Chrome (Swagger)"]
+      "name": "Bun: Backend services",
+      "configurations": ["Bun: API", "Bun: ERiC service"]
     }
   ]
 }

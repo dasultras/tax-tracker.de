@@ -1,0 +1,12 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  background: white;
+  color: #0f172a;
+  font-family: var(--font-sans);
+}

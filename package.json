@@ -2,8 +2,37 @@
   "name": "tax-tracker",
   "private": true,
   "type": "module",
-  "workspaces": ["packages/*"],
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "packageManager": "bun@1.4.2",
+  "engines": {
+    "bun": ">=1.4.2",
+    "node": ">=22"
+  },
   "scripts": {
+    "dev": "concurrently --kill-others -n api,web,eric -c cyan,magenta,yellow 'bun run --cwd=apps/api dev' 'bun run --cwd=apps/web dev' 'bun run --cwd=apps/eric dev'",
+    "build": "bun run --filter '*' build",
+    "check": "bun run check:type && bun run check:lint && bun run check:format",
+    "check:type": "bun run --filter '*' typecheck",
+    "check:lint": "oxlint --deny-warnings .",
+    "check:format": "prettier --check .",
+    "fix": "bun run fix:lint && bun run fix:format",
+    "fix:lint": "oxlint --fix .",
+    "fix:format": "prettier --write .",
+    "test": "bun run --filter '*' test",
+    "test:native": "bun run --filter @tax-tracker/eric test:native",
+    "db:generate": "bun run --filter @tax-tracker/shared db:generate",
+    "db:migrate": "bun run --filter @tax-tracker/shared db:migrate",
     "eric:extract": "bash scripts/extract-eric.sh"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.4",
+    "concurrently": "^10.0.7",
+    "oxlint": "^1.93.0",
+    "prettier": "^3.9.10",
+    "prettier-plugin-tailwindcss": "^0.8.1",
+    "typescript": "^6.0.3"
   }
 }
