@@ -1,0 +1,6 @@
+{
+  "printWidth": 120,
+  "endOfLine": "lf",
+  "plugins": ["prettier-plugin-tailwindcss"],
+  "tailwindStylesheet": "./apps/web/src/app/globals.css"
+}

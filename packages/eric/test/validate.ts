@@ -14,13 +14,8 @@ const logDir = process.env.ERIC_LOG_DIR ?? "/tmp/eric-log";
 const herstellerId = process.env.ERIC_HERSTELLER_ID ?? "99999";
 await Bun.$`mkdir -p ${logDir}`.quiet();
 
-const roh = await Bun.file(
-  join(resolveLibDir(), "..", "Beispiel", "ericdemo-python", "ESt_2020.xml"),
-).text();
-const xml = roh.replace(
-  /<HerstellerID>[\s\S]*?<\/HerstellerID>/,
-  `<HerstellerID>${herstellerId}</HerstellerID>`,
-);
+const roh = await Bun.file(join(resolveLibDir(), "..", "Beispiel", "ericdemo-python", "ESt_2020.xml")).text();
+const xml = roh.replace(/<HerstellerID>[\s\S]*?<\/HerstellerID>/, `<HerstellerID>${herstellerId}</HerstellerID>`);
 
 const eric = new Eric(logDir);
 let fehlgeschlagen = 0;
@@ -39,11 +34,7 @@ function report(titel: string, r: VorgangResult, erwartet: string) {
 try {
   console.log(`Hersteller-ID: ${herstellerId}`);
 
-  report(
-    "Beispieldatensatz unveraendert",
-    eric.bearbeiteVorgang(xml, "ESt_2020", Flag.VALIDIERE),
-    "ERIC_OK",
-  );
+  report("Beispieldatensatz unveraendert", eric.bearbeiteVorgang(xml, "ESt_2020", Flag.VALIDIERE), "ERIC_OK");
 
   report(
     "Ungueltiges Datum (32.13.1955)",
@@ -55,17 +46,15 @@ try {
     "Text statt Betrag im Bruttoarbeitslohn",
     eric.bearbeiteVorgang(
       xml.replace("<E0200201>30000</E0200201>", "<E0200201>dreissigtausend</E0200201>"),
-      "ESt_2020", Flag.VALIDIERE,
+      "ESt_2020",
+      Flag.VALIDIERE,
     ),
     "ERIC_GLOBAL_PRUEF_FEHLER",
   );
 
   report(
     "Ungueltige IBAN",
-    eric.bearbeiteVorgang(
-      xml.replace("DE91100000000123456789", "DE00000000000000000000"),
-      "ESt_2020", Flag.VALIDIERE,
-    ),
+    eric.bearbeiteVorgang(xml.replace("DE91100000000123456789", "DE00000000000000000000"), "ESt_2020", Flag.VALIDIERE),
     "ERIC_GLOBAL_PRUEF_FEHLER",
   );
 
@@ -73,7 +62,8 @@ try {
     "Ungueltige Steuernummer im Vorsatz",
     eric.bearbeiteVorgang(
       xml.replace("<StNr>9181081508155</StNr>", "<StNr>9181081508156</StNr>"),
-      "ESt_2020", Flag.VALIDIERE,
+      "ESt_2020",
+      Flag.VALIDIERE,
     ),
     "ERIC_GLOBAL_PRUEF_FEHLER",
   );
@@ -99,9 +89,5 @@ try {
   eric.close();
 }
 
-console.log(
-  fehlgeschlagen === 0
-    ? "\nAlle Faelle wie erwartet."
-    : `\n${fehlgeschlagen} Abweichung(en).`,
-);
+console.log(fehlgeschlagen === 0 ? "\nAlle Faelle wie erwartet." : `\n${fehlgeschlagen} Abweichung(en).`);
 process.exit(fehlgeschlagen === 0 ? 0 : 1);

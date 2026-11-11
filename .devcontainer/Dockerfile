@@ -1,7 +1,3 @@
-FROM mcr.microsoft.com/devcontainers/dotnet:1-8.0-bookworm
+FROM mcr.microsoft.com/devcontainers/javascript-node:1-24-bookworm
 
-# SEE DETAILS AT: https://github.com/devcontainers/templates/tree/main/src/dotnet-mssql
-RUN su vscode -c "source /usr/local/share/nvm/nvm.sh && nvm install --lts && nvm use --lts && npm install -g typescript" 2>&1
-
-# Disable git safe directory
-RUN git config --global --add safe.directory '*'
+COPY --from=oven/bun:1.4.2-debian /usr/local/bin/bun /usr/local/bin/bun

@@ -26,14 +26,14 @@ try {
     ["65929970489", eric.pruefeIdNr("65929970489"), true],
     ["86095742718", eric.pruefeIdNr("86095742718"), false], // Pruefziffer kaputt
     ["07792563183", eric.pruefeIdNr("07792563183"), false], // Test-IdNr aus ESt_2020.xml
-    ["8609574271",  eric.pruefeIdNr("8609574271"),  false], // zu kurz
-    ["",            eric.pruefeIdNr(""),            false],
+    ["8609574271", eric.pruefeIdNr("8609574271"), false], // zu kurz
+    ["", eric.pruefeIdNr(""), false],
   ]);
 
   table("Steuernummer (13-stellig, ELSTER-Format)", [
     ["9181081508155", eric.pruefeSteuernummer("9181081508155"), true],
     ["9181081508156", eric.pruefeSteuernummer("9181081508156"), false],
-    ["181081508155",  eric.pruefeSteuernummer("181081508155"),  false],
+    ["181081508155", eric.pruefeSteuernummer("181081508155"), false],
   ]);
 
   table("IBAN", [
@@ -44,14 +44,14 @@ try {
 
   table("BIC", [
     ["MARKDEF1100", eric.pruefeBIC("MARKDEF1100"), true],
-    ["MARKDEF",     eric.pruefeBIC("MARKDEF"),     false],
+    ["MARKDEF", eric.pruefeBIC("MARKDEF"), false],
   ]);
 
   console.log("\n--- Steuernummer Bescheid-Format -> ELSTER-Format ---");
   // landesNr = 2-stellig (erste zwei Stellen der Bundesfinanzamtsnummer)
   const faelle = [
     { stnr: "181/815/08155", land: "91", bufa: "9181", erwartet: "9181081508155" },
-    { stnr: "181/815/08155", land: "9",  bufa: "9181", erwartet: null }, // Landesnr zu kurz
+    { stnr: "181/815/08155", land: "9", bufa: "9181", erwartet: null }, // Landesnr zu kurz
   ];
   for (const f of faelle) {
     let ist: string | null = null;

@@ -9,9 +9,10 @@ import { resolveLibDir } from "../src/ffi";
 const logDir = process.env.ERIC_LOG_DIR ?? "/tmp/eric-log";
 await Bun.$`mkdir -p ${logDir}`.quiet();
 
-const xml = (await Bun.file(
-  join(resolveLibDir(), "..", "Beispiel", "ericdemo-python", "ESt_2020.xml"),
-).text()).replace(/<HerstellerID>[\s\S]*?<\/HerstellerID>/, "<HerstellerID>99999</HerstellerID>");
+const xml = (await Bun.file(join(resolveLibDir(), "..", "Beispiel", "ericdemo-python", "ESt_2020.xml")).text()).replace(
+  /<HerstellerID>[\s\S]*?<\/HerstellerID>/,
+  "<HerstellerID>99999</HerstellerID>",
+);
 
 // 1) Initialisierungskosten
 console.log("--- 1. Lebenszyklus ---");

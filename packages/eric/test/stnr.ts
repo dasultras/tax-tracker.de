@@ -32,8 +32,7 @@ try {
     // NRW: Bundesfinanzamtsnummer = "5" + die ersten drei Ziffern (Finanzamtsnummer).
     const vorschlag = ziffern.length === 11 ? `5${ziffern.slice(0, 3)}` : "";
     const bufa =
-      (prompt(`Bundesfinanzamtsnummer (4-stellig)${vorschlag ? ` [${vorschlag}]` : ""}:`) ?? "").trim() ||
-      vorschlag;
+      (prompt(`Bundesfinanzamtsnummer (4-stellig)${vorschlag ? ` [${vorschlag}]` : ""}:`) ?? "").trim() || vorschlag;
     const landesNr = bufa.slice(0, 2);
     elster = eric.makeElsterSteuernummer(eingabe, landesNr, bufa);
     console.log(`\nBuFa ${bufa}, Landesnummer ${landesNr}`);

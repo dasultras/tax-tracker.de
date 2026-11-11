@@ -71,6 +71,12 @@ flowchart LR
 
 ## Stand
 
+- Bun-Workspace mit `apps/web` (Next.js), `apps/api` (Elysia + MCP), `apps/eric`
+  (separater Prozess) und `packages/shared` (Zod, Drizzle/SQLite)
+- HTTP- und MCP-Healthcheck nutzen dieselbe Backend-Funktion; Auth und Steuerdaten
+  sind noch nicht angebunden
+- Quality-Gates und SDK-unabhängige Unit-Tests laufen vor dem Build in CI;
+  Playwright und Docker-Deployment folgen mit den entsprechenden Features
 - `packages/eric` — ERiC per `bun:ffi` angebunden, validiert ESt-Datensätze
   feldgenau. Details und Messwerte: [ERiC-Dokumentation](docs/Elster/ERiC.md)
 
@@ -79,7 +85,7 @@ flowchart LR
 - Datenmodell: Belege, Kategorien, Veranlagungszeitraum, Anlagen (N, KAP, SO, G, EÜR)
   — Anker sind die ERiC-Feldkennungen (`E0102102`) aus der Plausibilitätsprüfung
   — liegt als Drizzle-Schema in `packages/shared`, siehe [Architektur](#architektur)
-- `services/eric` als eigener Container mit serialisierter Queue
+- Native Operationen in `apps/eric` anbinden, eigener Container mit serialisierter Queue
   (ERiC blockiert den Event-Loop, nur eine Instanz je Prozess)
   — läuft im selben Docker-Compose-Stack, Debian-slim wegen glibc, x86_64 fürs Linux-Jar
 - Eigene Hersteller-ID beantragen; `99999` trägt nur bis zum Testbetrieb

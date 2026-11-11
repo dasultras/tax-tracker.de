@@ -29,7 +29,8 @@ export class EricError extends Error {
 /** Legt einen Rueckgabepuffer an, uebergibt ihn an fn und gibt ihn garantiert wieder frei. */
 function withBuffer<T>(fn: (handle: Pointer) => T): T {
   const handle = lib.EricRueckgabepufferErzeugen();
-  if (!handle) throw new Error("EricRueckgabepufferErzeugen lieferte NULL");
+  if (typeof handle !== "number" || handle === 0)
+    throw new Error("EricRueckgabepufferErzeugen lieferte keinen Pointer");
   try {
     return fn(handle);
   } finally {
@@ -63,10 +64,7 @@ export class Eric {
    * @param logPfad Verzeichnis fuer eric.log (Default: aktuelles Verzeichnis).
    */
   constructor(logPfad = process.cwd(), pluginPfad = join(resolveLibDir(), "plugins")) {
-    const code = lib.EricInitialisiere(
-      Buffer.from(`${pluginPfad}\0`, "utf8"),
-      Buffer.from(`${logPfad}\0`, "utf8"),
-    );
+    const code = lib.EricInitialisiere(Buffer.from(`${pluginPfad}\0`, "utf8"), Buffer.from(`${logPfad}\0`, "utf8"));
     if (code !== ERIC.ERIC_OK) throw new EricError(code, "EricInitialisiere");
     this.#initialisiert = true;
   }
@@ -104,11 +102,7 @@ export class Eric {
    * Druck- und Verschluesselungsparameter sind vorerst nicht angebunden (NULL),
    * damit reichen VALIDIERE und PRUEFE_HINWEISE.
    */
-  bearbeiteVorgang(
-    xml: string,
-    datenartVersion: string,
-    flags: number = Flag.VALIDIERE,
-  ): VorgangResult {
+  bearbeiteVorgang(xml: string, datenartVersion: string, flags: number = Flag.VALIDIERE): VorgangResult {
     return withBuffer((rueckgabe) =>
       withBuffer((serverantwort) => {
         const code = lib.EricBearbeiteVorgang(
@@ -138,11 +132,7 @@ export class Eric {
   /** Reine XML-Schemapruefung ohne Plausibilitaeten. */
   checkXML(xml: string, datenartVersion: string): { code: number; codeName: string; ok: boolean; fehlertext: string } {
     return withBuffer((buf) => {
-      const code = lib.EricCheckXML(
-        Buffer.from(`${xml}\0`, "utf8"),
-        Buffer.from(`${datenartVersion}\0`, "utf8"),
-        buf,
-      );
+      const code = lib.EricCheckXML(Buffer.from(`${xml}\0`, "utf8"), Buffer.from(`${datenartVersion}\0`, "utf8"), buf);
       return { code, codeName: codeName(code), ok: code === ERIC.ERIC_OK, fehlertext: readBuffer(buf) };
     });
   }
@@ -173,11 +163,7 @@ export class Eric {
    * @param landesNr 2-stellig, erste zwei Stellen der Bundesfinanzamtsnummer
    * @param bufaNr   4-stellige Bundesfinanzamtsnummer
    */
-  makeElsterSteuernummer(
-    steuernummerBescheid: string,
-    landesNr: string,
-    bufaNr: string,
-  ): string {
+  makeElsterSteuernummer(steuernummerBescheid: string, landesNr: string, bufaNr: string): string {
     return withBuffer((buf) => {
       const code = lib.EricMakeElsterStnr(
         Buffer.from(`${steuernummerBescheid}\0`, "utf8"),
