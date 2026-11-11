@@ -28,5 +28,6 @@ data/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+eric.log*
 .env*
 !.env.example

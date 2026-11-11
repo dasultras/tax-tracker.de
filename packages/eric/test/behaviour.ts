@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { Eric, Flag } from "../src/index";
 import { resolveLibDir } from "../src/ffi";
 
-const logDir = process.env.ERIC_LOG_DIR ?? "/tmp/eric-log";
-await Bun.$`mkdir -p ${logDir}`.quiet();
+const logDir = process.env.ERIC_LOG_DIR;
+if (logDir) await Bun.$`mkdir -p ${logDir}`.quiet();
 
 const xml = (await Bun.file(join(resolveLibDir(), "..", "Beispiel", "ericdemo-python", "ESt_2020.xml")).text()).replace(
   /<HerstellerID>[\s\S]*?<\/HerstellerID>/,

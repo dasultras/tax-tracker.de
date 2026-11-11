@@ -22,9 +22,36 @@ export interface Meldung {
   text: string;
 }
 
+const XML_ENTITIES: Record<string, string> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&apos;": "'",
+};
+
 function tag(block: string, name: string): string | undefined {
   const m = block.match(new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`));
-  return m ? m[1]!.trim() : undefined;
+  if (!m) return undefined;
+  return m[1]!
+    .replace(/&(?:amp|lt|gt|quot|apos|#\d+|#x[\da-fA-F]+);/g, (entity) => {
+      const named = XML_ENTITIES[entity];
+      if (named !== undefined) return named;
+      const codePoint = entity.startsWith("&#x")
+        ? Number.parseInt(entity.slice(3, -1), 16)
+        : Number.parseInt(entity.slice(2, -1), 10);
+      if (
+        codePoint === 9 ||
+        codePoint === 10 ||
+        codePoint === 13 ||
+        (codePoint >= 0x20 && codePoint <= 0xd7ff) ||
+        (codePoint >= 0xe000 && codePoint <= 0xfffd) ||
+        (codePoint >= 0x10000 && codePoint <= 0x10ffff)
+      )
+        return String.fromCodePoint(codePoint);
+      return entity;
+    })
+    .trim();
 }
 
 function num(block: string, name: string): number | undefined {

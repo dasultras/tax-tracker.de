@@ -1,6 +1,9 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { lib, resolveLibDir, type Pointer } from "./ffi";
 import { ERIC, codeName } from "./codes";
+import { toCString } from "./cstring";
 import { parseVorgangXml, type Meldung } from "./parse";
 
 export { ERIC, codeName, parseVorgangXml };
@@ -58,15 +61,20 @@ export interface VorgangResult {
 
 export class Eric {
   #initialisiert = false;
+  #temporaryLogDir?: string;
 
-  /**
-   * Laedt die Plugins und initialisiert ERiC.
-   * @param logPfad Verzeichnis fuer eric.log (Default: aktuelles Verzeichnis).
-   */
-  constructor(logPfad = process.cwd(), pluginPfad = join(resolveLibDir(), "plugins")) {
-    const code = lib.EricInitialisiere(Buffer.from(`${pluginPfad}\0`, "utf8"), Buffer.from(`${logPfad}\0`, "utf8"));
-    if (code !== ERIC.ERIC_OK) throw new EricError(code, "EricInitialisiere");
-    this.#initialisiert = true;
+  constructor(logPfad?: string, pluginPfad = join(resolveLibDir(), "plugins")) {
+    if (logPfad === "") throw new TypeError("Log directory must not be empty");
+    const logDir = logPfad === undefined ? mkdtempSync(join(tmpdir(), "eric-")) : logPfad;
+    this.#temporaryLogDir = logPfad === undefined ? logDir : undefined;
+    try {
+      const code = lib.EricInitialisiere(toCString(pluginPfad), toCString(logDir));
+      if (code !== ERIC.ERIC_OK) throw new EricError(code, "EricInitialisiere");
+      this.#initialisiert = true;
+    } catch (error) {
+      if (this.#temporaryLogDir) rmSync(this.#temporaryLogDir, { recursive: true, force: true });
+      throw error;
+    }
   }
 
   /** Muss am Ende aufgerufen werden. Idempotent. */
@@ -74,6 +82,8 @@ export class Eric {
     if (!this.#initialisiert) return;
     this.#initialisiert = false;
     lib.EricBeende();
+    if (instanz === this) instanz = undefined;
+    if (this.#temporaryLogDir) rmSync(this.#temporaryLogDir, { recursive: true, force: true });
   }
 
   [Symbol.dispose]() {
@@ -106,8 +116,8 @@ export class Eric {
     return withBuffer((rueckgabe) =>
       withBuffer((serverantwort) => {
         const code = lib.EricBearbeiteVorgang(
-          Buffer.from(`${xml}\0`, "utf8"),
-          Buffer.from(`${datenartVersion}\0`, "utf8"),
+          toCString(xml),
+          toCString(datenartVersion),
           flags,
           null,
           null,
@@ -132,29 +142,27 @@ export class Eric {
   /** Reine XML-Schemapruefung ohne Plausibilitaeten. */
   checkXML(xml: string, datenartVersion: string): { code: number; codeName: string; ok: boolean; fehlertext: string } {
     return withBuffer((buf) => {
-      const code = lib.EricCheckXML(Buffer.from(`${xml}\0`, "utf8"), Buffer.from(`${datenartVersion}\0`, "utf8"), buf);
+      const code = lib.EricCheckXML(toCString(xml), toCString(datenartVersion), buf);
       return { code, codeName: codeName(code), ok: code === ERIC.ERIC_OK, fehlertext: readBuffer(buf) };
     });
   }
 
-  // --- Formale Einzelpruefungen: true/false statt Exception ---
-
   /** 11-stellige Steuer-Identifikationsnummer (IdNr). */
   pruefeIdNr(idNr: string): boolean {
-    return lib.EricPruefeIdentifikationsMerkmal(Buffer.from(`${idNr}\0`, "utf8")) === ERIC.ERIC_OK;
+    return lib.EricPruefeIdentifikationsMerkmal(toCString(idNr)) === ERIC.ERIC_OK;
   }
 
   /** 13-stellige Steuernummer im ELSTER-Format. */
   pruefeSteuernummer(stNr: string): boolean {
-    return lib.EricPruefeSteuernummer(Buffer.from(`${stNr}\0`, "utf8")) === ERIC.ERIC_OK;
+    return lib.EricPruefeSteuernummer(toCString(stNr)) === ERIC.ERIC_OK;
   }
 
   pruefeIBAN(iban: string): boolean {
-    return lib.EricPruefeIBAN(Buffer.from(`${iban}\0`, "utf8")) === ERIC.ERIC_OK;
+    return lib.EricPruefeIBAN(toCString(iban)) === ERIC.ERIC_OK;
   }
 
   pruefeBIC(bic: string): boolean {
-    return lib.EricPruefeBIC(Buffer.from(`${bic}\0`, "utf8")) === ERIC.ERIC_OK;
+    return lib.EricPruefeBIC(toCString(bic)) === ERIC.ERIC_OK;
   }
 
   /**
@@ -165,12 +173,7 @@ export class Eric {
    */
   makeElsterSteuernummer(steuernummerBescheid: string, landesNr: string, bufaNr: string): string {
     return withBuffer((buf) => {
-      const code = lib.EricMakeElsterStnr(
-        Buffer.from(`${steuernummerBescheid}\0`, "utf8"),
-        Buffer.from(`${landesNr}\0`, "utf8"),
-        Buffer.from(`${bufaNr}\0`, "utf8"),
-        buf,
-      );
+      const code = lib.EricMakeElsterStnr(toCString(steuernummerBescheid), toCString(landesNr), toCString(bufaNr), buf);
       if (code !== ERIC.ERIC_OK) throw new EricError(code, "EricMakeElsterStnr", readBuffer(buf));
       return readBuffer(buf);
     });

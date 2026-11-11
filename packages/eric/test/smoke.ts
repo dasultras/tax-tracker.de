@@ -5,8 +5,8 @@ import { libraryPath, resolveLibDir } from "../src/ffi";
 console.log("libDir :", resolveLibDir());
 console.log("library:", libraryPath());
 
-const logDir = process.env.ERIC_LOG_DIR ?? "/tmp/eric-log";
-await Bun.$`mkdir -p ${logDir}`.quiet();
+const logDir = process.env.ERIC_LOG_DIR;
+if (logDir) await Bun.$`mkdir -p ${logDir}`.quiet();
 
 console.time("EricInitialisiere");
 const eric = new Eric(logDir);
