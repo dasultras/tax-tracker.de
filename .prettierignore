@@ -10,6 +10,7 @@ docs
 .agents
 .claude
 .codex
+.impeccable
 .env*
 **/.env*
 **/drizzle/

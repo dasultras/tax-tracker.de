@@ -1,0 +1,100 @@
+import { cn } from "cn";
+import type { Metadata } from "next";
+import { CertificateUpload } from "@/components/app/certificate-upload";
+import { ScreenHeader, Surface, SurfaceTitle } from "@/components/app/screen";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { formatDate } from "@/lib/format";
+import { ZERTIFIKATE } from "@/lib/mock/tax-year";
+
+export const metadata: Metadata = { title: "Zertifikate" };
+
+const REGELN = [
+  {
+    titel: "Nie im Chat",
+    text: "Datei und PIN gibst du nur hier ein. Fragt dich ein Modell danach, gib sie nicht heraus.",
+  },
+  {
+    titel: "Nur für die Übermittlung",
+    text: "Das Zertifikat weist dich gegenüber ELSTER aus. Zum Erfassen und Prüfen brauchst du es nicht.",
+  },
+  {
+    titel: "Woher du es bekommst",
+    text: "Die Zertifikatsdatei erhältst du kostenlos, wenn du ein Konto bei Mein ELSTER anlegst.",
+  },
+] as const;
+
+export default function ZertifikatePage() {
+  return (
+    <div className="flex flex-col gap-6">
+      <ScreenHeader
+        title="Zertifikate"
+        subtitle="Dein ELSTER-Zertifikat für die Übermittlung. Datei und PIN bleiben in der Web-App und gehen nie durch den Chat."
+      />
+
+      <div className="grid gap-6 lg:grid-cols-12 lg:items-start">
+        <div className="flex min-w-0 flex-col gap-6 lg:col-span-8">
+          <div className="rounded-lg border bg-card">
+            <Table className="text-base">
+              <caption className="sr-only">Hochgeladene Zertifikate</caption>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="w-full pl-4 font-semibold text-muted-foreground sm:pl-5">Datei</TableHead>
+                  <TableHead className="hidden font-semibold text-muted-foreground md:table-cell">
+                    Hochgeladen
+                  </TableHead>
+                  <TableHead className="hidden font-semibold text-muted-foreground sm:table-cell">Gültig bis</TableHead>
+                  <TableHead className="pr-4 text-right font-semibold text-muted-foreground sm:pr-5">Status</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {ZERTIFIKATE.map((zertifikat) => (
+                  <TableRow key={zertifikat.id} className="hover:bg-transparent">
+                    <TableCell className="w-full max-w-0 py-3.5 pl-4 whitespace-normal sm:pl-5">
+                      <span className="block truncate font-mono text-sm font-medium">{zertifikat.datei}</span>
+                      <span className="mt-0.5 block text-sm text-muted-foreground">
+                        {zertifikat.art}
+                        <span className="sm:hidden">, gültig bis {formatDate(zertifikat.gueltigBis)}</span>
+                      </span>
+                    </TableCell>
+                    <TableCell className="hidden font-mono text-sm tabular-nums md:table-cell">
+                      {formatDate(zertifikat.hochgeladen)}
+                    </TableCell>
+                    <TableCell className="hidden font-mono text-sm tabular-nums sm:table-cell">
+                      {formatDate(zertifikat.gueltigBis)}
+                    </TableCell>
+                    <TableCell className="pr-4 text-right sm:pr-5">
+                      <span
+                        className={cn(
+                          "inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap",
+                          zertifikat.status === "aktiv"
+                            ? "bg-success-subtle text-success"
+                            : "bg-muted text-muted-foreground",
+                        )}
+                      >
+                        {zertifikat.status === "aktiv" ? "Aktiv" : "Abgelaufen"}
+                      </span>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+
+          <Surface aria-labelledby="upload-titel">
+            <SurfaceTitle id="upload-titel">Neues Zertifikat hochladen</SurfaceTitle>
+            <CertificateUpload />
+          </Surface>
+        </div>
+
+        <dl className="flex flex-col gap-5 lg:col-span-4 lg:pt-2">
+          {REGELN.map((regel) => (
+            <div key={regel.titel} className="border-t pt-4 first:border-t-0 first:pt-0">
+              <dt className="font-semibold">{regel.titel}</dt>
+              <dd className="mt-1 text-base leading-relaxed text-muted-foreground">{regel.text}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </div>
+  );
+}
