@@ -1,7 +1,7 @@
 ---
 version: alpha
 name: Tax-Tracker
-description: Klar geführt, modern, clean, funktional — Sovereign Velvet.
+description: Klar geführt, modern, clean, funktional (Sovereign Velvet).
 colors:
   # Sovereign Velvet: Midnight Plum als strukturgebendes Primary,
   # Bordeaux-Berry (#6B143C) als nobler Akzent auf warmem Alabaster-Hintergrund (#FAF8FB)
@@ -126,10 +126,10 @@ Fuß- oder Randnotizen weisen darauf hin, dass dies keine Steuerberatung (nach S
 
 ## Assets im Repo
 
-- `apps/web/src/app/icon.svg` — skalierbares SVG-Favicon (Standard)
-- `apps/web/src/app/favicon.ico` — Multi-Size-Fallback (`16×16`, `32×32`, `48×48`)
-- `apps/web/src/app/apple-icon.png` — iOS Touch Icon (`180×180` auf `#FAF8FB` mit Safe-Area-Padding)
-- `apps/web/src/components/tax-tracker-logo.tsx` — `<TaxTrackerMark />` & `<TaxTrackerLogo />`
+- `apps/web/src/app/icon.svg`: skalierbares SVG-Favicon (Standard)
+- `apps/web/src/app/favicon.ico`: Multi-Size-Fallback (`16×16`, `32×32`, `48×48`)
+- `apps/web/src/app/apple-icon.png`: iOS Touch Icon (`180×180` auf `#FAF8FB` mit Safe-Area-Padding)
+- `apps/web/src/components/tax-tracker-logo.tsx`: `<TaxTrackerMark />` & `<TaxTrackerLogo />`
 
 # Icons
 
