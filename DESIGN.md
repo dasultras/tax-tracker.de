@@ -106,7 +106,7 @@ Fuß- oder Randnotizen weisen darauf hin, dass dies keine Steuerberatung (nach S
 
 ![Tax-Tracker Logo-Spezifikation](docs/brand/logo-preview.png)
 
-## Bildmarke (V6d — Formblatt mit konzentrischen Steuer-Ecken)
+## Bildmarke (Formblatt mit konzentrischen Steuer-Ecken)
 
 - **Stil:** Flache, einfarbige Silhouette (**keine Verläufe**), inspiriert von klassischen Dokument-Icons (abgeschnittene Ecke rechts oben mit abgesetztem Dreieck) und deutschen Steuerformular-Passermarken (ESt 1 A).
 - **Geometrie (`viewBox="0 0 64 64"`):**
