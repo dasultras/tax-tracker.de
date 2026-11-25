@@ -1,12 +1,13 @@
 @import "tailwindcss";
 
-@theme {
-  --font-sans: system-ui, sans-serif;
+@theme inline {
+  --font-sans: var(--font-plus-jakarta-sans), system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), "SF Mono", Menlo, monospace;
 }
 
 body {
   margin: 0;
-  background: white;
-  color: #0f172a;
+  background: #faf8fb;
+  color: #220b1e;
   font-family: var(--font-sans);
 }
