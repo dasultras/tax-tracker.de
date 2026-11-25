@@ -21,6 +21,11 @@ colors:
 typography:
   font-family-sans: '"Plus Jakarta Sans", system-ui, -apple-system, sans-serif'
   font-family-mono: '"JetBrains Mono", "SF Mono", Menlo, monospace'
+  wordmark:
+    fontFamily: '{typography.font-family-sans}'
+    fontWeight: 800
+    lineHeight: 1.05
+    letterSpacing: -0.03em
   headline-lg:
     fontFamily: '{typography.font-family-sans}'
     fontSize: 30px
@@ -96,6 +101,35 @@ Landing Page:
 
 Fuß- oder Randnotizen weisen darauf hin, dass dies keine Steuerberatung (nach StBerG) ist und der Server rein zur deterministischen Berechnung, Sortierung und Validierung der Daten dient:
   - **Kein greller Warnbanner:** Der Hinweis wird nicht als gelbe/rote Alarmbox dargestellt, sondern fügt sich harmonisch ins Design ein.
+
+# Brand & Logo
+
+![Tax-Tracker Logo-Spezifikation](docs/brand/logo-preview.png)
+
+## Bildmarke (V6d — Formblatt mit konzentrischen Steuer-Ecken)
+
+- **Stil:** Flache, einfarbige Silhouette (**keine Verläufe**), inspiriert von klassischen Dokument-Icons (abgeschnittene Ecke rechts oben mit abgesetztem Dreieck) und deutschen Steuerformular-Passermarken (ESt 1 A).
+- **Geometrie (`viewBox="0 0 64 64"`):**
+  - Dokumentkörper `52×60` (`x: 6..58`, `y: 2..62`, Außenradius `rx = 8`), abgetrennte Ecke oben rechts.
+  - **Konzentrische Steuer-Ecken** (oben links, unten links, unten rechts): Inset `4u`, Strichstärke `4u`, Außenradius `r = 4u` exakt konzentrisch zur Dokument-Ecke (`R_doc − Inset`), **innere 90°-Ecke messerscharf**. Bleibt auch bei `16×16px` Favicon-Größe klar lesbar.
+  - **Euro-Symbol (`€`):** Zentriert im oberen Feld, gleich lange horizontale Balken (`x: 21.7 → 34.0`) mit engem Paarungsabstand für klare obere/untere Innenräume.
+  - **Formular-Zeilen:** Zwei schlanke Linien (`height = 3.2u`, `rx = 0.8u`, Breite `24u` und `16u`) darunter.
+
+## Wortmarke & Lockup
+
+- **Text:** `Tax-Tracker`
+- **Schrift:** `Plus Jakarta Sans`, **800 ExtraBold**, `letter-spacing: -0.03em`, `line-height: 1.05`.
+- **Farbvarianten:**
+  - **Standard (Accent + Primary):** Bildmarke in **Bordeaux-Berry (`#6B143C`)** + Wortmarke in **Midnight Plum (`#220B1E`)** auf hellem Untergrund (`#FAF8FB` / `#FFFFFF`).
+  - **Primary Mono:** Bildmarke und Wortmarke einfarbig in **Midnight Plum (`#220B1E`)**.
+  - **Inverted:** Bildmarke in `#FFFFFF` (Aussparungen `#220B1E`) + Wortmarke in `#FFFFFF` auf dunklem **Midnight Plum (`#220B1E`)**.
+
+## Assets im Repo
+
+- `apps/web/src/app/icon.svg` — skalierbares SVG-Favicon (Standard)
+- `apps/web/src/app/favicon.ico` — Multi-Size-Fallback (`16×16`, `32×32`, `48×48`)
+- `apps/web/src/app/apple-icon.png` — iOS Touch Icon (`180×180` auf `#FAF8FB` mit Safe-Area-Padding)
+- `apps/web/src/components/tax-tracker-logo.tsx` — `<TaxTrackerMark />` & `<TaxTrackerLogo />`
 
 # Icons
 
