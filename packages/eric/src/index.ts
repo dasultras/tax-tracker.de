@@ -53,6 +53,8 @@ export interface VorgangResult {
   rueckgabe: string;
   /** Antwort des ELSTER-Servers, nur bei SENDE befuellt. */
   serverantwort: string;
+  /** Telenummer aus <Erfolg>, falls vergeben. */
+  telenummer?: string;
   /** Fehlgeschlagene Plausibilitaetspruefungen, feldgenau. */
   fehler: Meldung[];
   /** Hinweise (nur mit Flag.PRUEFE_HINWEISE). */
@@ -132,6 +134,7 @@ export class Eric {
           ok: code === ERIC.ERIC_OK,
           rueckgabe: rueckgabeXml,
           serverantwort: readBuffer(serverantwort),
+          ...(parsed.telenummer !== undefined ? { telenummer: parsed.telenummer } : {}),
           fehler: parsed.fehler,
           hinweise: parsed.hinweise,
         };
@@ -174,7 +177,8 @@ export class Eric {
   makeElsterSteuernummer(steuernummerBescheid: string, landesNr: string, bufaNr: string): string {
     return withBuffer((buf) => {
       const code = lib.EricMakeElsterStnr(toCString(steuernummerBescheid), toCString(landesNr), toCString(bufaNr), buf);
-      if (code !== ERIC.ERIC_OK) throw new EricError(code, "EricMakeElsterStnr", readBuffer(buf));
+      // WHY: buffer contains the plain-text tax number on failure
+      if (code !== ERIC.ERIC_OK) throw new EricError(code, "EricMakeElsterStnr");
       return readBuffer(buf);
     });
   }
