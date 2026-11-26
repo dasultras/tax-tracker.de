@@ -7,6 +7,7 @@
     "./env": "./src/env.ts",
     "./crypto": "./src/crypto.ts",
     "./euro": "./src/euro.ts",
+    "./contracts/document": "./src/contracts/document.ts",
     "./contracts/entry": "./src/contracts/entry.ts",
     "./contracts/health": "./src/contracts/health.ts",
     "./contracts/me": "./src/contracts/me.ts",
