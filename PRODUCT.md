@@ -42,18 +42,17 @@ Formular abtippen muss.
 
 ## Capabilities and Constraints
 
-- Stand heute: Durchstich „Erfassen → Prüfen → PDF-Vorschau“ für ESt 1 A und Anlage N (VZ 2022–2025) über Web-App und
-  `/mcp`. Anmeldung per OIDC mit verifizierter E-Mail-Allowlist, `/mcp` über OAuth 2.1 abgesichert (Klasse-C-Steuer-Tools
-  mit automatischem Klasse-B-Leak-Test), verschlüsseltes Steuerprofil (Klasse B), verschlüsselter Belegspeicher in
-  Garage-S3, Anlage-N-Erfassung, deterministische Berechnung, Live-ERiC-Validierung mit Klasse-B-Schwärzung,
-  RAM-PDF-Vorschau und Docker-Compose-Stack stehen. KAP/SO/SA/VOR/Mob und ELSTER-Übermittlung folgen.
-- Geplant: Belege erfassen und kategorisieren, Anlagen N, KAP, SO (später G, EÜR), Veranlagungszeiträume, Validierung
-  und Übermittlung über ERiC, Anmeldung ohne Passwort (OAuth, Magic Link, Passkeys).
+- Stand heute (M4): Erfassen, prüfen und PDF-Vorschau für ESt 1 A sowie Anlagen N, KAP, SO, SA, VOR, Sonstiges und Mob
+  (VZ 2022–2025). In der Web-App lassen sich Belege aus dem verschlüsselten Garage-S3-Speicher mit Einträgen verknüpfen.
+  OIDC schützt die Web-App, OAuth 2.1 die Klasse-C-Steuer-Tools unter `/mcp`. Jahresübersicht und MCP zeigen die
+  Veranlagungsart samt Gründen und regulärer Frist anhand der erfassten Angaben. Unterjährige Kirchensteuer-Änderungen
+  unterstützt die App für NRW. Die Live-ERiC-Prüfung erzeugt die PDF-Vorschau im RAM.
+- Geplant: Zertifikats-Upload und ELSTER-Übermittlung, später Anlagen G und EÜR.
 - Keine Steuerberatung im Sinne des StBerG. Das Produkt erfasst, sortiert, rechnet und validiert, es berät nicht.
 - Zertifikatsdateien und Passwörter werden nie über den KI-Chat erfasst.
 - Die Abgabe ist ein eigener, ausdrücklicher Schritt mit Bestätigung durch den Nutzer.
 - Jeder Wert trägt seine Herkunft: vom Beleg, vom Nutzer oder geschätzt.
-- Offen: Datenmodell, eigene Hersteller-ID (bis dahin Test-ID), VaSt-Belegabruf, Hosting und AVV mit dem Modellanbieter.
+- Offen: Eigene Hersteller-ID (bis dahin Test-ID), VaSt-Belegabruf, Hosting und AVV mit dem Modellanbieter.
 
 ## Brand Commitments
 

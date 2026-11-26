@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
+import { DocumentUploadResponseSchema } from "./document";
 import { EntrySchema } from "./entry";
+import { mcpAddEntryInput } from "./mcp";
 
 const meta = { titel: "Fahrten zum Betrieb", herkunft: "nutzer", via: "web" } as const;
 const wege = {
@@ -151,4 +153,38 @@ test.each([
       payload: { quelle_label: identifier, inland: false, ertraege_cent: 100 },
     }).error?.issues[0]?.path,
   ).toEqual(["payload", "quelle_label"]);
+});
+
+test.each([
+  ["sa.kirchensteuer", { betrag_cent: 2500, richtung: "erstattet" }],
+  ["sa.spende", { betrag_cent: 4000, empfaenger_art: "partei" }],
+  ["vor.kv_meldung", { kv_basis_cent: 3000, pv_cent: 2000, ohne_krankengeld_cent: 3000 }],
+  ["vor.versicherung", { betrag_cent: 5000, art: "bu" }],
+  ["est1a.lohnersatz", { betrag_cent: 45000, ausland: false }],
+] as const)("validates %s and exposes it in both derived contracts", (kind, payload) => {
+  expect(EntrySchema.parse({ ...meta, kind, payload }).payload).toEqual(payload);
+  expect(EntrySchema.safeParse({ ...meta, kind, payload: { ...payload, unknown: 100 } }).success).toBe(false);
+  const linked = { id: "entry", taxYearId: "year", jahr: 2025, kind, titel: "Muster", datum: null };
+  expect(DocumentUploadResponseSchema.shape.linkedEntries.element.safeParse(linked).success).toBe(true);
+  expect(mcpAddEntryInput.shape.kind.safeParse(kind).success).toBe(true);
+  expect(mcpAddEntryInput.shape.payload.meta()?.anyOf).toEqual(
+    expect.arrayContaining([expect.objectContaining({ title: kind })]),
+  );
+});
+
+test("rejects a non-integral amount and a Krankengeld split above the contribution", () => {
+  expect(
+    EntrySchema.safeParse({
+      ...meta,
+      kind: "sa.spende",
+      payload: { betrag_cent: 10.1, empfaenger_art: "gemeinnuetzig" },
+    }).success,
+  ).toBe(false);
+  expect(
+    EntrySchema.safeParse({
+      ...meta,
+      kind: "vor.kv_meldung",
+      payload: { kv_basis_cent: 3000, pv_cent: 1000, ohne_krankengeld_cent: 3001 },
+    }).error?.issues[0]?.path,
+  ).toEqual(["payload", "ohne_krankengeld_cent"]);
 });

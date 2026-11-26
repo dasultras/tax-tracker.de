@@ -1,6 +1,6 @@
 # Tax-Tracker
 
-Technical foundation for a German income tax assistant. Product and architecture planning: [APP.md](APP.md).
+German income tax assistant for tax years 2022–2025. Product and architecture planning: [APP.md](APP.md).
 
 ## Requirements
 
@@ -78,8 +78,11 @@ docs              Product and technical documentation
 The frontend uses the API through Eden, never the database. API handlers and MCP tools call the same backend services.
 The SQLite schema stores Better Auth tables plus the 6 tax tables (`certificates`, `profiles`, `tax_years`, `documents`,
 `entries`, `submissions`); Class B profile data (`profiles.data_enc`) and all uploaded receipts in Garage S3 are
-encrypted with AES-256-GCM (`DATA_KEY`, AAD `profiles:<user_id>` and `documents:<user_id>`). Certificate uploads are
-added in M5.
+encrypted with AES-256-GCM (`DATA_KEY`, AAD `profiles:<user_id>` and `documents:<user_id>`).
+
+The web app and MCP support entry capture, Garage receipt links, annual filing status with deadlines, and ERiC
+validation. The declaration preview covers ESt 1 A and Anlagen N, KAP, SO, SA, VOR, Sonstiges and Mob. Mid-year
+church-tax changes are supported for NRW. Certificate uploads and ELSTER transmission are planned for M5.
 
 ## Docker Compose
 
@@ -112,7 +115,7 @@ docker compose -f compose.yml -f compose.dev.yml up --build -d
 | `bun run check` | TypeScript, Oxlint with zero warnings, Oxfmt |
 | `bun run fix` | Automatic lint and formatting fixes |
 | `bun run test` | SDK-independent unit tests |
-| `bun run test:e2e` | Playwright E2E tests (auth, MCP OAuth & tax tools, profile, receipts, Anlage N, validation/PDF) in Chromium; requires `oidc` and `garage-init` from `compose.dev.yml` |
+| `bun run test:e2e` | Playwright E2E tests (auth, MCP OAuth & tax tools, profile, receipts, tax entries, filing status, validation/PDF) in Chromium; requires `oidc` and `garage-init` from `compose.dev.yml` |
 | `bun run build` | API, ERiC service, Next.js production builds |
 | `bun run db:generate` | Generate migrations after editing the Drizzle schema |
 | `bun run db:migrate` | Apply generated migrations; the API also applies them on start |

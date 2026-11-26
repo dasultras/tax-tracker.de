@@ -240,6 +240,58 @@ export const EntrySchema = z.discriminatedUnion("kind", [
       wk_cent: cent.optional().describe("Werbungskosten zu dieser Leistung"),
     }),
   ),
+  entry(
+    "sa.kirchensteuer",
+    z.strictObject({
+      betrag_cent: cent.describe(
+        "Kirchensteuer außerhalb der Lohnsteuerbescheinigung, ohne Kirchensteuer zur Abgeltungsteuer",
+      ),
+      richtung: z.enum(["gezahlt", "erstattet"]).describe("Zahlung oder Erstattung im Steuerjahr"),
+    }),
+  ),
+  entry(
+    "sa.spende",
+    z.strictObject({
+      betrag_cent: cent.describe("Inländische Zuwendung laut Bestätigung oder vereinfachtem Nachweis"),
+      empfaenger_art: z
+        .enum(["gemeinnuetzig", "partei"])
+        .describe("Steuerbegünstigte Organisation oder politische Partei"),
+    }),
+  ),
+  entry(
+    "vor.kv_meldung",
+    z
+      .strictObject({
+        kv_basis_cent: cent.describe(
+          "Gesamter Basisbeitrag zur gesetzlichen Krankenversicherung außerhalb der Lohnsteuerbescheinigung",
+        ),
+        ohne_krankengeld_cent: cent.optional().describe("Darin enthaltener Anteil ohne Anspruch auf Krankengeld"),
+        pv_cent: cent.describe("Beitrag zur sozialen Pflegeversicherung außerhalb der Lohnsteuerbescheinigung"),
+        erstattet_cent: cent.optional().describe("Erstattete Basisbeiträge zur Kranken- und Pflegeversicherung"),
+        zuschuss_cent: cent.optional().describe("Steuerfreie Zuschüsse außerhalb der Lohnsteuerbescheinigung"),
+        wahl_cent: cent.optional().describe("Beiträge für Wahlleistungen und Zusatzversicherungen nach Erstattungen"),
+      })
+      .refine(({ kv_basis_cent, ohne_krankengeld_cent }) => (ohne_krankengeld_cent ?? 0) <= kv_basis_cent, {
+        message: "ohne_krankengeld_cent must not exceed kv_basis_cent",
+        path: ["ohne_krankengeld_cent"],
+      }),
+  ),
+  entry(
+    "vor.versicherung",
+    z.strictObject({
+      betrag_cent: cent.describe("Im Steuerjahr gezahlter Versicherungsbeitrag"),
+      art: z
+        .enum(["bu", "unfall_haftpflicht_risiko"])
+        .describe("Berufs-/Erwerbsunfähigkeit oder Unfall-, Haftpflicht- oder Risikoversicherung"),
+    }),
+  ),
+  entry(
+    "est1a.lohnersatz",
+    z.strictObject({
+      betrag_cent: cent.describe("Einkommensersatzleistung außerhalb der Lohnsteuerbescheinigung"),
+      ausland: z.boolean().describe("Vergleichbare Leistung aus EU, EWR oder der Schweiz?"),
+    }),
+  ),
   entry("offen", z.strictObject({ betrag_cent: cent.optional() })),
 ]);
 

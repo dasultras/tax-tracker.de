@@ -21,8 +21,8 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getBrowserApi } from "@/lib/api-client";
 import { formatDate, plural } from "@/lib/format";
+import { entryGroupDefaults, isEntryGroup, type BelegFilter } from "./entry-filter";
 
-type BelegFilter = "alle" | "n" | "kap" | "so" | Entry["kind"];
 type EntryRow = Entry & { id: string; amountCent: number | null };
 type SortKey = "datum" | "amountCent";
 
@@ -33,11 +33,14 @@ const filters = [
   { value: "n", label: "Werbungskosten" },
   { value: "kap", label: "Kapitalerträge" },
   { value: "so", label: "Krypto" },
+  { value: "sa", label: "Sonderausgaben" },
+  { value: "vor", label: "Vorsorgeaufwand" },
+  { value: "est1a", label: "ESt 1 A" },
 ] as const;
 
 function matchesFilter(entry: Pick<Entry, "kind">, filter: BelegFilter): boolean {
   if (filter === "alle") return true;
-  if (filter === "n" || filter === "kap" || filter === "so") return entry.kind.startsWith(`${filter}.`);
+  if (isEntryGroup(filter)) return entry.kind.startsWith(`${filter}.`);
   return entry.kind === filter;
 }
 
@@ -114,14 +117,7 @@ export function BelegeView({
     );
   }
 
-  const initialKind =
-    filter === "kap"
-      ? "kap.bescheinigung"
-      : filter === "so"
-        ? "so.veraeusserung"
-        : filter === "alle" || filter === "n"
-          ? "offen"
-          : filter;
+  const initialKind = isEntryGroup(filter) ? entryGroupDefaults[filter] : filter === "alle" ? "offen" : filter;
   return (
     <div className="flex flex-col gap-6">
       <ScreenHeader title="Belege" subtitle={`${plural(entries.length, "Eintrag", "Einträge")} für ${jahr}`}>

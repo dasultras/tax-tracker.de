@@ -524,3 +524,285 @@ test("sums KAP across banks and flags Sparer-Pauschbetrag, foreign tax share and
   );
   expect(codes(exceededWithUndeclared)).toEqual([[], ["sparer-pauschbetrag"]]);
 });
+
+const salary: TaxEntry<"lstb"> = {
+  ...meta,
+  id: "salary",
+  kind: "lstb",
+  payload: {
+    arbeitgeber_label: "Musterbetrieb",
+    steuerklasse: 1,
+    brutto_cent: 2_000_000,
+    lohnsteuer_cent: 150_000,
+    soli_cent: 0,
+    kist_cent: 10_000,
+    rv_an_cent: 0,
+    rv_ag_cent: 0,
+    kv_an_cent: 100_000,
+    pv_an_cent: 20_000,
+    av_an_cent: 10_000,
+  },
+};
+const benefit = (betrag_cent: number, ausland = false): TaxEntry<"est1a.lohnersatz"> => ({
+  ...meta,
+  id: ausland ? "foreign" : "domestic",
+  kind: "est1a.lohnersatz",
+  payload: { betrag_cent, ausland },
+});
+const health: TaxEntry<"vor.kv_meldung"> = {
+  ...meta,
+  id: "health",
+  kind: "vor.kv_meldung",
+  payload: {
+    kv_basis_cent: 50_000,
+    ohne_krankengeld_cent: 40_000,
+    pv_cent: 10_000,
+    erstattet_cent: 5_000,
+    zuschuss_cent: 1_000,
+    wahl_cent: 6_000,
+  },
+};
+
+const forWage = (brutto_cent: number) => ({
+  ...salary,
+  payload: { ...salary.payload, brutto_cent },
+});
+
+test.each([
+  [2022, "2026-12-31", "2023-10-02", "2029-12-31", 1_158_300],
+  [2023, "2027-12-31", "2024-09-02", "2030-12-31", 1_217_400],
+  [2024, "2029-01-02", "2025-07-31", "2031-12-31", 1_305_000],
+  [2025, "2029-12-31", "2026-07-31", "2032-12-31", 1_336_200],
+] as const)(
+  "filing deadlines, Festsetzungsfrist and wage threshold in %i",
+  (jahr, antrag, pflicht, festsetzungBis, minWage) => {
+    const year = { angaben: { ...angaben, elstam_freibetrag: true } };
+    expect(berechne(jahr, null, year, [forWage(minWage)], []).vorschau.veranlagung).toEqual({
+      art: "antrag",
+      gruende: [],
+      frist: antrag,
+      festsetzungBis,
+    });
+    expect(berechne(jahr, null, year, [forWage(minWage + 1)], []).vorschau.veranlagung).toMatchObject({
+      art: "pflicht",
+      gruende: [{ code: "elstam-freibetrag", norm: "§ 46 Abs. 2 Nr. 4 EStG" }],
+      frist: pflicht,
+      festsetzungBis,
+    });
+  },
+);
+
+test("detects class VI but keeps multiple class I certificates and capital income with withholding voluntary", () => {
+  expect(
+    calculate(2025, [
+      salary,
+      { ...salary, id: "second", payload: { ...salary.payload, arbeitgeber_label: "Anderer Betrieb" } },
+      {
+        ...meta,
+        id: "cert",
+        kind: "kap.bescheinigung",
+        payload: {
+          institut_label: "Bank",
+          ertraege_cent: 125_000,
+          aktien_gewinn_cent: 0,
+          verlustbescheinigung_aktien_cent: 0,
+          verlustbescheinigung_sonst_cent: 0,
+          sparer_pb_cent: 100_000,
+          kapest_cent: 6250,
+          kist_cent: 0,
+          soli_cent: 0,
+        },
+      },
+    ]).vorschau.veranlagung.art,
+  ).toBe("antrag");
+  expect(
+    calculate(2025, [{ ...salary, payload: { ...salary.payload, steuerklasse: 6 } }]).vorschau.veranlagung.gruende,
+  ).toMatchObject([{ code: "steuerklasse-6", norm: "§ 46 Abs. 2 Nr. 2 EStG" }]);
+});
+
+test("checks independent 410-euro thresholds for progressions and taxable SO income", () => {
+  expect(
+    calculate(2025, [benefit(20_000), benefit(21_000, true), reward("reward", 30_000), sale("sale", 2025, 99_999)])
+      .vorschau.veranlagung.art,
+  ).toBe("antrag");
+  const mandatory = calculate(2025, [
+    benefit(20_000),
+    benefit(21_001, true),
+    reward("reward", 41_001),
+    sale("sale", 2025, 100_000),
+  ]);
+  expect(mandatory.vorschau.lohnersatzCent).toBe(41_001);
+  expect(mandatory.vorschau.veranlagung.gruende.map(({ code }) => code)).toEqual(["lohnersatz", "nebeneinkuenfte"]);
+  expect(calculate(2025, [reward("reward", 41_000)]).vorschau.veranlagung.art).toBe("antrag");
+  expect(calculate(2025, [reward("reward", 41_001)]).vorschau.veranlagung.art).toBe("pflicht");
+  expect(calculate(2025, [sale("sale", 2025, 100_000)]).vorschau.veranlagung.art).toBe("pflicht");
+  expect(calculate(2025, [{ ...benefit(1), datum: "2024-12-31" }]).fehler).toMatchObject([
+    { code: "lohnersatz-jahr", ref: { entryIds: ["domestic"] } },
+  ]);
+});
+
+const refund = (erstattet_cent: number) => ({ ...health, payload: { ...health.payload, erstattet_cent } });
+const untaxed = (ertraege_cent: number): TaxEntry<"kap.ohne_abzug"> => ({
+  ...meta,
+  id: "bank",
+  kind: "kap.ohne_abzug",
+  payload: { quelle_label: "Bank", inland: false, ertraege_cent },
+});
+
+test("checks Mindestvorsorgepauschale, kist_kap, untaxed KAP and assessed loss independently", () => {
+  const werkstudent = { ...salary, payload: { ...salary.payload, kv_an_cent: 0, pv_an_cent: 0 } };
+  expect(calculate(2025, [salary, refund(50_000), untaxed(0)]).vorschau.veranlagung.art).toBe("antrag");
+  expect(
+    calculate(2025, [{ ...werkstudent, payload: { ...werkstudent.payload, brutto_cent: 1_336_200 } }]).vorschau
+      .veranlagung.art,
+  ).toBe("antrag");
+  expect(calculate(2025, [werkstudent]).vorschau.veranlagung).toMatchObject({
+    art: "pflicht",
+    frist: "2026-07-31",
+    gruende: [{ code: "mindestvorsorgepauschale", norm: "§ 46 Abs. 2 Nr. 3 EStG" }],
+  });
+
+  const year = {
+    angaben: {
+      ...angaben,
+      antraege: { ...angaben.antraege, kist_kap: true },
+      verlust: { ...angaben.verlust, vortrag_festgestellt: true },
+    },
+  };
+  expect(berechne(2025, null, year, [werkstudent, untaxed(1)], []).vorschau.veranlagung.gruende).toMatchObject([
+    { code: "mindestvorsorgepauschale", norm: "§ 46 Abs. 2 Nr. 3 EStG" },
+    { code: "kap-ohne-abzug", norm: "§ 32d Abs. 3 Satz 3 EStG" },
+    { code: "kist-kap", norm: "§ 51a Abs. 2d EStG" },
+    { code: "verlustvortrag", norm: "§ 56 Satz 2 EStDV" },
+  ]);
+});
+
+const calculateReligion = (bufa: string, ab: string) =>
+  berechne(
+    2025,
+    {
+      ...profile,
+      bufa,
+      religion: [
+        { ab: "2000-01-01", code: "03" },
+        { ab, code: "11" },
+      ],
+    },
+    { angaben },
+    [],
+    [],
+  );
+
+test("applies the NRW exit month rule and rejects unsupported states even at year boundaries", () => {
+  expect(calculateReligion("5101", "2025-03-02").eingaben.religion).toEqual([
+    "03",
+    "03",
+    "03",
+    "11",
+    "11",
+    "11",
+    "11",
+    "11",
+    "11",
+    "11",
+    "11",
+    "11",
+  ]);
+  expect(calculateReligion("5101", "2025-12-31").eingaben.religion).toEqual(Array(12).fill("03"));
+  expect(calculateReligion("5101", "2024-12-31").eingaben.religion).toEqual(Array(12).fill("11"));
+  for (const exit of ["2025-01-01", "2025-03-02", "2024-12-31"]) {
+    expect(calculateReligion("9101", exit).fehler).toMatchObject([
+      { code: "religion-bundesland", ref: { profile: "religion" } },
+    ]);
+  }
+  expect(
+    berechne(
+      2025,
+      {
+        ...profile,
+        bufa: "9101",
+        religion: [
+          { ab: "2000-01-01", code: "11" },
+          { ab: "2025-01-15", code: "03" },
+        ],
+      },
+      { angaben },
+      [],
+      [],
+    ).fehler,
+  ).toMatchObject([{ code: "religion-bundesland", ref: { profile: "religion" } }]);
+  expect(
+    berechne(
+      2025,
+      {
+        ...profile,
+        bufa: "5101",
+        religion: [
+          { ab: "2000-01-01", code: "03" },
+          { ab: "2025-03-05", code: "11" },
+          { ab: "2025-03-20", code: "03" },
+        ],
+      },
+      { angaben },
+      [],
+      [],
+    ).eingaben.religion,
+  ).toEqual(Array(12).fill("03"));
+  expect(calculateReligion("9101", "2024-11-30").fehler).toEqual([]);
+});
+
+test("previews net contributions and flags double counting and a church-tax refund surplus", () => {
+  const paid: TaxEntry<"sa.kirchensteuer"> = {
+    ...meta,
+    id: "paid",
+    kind: "sa.kirchensteuer",
+    payload: { betrag_cent: 2000, richtung: "gezahlt" },
+  };
+  const refunded: TaxEntry<"sa.kirchensteuer"> = {
+    ...paid,
+    id: "refund",
+    payload: { betrag_cent: 13_000, richtung: "erstattet" },
+  };
+  const insurance: TaxEntry<"vor.versicherung"> = {
+    ...meta,
+    id: "insurance",
+    kind: "vor.versicherung",
+    payload: { betrag_cent: 29_000, art: "bu" },
+  };
+  const { hinweise, vorschau } = calculate(2025, [salary, health, insurance, paid, refunded]);
+  expect(hinweise.map(({ code }) => code)).toEqual(
+    expect.arrayContaining(["vor-kv-doppelt", "sa-kirchensteuer-doppelt", "sa-kirchensteuer-erstattungsueberhang"]),
+  );
+  expect(vorschau.sa).toMatchObject({
+    kistGezahltCent: 12_000,
+    kistErstattetCent: 13_000,
+    kistErstattungsueberhangCent: 1000,
+  });
+  expect(vorschau.vor).toEqual({
+    basisKvPvCent: 169_600,
+    sonstigeVorsorgeCent: 45_000,
+    hoechstbetragCent: 190_000,
+    abziehbarSonstigeCent: 20_400,
+  });
+  expect(
+    calculate(2025, [
+      { ...health, payload: { kv_basis_cent: 130_000, pv_cent: 30_000 } },
+      { ...insurance, payload: { betrag_cent: 100_000, art: "unfall_haftpflicht_risiko" } },
+    ]).vorschau.vor,
+  ).toEqual({
+    basisKvPvCent: 154_800,
+    sonstigeVorsorgeCent: 100_000,
+    hoechstbetragCent: 280_000,
+    abziehbarSonstigeCent: 100_000,
+  });
+  expect(
+    calculate(2025, [{ ...health, payload: { ...health.payload, pv_cent: 200_000 } }, insurance]).vorschau.vor,
+  ).toMatchObject({ basisKvPvCent: 243_600, hoechstbetragCent: 190_000, abziehbarSonstigeCent: 0 });
+});
+
+test("flags existing complementary disclosures that lack the required text", () => {
+  const year = { angaben: { ...angaben, ergaenzend: "vertieft" as const } };
+  expect(berechne(2025, profile, year, [], []).fehler).toMatchObject([
+    { code: "ergaenzend-text", ref: { angabe: "ergaenzend_text" } },
+  ]);
+});

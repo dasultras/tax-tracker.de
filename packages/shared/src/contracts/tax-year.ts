@@ -28,6 +28,10 @@ export const YearAngabenSchema = z
   .refine((angaben) => angaben.ergaenzend !== "keine" || angaben.ergaenzend_text === undefined, {
     message: "ergaenzend_text requires ergaenzend",
     path: ["ergaenzend_text"],
+  })
+  .refine((angaben) => angaben.ergaenzend === "keine" || angaben.ergaenzend_text !== undefined, {
+    message: "ergaenzend requires ergaenzend_text",
+    path: ["ergaenzend_text"],
   });
 
 export type YearAngaben = z.infer<typeof YearAngabenSchema>;

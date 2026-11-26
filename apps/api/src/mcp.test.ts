@@ -15,6 +15,7 @@ import { auth, mcpResource, oauthIssuer } from "./auth";
 import { database } from "./db";
 import { setEricFetcher } from "./services/eric";
 import { saveProfile } from "./services/profile";
+import { defaultAngaben, upsertTaxYear } from "./services/tax-years";
 
 const { API_URL } = parseEnv(process.env);
 const authorizationEndpoint = "/api/auth/oauth2/authorize";
@@ -445,7 +446,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
         hasProfile: true,
         summary: { entryCount: 0 },
         submission: null,
-        vorschau: { werbungskostenCent: 0 },
+        vorschau: { werbungskostenCent: 0, veranlagung: { art: "antrag", frist: "2027-12-31" } },
       },
     });
     expect(await call("list_entries", { jahr })).toMatchObject({ structuredContent: { entries: [] } });
@@ -485,6 +486,14 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     expect(await call("add_entry", { ...entry, titel: "Anderer Monitor" })).toMatchObject({
       isError: true,
       structuredContent: { status: 409, message: expect.stringContaining("Idempotenzschlüssel") },
+    });
+    upsertTaxYear(owner.id, jahr, {
+      ...defaultAngaben,
+      ergaenzend: "vertieft",
+      ergaenzend_text: rawEricText,
+    });
+    expect(await call("get_year_status", { jahr })).toMatchObject({
+      structuredContent: { angaben: { ergaenzend: "vertieft" } },
     });
     expect(await call("get_year_status")).toMatchObject({
       structuredContent: { years: [{ jahr, status: "entwurf" }] },
@@ -589,6 +598,27 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     expect(await call("delete_entry", { jahr, id: certificate.structuredContent.id })).toMatchObject({
       structuredContent: { deleted: true },
     });
+
+    saveProfile(owner.id, {
+      ...profile,
+      bufa: "9101",
+      stnr13: "9101047392816",
+      religion: [
+        { ab: "2000-01-01", code: "03" },
+        { ab: `${jahr}-06-15`, code: "11" },
+      ],
+    });
+    const profileRedacted = await call("get_year_status", { jahr });
+    expect(profileRedacted).toMatchObject({
+      structuredContent: {
+        serverMeldungen: {
+          fehler: [{ code: "profile", ref: { profile: "profile" } }],
+        },
+      },
+    });
+    expect(JSON.stringify(profileRedacted)).not.toContain("religion-bundesland");
+    expect(JSON.stringify(profileRedacted)).not.toContain("NRW");
+    saveProfile(owner.id, profile);
 
     expect(await call("validate_year", { jahr }, otherTokens.access_token)).toMatchObject({
       isError: true,
