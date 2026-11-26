@@ -1,7 +1,7 @@
 import { cimd } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
-import { mcpStatusScope } from "@tax-tracker/shared/contracts/health";
+import { mcpStatusScope, mcpTaxScope } from "@tax-tracker/shared/contracts/health";
 import { parseEnv } from "@tax-tracker/shared/env";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
@@ -61,7 +61,7 @@ export const auth = betterAuth({
     jwt({ jwt: { issuer: oauthIssuer }, disableSettingJwtHeader: true }),
     mcp({
       resource: mcpResource,
-      scopes: [mcpStatusScope, "offline_access"],
+      scopes: [mcpStatusScope, mcpTaxScope, "offline_access"],
       grantTypes: ["authorization_code", "refresh_token"],
       loginPage: "/login",
       consentPage: "/consent",
