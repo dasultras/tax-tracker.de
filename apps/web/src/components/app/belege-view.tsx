@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useDeferredValue, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { ENTRY_LABELS, SELECT_CLASS } from "@/components/app/entry-fields";
+import { ENTRY_LABELS, SELECT_CLASS, type StaettenOptions } from "@/components/app/entry-fields";
 import { EntryForm } from "@/components/app/entry-form";
 import { ScreenHeader } from "@/components/app/screen";
 import { Amount, HerkunftMark } from "@/components/data-marks";
@@ -39,6 +39,7 @@ function matchesFilter(entry: Pick<Entry, "kind">, filter: BelegFilter): boolean
 
 export function BelegeView({
   entries,
+  staetten,
   jahr,
   filter,
   locked,
@@ -46,6 +47,7 @@ export function BelegeView({
   notice,
 }: {
   entries: readonly EntryRow[];
+  staetten: StaettenOptions;
   jahr: SupportedTaxYear;
   filter: BelegFilter;
   locked: boolean;
@@ -272,6 +274,7 @@ export function BelegeView({
             <EntryForm
               jahr={jahr}
               entry={editor.entry}
+              staetten={staetten}
               initialKind={initialKind}
               onSaved={(kind) => {
                 setEditor(null);

@@ -7,7 +7,14 @@ import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { type Resolver, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
-import { ENTRY_FIELDS, ENTRY_LABELS, EntryField, SELECT_CLASS, TRAVEL_FIELDS } from "@/components/app/entry-fields";
+import {
+  ENTRY_FIELDS,
+  ENTRY_LABELS,
+  EntryField,
+  SELECT_CLASS,
+  TRAVEL_FIELDS,
+  type StaettenOptions,
+} from "@/components/app/entry-fields";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { SheetClose } from "@/components/ui/sheet";
@@ -20,11 +27,13 @@ const kinds = EntrySchema.options.map((schema) => schema.shape.kind.value);
 export function EntryForm({
   jahr,
   entry,
+  staetten,
   initialKind,
   onSaved,
 }: {
   jahr: SupportedTaxYear;
   entry?: Entry & { id: string };
+  staetten: StaettenOptions;
   initialKind: Entry["kind"];
   onSaved: (kind: Entry["kind"]) => void;
 }) {
@@ -129,7 +138,12 @@ export function EntryForm({
             ? TRAVEL_FIELDS[travelMode].map((spec) => <EntryField key={spec.name} control={control} spec={spec} />)
             : null}
           {ENTRY_FIELDS[kind].map((spec) => (
-            <EntryField key={spec.name} control={control} spec={spec} />
+            <EntryField
+              key={spec.name}
+              control={control}
+              spec={spec}
+              staetten={spec.name === "payload.staette_id" ? staetten : undefined}
+            />
           ))}
         </FieldGroup>
       </fieldset>
