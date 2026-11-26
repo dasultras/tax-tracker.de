@@ -13,7 +13,11 @@ export const YearAngabenSchema = z
     ergaenzend: z.enum(["keine", "nicht_erklaerbar", "abweichend", "vertieft", "mehrere"]),
     ergaenzend_text: xmlText(999).optional(),
     belege_nachgereicht: z.boolean(),
-    kap: z.strictObject({ guenstiger: z.boolean(), ueberpruefung: z.boolean() }),
+    kap: z.strictObject({
+      guenstiger: z.boolean(),
+      ueberpruefung: z.boolean(),
+      sparer_pb_nicht_erklaert_cent: z.int().nonnegative().optional(),
+    }),
     verlust: z.strictObject({
       vortrag_festgestellt: z.boolean(),
       verzicht_ruecktrag_gesamt: z.boolean(),

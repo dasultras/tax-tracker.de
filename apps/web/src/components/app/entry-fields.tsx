@@ -18,6 +18,10 @@ export const ENTRY_LABELS = {
   "n.reise": "Dienstreise",
   "n.verpflegung": "Verpflegung",
   "n.sonstige": "Sonstige Werbungskosten",
+  "kap.bescheinigung": "Steuerbescheinigung (Kapitalerträge)",
+  "kap.ohne_abzug": "Kapitalerträge ohne Steuerabzug",
+  "so.veraeusserung": "Krypto-Verkauf oder -Tausch",
+  "so.leistung": "Krypto-Leistung (Staking, Lending, Airdrop)",
 } satisfies Record<Entry["kind"], string>;
 
 export type EntryFieldSpec = {
@@ -151,8 +155,73 @@ export const ENTRY_FIELDS = {
       ],
     },
   ],
+  "kap.bescheinigung": [
+    { name: "payload.institut_label", label: "Bank oder Broker", type: "text" },
+    euro("payload.ertraege_cent", "Kapitalerträge"),
+    { ...euro("payload.aktien_gewinn_cent", "Davon Gewinne aus Aktienverkäufen"), defaultValue: 0 },
+    euro("payload.sparer_pb_cent", "Genutzter Sparer-Pauschbetrag"),
+    euro("payload.kapest_cent", "Kapitalertragsteuer"),
+    { ...euro("payload.soli_cent", "Solidaritätszuschlag"), defaultValue: 0 },
+    { ...euro("payload.kist_cent", "Kirchensteuer"), defaultValue: 0 },
+    {
+      ...euro("payload.verlustbescheinigung_sonst_cent", "Verluste ohne Aktien laut Verlustbescheinigung"),
+      defaultValue: 0,
+    },
+    {
+      ...euro("payload.verlustbescheinigung_aktien_cent", "Aktienverluste laut Verlustbescheinigung"),
+      defaultValue: 0,
+    },
+    euro("payload.ausl_st_angerechnet_cent", "Angerechnete ausländische Steuern", true),
+    euro("payload.ausl_st_offen_cent", "Noch nicht angerechnete ausländische Steuern", true),
+  ],
+  "kap.ohne_abzug": [
+    { name: "payload.quelle_label", label: "Bank, Broker oder Plattform", type: "text" },
+    { name: "payload.inland", label: "Inländische Quelle", type: "checkbox" },
+    euro("payload.ertraege_cent", "Kapitalerträge vor Verlusten"),
+    euro("payload.aktien_gewinn_cent", "Davon Gewinne aus Aktienverkäufen", true),
+    euro("payload.verlust_sonst_cent", "Verluste ohne Aktien", true),
+    euro("payload.verlust_aktien_cent", "Verluste aus Aktienverkäufen", true),
+    euro("payload.ausl_st_offen_cent", "Anrechenbare ausländische Quellensteuer", true),
+  ],
+  "so.veraeusserung": [
+    { name: "payload.asset", label: "Kryptowert", type: "text" },
+    { name: "payload.plattform", label: "Börse oder Anbieter", type: "text" },
+    { name: "payload.angeschafft_am", label: "Angeschafft am", type: "date" },
+    { name: "payload.veraeussert_am", label: "Verkauft oder getauscht am", type: "date" },
+    euro("payload.erloes_cent", "Veräußerungspreis"),
+    euro("payload.anschaffung_cent", "Anschaffungskosten"),
+    { ...euro("payload.wk_cent", "Gebühren"), defaultValue: 0 },
+  ],
+  "so.leistung": [
+    {
+      name: "payload.art",
+      label: "Art der Leistung",
+      type: "select",
+      options: [
+        ["staking", "Staking"],
+        ["lending", "Lending"],
+        ["airdrop", "Airdrop"],
+        ["sonstige", "Sonstige Leistung"],
+      ],
+    },
+    euro("payload.betrag_cent", "Wert bei Zufluss"),
+    euro("payload.wk_cent", "Werbungskosten", true),
+  ],
   offen: [euro("payload.betrag_cent", "Betrag", true)],
 } satisfies Record<Entry["kind"], readonly EntryFieldSpec[]>;
+
+const CUSTOM_ERRORS: Partial<Record<FieldPath<Entry>, string>> = {
+  "payload.km": "Die Teilstrecken müssen zusammen die einfache Entfernung ergeben.",
+  "payload.bis": "Das Enddatum darf nicht vor dem Startdatum liegen.",
+  "payload.nutzungsdauer_jahre": "Über 800 € netto braucht dieses Arbeitsmittel eine Nutzungsdauer in Jahren.",
+  "payload.veraeussert_am": "Der Verkauf darf nicht vor der Anschaffung liegen.",
+  "payload.angeschafft_am": "Nach mehr als einem Jahr ist der Verkauf steuerfrei und gehört nicht in die Anlage SO.",
+  "payload.aktien_gewinn_cent": "Aktiengewinne sind in den Kapitalerträgen enthalten und dürfen sie nicht übersteigen.",
+  "payload.plattform": "Gib nur den Namen der Börse oder des Anbieters an – keine Wallet-Adresse oder Kontokennung.",
+  "payload.institut_label": "Gib nur den Namen der Bank oder des Brokers an – keine IBAN oder Kontonummer.",
+  "payload.quelle_label":
+    "Gib nur den Namen der Bank, des Brokers oder der Plattform an – keine IBAN oder Kontonummer.",
+};
 
 export const TRAVEL_FIELDS = {
   kosten: [euro("payload.fahrtkosten_cent", "Fahrtkosten")],
@@ -295,15 +364,8 @@ export function EntryField({
       )}
       {error ? (
         <FieldError id={`${id}-error`}>
-          {error.type === "custom" && spec.name === "payload.km"
-            ? "Die Teilstrecken müssen zusammen die einfache Entfernung ergeben."
-            : error.type === "custom" && spec.name === "payload.bis"
-              ? "Das Enddatum darf nicht vor dem Startdatum liegen."
-              : error.type === "custom" && spec.name === "payload.nutzungsdauer_jahre"
-                ? "Über 800 € netto braucht dieses Arbeitsmittel eine Nutzungsdauer in Jahren."
-                : spec.type === "euro"
-                  ? "Gib einen gültigen Eurobetrag ab 0 € ein."
-                  : "Prüfe deine Eingabe."}
+          {(error.type === "custom" && CUSTOM_ERRORS[spec.name]) ||
+            (spec.type === "euro" ? "Gib einen gültigen Eurobetrag ab 0 € ein." : "Prüfe deine Eingabe.")}
         </FieldError>
       ) : null}
     </Field>

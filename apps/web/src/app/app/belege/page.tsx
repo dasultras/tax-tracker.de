@@ -16,7 +16,8 @@ export default async function BelegePage({
   const params = await searchParams;
   const jahr = selectedTaxYear(params.jahr);
   const kind = EntrySchema.options.find((schema) => schema.shape.kind.value === params.filter)?.shape.kind.value;
-  const filter = params.filter === "n" ? "n" : (kind ?? "alle");
+  const filter =
+    params.filter === "n" || params.filter === "kap" || params.filter === "so" ? params.filter : (kind ?? "alle");
   const [year, profileResult, documentResult] = await Promise.all([
     loadTaxYear(jahr),
     profileApi.get().catch(() => null),
