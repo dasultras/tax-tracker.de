@@ -13,6 +13,15 @@ describe("environment", () => {
     expect(env.AUTH_ALLOWED_EMAILS).toEqual([]);
   });
 
+  test("decodes 32-byte keys from hex or base64", () => {
+    const key = Buffer.alloc(32, 7);
+    const env = parseEnv({ DATA_KEY: key.toString("hex"), CERT_KEY: key.toString("base64") });
+
+    expect(env.DATA_KEY).toEqual(key);
+    expect(env.CERT_KEY).toEqual(key);
+    expect(parseEnv({}).DATA_KEY).toBeUndefined();
+  });
+
   test("normalizes the email allowlist", () => {
     expect(parseEnv({ AUTH_ALLOWED_EMAILS: " Alice@Example.com, ,bob@example.com " }).AUTH_ALLOWED_EMAILS).toEqual([
       "alice@example.com",
@@ -46,6 +55,11 @@ describe("environment", () => {
     { DATABASE_PATH: "" },
     { BETTER_AUTH_SECRET: "too-short" },
     { AUTH_ALLOWED_EMAILS: "alice@example.com,not-an-email" },
+    { DATA_KEY: "ab".repeat(31) },
+    { DATA_KEY: "zz".repeat(32) },
+    { CERT_KEY: Buffer.alloc(31).toString("base64") },
+    { CERT_KEY: Buffer.alloc(33).toString("base64") },
+    { CERT_KEY: "not base64!" },
   ])("rejects invalid configuration: %j", (source) => {
     expect(() => parseEnv(source)).toThrow();
   });
