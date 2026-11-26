@@ -125,4 +125,30 @@ test("keeps contained share gains within the declared capital income", () => {
     "payload",
     "aktien_gewinn_cent",
   ]);
+  expect(
+    EntrySchema.safeParse({
+      ...meta,
+      kind: "kap.ohne_abzug",
+      payload: { quelle_label: "IBKR", inland: false, ertraege_cent: 1_000, ausl_st_offen_cent: -1 },
+    }).success,
+  ).toBe(true);
+});
+
+test.each([
+  ["Ethereum address", "0x71C7656EC7ab88b098defB751B7401B5f6d8976F"],
+  ["Bitcoin bech32 address", "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh"],
+  ["Bitcoin legacy address", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"],
+  ["IBAN in label", "Bank DE91 1000 0000 0123 4567 89"],
+])("rejects identifier in platform and institution labels: %s", (_, identifier) => {
+  expect(
+    EntrySchema.safeParse({ ...meta, kind: "so.veraeusserung", payload: { ...sale, plattform: identifier } }).error
+      ?.issues[0]?.path,
+  ).toEqual(["payload", "plattform"]);
+  expect(
+    EntrySchema.safeParse({
+      ...meta,
+      kind: "kap.ohne_abzug",
+      payload: { quelle_label: identifier, inland: false, ertraege_cent: 100 },
+    }).error?.issues[0]?.path,
+  ).toEqual(["payload", "quelle_label"]);
 });

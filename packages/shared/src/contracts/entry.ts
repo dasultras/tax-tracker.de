@@ -7,8 +7,24 @@ export const HERKUNFT = ["beleg", "nutzer", "geschaetzt"] as const;
 
 const GWG_NETTO_CENT = JAHRESWERTE[2025].gwg_netto_cent;
 const cent = z.int().nonnegative();
+const signedCent = z.int();
 const count = z.int().nonnegative();
 const days = z.int().positive().max(366);
+
+// WHY: keep wallet addresses, IBANs and long account identifiers out of Class C labels and ERiC XML text
+const IDENTIFIER_PATTERNS = [
+  /\b0x[0-9a-f]{32,}\b/i,
+  /\b(?:bc1|tb1)[a-z0-9]{20,}\b/i,
+  /\b[a-z]{2}\d{2}(?:[\s-]?[a-z0-9]){10,30}\b/i,
+  /\b[0-9a-f]{24,}\b/i,
+  /\b(?=[a-z0-9]{26,}\b)(?=.*\d)(?=.*[a-z])[a-z0-9]{26,}\b/i,
+];
+
+function noIdentifierText(max: number) {
+  return xmlText(max).refine((value) => !IDENTIFIER_PATTERNS.some((pattern) => pattern.test(value)), {
+    message: "must not contain wallet addresses, IBANs or account identifiers",
+  });
+}
 
 const meta = {
   titel: xmlText(999),
@@ -140,7 +156,9 @@ export const EntrySchema = z.discriminatedUnion("kind", [
     "kap.bescheinigung",
     z
       .strictObject({
-        institut_label: xmlText(999).describe("Bank oder Broker laut Jahressteuerbescheinigung"),
+        institut_label: noIdentifierText(999).describe(
+          "Name von Bank oder Broker laut Jahressteuerbescheinigung (keine IBAN oder Kontonummer)",
+        ),
         ertraege_cent: cent.describe(
           "Höhe der Kapitalerträge laut Steuerbescheinigung (nach Verlustverrechnung der Bank, vor Sparer-Pauschbetrag), 0 bei reinem Verlust",
         ),
@@ -156,7 +174,9 @@ export const EntrySchema = z.discriminatedUnion("kind", [
         soli_cent: cent.describe("Einbehaltener Solidaritätszuschlag"),
         kist_cent: cent.describe("Einbehaltene Kirchensteuer zur Kapitalertragsteuer"),
         ausl_st_angerechnet_cent: cent.optional().describe("Bereits angerechnete ausländische Steuern"),
-        ausl_st_offen_cent: cent.optional().describe("Anrechenbare, noch nicht angerechnete ausländische Steuern"),
+        ausl_st_offen_cent: signedCent
+          .optional()
+          .describe("Anrechenbare, noch nicht angerechnete ausländische Steuern (auch negative Korrektur möglich)"),
       })
       .refine((kap) => kap.aktien_gewinn_cent <= kap.ertraege_cent, {
         message: "aktien_gewinn_cent must not exceed ertraege_cent",
@@ -167,7 +187,9 @@ export const EntrySchema = z.discriminatedUnion("kind", [
     "kap.ohne_abzug",
     z
       .strictObject({
-        quelle_label: xmlText(999).describe("Bank, Broker oder Plattform ohne deutschen Steuerabzug"),
+        quelle_label: noIdentifierText(999).describe(
+          "Name von Bank, Broker oder Plattform ohne deutschen Steuerabzug (keine IBAN oder Kontonummer)",
+        ),
         inland: z
           .boolean()
           .describe("true = inländische Quelle ohne Steuerabzug, false = ausländische Quelle (z. B. Revolut, Binance)"),
@@ -175,9 +197,11 @@ export const EntrySchema = z.discriminatedUnion("kind", [
         aktien_gewinn_cent: cent.optional().describe("Darin enthaltene Gewinne aus Aktienveräußerungen"),
         verlust_sonst_cent: cent.optional().describe("Verluste ohne Aktienverluste"),
         verlust_aktien_cent: cent.optional().describe("Verluste aus Aktienveräußerungen"),
-        ausl_st_offen_cent: cent
+        ausl_st_offen_cent: signedCent
           .optional()
-          .describe("Anrechenbare, noch nicht angerechnete ausländische Quellensteuer"),
+          .describe(
+            "Anrechenbare, noch nicht angerechnete ausländische Quellensteuer (auch negative Korrektur möglich)",
+          ),
       })
       .refine((kap) => (kap.aktien_gewinn_cent ?? 0) <= kap.ertraege_cent, {
         message: "aktien_gewinn_cent must not exceed ertraege_cent",
@@ -189,7 +213,9 @@ export const EntrySchema = z.discriminatedUnion("kind", [
     z
       .strictObject({
         asset: xmlText(999).describe("Kryptowert, z. B. BTC"),
-        plattform: xmlText(999).describe("Börse oder Wallet, z. B. Binance"),
+        plattform: noIdentifierText(999).describe(
+          "Name der Börse oder des Anbieters, z. B. Binance, Kraken oder Ledger – keine Wallet-Adresse oder Kontokennung",
+        ),
         angeschafft_am: z.iso.date().describe("Anschaffungstag (JJJJ-MM-TT), bei Rewards der Zuflusstag"),
         veraeussert_am: z.iso.date().describe("Tag des Verkaufs, Tauschs oder Bezahlens (JJJJ-MM-TT)"),
         erloes_cent: cent.describe("Veräußerungspreis bzw. Marktwert des erhaltenen Gegenwerts"),

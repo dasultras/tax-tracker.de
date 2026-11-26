@@ -512,6 +512,26 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     expect(await call("update_entry", { ...entry, id, titel: "Arbeitsmonitor" })).toMatchObject({
       structuredContent: { id, titel: "Arbeitsmonitor", via: clientId },
     });
+    expect(
+      await call("add_entry", {
+        jahr,
+        kind: "so.veraeusserung",
+        titel: "Krypto-Verkauf mit Wallet-Adresse",
+        payload: {
+          asset: "ETH",
+          plattform: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+          angeschafft_am: "2023-01-10",
+          veraeussert_am: "2023-05-10",
+          erloes_cent: 100_000,
+          anschaffung_cent: 80_000,
+          wk_cent: 0,
+        },
+        herkunft: "beleg",
+      }),
+    ).toMatchObject({
+      isError: true,
+      structuredContent: { status: 422, message: expect.stringContaining("keine Wallet-Adresse") },
+    });
     const certificate = await call("add_entry", {
       jahr,
       kind: "kap.bescheinigung",

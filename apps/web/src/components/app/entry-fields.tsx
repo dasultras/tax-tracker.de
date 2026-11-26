@@ -185,7 +185,7 @@ export const ENTRY_FIELDS = {
   ],
   "so.veraeusserung": [
     { name: "payload.asset", label: "Kryptowert", type: "text" },
-    { name: "payload.plattform", label: "Börse oder Wallet", type: "text" },
+    { name: "payload.plattform", label: "Börse oder Anbieter", type: "text" },
     { name: "payload.angeschafft_am", label: "Angeschafft am", type: "date" },
     { name: "payload.veraeussert_am", label: "Verkauft oder getauscht am", type: "date" },
     euro("payload.erloes_cent", "Veräußerungspreis"),
@@ -217,6 +217,10 @@ const CUSTOM_ERRORS: Partial<Record<FieldPath<Entry>, string>> = {
   "payload.veraeussert_am": "Der Verkauf darf nicht vor der Anschaffung liegen.",
   "payload.angeschafft_am": "Nach mehr als einem Jahr ist der Verkauf steuerfrei und gehört nicht in die Anlage SO.",
   "payload.aktien_gewinn_cent": "Aktiengewinne sind in den Kapitalerträgen enthalten und dürfen sie nicht übersteigen.",
+  "payload.plattform": "Gib nur den Namen der Börse oder des Anbieters an – keine Wallet-Adresse oder Kontokennung.",
+  "payload.institut_label": "Gib nur den Namen der Bank oder des Brokers an – keine IBAN oder Kontonummer.",
+  "payload.quelle_label":
+    "Gib nur den Namen der Bank, des Brokers oder der Plattform an – keine IBAN oder Kontonummer.",
 };
 
 export const TRAVEL_FIELDS = {

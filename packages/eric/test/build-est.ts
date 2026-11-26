@@ -327,8 +327,101 @@ try {
     );
     assert.equal(lossResult.code, ERIC.ERIC_OK, `${datenart} losses: ${lossResult.codeName} ${lossResult.rueckgabe}`);
     assert.deepEqual(lossResult.fehler, []);
+
+    const edgeEntries = [
+      {
+        ...metadata,
+        id: "zero-kapest-cert",
+        kind: "kap.bescheinigung",
+        payload: {
+          institut_label: "Hausbank",
+          ertraege_cent: 10_000,
+          aktien_gewinn_cent: 0,
+          verlustbescheinigung_aktien_cent: 0,
+          verlustbescheinigung_sonst_cent: 0,
+          sparer_pb_cent: 10_000,
+          kapest_cent: 0,
+          soli_cent: 0,
+          kist_cent: 0,
+          ausl_st_offen_cent: -1,
+        },
+      },
+      {
+        ...metadata,
+        id: "zero-income-so-loss",
+        kind: "so.leistung",
+        payload: { betrag_cent: 0, art: "staking", wk_cent: 500 },
+      },
+      {
+        ...metadata,
+        id: "zero-gain-sale",
+        kind: "so.veraeusserung",
+        payload: {
+          asset: "USDC",
+          plattform: "Kraken",
+          angeschafft_am: `${jahr}-02-01`,
+          veraeussert_am: `${jahr}-03-01`,
+          erloes_cent: 50,
+          anschaffung_cent: 50,
+          wk_cent: 0,
+        },
+      },
+    ] satisfies TaxEntry[];
+    const edgeCase = berechne(
+      jahr,
+      profile,
+      {
+        angaben: {
+          ...angaben,
+          kap: { guenstiger: false, ueberpruefung: true, sparer_pb_nicht_erklaert_cent: 50_000 },
+        },
+      },
+      edgeEntries,
+      [],
+    );
+    assert.deepEqual(edgeCase.fehler, []);
+    const edgeResult = eric.bearbeiteVorgang(
+      buildEst(jahr, edgeCase.eingaben, "00000000000000000000000000000003", "validiere").xml,
+      datenart,
+      Flag.VALIDIERE,
+    );
+    assert.equal(edgeResult.code, ERIC.ERIC_OK, `${datenart} edge: ${edgeResult.codeName} ${edgeResult.rueckgabe}`);
+    assert.deepEqual(edgeResult.fehler, []);
+
+    const undeclaredPbCase = berechne(
+      jahr,
+      profile,
+      {
+        angaben: {
+          ...angaben,
+          kap: { guenstiger: false, ueberpruefung: false, sparer_pb_nicht_erklaert_cent: 50_000 },
+        },
+      },
+      [
+        {
+          ...metadata,
+          id: "foreign-only",
+          kind: "kap.ohne_abzug",
+          payload: { quelle_label: "Revolut", inland: false, ertraege_cent: 20_000 },
+        },
+      ],
+      [],
+    );
+    assert.deepEqual(undeclaredPbCase.fehler, []);
+    const undeclaredPbResult = eric.bearbeiteVorgang(
+      buildEst(jahr, undeclaredPbCase.eingaben, "00000000000000000000000000000004", "validiere").xml,
+      datenart,
+      Flag.VALIDIERE,
+    );
+    assert.equal(
+      undeclaredPbResult.code,
+      ERIC.ERIC_OK,
+      `${datenart} line 17: ${undeclaredPbResult.codeName} ${undeclaredPbResult.rueckgabe}`,
+    );
+    assert.deepEqual(undeclaredPbResult.fehler, []);
+
     assert.deepEqual(readdirSync(sandbox), filesBefore);
-    console.log(`${datenart}: ERIC_OK, 0 Fehler, PDF im RAM, KAP/SO Gewinne und Verluste`);
+    console.log(`${datenart}: ERIC_OK, 0 Fehler, PDF im RAM, KAP/SO Gewinne, Verluste & Sonderfälle`);
   }
 } finally {
   process.chdir(cwd);
