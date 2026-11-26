@@ -64,6 +64,20 @@ export function YearAngabenForm({
           <input type="checkbox" className="size-4 accent-accent" {...register("belege_nachgereicht")} />
           Belege werden nachgereicht
         </label>
+        <div className="grid gap-2 border-t pt-4">
+          <p className="text-sm font-semibold">Anlage KAP</p>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" className="size-4 accent-accent" {...register("kap.guenstiger")} />
+            Günstigerprüfung beantragen
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" className="size-4 accent-accent" {...register("kap.ueberpruefung")} />
+            Überprüfung des Steuereinbehalts beantragen
+          </label>
+          <p className="text-xs text-muted-foreground">
+            Die Günstigerprüfung lohnt sich meist, wenn dein persönlicher Steuersatz unter 25 % liegt.
+          </p>
+        </div>
         <Button
           type="submit"
           variant="outline"

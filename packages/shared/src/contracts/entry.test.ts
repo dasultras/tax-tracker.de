@@ -68,8 +68,61 @@ test.each([
   ["negative cents", { kind: "n.berufsverband", payload: { betrag_cent: -1, gewerkschaft: true } }],
   ["fractional cents", { kind: "offen", payload: { betrag_cent: 1.5 } }],
   ["unknown sonstige art", { kind: "n.sonstige", payload: { betrag_cent: 1_600, art: "porto" } }],
-  ["unknown kind", { kind: "kap.bescheinigung", payload: {} }],
+  ["unknown kind", { kind: "sa.spende", payload: {} }],
+  ["unknown leistung art", { kind: "so.leistung", payload: { betrag_cent: 100, art: "mining" } }],
   ["emoji in titel", { kind: "offen", payload: {}, titel: "Beleg 🧾" }],
 ])("rejects %s", (_, patch) => {
   expect(EntrySchema.safeParse({ ...meta, ...patch }).success).toBe(false);
+});
+
+const sale = {
+  asset: "BTC",
+  plattform: "Binance",
+  angeschafft_am: "2024-03-10",
+  veraeussert_am: "2025-03-10",
+  erloes_cent: 100_000,
+  anschaffung_cent: 50_000,
+  wk_cent: 0,
+};
+
+test.each([
+  ["same date one year later (§ 188 Abs. 2 BGB)", "2024-03-10", "2025-03-10", null],
+  ["the day after the year ends", "2024-03-10", "2025-03-11", "angeschafft_am"],
+  ["Feb 29 ending on Feb 28 (§ 188 Abs. 3 BGB)", "2024-02-29", "2025-02-28", null],
+  ["Feb 29 sold on Mar 1", "2024-02-29", "2025-03-01", "angeschafft_am"],
+  ["Mar 1 through a leap day", "2023-03-01", "2024-03-01", null],
+  ["Mar 1 sold on Mar 2 of the leap year", "2023-03-01", "2024-03-02", "angeschafft_am"],
+  ["Feb 28 sold on the following leap day", "2023-02-28", "2024-02-29", "angeschafft_am"],
+  ["sale before purchase", "2025-03-10", "2025-03-09", "veraeussert_am"],
+])("so.veraeusserung holding period: %s", (_, angeschafft_am, veraeussert_am, invalidField) => {
+  const result = EntrySchema.safeParse({
+    ...meta,
+    kind: "so.veraeusserung",
+    payload: { ...sale, angeschafft_am, veraeussert_am },
+  });
+  expect(result.error?.issues.map(({ path }) => path.at(-1)) ?? []).toEqual(invalidField ? [invalidField] : []);
+});
+
+test("keeps contained share gains within the declared capital income", () => {
+  const certificate = {
+    institut_label: "Trade Republic",
+    ertraege_cent: 0,
+    aktien_gewinn_cent: 0,
+    verlustbescheinigung_aktien_cent: 50_000,
+    verlustbescheinigung_sonst_cent: 0,
+    sparer_pb_cent: 0,
+    kapest_cent: 0,
+    soli_cent: 0,
+    kist_cent: 0,
+  };
+  expect(EntrySchema.safeParse({ ...meta, kind: "kap.bescheinigung", payload: certificate }).success).toBe(true);
+  expect(
+    EntrySchema.safeParse({ ...meta, kind: "kap.bescheinigung", payload: { ...certificate, aktien_gewinn_cent: 1 } })
+      .error?.issues[0]?.path,
+  ).toEqual(["payload", "aktien_gewinn_cent"]);
+  const foreign = { quelle_label: "Revolut", inland: false, ertraege_cent: 1_000, aktien_gewinn_cent: 1_001 };
+  expect(EntrySchema.safeParse({ ...meta, kind: "kap.ohne_abzug", payload: foreign }).error?.issues[0]?.path).toEqual([
+    "payload",
+    "aktien_gewinn_cent",
+  ]);
 });

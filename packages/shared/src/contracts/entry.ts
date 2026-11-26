@@ -1,3 +1,4 @@
+import { addYears, isAfter, parseISO } from "date-fns";
 import { z } from "zod";
 import { JAHRESWERTE } from "../steuer/jahreswerte";
 import { xmlText } from "./xml-text";
@@ -134,6 +135,84 @@ export const EntrySchema = z.discriminatedUnion("kind", [
   entry(
     "n.sonstige",
     z.strictObject({ betrag_cent: cent, art: z.enum(["kontofuehrung", "bewerbung", "umzug", "sonstige"]) }),
+  ),
+  entry(
+    "kap.bescheinigung",
+    z
+      .strictObject({
+        institut_label: xmlText(999).describe("Bank oder Broker laut Jahressteuerbescheinigung"),
+        ertraege_cent: cent.describe(
+          "Höhe der Kapitalerträge laut Steuerbescheinigung (nach Verlustverrechnung der Bank, vor Sparer-Pauschbetrag), 0 bei reinem Verlust",
+        ),
+        aktien_gewinn_cent: cent.describe("Darin enthaltene Gewinne aus Aktienveräußerungen"),
+        verlustbescheinigung_aktien_cent: cent.describe(
+          "Nicht ausgeglichene Verluste aus Aktienveräußerungen, nur laut Verlustbescheinigung (§ 43a Abs. 3 S. 4 EStG), sonst 0",
+        ),
+        verlustbescheinigung_sonst_cent: cent.describe(
+          "Nicht ausgeglichene Verluste ohne Aktienverluste, nur laut Verlustbescheinigung (§ 43a Abs. 3 S. 4 EStG), sonst 0",
+        ),
+        sparer_pb_cent: cent.describe("In Anspruch genommener Sparer-Pauschbetrag (Freistellungsauftrag)"),
+        kapest_cent: cent.describe("Einbehaltene Kapitalertragsteuer"),
+        soli_cent: cent.describe("Einbehaltener Solidaritätszuschlag"),
+        kist_cent: cent.describe("Einbehaltene Kirchensteuer zur Kapitalertragsteuer"),
+        ausl_st_angerechnet_cent: cent.optional().describe("Bereits angerechnete ausländische Steuern"),
+        ausl_st_offen_cent: cent.optional().describe("Anrechenbare, noch nicht angerechnete ausländische Steuern"),
+      })
+      .refine((kap) => kap.aktien_gewinn_cent <= kap.ertraege_cent, {
+        message: "aktien_gewinn_cent must not exceed ertraege_cent",
+        path: ["aktien_gewinn_cent"],
+      }),
+  ),
+  entry(
+    "kap.ohne_abzug",
+    z
+      .strictObject({
+        quelle_label: xmlText(999).describe("Bank, Broker oder Plattform ohne deutschen Steuerabzug"),
+        inland: z
+          .boolean()
+          .describe("true = inländische Quelle ohne Steuerabzug, false = ausländische Quelle (z. B. Revolut, Binance)"),
+        ertraege_cent: cent.describe("Positive Kapitalerträge (Zinsen, Dividenden, Gewinne) vor Abzug von Verlusten"),
+        aktien_gewinn_cent: cent.optional().describe("Darin enthaltene Gewinne aus Aktienveräußerungen"),
+        verlust_sonst_cent: cent.optional().describe("Verluste ohne Aktienverluste"),
+        verlust_aktien_cent: cent.optional().describe("Verluste aus Aktienveräußerungen"),
+        ausl_st_offen_cent: cent
+          .optional()
+          .describe("Anrechenbare, noch nicht angerechnete ausländische Quellensteuer"),
+      })
+      .refine((kap) => (kap.aktien_gewinn_cent ?? 0) <= kap.ertraege_cent, {
+        message: "aktien_gewinn_cent must not exceed ertraege_cent",
+        path: ["aktien_gewinn_cent"],
+      }),
+  ),
+  entry(
+    "so.veraeusserung",
+    z
+      .strictObject({
+        asset: xmlText(999).describe("Kryptowert, z. B. BTC"),
+        plattform: xmlText(999).describe("Börse oder Wallet, z. B. Binance"),
+        angeschafft_am: z.iso.date().describe("Anschaffungstag (JJJJ-MM-TT), bei Rewards der Zuflusstag"),
+        veraeussert_am: z.iso.date().describe("Tag des Verkaufs, Tauschs oder Bezahlens (JJJJ-MM-TT)"),
+        erloes_cent: cent.describe("Veräußerungspreis bzw. Marktwert des erhaltenen Gegenwerts"),
+        anschaffung_cent: cent.describe("Anschaffungskosten"),
+        wk_cent: cent.describe("Werbungskosten (Transaktionsgebühren)"),
+      })
+      .refine((sale) => sale.angeschafft_am <= sale.veraeussert_am, {
+        message: "veraeussert_am must not be before angeschafft_am",
+        path: ["veraeussert_am"],
+      })
+      // WHY: §§ 187 Abs. 1, 188 Abs. 2 und 3 BGB: the year ends on the same date (Feb 29 → Feb 28), later sales are not taxable
+      .refine((sale) => !isAfter(parseISO(sale.veraeussert_am), addYears(parseISO(sale.angeschafft_am), 1)), {
+        message: "holding period exceeds one year",
+        path: ["angeschafft_am"],
+      }),
+  ),
+  entry(
+    "so.leistung",
+    z.strictObject({
+      betrag_cent: cent.describe("Marktwert der zugeflossenen Kryptowerte am Zuflusstag"),
+      art: z.enum(["staking", "lending", "airdrop", "sonstige"]),
+      wk_cent: cent.optional().describe("Werbungskosten zu dieser Leistung"),
+    }),
   ),
   entry("offen", z.strictObject({ betrag_cent: cent.optional() })),
 ]);

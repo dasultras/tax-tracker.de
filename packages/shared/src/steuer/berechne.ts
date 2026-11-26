@@ -3,6 +3,7 @@ import { addMonths, getDaysInYear, getMonth, getYear, parseISO, startOfMonth } f
 import type { Entry } from "../contracts/entry";
 import type { Profile } from "../contracts/profile";
 import type { YearAngaben } from "../contracts/tax-year";
+import type { RoundingMode } from "./felder";
 import { JAHRESWERTE, supportedTaxYearSchema, type Jahreswerte, type SupportedTaxYear } from "./jahreswerte";
 
 export type TaxEntry<K extends Entry["kind"] = Entry["kind"]> = Extract<Entry, { kind: K }> & { id: string };
@@ -40,6 +41,24 @@ export function eingabenSha256(
 
 export function sumBy<T>(rows: readonly T[], value: (row: T) => number): number {
   return rows.reduce((sum, row) => sum + value(row), 0);
+}
+
+export function roundEuro(cent: number, mode: RoundingMode = "up"): number {
+  return mode === "down" ? Math.floor(cent / 100) : Math.ceil(cent / 100);
+}
+
+const LEISTUNGEN = {
+  staking: "Staking",
+  lending: "Lending",
+  airdrop: "Airdrops",
+  sonstige: "Sonstige Leistungen",
+} as const satisfies Record<TaxEntry<"so.leistung">["payload"]["art"], string>;
+
+// WHY: ERiC caps each Einz block (99 lines, Leist 2022: 15), so rows merge by the first key that fits
+function verdichten<T extends { id: string }>(rows: readonly T[], max: number, keys: ((row: T) => string)[]): T[][] {
+  return [({ id }: T) => id, ...keys, () => ""]
+    .map((key) => [...Map.groupBy(rows, key).values()])
+    .find((groups) => groups.length <= max)!;
 }
 
 // WHY: BMF Entfernungspauschale Rz. 14 & 22: tax-free Sammelbeförderung yields no allowance; car km consume the 20 km tier first.
@@ -118,6 +137,12 @@ export function berechne<P extends Profile | null>(
     .filter((entry) => entry.kind === "n.reise")
     .map((entry) => ({ ...entry, fare: tripFare(entry.payload) }));
   const verpflegung = sorted.filter((entry) => entry.kind === "n.verpflegung");
+  const kapBescheinigungen = sorted.filter((entry) => entry.kind === "kap.bescheinigung");
+  const kapOhneAbzug = sorted.filter((entry) => entry.kind === "kap.ohne_abzug");
+  const soVerkaeufe = sorted
+    .filter((entry) => entry.kind === "so.veraeusserung")
+    .toSorted((a, b) => a.payload.veraeussert_am.localeCompare(b.payload.veraeussert_am) || a.id.localeCompare(b.id));
+  const soZufluesse = sorted.filter((entry) => entry.kind === "so.leistung");
   const hoOhne = homeoffice.filter(({ payload }) => jahr >= 2023 && payload.kein_anderer_arbeitsplatz);
   const hoRegulaer = homeoffice.filter((entry) => !hoOhne.includes(entry));
   const hoTage = sumBy(homeoffice, ({ payload }) => payload.tage);
@@ -208,6 +233,44 @@ export function berechne<P extends Profile | null>(
       text: "Mindestens eine Fahrt verweist auf eine fehlende Tätigkeitsstätte.",
       ref: { entryIds: missingStaetten.map(({ id }) => id) },
     });
+  const kapErtraegeCent = sumBy([...kapBescheinigungen, ...kapOhneAbzug], ({ payload }) => payload.ertraege_cent);
+  const bescheinigtCent = sumBy(kapBescheinigungen, ({ payload }) => payload.ertraege_cent);
+  const sparerPbCent = sumBy(kapBescheinigungen, ({ payload }) => payload.sparer_pb_cent);
+  const auslSteuer = [...kapBescheinigungen, ...kapOhneAbzug].filter(({ payload }) => payload.ausl_st_offen_cent);
+  const auslSteuerOffenCent = sumBy(auslSteuer, ({ payload }) => payload.ausl_st_offen_cent ?? 0);
+  const kapRef = { entryIds: kapBescheinigungen.map(({ id }) => id) };
+  const fremdesJahr = soVerkaeufe.filter(({ payload }) => getYear(parseISO(payload.veraeussert_am)) !== jahr);
+  if (bescheinigtCent > 0 && !year.angaben.kap.guenstiger && !year.angaben.kap.ueberpruefung)
+    fehler.push({
+      code: "kap-antrag",
+      text: "Für Kapitalerträge mit Steuerabzug brauchst du die Günstigerprüfung oder die Überprüfung des Steuereinbehalts.",
+      ref: { angabe: "kap" },
+    });
+  if (sparerPbCent > rates.sparer_pauschbetrag_cent)
+    hinweise.push({
+      code: "sparer-pauschbetrag",
+      text: `Die genutzten Sparer-Pauschbeträge übersteigen zusammen ${(rates.sparer_pauschbetrag_cent / 100).toLocaleString("de-DE")} €. Prüfe deine Freistellungsaufträge.`,
+      ref: kapRef,
+    });
+  if (sparerPbCent > bescheinigtCent)
+    hinweise.push({
+      code: "sparer-pauschbetrag-ertraege",
+      text: "Der genutzte Sparer-Pauschbetrag ist höher als die bescheinigten Kapitalerträge.",
+      ref: kapRef,
+    });
+  // WHY: § 32d Abs. 5 EStG caps the creditable foreign tax at 25 % of the income
+  if (auslSteuerOffenCent * 4 > kapErtraegeCent)
+    hinweise.push({
+      code: "kap-auslaendische-steuer",
+      text: "Die anrechenbaren ausländischen Steuern liegen über 25 % der Kapitalerträge. Prüfe die Beträge.",
+      ref: { entryIds: auslSteuer.map(({ id }) => id) },
+    });
+  if (fremdesJahr.length)
+    fehler.push({
+      code: "so-jahr",
+      text: "Der Verkauf oder Tausch muss im gewählten Steuerjahr liegen.",
+      ref: { entryIds: fremdesJahr.map(({ id }) => id) },
+    });
   for (const { id } of sorted.filter((entry) => entry.kind === "offen")) {
     hinweise.push({ code: "offen", text: "Eintrag ohne Zuordnung.", ref: { entryIds: [id] } });
   }
@@ -258,6 +321,47 @@ export function berechne<P extends Profile | null>(
       ) -
       erstattungWege,
   );
+  const soVeraeusserungen = verdichten(soVerkaeufe, 99, [
+    ({ payload }) => `${payload.plattform}\n${payload.asset}`,
+    ({ payload }) => payload.plattform,
+  ]).map((rows) => {
+    const { payload } = rows[0]!;
+    const erloes = roundEuro(
+      sumBy(rows, (row) => row.payload.erloes_cent),
+      "down",
+    );
+    const kosten = roundEuro(sumBy(rows, (row) => row.payload.anschaffung_cent));
+    const wk = roundEuro(sumBy(rows, (row) => row.payload.wk_cent));
+    const asset = rows.every((row) => row.payload.asset === payload.asset) ? payload.asset : "Kryptowerte";
+    const plattform = rows.every((row) => row.payload.plattform === payload.plattform) ? ` (${payload.plattform})` : "";
+    return {
+      rows,
+      text: `${asset}${plattform}${rows.length > 1 ? `, ${rows.length} Veräußerungen` : ""}`.slice(0, 999),
+      erloes,
+      kosten,
+      wk,
+      gewinn: erloes - kosten - wk,
+    };
+  });
+  const soLeistungen = verdichten(soZufluesse, jahr === 2022 ? 15 : 99, [({ payload }) => payload.art])
+    .map((rows) => {
+      const first = rows[0]!;
+      const art = rows.every(({ payload }) => payload.art === first.payload.art)
+        ? LEISTUNGEN[first.payload.art]
+        : "Leistungen aus Kryptowerten";
+      return {
+        rows,
+        text: rows.length === 1 ? first.titel : `${art}, ${rows.length} Zuflüsse`,
+        euro: roundEuro(
+          sumBy(rows, ({ payload }) => payload.betrag_cent),
+          "down",
+        ),
+      };
+    })
+    .filter(({ euro }) => euro !== 0);
+  const soLeistungWk = roundEuro(sumBy(soZufluesse, ({ payload }) => payload.wk_cent ?? 0));
+  const soGewinnCent = sumBy(soVeraeusserungen, ({ gewinn }) => gewinn) * 100;
+  const soEinkuenfteCent = (sumBy(soLeistungen, ({ euro }) => euro) - soLeistungWk) * 100;
   const maxPraemieCent = Math.round(
     (Math.min(ueberPauschbetragCent, abKm21Cent, rates.grundfreibetrag_cent) * rates.mobilitaetspraemie_pct) / 100,
   );
@@ -278,6 +382,12 @@ export function berechne<P extends Profile | null>(
       verpflegung,
       sonstige,
       mobilitaetsantrag,
+      kapBescheinigungen,
+      kapOhneAbzug,
+      soVeraeusserungen,
+      soLeistungen,
+      soZufluesse,
+      soLeistungWk,
     },
     vorschau: {
       lohn,
@@ -288,6 +398,35 @@ export function berechne<P extends Profile | null>(
       mobilitaetspraemie: {
         antrag: mobilitaetsantrag,
         maximalCent: maxPraemieCent >= rates.mobilitaetspraemie_min_cent ? maxPraemieCent : 0,
+      },
+      kap: {
+        eintraege: kapBescheinigungen.length + kapOhneAbzug.length,
+        ertraegeCent: kapErtraegeCent,
+        verlusteCent:
+          sumBy(
+            kapBescheinigungen,
+            ({ payload }) => payload.verlustbescheinigung_aktien_cent + payload.verlustbescheinigung_sonst_cent,
+          ) +
+          sumBy(kapOhneAbzug, ({ payload }) => (payload.verlust_aktien_cent ?? 0) + (payload.verlust_sonst_cent ?? 0)),
+        sparerPauschbetragCent: sparerPbCent,
+        steuerabzugCent: sumBy(
+          kapBescheinigungen,
+          ({ payload }) => payload.kapest_cent + payload.soli_cent + payload.kist_cent,
+        ),
+        auslSteuerOffenCent,
+      },
+      so: {
+        eintraege: soVerkaeufe.length + soZufluesse.length,
+        veraeusserungen: {
+          gewinnCent: soGewinnCent,
+          freigrenzeCent: rates.freigrenze_23_cent,
+          steuerpflichtigCent: soGewinnCent >= rates.freigrenze_23_cent ? soGewinnCent : 0,
+        },
+        leistungen: {
+          einkuenfteCent: soEinkuenfteCent,
+          freigrenzeCent: rates.freigrenze_22_nr3_cent,
+          steuerpflichtigCent: soEinkuenfteCent >= rates.freigrenze_22_nr3_cent ? soEinkuenfteCent : 0,
+        },
       },
     },
     hinweise,

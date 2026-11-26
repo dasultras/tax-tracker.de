@@ -185,3 +185,213 @@ test("preserves sub-euro expenses and cent-to-euro sums without dropping Einz or
   expect(xml).toContain("<E0200204>0,49</E0200204>");
   expect(xml).toContain("<E0200201>0</E0200201>");
 });
+
+function kapSoFixture(jahr: SupportedTaxYear) {
+  const rows = [
+    {
+      ...meta,
+      id: "wages",
+      kind: "lstb",
+      payload: {
+        arbeitgeber_label: "AG",
+        steuerklasse: 1,
+        brutto_cent: 2_500_000,
+        lohnsteuer_cent: 250_000,
+        kist_cent: 0,
+        soli_cent: 0,
+        rv_an_cent: 232_500,
+        rv_ag_cent: 232_500,
+        kv_an_cent: 0,
+        pv_an_cent: 0,
+        av_an_cent: 0,
+      },
+    },
+    {
+      ...meta,
+      id: "tr",
+      kind: "kap.bescheinigung",
+      payload: {
+        institut_label: "Trade Republic",
+        ertraege_cent: 123_456,
+        aktien_gewinn_cent: 40_050,
+        verlustbescheinigung_aktien_cent: 0,
+        verlustbescheinigung_sonst_cent: 0,
+        sparer_pb_cent: 80_000,
+        kapest_cent: 10_864,
+        soli_cent: 597,
+        kist_cent: 0,
+        ausl_st_angerechnet_cent: 1_234,
+        ausl_st_offen_cent: 567,
+      },
+    },
+    {
+      ...meta,
+      id: "bank",
+      kind: "kap.bescheinigung",
+      payload: {
+        institut_label: "Sparkasse",
+        ertraege_cent: 5_050,
+        aktien_gewinn_cent: 0,
+        verlustbescheinigung_aktien_cent: 12_345,
+        verlustbescheinigung_sonst_cent: 2_050,
+        sparer_pb_cent: 5_050,
+        kapest_cent: 0,
+        soli_cent: 0,
+        kist_cent: 0,
+      },
+    },
+    {
+      ...meta,
+      id: "revolut",
+      kind: "kap.ohne_abzug",
+      payload: {
+        quelle_label: "Revolut",
+        inland: false,
+        ertraege_cent: 30_075,
+        aktien_gewinn_cent: 10_050,
+        verlust_sonst_cent: 5_025,
+        verlust_aktien_cent: 2_010,
+        ausl_st_offen_cent: 4_500,
+      },
+    },
+    {
+      ...meta,
+      id: "refund",
+      kind: "kap.ohne_abzug",
+      payload: { quelle_label: "Finanzamt", inland: true, ertraege_cent: 1_299 },
+    },
+    {
+      ...meta,
+      id: "btc",
+      kind: "so.veraeusserung",
+      payload: {
+        asset: "BTC",
+        plattform: "Binance",
+        angeschafft_am: `${jahr - 1}-02-28`,
+        veraeussert_am: `${jahr}-02-28`,
+        erloes_cent: 500_099,
+        anschaffung_cent: 300_001,
+        wk_cent: 1_250,
+      },
+    },
+    {
+      ...meta,
+      id: "eth",
+      kind: "so.veraeusserung",
+      payload: {
+        asset: "ETH",
+        plattform: "Trade Republic",
+        angeschafft_am: `${jahr}-03-01`,
+        veraeussert_am: `${jahr}-06-30`,
+        erloes_cent: 80_000,
+        anschaffung_cent: 120_000,
+        wk_cent: 0,
+      },
+    },
+    { ...meta, id: "stake", kind: "so.leistung", payload: { betrag_cent: 30_050, art: "staking", wk_cent: 1_000 } },
+    { ...meta, id: "drop", kind: "so.leistung", payload: { betrag_cent: 4_000, art: "airdrop" } },
+  ] satisfies TaxEntry[];
+  const kap = { guenstiger: true, ueberpruefung: false };
+  return berechne(jahr, profile, { angaben: { ...angaben, kap } }, rows, []).eingaben;
+}
+
+test("writes KAP after Anlage N with summed certificates, per-origin rounding and combined foreign taxes", () => {
+  const { xml, trace } = buildEst(2025, kapSoFixture(2025), ticket, "validiere");
+  expect(xml).toContain(
+    "</N><KAP><Person>PersonA</Person><Ant><E1900401>1</E1900401></Ant><KapErt_inl_StAbz><Betr_lt_StBesch>" +
+      "<E1900701>1285</E1900701><E1900901>400</E1900901><E1901201>21</E1901201><E1901301>124</E1901301>" +
+      "</Betr_lt_StBesch></KapErt_inl_StAbz><Sp_PB><E1901401>850</E1901401><E1901402>0</E1901402></Sp_PB>" +
+      "<KapErt_kein_inl_StAbz><E1901501>12</E1901501><E1901702>228</E1901702><E1901701>100</E1901701>" +
+      "<E1901802>51</E1901802><E1901903>21</E1901903></KapErt_kein_inl_StAbz><St_Abz_Betr_Inl_u_Inv_Ert>" +
+      "<E1904701>108,64</E1904701><E1904901>5,97</E1904901><E1905001>12,34</E1905001><E1905101>50,67</E1905101>" +
+      "</St_Abz_Betr_Inl_u_Inv_Ert></KAP><SO>",
+  );
+  expect(xml).toContain("</Priv_VA_G></SO><VOR>");
+  expect(trace["/KAP[1]/St_Abz_Betr_Inl_u_Inv_Ert[1]/E1905101[1]"]).toEqual({
+    klasse: "C",
+    ref: { entryIds: ["tr", "revolut"] },
+  });
+  expect(trace.E1900401).toEqual({ klasse: "C", ref: { angabe: "kap.guenstiger" } });
+
+  const kapOhneAbzug = (
+    [
+      ["inl", true, 1_050],
+      ["ausl", false, 60],
+    ] as const
+  ).map(([id, inland, cent]) => ({
+    ...meta,
+    id,
+    kind: "kap.ohne_abzug" as const,
+    payload: { quelle_label: id, inland, ertraege_cent: cent, aktien_gewinn_cent: cent },
+  }));
+  const split = buildEst(
+    2025,
+    { ...kapSoFixture(2025), kapBescheinigungen: [], kapOhneAbzug },
+    ticket,
+    "validiere",
+  ).xml;
+  expect(split).toContain(
+    "<Sp_PB><E1901401>0</E1901401><E1901402>0</E1901402></Sp_PB><KapErt_kein_inl_StAbz><E1901501>10</E1901501>" +
+      "<E1901702>0</E1901702><E1901701>10</E1901701></KapErt_kein_inl_StAbz></KAP>",
+  );
+});
+
+test("writes Anlage SO with 2022 And_WG and Leist/Einz and 2023+ crypto blocks including losses", () => {
+  const old = buildEst(2022, kapSoFixture(2022), ticket, "validiere").xml;
+  expect(old).toContain(
+    "<SO><Leist><Person>PersonA</Person><Einz><E0305103>Fahrt &lt;A&gt; &amp; &quot;B&quot; &apos;C&apos;</E0305103>" +
+      "<E0305104>40</E0305104></Einz>",
+  );
+  expect(old).toContain(
+    "<Sum><E0305101>340</E0305101><E0305201>10</E0305201><E0305301>330</E0305301></Sum></Leist><Priv_VA_G><And_WG>" +
+      "<Person>PersonA</Person><Einz><E0307101>BTC (Binance)</E0307101><E0307201>28.02.2021</E0307201>" +
+      "<E0307202>28.02.2022</E0307202><E0307401>5000</E0307401><E0307501>3001</E0307501><E0307601>13</E0307601>" +
+      "<E0307701>1986</E0307701></Einz><Einz><E0307101>ETH (Trade Republic)</E0307101>",
+  );
+  expect(old).toContain("<E0307401>800</E0307401><E0307501>1200</E0307501><E0307701>-400</E0307701>");
+  expect(old).not.toContain("Virt_Waehr");
+
+  const { xml, trace } = buildEst(2023, kapSoFixture(2023), ticket, "validiere");
+  expect(xml).toContain("<Leist><Person>PersonA</Person><Leist_virt_Waehr><E0301006>1</E0301006><Einz_virt_Waehr>");
+  expect(xml).toContain(
+    "<Priv_VA_G><Virt_Waehr><Person>PersonA</Person><E0304144>1</E0304144><Einz><E0304260>BTC (Binance)</E0304260>" +
+      "<E0304309>28.02.2022</E0304309><E0304310>28.02.2023</E0304310><E0304403>5000</E0304403>",
+  );
+  expect(xml).toContain("<E0304703>-400</E0304703></Einz></Virt_Waehr></Priv_VA_G></SO>");
+  expect(trace["/SO[1]/Priv_VA_G[1]/Virt_Waehr[1]/Einz[2]/E0304703[1]"]).toEqual({
+    klasse: "C",
+    ref: { entryIds: ["eth"] },
+  });
+});
+
+test("omits dates on merged sale lines and zero Werbungskosten but keeps zero Einkünfte", () => {
+  const sales = Array.from({ length: 100 }, (_, index) => ({
+    ...meta,
+    id: `s${String(index).padStart(3, "0")}`,
+    kind: "so.veraeusserung" as const,
+    payload: {
+      asset: "BTC",
+      plattform: "Binance",
+      angeschafft_am: "2025-01-02",
+      veraeussert_am: "2025-03-04",
+      erloes_cent: 1_000,
+      anschaffung_cent: 1_000,
+      wk_cent: 0,
+    },
+  }));
+  const reward = {
+    ...meta,
+    id: "even",
+    kind: "so.leistung" as const,
+    payload: { betrag_cent: 1_000, art: "lending" as const },
+  };
+  const { eingaben } = berechne(2025, profile, { angaben }, [...sales, reward], []);
+  const { xml } = buildEst(2025, eingaben, ticket, "validiere");
+  expect(xml).toContain(
+    "<Einz><E0304260>BTC (Binance), 100 Veräußerungen</E0304260><E0304403>1000</E0304403><E0304506>1000</E0304506>" +
+      "<E0304703>0</E0304703></Einz></Virt_Waehr>",
+  );
+  expect(xml).toContain("<Sum><E0305101>10</E0305101><E0305301>10</E0305301></Sum>");
+  const even = buildEst(2025, { ...eingaben, soLeistungWk: 10 }, ticket, "validiere").xml;
+  expect(even).toContain("<Sum><E0305101>10</E0305101><E0305201>10</E0305201><E0305301>0</E0305301></Sum>");
+});
