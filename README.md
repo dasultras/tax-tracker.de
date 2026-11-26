@@ -19,7 +19,7 @@ This starts Next.js, the Elysia API, and the isolated ERiC service:
 
 | Process | Default address | Scope |
 | --- | --- | --- |
-| Web | `http://localhost:3000` | Initial page with live API status |
+| Web | `http://localhost:3000` | Homepage; UI mock of the web app with example data under `/app` (shows live API status) |
 | API | `http://localhost:3001/api/v1/health` | Versioned HTTP API |
 | MCP | `http://localhost:3001/mcp` | Stateless Streamable HTTP, read-only `get_system_status` tool |
 | ERiC service | `http://localhost:3002/health` | Process liveness only; native SDK not initialized |
@@ -43,14 +43,15 @@ docs              Product and technical documentation
 ```
 
 The frontend uses the API through Eden, never the database. API handlers and MCP tools call the same backend services.
-The database schema is intentionally empty until the tax data model is defined. Feature directories, shadcn/ui components,
-authentication, storage infrastructure, Docker deployment, and Playwright tests are added when their first feature needs them.
+The database schema is intentionally empty until the tax data model is defined. The web app under `/app` is a UI mock:
+it renders invented example data from `apps/web/src/lib/mock` and stores nothing. Authentication, storage infrastructure,
+Docker deployment, and Playwright tests are added when their first feature needs them.
 
 ## Commands
 
 | Command | Purpose |
 | --- | --- |
-| `bun run check` | TypeScript, Oxlint with zero warnings, Prettier |
+| `bun run check` | TypeScript, Oxlint with zero warnings, Oxfmt |
 | `bun run fix` | Automatic lint and formatting fixes |
 | `bun run test` | SDK-independent unit tests |
 | `bun run build` | API, ERiC service, Next.js production builds |

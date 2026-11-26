@@ -14,8 +14,8 @@ export interface Meldung {
   feldkennung?: string;
   mehrfachzeilenindex?: number;
   lfdNrVordruck?: number;
-  /** Zeilennummer auf dem amtlichen Vordruck - direkt anzeigbar. */
-  vordruckZeilennummer?: number;
+  /** Zeilennummer auf dem amtlichen Vordruck (z. B. "12" oder "26a") - direkt anzeigbar. */
+  vordruckZeilennummer?: string;
   regelName?: string;
   /** Fachliche ID, z.B. datumFormatFalsch oder 101180001. */
   fehlerId?: string;
@@ -77,7 +77,7 @@ function meldung(block: string, art: Meldung["art"]): Meldung {
     feldkennung: feldkennung(pfad),
     mehrfachzeilenindex: num(block, "Mehrfachzeilenindex"),
     lfdNrVordruck: num(block, "LfdNrVordruck"),
-    vordruckZeilennummer: num(block, "VordruckZeilennummer"),
+    vordruckZeilennummer: tag(block, "VordruckZeilennummer"),
     regelName: tag(block, "RegelName"),
     fehlerId: tag(block, "FachlicheFehlerId") ?? tag(block, "FachlicheHinweisId"),
     text: (tag(block, "Text") ?? "").replace(/\s+/g, " ").trim(),
@@ -86,14 +86,18 @@ function meldung(block: string, art: Meldung["art"]): Meldung {
 
 export interface VorgangXml {
   erfolg: boolean;
+  telenummer?: string;
   fehler: Meldung[];
   hinweise: Meldung[];
 }
 
 export function parseVorgangXml(xml: string): VorgangXml {
   if (!xml) return { erfolg: false, fehler: [], hinweise: [] };
+  const erfolgBlock = tag(xml, "Erfolg");
+  const telenummer = erfolgBlock ? tag(erfolgBlock, "Telenummer") : undefined;
   return {
-    erfolg: /<Erfolg\s*\/>|<Erfolg>/.test(xml),
+    erfolg: erfolgBlock !== undefined || /<Erfolg\s*\/>/.test(xml),
+    ...(telenummer !== undefined ? { telenummer } : {}),
     fehler: bloecke(xml, "FehlerRegelpruefung").map((b) => meldung(b, "fehler")),
     hinweise: bloecke(xml, "Hinweis").map((b) => meldung(b, "hinweis")),
   };

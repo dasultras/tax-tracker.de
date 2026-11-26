@@ -62,7 +62,7 @@ try {
     "Ungueltiges Datum (32.13.1955)",
     eric.bearbeiteVorgang(xml.replace("05.05.1955", "32.13.1955"), "ESt_2020", Flag.VALIDIERE),
     "ERIC_GLOBAL_PRUEF_FEHLER",
-    { feldkennung: "E0100401", vordruckZeilennummer: 7, fehlerId: "datumFormatFalsch" },
+    { feldkennung: "E0100401", vordruckZeilennummer: "7", fehlerId: "datumFormatFalsch" },
   );
 
   report(
@@ -73,14 +73,14 @@ try {
       Flag.VALIDIERE,
     ),
     "ERIC_GLOBAL_PRUEF_FEHLER",
-    { feldkennung: "E0200201", vordruckZeilennummer: 6, fehlerId: "zahlHatUngueltigeZeichen" },
+    { feldkennung: "E0200201", vordruckZeilennummer: "6", fehlerId: "zahlHatUngueltigeZeichen" },
   );
 
   report(
     "Ungueltige IBAN",
     eric.bearbeiteVorgang(xml.replace("DE91100000000123456789", "DE00000000000000000000"), "ESt_2020", Flag.VALIDIERE),
     "ERIC_GLOBAL_PRUEF_FEHLER",
-    { feldkennung: "E0102102", vordruckZeilennummer: 31, fehlerId: "ungueltigeIBAN" },
+    { feldkennung: "E0102102", vordruckZeilennummer: "31", fehlerId: "ungueltigeIBAN" },
   );
 
   report(
@@ -97,7 +97,7 @@ try {
     "Mit PRUEFE_HINWEISE",
     eric.bearbeiteVorgang(xml, "ESt_2020", Flag.VALIDIERE | Flag.PRUEFE_HINWEISE),
     "ERIC_GLOBAL_HINWEISE",
-    { feldkennung: "E0107601", vordruckZeilennummer: 4, fehlerId: "101180001" },
+    { feldkennung: "E0107601", vordruckZeilennummer: "4", fehlerId: "101180001" },
   );
 
   report(

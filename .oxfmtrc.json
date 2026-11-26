@@ -1,0 +1,29 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 120,
+  "endOfLine": "lf",
+  "sortPackageJson": false,
+  "sortTailwindcss": {
+    "stylesheet": "./apps/web/src/app/globals.css"
+  },
+  "ignorePatterns": [
+    "node_modules",
+    "dist",
+    "build",
+    ".next",
+    "out",
+    "vendor",
+    "*lock*",
+    "*.md",
+    "docs",
+    ".agents",
+    ".claude",
+    ".codex",
+    ".impeccable",
+    ".env*",
+    "**/.env*",
+    "**/drizzle/",
+    "**/next-env.d.ts",
+    "packages/eric/src/codes.ts"
+  ]
+}

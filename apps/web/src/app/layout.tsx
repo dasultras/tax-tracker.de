@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import type { ReactNode } from "react";
 import "./globals.css";
@@ -12,14 +12,20 @@ const plusJakartaSans = Plus_Jakarta_Sans({
 
 const jetBrainsMono = JetBrains_Mono({
   subsets: ["latin"],
-  weight: ["400", "500", "600"],
+  weight: ["400", "500", "600", "700"],
   variable: "--font-jetbrains-mono",
   display: "swap",
 });
 
 export const metadata: Metadata = {
-  title: "Tax-Tracker",
-  description: "Belege und Daten für deine deutsche Einkommensteuererklärung strukturiert erfassen.",
+  title: { default: "Tax-Tracker", template: "%s – Tax-Tracker" },
+  description:
+    "Du erzählst es Claude oder ChatGPT, Tax-Tracker macht daraus deine Einkommensteuererklärung und übermittelt sie an ELSTER.",
+};
+
+export const viewport: Viewport = {
+  themeColor: "#faf8fb",
+  colorScheme: "light",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
