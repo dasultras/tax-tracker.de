@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { addMonths, format, getDaysInYear, getMonth, getYear, lastDayOfMonth, parseISO, startOfMonth } from "date-fns";
+import { addMonths, getDaysInYear, getMonth, getYear, parseISO, startOfMonth } from "date-fns";
 import type { Entry } from "../contracts/entry";
 import type { Profile } from "../contracts/profile";
 import type { YearAngaben } from "../contracts/tax-year";
@@ -200,10 +200,21 @@ export function berechne<P extends Profile | null>(
       const month = startOfMonth(parseISO(ab));
       const previous = religionChanges[index - 1]?.code ?? "11";
       const exit = code === "11" && previous !== "11";
+      const rejoinedSameMonth = religionChanges
+        .slice(index + 1)
+        .some(({ ab: nextAb, code: nextCode }) => nextCode !== "11" && nextAb.slice(0, 7) === ab.slice(0, 7));
       const followingMonth = addMonths(month, 1);
-      return { date: nrw && exit ? followingMonth : month, month, followingMonth, code, previous, exit };
+      return {
+        date: nrw && exit && !rejoinedSameMonth ? followingMonth : month,
+        month,
+        followingMonth,
+        code,
+        previous,
+        exit,
+        index,
+      };
     })
-    .toSorted((a, b) => a.date.getTime() - b.date.getTime());
+    .toSorted((a, b) => a.date.getTime() - b.date.getTime() || a.index - b.index);
   const religion = Array.from(
     { length: 12 },
     (_, month) => effectiveReligion.findLast(({ date }) => date <= new Date(jahr, month, 1))?.code ?? "11",
@@ -212,9 +223,9 @@ export function berechne<P extends Profile | null>(
     profile &&
     !nrw &&
     effectiveReligion.some(
-      ({ month, followingMonth, code, previous, exit }) =>
+      ({ month, followingMonth, code, previous, exit, index }) =>
         code !== previous &&
-        ((getYear(month) === jahr && getMonth(month) > 0) ||
+        ((index > 0 && getYear(month) === jahr) ||
           (exit && (getYear(month) === jahr || getYear(followingMonth) === jahr))),
     )
   ) {
@@ -541,10 +552,17 @@ export function berechne<P extends Profile | null>(
     lStbCent("av_an_cent") +
     sumBy(versicherungen, ({ payload }) => payload.betrag_cent) +
     sumBy(kvMeldungen, ({ payload }) => payload.wahl_cent ?? 0);
-  const hoechstbetragCent = 190_000;
+  // WHY: § 10 Abs. 4 S. 2 EStG sets 1.900 € with tax-free employer/public contributions, 2.800 € for self-payers (e.g. KVdS)
+  const hasSteuerfreierZuschuss =
+    lStbCent("kv_an_cent") > 0 ||
+    lStbCent("kv_zuschuss_24a_cent") > 0 ||
+    lStbCent("kv_zuschuss_24b_cent") > 0 ||
+    lStbCent("kv_zuschuss_24c_cent") > 0 ||
+    sumBy(kvMeldungen, ({ payload }) => payload.zuschuss_cent ?? 0) > 0;
+  const hoechstbetragCent = hasSteuerfreierZuschuss ? 190_000 : 280_000;
   const so23SteuerpflichtigCent = soGewinnCent >= rates.freigrenze_23_cent ? soGewinnCent : 0;
   const so22SteuerpflichtigCent = soEinkuenfteCent >= rates.freigrenze_22_nr3_cent ? soEinkuenfteCent : 0;
-  const mindestlohnCent = rates.grundfreibetrag_cent + pauschbetragCent + 3_600;
+  const pflichtSchwelleCent = rates.grundfreibetrag_cent + pauschbetragCent + 3_600;
   const pflichtgrenzeCent = 41_000;
   const untaxedKapNetCent =
     sumBy(kapOhneAbzug, ({ payload }) => payload.ertraege_cent - (payload.verlust_sonst_cent ?? 0)) -
@@ -560,16 +578,17 @@ export function berechne<P extends Profile | null>(
       norm: "§ 46 Abs. 2 Nr. 2 EStG",
     },
     {
-      zutreffend: year.angaben.elstam_freibetrag && lohn.bruttoCent > mindestlohnCent,
+      // WHY: for VZ 2022–2025 § 46 Abs. 2 Nr. 3 triggers whenever the payroll Mindestvorsorgepauschale exceeds deductible KV/PV
+      zutreffend: lstb.length > 0 && lStbCent("kv_an_cent") === 0 && lohn.bruttoCent > pflichtSchwelleCent,
+      code: "mindestvorsorgepauschale",
+      text: "Keine KV-Beiträge auf der Lohnsteuerbescheinigung über der Lohngrenze – Mindestvorsorgepauschale wahrscheinlich (Pflicht prüfen)",
+      norm: "§ 46 Abs. 2 Nr. 3 EStG",
+    },
+    {
+      zutreffend: year.angaben.elstam_freibetrag && lohn.bruttoCent > pflichtSchwelleCent,
       code: "elstam-freibetrag",
       text: "ELStAM-Freibetrag und Arbeitslohn über der gesetzlichen Schwelle",
       norm: "§ 46 Abs. 2 Nr. 4 EStG",
-    },
-    {
-      zutreffend: kvErstattetCent > pflichtgrenzeCent && lohn.bruttoCent > mindestlohnCent,
-      code: "kv-pv-erstattung",
-      text: "KV-/PV-Erstattungen über 410 € und Arbeitslohn über der gesetzlichen Schwelle",
-      norm: "§ 46 Abs. 2 Nr. 3 EStG",
     },
     {
       zutreffend: lohnersatzCent > pflichtgrenzeCent,
@@ -590,6 +609,12 @@ export function berechne<P extends Profile | null>(
       norm: "§ 32d Abs. 3 Satz 3 EStG",
     },
     {
+      zutreffend: Boolean(year.angaben.antraege.kist_kap),
+      code: "kist-kap",
+      text: "Festsetzung der Kirchensteuer auf Kapitalerträge beantragt (bei Sperrvermerk Pflicht)",
+      norm: "§ 51a Abs. 2d EStG",
+    },
+    {
       zutreffend: year.angaben.verlust.vortrag_festgestellt,
       code: "verlustvortrag",
       text: "Verbleibender Verlustvortrag aus dem Vorjahr festgestellt",
@@ -601,7 +626,7 @@ export function berechne<P extends Profile | null>(
     art: pflicht ? ("pflicht" as const) : ("antrag" as const),
     gruende: pflichtGruende,
     frist: pflicht ? rates.frist_pflicht : rates.frist_antrag,
-    vastAb: format(lastDayOfMonth(new Date(jahr + 1, 1, 1)), "yyyy-MM-dd"),
+    festsetzungBis: `${jahr + 7}-12-31`,
   };
 
   return {
