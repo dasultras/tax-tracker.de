@@ -74,7 +74,7 @@ function ProfileInput({
   normalize?: (value: string) => string;
 }) {
   const id = useId();
-  const { control, register, getFieldState } = useFormContext<Profile>();
+  const { control, register, getFieldState, getValues } = useFormContext<Profile>();
   const state = useFormState({ control, name, exact: true });
   const { error } = getFieldState(name, state);
 
@@ -91,6 +91,7 @@ function ProfileInput({
           onChange,
         })}
         {...props}
+        defaultValue={getValues(name) ?? ""}
         id={id}
         className={cn("h-10", className)}
         aria-invalid={Boolean(error)}
