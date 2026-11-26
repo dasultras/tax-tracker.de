@@ -1,6 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { DocumentList } from "@tax-tracker/shared/contracts/document";
 import { EntrySchema, HERKUNFT, type Entry } from "@tax-tracker/shared/contracts/entry";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { useRouter } from "next/navigation";
@@ -27,12 +28,14 @@ const kinds = EntrySchema.options.map((schema) => schema.shape.kind.value);
 export function EntryForm({
   jahr,
   entry,
+  documents,
   staetten,
   initialKind,
   onSaved,
 }: {
   jahr: SupportedTaxYear;
   entry?: Entry & { id: string };
+  documents: DocumentList["documents"] | null;
   staetten: StaettenOptions;
   initialKind: Entry["kind"];
   onSaved: (kind: Entry["kind"]) => void;
@@ -53,7 +56,7 @@ export function EntryForm({
   } = useForm<Entry>({
     defaultValues: entry ?? { kind: initialKind, herkunft: "nutzer" },
     resolver: (values, context, options) => {
-      const meta = { via: entry?.via ?? "web", documentId: entry?.documentId, idempotencyKey: requestKey };
+      const meta = { via: entry?.via ?? "web", idempotencyKey: requestKey };
       let input: unknown = { ...values, ...meta };
       if (values.kind === "n.arbeitsmittel") {
         input = { ...values, ...meta, payload: { ...values.payload, beruflicher_anteil_pct: 100 as const } };
@@ -76,6 +79,10 @@ export function EntryForm({
   });
   const kind = useWatch({ control, name: "kind" }) ?? initialKind;
   const firmenwagen = useWatch({ control, name: "payload.firmenwagen" }) === true;
+  const documentOptions = documents?.map(({ id, filename }) => [id, filename] as const) ?? [];
+  if (entry?.documentId && !documentOptions.some(([id]) => id === entry.documentId)) {
+    documentOptions.push([entry.documentId, "Verknüpfte Belegdatei"]);
+  }
 
   const submit = handleSubmit(
     async (values) => {
@@ -128,6 +135,18 @@ export function EntryForm({
               options: HERKUNFT.map((value) => [value, sources[value]]),
             }}
           />
+          {documentOptions.length ? (
+            <EntryField
+              control={control}
+              spec={{
+                name: "documentId",
+                label: "Belegdatei",
+                type: "select",
+                options: documentOptions,
+                optional: true,
+              }}
+            />
+          ) : null}
           {kind === "n.reise" && !firmenwagen ? (
             <Field>
               <FieldLabel htmlFor={travelModeId}>Fahrt erfassen nach</FieldLabel>

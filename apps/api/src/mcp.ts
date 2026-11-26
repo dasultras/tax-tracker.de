@@ -1,53 +1,341 @@
 import { requireMcpAuth } from "@better-auth/mcp";
-import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
-import { healthSchema, mcpStatusScope } from "@tax-tracker/shared/contracts/health";
+import { createMcpHandler, McpServer, type CallToolResult } from "@modelcontextprotocol/server";
+import { EntrySchema } from "@tax-tracker/shared/contracts/entry";
+import { healthSchema, mcpStatusScope, mcpTaxScope } from "@tax-tracker/shared/contracts/health";
+import {
+  mcpAddEntryInput,
+  mcpDeleteEntryInput,
+  mcpListEntriesInput,
+  mcpOptionalYearInput,
+  mcpUpdateEntryInput,
+  mcpYearInput,
+} from "@tax-tracker/shared/contracts/mcp";
+import type { Profile } from "@tax-tracker/shared/contracts/profile";
 import { parseEnv } from "@tax-tracker/shared/env";
+import { JAHRESWERTE, supportedTaxYearSchema } from "@tax-tracker/shared/steuer/jahreswerte";
 import { Elysia } from "elysia";
 import { name, version } from "../package.json";
 import { auth, isAllowedUser, mcpResource, oauthIssuer } from "./auth";
+import { listDocuments } from "./services/documents";
+import { createEntry, deleteEntry, listEntries, updateEntry } from "./services/entries";
 import { getHealth } from "./services/health";
+import { getProfile, getProfileStatus } from "./services/profile";
+import { getValidation, profileRedactionValues, validateTaxYear } from "./services/tax-validation";
+import { defaultAngaben, getTaxYear, listTaxYears, TaxYearError } from "./services/tax-years";
 
 const { API_URL, WEB_ORIGIN } = parseEnv(process.env);
 const allowedOrigins = new Set([API_URL, WEB_ORIGIN, oauthIssuer].map((url) => new URL(url).origin));
+const scopes = [mcpStatusScope, mcpTaxScope];
 
-const handler = createMcpHandler(
-  () => {
-    const server = new McpServer({ name, version });
-    server.registerTool(
-      "get_system_status",
-      {
-        description: "Check whether the Tax-Tracker API is running.",
-        outputSchema: healthSchema,
-        annotations: {
-          readOnlyHint: true,
-          destructiveHint: false,
-          idempotentHint: true,
-          openWorldHint: false,
-        },
+const supportedYears = [...supportedTaxYearSchema.values].toSorted((a, b) => a - b);
+const minYear = supportedYears[0]!;
+const maxYear = supportedYears.at(-1)!;
+const gwgNettoEuro = Math.round(JAHRESWERTE[maxYear].gwg_netto_cent / 100);
+
+const entryGuidance = `Erfassen und deterministisch rechnen – keine Steuerberatung. Anlage N: lstb = Lohnsteuerbescheinigung, n.wege = Arbeitswege, n.homeoffice = Homeoffice, n.arbeitsmittel = Arbeitsmittel, n.berufsverband = Berufsverband, n.fortbildung = Fortbildung, n.reise = Auswärtstätigkeit, n.verpflegung = Verpflegungsmehraufwand, n.sonstige = übrige Werbungskosten. Beträge in Cent, Belegbezug über document_id aus list_documents. Vor dem Speichern bei fehlenden oder mehrdeutigen Angaben nachfragen. Für n.wege staette_id über get_profile_status ermitteln und bei mehreren passenden Stätten nachfragen. Für Arbeitsmittel Kaufdatum erfragen, über ${gwgNettoEuro} € netto klären, ob ist_computer zutrifft, sonst nutzungsdauer_jahre erfragen. Für Reisen firmenwagen klären, sonst km_gefahren mit fahrzeug oder fahrtkosten_cent erfragen. Bei weiterhin unklarer Zuordnung nach Bestätigung offen verwenden. Persönliche Profildaten niemals raten oder in Einträge übernehmen.`;
+
+const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const append = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
+const destructive = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
+
+type InputIssue = NonNullable<ReturnType<typeof EntrySchema.safeParse>["error"]>["issues"][number];
+
+function issueMessage({ code, path, message }: InputIssue): string {
+  const field = path.join(".");
+  if (code === "unrecognized_keys") return `Entferne unbekannte Felder aus ${field || "den Tool-Argumenten"}.`;
+  if (field === "jahr") return `Wähle ein Steuerjahr von ${minYear} bis ${maxYear} als Zahl.`;
+  if (field === "kind") return "Wähle eine Eintragsart aus der Liste im Tool-Schema.";
+  if (field === "herkunft") return "Gib beleg, nutzer oder geschaetzt als Herkunft an.";
+  if (field === "datum") return "Gib das Datum als JJJJ-MM-TT an (für Arbeitsmittel erforderlich).";
+  if (field === "payload.nutzungsdauer_jahre")
+    return "Gib für dieses Arbeitsmittel die Nutzungsdauer in ganzen Jahren an.";
+  if (code === "custom" && field === "payload.km") return "km_pkw, km_sammel und km_oepnv müssen zusammen km ergeben.";
+  if (code === "custom" && field === "payload.bis") return "bis muss am oder nach dem Startdatum von liegen.";
+  if (code === "invalid_union" && field === "payload") {
+    return "Gib für die Reise entweder firmenwagen: true, km_gefahren mit fahrzeug oder fahrtkosten_cent an.";
+  }
+  if (message === "must be single-line ISO-8859-15 text")
+    return `Verwende für ${field} einzeiligen Text ohne Sonderzeichen wie Emojis.`;
+  return field
+    ? `Ergänze oder korrigiere ${field} gemäß Tool-Schema.`
+    : "Gib die Argumente als Objekt gemäß Tool-Schema an.";
+}
+
+type ToolSchema<T> = {
+  "~standard": Pick<(typeof healthSchema)["~standard"], "version" | "vendor" | "jsonSchema"> & {
+    types?: { input: unknown; output: T };
+    validate(input: unknown): { value: T } | { issues: { message: string }[] };
+  };
+};
+
+function mcpInput<T>(schema: {
+  "~standard": Omit<ToolSchema<T>["~standard"], "validate">;
+  safeParse(input: unknown): { success: true; data: T } | { success: false; error: { issues: InputIssue[] } };
+}): ToolSchema<T> {
+  return {
+    "~standard": {
+      ...schema["~standard"],
+      validate(input) {
+        const result = schema.safeParse(input);
+        return result.success
+          ? { value: result.data }
+          : { issues: result.error.issues.map((issue) => ({ message: issueMessage(issue) })) };
       },
-      async () => {
-        const health = getHealth();
+    },
+  };
+}
+
+function saveInput(
+  { document_id, idempotency_key, ...fields }: Omit<(typeof mcpAddEntryInput)["_output"], "jahr">,
+  via: string,
+) {
+  const result = EntrySchema.safeParse({ ...fields, via, documentId: document_id, idempotencyKey: idempotency_key });
+  if (!result.success) throw new TaxYearError(422, result.error.issues.map(issueMessage).join(" "));
+  return result.data;
+}
+
+async function toolResult(run: () => object | Promise<object>): Promise<CallToolResult> {
+  try {
+    const data = await run();
+    return { content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data };
+  } catch (error) {
+    const status = error instanceof TaxYearError ? error.status : 500;
+    const message =
+      error instanceof TaxYearError && error.status !== 500
+        ? error.message
+        : "Die Aktion ist fehlgeschlagen. Versuch es erneut oder prüfe die Angaben in der Web-App.";
+    return {
+      isError: true,
+      content: [{ type: "text", text: message }],
+      structuredContent: { status, message },
+    };
+  }
+}
+
+function redactSubmission(submission: Awaited<ReturnType<typeof getValidation>>["submission"]) {
+  if (!submission) return null;
+  const { id, mode, datenart, ericCode, createdAt, meldungen, stale } = submission;
+  return {
+    id,
+    mode,
+    datenart,
+    ericCode,
+    createdAt,
+    stale,
+    // INVARIANT: persisted ERiC messages may predate redaction.
+    meldungen: meldungen.map(({ art, fehlerId, feldkennung, vordruckZeilennummer, ref }) => ({
+      art,
+      fehlerId,
+      feldkennung,
+      vordruckZeilennummer,
+      ref,
+      text:
+        art === "fehler"
+          ? "ELSTER meldet einen Fehler. Prüfe die markierten Angaben."
+          : "ELSTER meldet einen Hinweis. Prüfe die markierten Angaben.",
+    })),
+  };
+}
+
+function redactDocumentFilename(filename: string, profile: Profile | null): string {
+  if (!profile) return filename;
+  const secrets = profileRedactionValues(profile).filter((value) => value.length >= 3);
+  let sanitized = filename;
+  for (const secret of secrets) {
+    const pattern = new RegExp(secret.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+    sanitized = sanitized.replaceAll(pattern, "[geschwärzt]");
+  }
+  const compactName = sanitized.replace(/[\s_-]+/g, "").toLowerCase();
+  if (secrets.some((secret) => secret.length >= 6 && compactName.includes(secret.toLowerCase()))) {
+    return "[Belegdatei]";
+  }
+  return sanitized;
+}
+
+function registerTaxTools(server: McpServer, { userId, via }: { userId: string; via: string }) {
+  server.registerTool(
+    "get_profile_status",
+    {
+      description:
+        "Zeigt ausgefüllte Profilbereiche und IDs und Bezeichnungen der Tätigkeitsstätten. Fehlende Stammdaten in der Web-App ergänzen.",
+      annotations: readOnly,
+    },
+    () => toolResult(() => getProfileStatus(userId)),
+  );
+  server.registerTool(
+    "get_jahreswerte",
+    {
+      description:
+        "Liefert die hinterlegten Pauschalen, Grenzen und Fristen für ein Steuerjahr oder alle unterstützten Jahre.",
+      inputSchema: mcpInput(mcpOptionalYearInput),
+      annotations: readOnly,
+    },
+    ({ jahr }) => toolResult(() => (jahr === undefined ? JAHRESWERTE : JAHRESWERTE[jahr])),
+  );
+  server.registerTool(
+    "get_year_status",
+    {
+      description:
+        "Liefert die vorhandenen Steuerjahre mit Status und Summen. Mit jahr zusätzlich Jahresangaben, Profilstatus, Vorschau und Prüfergebnis.",
+      inputSchema: mcpInput(mcpOptionalYearInput),
+      annotations: readOnly,
+    },
+    ({ jahr }) =>
+      toolResult(async () => {
+        if (jahr === undefined) {
+          const years = await listTaxYears(userId);
+          return { years: years.map(({ jahr: year, status, summary }) => ({ jahr: year, status, summary })) };
+        }
+
+        let year: Awaited<ReturnType<typeof getTaxYear>> | undefined;
+        try {
+          year = await getTaxYear(userId, jahr);
+        } catch (error) {
+          if (!(error instanceof TaxYearError && error.status === 404)) throw error;
+        }
+        const { status, hasProfile, vorschau, serverMeldungen, submission } = await getValidation(userId, jahr);
         return {
-          content: [{ type: "text", text: JSON.stringify(health) }],
-          structuredContent: health,
+          jahr,
+          angaben: year?.angaben ?? defaultAngaben,
+          summary: year?.summary ?? {
+            entryCount: 0,
+            lstbCount: 0,
+            offenCount: 0,
+            bruttoCent: 0,
+            werbungskostenCount: 0,
+            werbungskostenCent: 0,
+          },
+          status,
+          hasProfile,
+          vorschau,
+          serverMeldungen,
+          submission: redactSubmission(submission),
         };
-      },
-    );
-    return server;
-  },
-  { legacy: "stateless" },
-);
+      }),
+  );
+  server.registerTool(
+    "list_documents",
+    {
+      description:
+        "Listet Metadaten (ID, Typ, Größe, Datenklasse, verknüpfte Einträge und bei Klasse C den geschwärzten Dateinamen) der in der Web-App hochgeladenen Belege – niemals Dateiinhalte oder Klasse-B-Dateinamen.",
+      annotations: readOnly,
+    },
+    () =>
+      toolResult(async () => {
+        const profile = await getProfile(userId);
+        return {
+          documents: listDocuments(userId).map(
+            ({ id, filename, mime, size, klasse, via: source, createdAt, linkedEntries, linkedSubmission }) => ({
+              id,
+              ...(klasse === "C" ? { filename: redactDocumentFilename(filename, profile) } : {}),
+              mime,
+              size,
+              klasse,
+              via: source,
+              createdAt,
+              linkedEntries,
+              linkedSubmission,
+            }),
+          ),
+        };
+      }),
+  );
+  server.registerTool(
+    "list_entries",
+    {
+      description: "Listet die Einträge eines Steuerjahrs, optional gefiltert nach Eintragsart.",
+      inputSchema: mcpInput(mcpListEntriesInput),
+      annotations: readOnly,
+    },
+    ({ jahr, kind }) =>
+      toolResult(() => {
+        try {
+          return { entries: listEntries(userId, jahr, { kind }) };
+        } catch (error) {
+          if (error instanceof TaxYearError && error.status === 404) return { entries: [] };
+          throw error;
+        }
+      }),
+  );
+  server.registerTool(
+    "add_entry",
+    {
+      description: `Legt einen Eintrag an. Sende bei Wiederholungen denselben idempotency_key mit denselben Angaben. ${entryGuidance}`,
+      inputSchema: mcpInput(mcpAddEntryInput),
+      annotations: append,
+    },
+    ({ jahr, ...fields }) => toolResult(() => createEntry(userId, jahr, saveInput(fields, via))),
+  );
+  server.registerTool(
+    "update_entry",
+    {
+      description: `Ersetzt einen Eintrag vollständig. Verwende die ID aus list_entries. Übermittle documentId aus list_entries als document_id mit, sonst wird eine bestehende Belegverknüpfung entfernt. Gib idempotency_key nur an, wenn er dem ursprünglichen Schlüssel entspricht. ${entryGuidance}`,
+      inputSchema: mcpInput(mcpUpdateEntryInput),
+      annotations: destructive,
+    },
+    ({ jahr, id, ...fields }) => toolResult(() => updateEntry(userId, jahr, id, saveInput(fields, via))),
+  );
+  server.registerTool(
+    "delete_entry",
+    {
+      description:
+        "Löscht einen Eintrag aus dem angegebenen Steuerjahr. Lass die Löschung vorher vom Nutzer bestätigen.",
+      inputSchema: mcpInput(mcpDeleteEntryInput),
+      annotations: destructive,
+    },
+    ({ jahr, id }) =>
+      toolResult(() => {
+        deleteEntry(userId, jahr, id);
+        return { deleted: true };
+      }),
+  );
+  server.registerTool(
+    "validate_year",
+    {
+      description:
+        "Prüft ESt 1 A und Anlage N mit ELSTER und speichert das Prüfergebnis. Persönliche Angaben werden in der Web-App korrigiert.",
+      inputSchema: mcpInput(mcpYearInput),
+      annotations: append,
+    },
+    ({ jahr }) =>
+      toolResult(async () => {
+        const { submission, ...result } = await validateTaxYear(userId, jahr);
+        return { ...result, submission: redactSubmission(submission) };
+      }),
+  );
+}
 
 const protectedRequest = requireMcpAuth(
   auth,
   async (request, claims): Promise<Response> => {
-    if (!claims.sub || !(await isAllowedUser(claims.sub))) {
+    const userId = claims.sub;
+    if (!userId || !(await isAllowedUser(userId))) {
       // WHY: The auth guard builds the RFC 9728 challenge for a token whose owner has lost access.
       return protectedRequest(new Request(request.url));
     }
-    return handler.fetch(request);
+
+    const { client_id, azp, scope } = claims;
+    const via = (typeof client_id === "string" && client_id) || (typeof azp === "string" && azp) || "mcp";
+    const canAccessTax = typeof scope === "string" && scope.split(" ").includes(mcpTaxScope);
+    return createMcpHandler(
+      () => {
+        const server = new McpServer({ name, version });
+        server.registerTool(
+          "get_system_status",
+          {
+            description: "Prüft, ob die Tax-Tracker-API erreichbar ist.",
+            outputSchema: healthSchema,
+            annotations: readOnly,
+          },
+          () => toolResult(getHealth),
+        );
+        if (canAccessTax) registerTaxTools(server, { userId, via });
+        return server;
+      },
+      { legacy: "stateless" },
+    ).fetch(request);
   },
-  { resource: mcpResource, issuer: oauthIssuer, requiredScopes: [mcpStatusScope] },
+  { resource: mcpResource, issuer: oauthIssuer, requiredScopes: [mcpStatusScope], challengeScopes: scopes },
 );
 
 export const mcp = new Elysia().all(

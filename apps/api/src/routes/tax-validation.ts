@@ -2,18 +2,12 @@ import { supportedTaxYearSchema, type SupportedTaxYear } from "@tax-tracker/shar
 import { Elysia, status } from "elysia";
 import { authMacro } from "../auth";
 import { getValidation, previewTaxYear, validateTaxYear } from "../services/tax-validation";
-import { TaxYearError } from "../services/tax-years";
-import { yearParams } from "./tax-years";
+import { yearParams, yearResponse } from "./tax-years";
 
-async function response<T>(value: string, action: (jahr: SupportedTaxYear) => Promise<T>) {
+function response<T>(value: string, action: (jahr: SupportedTaxYear) => Promise<T>) {
   const jahr = supportedTaxYearSchema.safeParse(Number(value));
   if (!jahr.success) return status(422, { message: "Wähle ein unterstütztes Steuerjahr." });
-  try {
-    return await action(jahr.data);
-  } catch (error) {
-    if (error instanceof TaxYearError) return status(error.status, { message: error.message });
-    throw error;
-  }
+  return yearResponse(() => action(jahr.data));
 }
 
 const options = { auth: true, params: yearParams } as const;

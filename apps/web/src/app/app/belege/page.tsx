@@ -4,6 +4,7 @@ import { BelegeView } from "@/components/app/belege-view";
 import { profileApi } from "@/components/app/profile-data";
 import { loadTaxYear } from "@/components/app/tax-year-data";
 import { selectedTaxYear, TransmittedNotice, YearSwitcher } from "@/components/app/year-switcher";
+import { api } from "@/lib/api";
 
 export const metadata: Metadata = { title: "Belege" };
 
@@ -16,7 +17,11 @@ export default async function BelegePage({
   const jahr = selectedTaxYear(params.jahr);
   const kind = EntrySchema.options.find((schema) => schema.shape.kind.value === params.filter)?.shape.kind.value;
   const filter = params.filter === "n" ? "n" : (kind ?? "alle");
-  const [year, profileResult] = await Promise.all([loadTaxYear(jahr), profileApi.get().catch(() => null)]);
+  const [year, profileResult, documentResult] = await Promise.all([
+    loadTaxYear(jahr),
+    profileApi.get().catch(() => null),
+    api.api.v1.documents.get().catch(() => null),
+  ]);
   const staetten = profileResult?.data?.profile?.staetten.map(({ id, label }) => ({ id, label })) ?? [];
 
   const locked = year?.status === "uebermittelt";
@@ -25,6 +30,7 @@ export default async function BelegePage({
       key={jahr}
       jahr={jahr}
       entries={year?.entries ?? []}
+      documents={documentResult?.data?.documents ?? null}
       staetten={staetten}
       filter={filter}
       locked={locked}

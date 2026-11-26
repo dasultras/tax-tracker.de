@@ -58,8 +58,11 @@ export const EntrySchema = z.discriminatedUnion("kind", [
         staette_id: z.string().min(1),
         von: z.iso.date(),
         bis: z.iso.date(),
-        tage: days,
-        km: z.int().positive(),
+        tage: days.describe("Arbeitstage mit tatsächlicher Fahrt zur ersten Tätigkeitsstätte im Zeitraum"),
+        km: z
+          .int()
+          .positive()
+          .describe("Einfache Entfernung Wohnung–erste Tätigkeitsstätte in ganzen km (nicht Hin- und Rückweg)"),
         km_pkw: count,
         km_sammel: count,
         km_oepnv: count,
@@ -80,8 +83,10 @@ export const EntrySchema = z.discriminatedUnion("kind", [
     "n.arbeitsmittel",
     z
       .strictObject({
-        betrag_cent: cent,
-        ust_pct: z.literal([19, 7, 0]),
+        betrag_cent: cent.describe("Kaufpreis brutto inkl. USt in Cent"),
+        ust_pct: z
+          .literal([19, 7, 0])
+          .describe("Enthaltener USt-Satz in Prozent (19, 7 oder 0) für die Netto-GWG-Prüfung"),
         beruflicher_anteil_pct: z.literal(100),
         ist_computer: z.boolean().optional(),
         nutzungsdauer_jahre: z.int().positive().optional(),
@@ -96,7 +101,7 @@ export const EntrySchema = z.discriminatedUnion("kind", [
           path: ["nutzungsdauer_jahre"],
         },
       ),
-  ).extend({ datum: z.iso.date() }),
+  ).extend({ datum: z.iso.date().describe("Kaufdatum (JJJJ-MM-TT)") }),
   entry("n.berufsverband", z.strictObject({ betrag_cent: cent, gewerkschaft: z.boolean() })),
   entry("n.fortbildung", z.strictObject({ betrag_cent: cent, zuschuss_cent: cent.optional() })),
   entry(

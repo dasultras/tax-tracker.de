@@ -1,4 +1,4 @@
-import { mcpStatusScope } from "@tax-tracker/shared/contracts/health";
+import { mcpStatusScope, mcpTaxScope } from "@tax-tracker/shared/contracts/health";
 import { parseEnv } from "@tax-tracker/shared/env";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
@@ -10,6 +10,10 @@ export const metadata: Metadata = { title: "MCP-Zugriff freigeben", robots: { in
 
 const scopeLabels = new Map([
   [mcpStatusScope, "Serverstatus abrufen"],
+  [
+    mcpTaxScope,
+    "Steuerjahre, Profilstatus und Beleg-Metadaten lesen, Einträge bearbeiten und Erklärungen mit ELSTER prüfen",
+  ],
   ["offline_access", "Die Verbindung ohne erneute Anmeldung verlängern"],
 ]);
 

@@ -12,6 +12,11 @@ describe("environment", () => {
     expect(env.BETTER_AUTH_URL).toBe(env.WEB_ORIGIN);
     expect(env.OIDC_DISCOVERY_URL).toBe(`${env.OIDC_ISSUER}/.well-known/openid-configuration`);
     expect(env.AUTH_ALLOWED_EMAILS).toEqual([]);
+    expect(env.S3_BUCKET).toBe("tax-tracker");
+    expect(env.S3_REGION).toBe("garage");
+    expect(env.S3_ENDPOINT).toBeUndefined();
+    expect(env.S3_ACCESS_KEY_ID).toBeUndefined();
+    expect(env.S3_SECRET_ACCESS_KEY).toBeUndefined();
   });
 
   test("decodes 32-byte keys from hex or base64", () => {
@@ -49,6 +54,11 @@ describe("environment", () => {
   });
 
   test.each([
+    { S3_ENDPOINT: "file:///tmp/garage" },
+    { S3_BUCKET: "" },
+    { S3_REGION: "" },
+    { S3_ACCESS_KEY_ID: "" },
+    { S3_SECRET_ACCESS_KEY: "" },
     { API_PORT: "0" },
     { API_PORT: "65536" },
     { ERIC_PORT: "not-a-port" },
