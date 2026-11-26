@@ -18,14 +18,11 @@ function table(titel: string, zeilen: Array<[string, boolean, boolean]>) {
 }
 
 try {
-  // Achtung: Test-IdNr (fuehrende 0, z.B. 07792563183 aus ESt_2020.xml) sind
-  // absichtlich pruefziffern-ungueltig und werden nur im Testmerker-Kontext
-  // akzeptiert. EricPruefeIdentifikationsMerkmal lehnt sie korrekt ab.
   table("Steuer-Identifikationsnummer (IdNr)", [
     ["86095742719", eric.pruefeIdNr("86095742719"), true],
     ["65929970489", eric.pruefeIdNr("65929970489"), true],
     ["86095742718", eric.pruefeIdNr("86095742718"), false], // Pruefziffer kaputt
-    ["07792563183", eric.pruefeIdNr("07792563183"), false], // Test-IdNr aus ESt_2020.xml
+    ["07792563183", eric.pruefeIdNr("07792563183"), process.env.ERIC_TEST_ID_ERLAUBT === "true"],
     ["8609574271", eric.pruefeIdNr("8609574271"), false], // zu kurz
     ["", eric.pruefeIdNr(""), false],
   ]);

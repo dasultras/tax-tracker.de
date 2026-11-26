@@ -102,3 +102,19 @@ export function parseVorgangXml(xml: string): VorgangXml {
     hinweise: bloecke(xml, "Hinweis").map((b) => meldung(b, "hinweis")),
   };
 }
+
+export function parseFinanzamtLandNummern(xml: string): { landNr: string; name: string }[] {
+  return bloecke(xml, "FinanzamtLand").flatMap((block) => {
+    const landNr = tag(block, "FinanzamtLandNummer");
+    const name = tag(block, "Name");
+    return landNr && name ? [{ landNr, name }] : [];
+  });
+}
+
+export function parseFinanzaemter(xml: string): { bufaNr: string; name: string }[] {
+  return bloecke(xml, "Finanzamt").flatMap((block) => {
+    const bufaNr = tag(block, "BuFaNummer");
+    const name = tag(block, "Name");
+    return bufaNr && name ? [{ bufaNr, name }] : [];
+  });
+}
