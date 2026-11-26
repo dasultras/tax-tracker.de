@@ -7,6 +7,6 @@ let client: ReturnType<typeof treaty<App>> | undefined;
 
 export function getBrowserApi(): ReturnType<typeof treaty<App>> {
   // WHY: browser calls go same-origin through proxy.ts so session cookies stay first-party.
-  client ??= treaty<App>(window.location.origin, { fetch: { credentials: "same-origin" } });
+  client ??= treaty<App>(window.location.origin, { fetch: { credentials: "same-origin" }, parseDate: false });
   return client;
 }

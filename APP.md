@@ -81,24 +81,28 @@ flowchart LR
   PDF-Vorschau unter `/app/erklaerung`
 - Web-App-Login per OIDC über better-auth mit verifizierter E-Mail-Allowlist; `/app` und
   `/api/v1/*` (außer Health) verlangen eine Web-Session
-- `/mcp` nutzt SDK v2 und OAuth 2.1 mit PKCE. Nach `/login` prüfst du den Client
-  und seine Berechtigungen unter `/consent`. Das Access Token gilt für die
-  veröffentlichte MCP-Ressource, solange das Konto auf der Allowlist steht.
-  CIMD ist standardmäßig aktiv. `MCP_ALLOW_DCR=true` öffnet die Client-Registrierung
-  für ältere Connectoren. Der Live-Test mit Claude und ChatGPT über einen öffentlichen
-  HTTPS-Tunnel steht noch aus.
+- `/mcp` nutzt SDK v2 und OAuth 2.1 mit PKCE (`mcp:status` und `mcp:tax`). Über
+  `/mcp` stehen die Klasse-C-Steuer-Tools bereit (Status, Jahreswerte, Beleg-Metadaten,
+  Eintrag-CRUD mit `idempotency_key`/`herkunft`, ELSTER-Prüfung); ein automatischer
+  Klasse-B-Leak-Test prüft jedes registrierte Tool. Nach `/login` prüfst du den Client
+  und seine Berechtigungen unter `/consent`. CIMD ist standardmäßig aktiv;
+  `MCP_ALLOW_DCR=true` öffnet die Client-Registrierung für ältere Connectoren. Der
+  Live-Test mit Claude und ChatGPT über einen öffentlichen HTTPS-Tunnel steht noch aus.
+- Verschlüsselter Belegspeicher in self-hosted Garage-S3 via `Bun.S3Client` mit
+  `sha256`-Deduplizierung, `seal()`/`open()` (AAD `documents:<user_id>`),
+  Streaming-Download über `/api/v1/documents/:id/content` (Web-Session only) und
+  Belegverknüpfung in `/app/belege`
 - Quality-Gates und SDK-unabhängige Unit-Tests laufen vor dem Build in CI,
-  Playwright-E2E gegen `mock-oauth2-server` (und `e2e/mock-eric.ts`) sowie der
-  Docker-Build in eigenen Jobs; `compose.yml` startet `web`, `api` und den isolierten
-  `eric`-Container
+  Playwright-E2E gegen `mock-oauth2-server`, `garage` (und `e2e/mock-eric.ts`) sowie
+  der Docker-Build in eigenen Jobs; `compose.yml` startet `web`, `api`, `garage` und
+  den isolierten `eric`-Container
 - `packages/eric` & `apps/eric` — ERiC 44.3.6.0 per `bun:ffi` angebunden, validiert
   `ESt_2022`–`ESt_2025` feldgenau und erzeugt Vorschau-PDFs komplett im RAM. Details:
   [ERiC-Dokumentation](docs/Elster/ERiC.md)
 
 ## Offene Punkte
 
-- MCP-Steuer-Tools (M3, #21): Veranlagungsjahre, Einträge, Status & Validierung über `/mcp`
-- Weitere Anlagen (KAP, SO Krypto, SA, VOR, Mob) und verschlüsselter Belegspeicher in Garage (M4, #22–#24)
+- Weitere Anlagen (KAP, SO Krypto, SA, VOR, Mob, Religionswechsel NRW & Veranlagungsart/Frist — M4a/M4b, #22–#23)
 - Zertifikats-Upload und ELSTER-Übermittlung (M5, #25) — blockiert bis zur eigenen Hersteller-ID (`99999` taugt nur lokal)
 - VaSt-Belegabruf prüfen — spart dem Nutzer das Abtippen von Lohnsteuer-
   bescheinigung und Vorsorgeaufwendungen
