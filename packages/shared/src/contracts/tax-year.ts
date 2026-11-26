@@ -1,0 +1,29 @@
+import { z } from "zod";
+import { xmlText } from "./xml-text";
+
+export const YearAngabenSchema = z
+  .strictObject({
+    beruf: xmlText(25),
+    antraege: z.strictObject({
+      spar_zulage: z.boolean().optional(),
+      kist_kap: z.boolean().optional(),
+      verlustfeststellung: z.boolean().optional(),
+    }),
+    elstam_freibetrag: z.boolean(),
+    ergaenzend: z.enum(["keine", "nicht_erklaerbar", "abweichend", "vertieft", "mehrere"]),
+    ergaenzend_text: xmlText(999).optional(),
+    belege_nachgereicht: z.boolean(),
+    kap: z.strictObject({ guenstiger: z.boolean(), ueberpruefung: z.boolean() }),
+    verlust: z.strictObject({
+      vortrag_festgestellt: z.boolean(),
+      verzicht_ruecktrag_gesamt: z.boolean(),
+      verzicht_ruecktrag_so22: z.boolean(),
+      verzicht_ruecktrag_so23: z.boolean(),
+    }),
+  })
+  .refine((angaben) => angaben.ergaenzend !== "keine" || angaben.ergaenzend_text === undefined, {
+    message: "ergaenzend_text requires ergaenzend",
+    path: ["ergaenzend_text"],
+  });
+
+export type YearAngaben = z.infer<typeof YearAngabenSchema>;

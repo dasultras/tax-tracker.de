@@ -1,5 +1,16 @@
 import { sql } from "drizzle-orm";
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+  blob,
+  check,
+  index,
+  integer,
+  sqliteTable,
+  text,
+  uniqueIndex,
+  type AnySQLiteColumn,
+} from "drizzle-orm/sqlite-core";
+import { HERKUNFT, type Entry } from "../contracts/entry";
+import type { YearAngaben } from "../contracts/tax-year";
 
 const timestamps = {
   createdAt: integer("created_at", { mode: "timestamp_ms" })
@@ -10,6 +21,19 @@ const timestamps = {
     .$onUpdate(() => new Date())
     .notNull(),
 };
+
+const id = () =>
+  text("id")
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID());
+
+const DOCUMENT_KLASSEN = ["B", "C"] as const;
+const SUBMISSION_MODES = ["validiere", "sende", "sende_test"] as const;
+
+// WORKAROUND: drizzle-kit table-qualifies ${column} in checks, which breaks its __new_<table> recreate migrations
+const jsonValid = (column: AnySQLiteColumn) => sql.raw(`json_valid(${column.name})`);
+const oneOf = (column: AnySQLiteColumn, values: readonly string[]) =>
+  sql.raw(`${column.name} in ('${values.join("', '")}')`);
 
 export const user = sqliteTable("user", {
   id: text("id").primaryKey(),
@@ -248,3 +272,112 @@ export const oauthClientAssertion = sqliteTable("oauth_client_assertion", {
   id: text("id").primaryKey(),
   expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
 });
+
+export const certificates = sqliteTable("certificates", {
+  id: id(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  label: text("label").notNull(),
+  test: integer("test", { mode: "boolean" }).notNull(),
+  validUntil: text("valid_until").notNull(),
+  pfxEnc: blob("pfx_enc").$type<Uint8Array>().notNull(),
+  createdAt: timestamps.createdAt,
+});
+
+export const profiles = sqliteTable("profiles", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  dataEnc: blob("data_enc").$type<Uint8Array>().notNull(),
+  updatedAt: timestamps.updatedAt,
+});
+
+export const taxYears = sqliteTable(
+  "tax_years",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    jahr: integer("jahr").notNull(),
+    angaben: text("angaben", { mode: "json" }).$type<YearAngaben>().notNull(),
+    createdAt: timestamps.createdAt,
+  },
+  (table) => [
+    uniqueIndex("tax_years_user_id_jahr_unique").on(table.userId, table.jahr),
+    check("tax_years_angaben_json", jsonValid(table.angaben)),
+  ],
+);
+
+export const documents = sqliteTable(
+  "documents",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    s3Key: text("s3_key").notNull().unique(),
+    sha256: text("sha256").notNull(),
+    mime: text("mime").notNull(),
+    size: integer("size").notNull(),
+    filename: text("filename").notNull(),
+    klasse: text("klasse", { enum: DOCUMENT_KLASSEN }).notNull(),
+    via: text("via").notNull(),
+    createdAt: timestamps.createdAt,
+  },
+  (table) => [
+    uniqueIndex("documents_user_id_sha256_unique").on(table.userId, table.sha256),
+    check("documents_klasse_check", oneOf(table.klasse, DOCUMENT_KLASSEN)),
+  ],
+);
+
+export const entries = sqliteTable(
+  "entries",
+  {
+    id: id(),
+    taxYearId: text("tax_year_id")
+      .notNull()
+      .references(() => taxYears.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<Entry["kind"]>().notNull(),
+    titel: text("titel").notNull(),
+    datum: text("datum"),
+    payload: text("payload", { mode: "json" }).$type<Entry["payload"]>().notNull(),
+    herkunft: text("herkunft", { enum: HERKUNFT }).notNull(),
+    via: text("via").notNull(),
+    documentId: text("document_id").references(() => documents.id),
+    idempotencyKey: text("idempotency_key"),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("entries_tax_year_id_idempotency_key_unique").on(table.taxYearId, table.idempotencyKey),
+    index("entries_tax_year_id_kind_idx").on(table.taxYearId, table.kind),
+    check("entries_payload_json", jsonValid(table.payload)),
+    check("entries_herkunft_check", oneOf(table.herkunft, HERKUNFT)),
+  ],
+);
+
+export const submissions = sqliteTable(
+  "submissions",
+  {
+    id: id(),
+    taxYearId: text("tax_year_id")
+      .notNull()
+      .references(() => taxYears.id, { onDelete: "restrict" }),
+    mode: text("mode", { enum: SUBMISSION_MODES }).notNull(),
+    datenart: text("datenart").notNull(),
+    eingabenSha256: text("eingaben_sha256").notNull(),
+    ticket: text("ticket").notNull(),
+    ericCode: integer("eric_code").notNull(),
+    meldungen: text("meldungen", { mode: "json" }).notNull(),
+    telenummer: text("telenummer"),
+    transferticket: text("transferticket"),
+    protokollDocumentId: text("protokoll_document_id").references(() => documents.id),
+    createdAt: timestamps.createdAt,
+  },
+  (table) => [
+    index("submissions_tax_year_id_mode_idx").on(table.taxYearId, table.mode),
+    check("submissions_meldungen_json", jsonValid(table.meldungen)),
+    check("submissions_mode_check", oneOf(table.mode, SUBMISSION_MODES)),
+  ],
+);

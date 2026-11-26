@@ -11,6 +11,15 @@ const emailListSchema = z
       .filter(Boolean),
   )
   .pipe(z.array(z.email()));
+const keySchema = z
+  .union([
+    z
+      .hex()
+      .length(64)
+      .transform((key) => Buffer.from(key, "hex")),
+    z.base64().transform((key) => Buffer.from(key, "base64")),
+  ])
+  .refine((key) => key.length === 32, "must be 32 bytes encoded as hex or base64");
 
 const envSchema = z
   .object({
@@ -31,6 +40,8 @@ const envSchema = z
       .enum(["true", "false"])
       .default("false")
       .transform((value) => value === "true"),
+    DATA_KEY: keySchema.optional(),
+    CERT_KEY: keySchema.optional(),
   })
   .transform((env) => ({
     ...env,
