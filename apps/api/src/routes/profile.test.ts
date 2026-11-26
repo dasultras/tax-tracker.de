@@ -1,0 +1,263 @@
+import { afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
+import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/server";
+import { mcpStatusScope } from "@tax-tracker/shared/contracts/health";
+import type { Profile } from "@tax-tracker/shared/contracts/profile";
+import { open } from "@tax-tracker/shared/crypto";
+import { migrateDatabase } from "@tax-tracker/shared/db";
+import { oauthClient, oauthClientResource, oauthResource } from "@tax-tracker/shared/db/schema";
+import { parseEnv } from "@tax-tracker/shared/env";
+import { makeSignature } from "better-auth/crypto";
+import { app } from "../app";
+import { auth, mcpResource } from "../auth";
+import { database } from "../db";
+import { setEricFetcher } from "../services/eric";
+import { getProfileStatus } from "../services/profile";
+
+const { API_URL, DATA_KEY } = parseEnv(process.env);
+const clientId = "profile-test-client";
+const redirectUri = "https://mcp-client.example/profile-callback";
+const verifier = "profile-test-pkce-verifier-0123456789-abcdefgh";
+const invalidIban = "DE02120300000000202051";
+
+const profile: Profile = {
+  person: { idnr: "86095742719", name: "Muster", vorname: "Erika", geburtsdatum: "1990-04-12" },
+  adresse: { strasse: "Hauptstraße", hausnr: "12", plz: "46325", ort: "Borken" },
+  telefon: "02861 123456",
+  bufa: "5104",
+  stnr13: "5104012345678",
+  bank: { iban: "DE89370400440532013000", bic: "COBADEFFXXX", keine: false },
+  religion: [{ ab: "2022-01-01", code: "11" }],
+  staetten: [{ id: "staette-1", label: "Betrieb Borken", plz: "46325", ort: "Borken", strasse: "Werkstraße 1" }],
+};
+
+let userId = "";
+let cookie = "";
+
+function request(path: string, init?: RequestInit) {
+  return app.handle(new Request(new URL(path, API_URL).href, init));
+}
+
+function putProfile(body: object, headers: Record<string, string> = { cookie }) {
+  return request("/api/v1/profile", {
+    method: "PUT",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+function captureLogs() {
+  return (["log", "info", "warn", "error"] as const).map((method) =>
+    spyOn(console, method).mockImplementation(() => {}),
+  );
+}
+
+async function accessToken(): Promise<string> {
+  const authorize = await request(
+    `/api/auth/oauth2/authorize?${new URLSearchParams({
+      client_id: clientId,
+      response_type: "code",
+      redirect_uri: redirectUri,
+      scope: mcpStatusScope,
+      resource: mcpResource,
+      code_challenge_method: "S256",
+      code_challenge: new Bun.CryptoHasher("sha256").update(verifier).digest("base64url"),
+    })}`,
+    { headers: { cookie, accept: "text/html" } },
+  );
+  const code = new URL(authorize.headers.get("location") ?? "", API_URL).searchParams.get("code");
+  if (!code) throw new Error("Missing authorization code");
+  const exchange = await request("/api/auth/oauth2/token", {
+    method: "POST",
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      client_id: clientId,
+      code,
+      redirect_uri: redirectUri,
+      code_verifier: verifier,
+      resource: mcpResource,
+    }),
+  });
+  const { access_token } = await exchange.json();
+  if (typeof access_token !== "string") throw new Error("Missing access token");
+  return access_token;
+}
+
+beforeAll(async () => {
+  migrateDatabase(database);
+  setEricFetcher(async (incoming) => {
+    const url = new URL(incoming.url);
+    if (url.pathname === "/finanzaemter") {
+      return url.searchParams.get("land") === "51"
+        ? Response.json({ finanzaemter: [{ bufaNr: "5104", name: "Finanzamt Borken" }] })
+        : url.searchParams.has("land")
+          ? Response.json({ error: "Unknown Finanzamt land number" }, { status: 404 })
+          : Response.json({ landnummern: [{ landNr: "51", name: "Nordrhein-Westfalen (51)" }] });
+    }
+    const body = await incoming.json();
+    if (body.kind === "steuernummer") {
+      return Response.json(
+        body.steuernummerBescheid === "104/123/45678" ? { ok: true, stnr13: "5104012345678" } : { ok: false },
+      );
+    }
+    return Response.json({ ok: body.value !== invalidIban });
+  });
+
+  database
+    .insert(oauthResource)
+    .values({ id: "mcp", identifier: mcpResource, name: "MCP" })
+    .onConflictDoNothing()
+    .run();
+  database
+    .insert(oauthClient)
+    .values({
+      id: clientId,
+      clientId,
+      redirectUris: [redirectUri],
+      tokenEndpointAuthMethod: "none",
+      grantTypes: ["authorization_code"],
+      scopes: [mcpStatusScope],
+      requirePKCE: true,
+      skipConsent: true,
+      name: "Profile Test Client",
+    })
+    .run();
+  database.insert(oauthClientResource).values({ id: clientId, clientId, resourceId: mcpResource }).run();
+
+  const { internalAdapter, authCookies, secret } = await auth.$context;
+  const email = "alice@tax-tracker.local";
+  const user =
+    (await internalAdapter.findUserByEmail(email))?.user ??
+    (await internalAdapter.createUser({ email, name: "Alice", emailVerified: true }, { method: "oauth" }));
+  if (!user) throw new Error("Missing test user");
+  const session = await internalAdapter.createSession(user.id);
+  if (!session) throw new Error("Missing test session");
+  userId = user.id;
+  cookie = `${authCookies.sessionToken.name}=${encodeURIComponent(`${session.token}.${await makeSignature(session.token, secret)}`)}`;
+});
+
+afterEach(() => mock.restore());
+
+describe("profile", () => {
+  test("requires a web session", async () => {
+    expect((await request("/api/v1/profile")).status).toBe(401);
+  });
+
+  test("saves and reloads the profile encrypted per user", async () => {
+    expect(await (await request("/api/v1/profile", { headers: { cookie } })).json()).toEqual({ profile: null });
+
+    const saved = await putProfile(profile);
+    expect(saved.status).toBe(200);
+    const reloaded = await request("/api/v1/profile", { headers: { cookie } });
+    expect(await reloaded.json()).toEqual({ profile });
+
+    const row = database.$client
+      .query<{ data_enc: Uint8Array }, [string]>("select data_enc from profiles where user_id = ?")
+      .get(userId);
+    if (!row || !DATA_KEY) throw new Error("Missing stored profile");
+    const stored = Buffer.from(row.data_enc);
+    for (const value of [profile.bank.iban, profile.person.idnr, profile.stnr13, profile.person.name]) {
+      if (!value) throw new Error("Missing fixture value");
+      expect(stored.includes(value)).toBe(false);
+    }
+    expect(JSON.parse(Buffer.from(open(stored, DATA_KEY, `profiles:${userId}`)).toString("utf8"))).toEqual(profile);
+    expect(() => open(stored, DATA_KEY, "profiles:other-user")).toThrow();
+  });
+
+  test("drops bank details when there is no bank account", async () => {
+    const response = await putProfile({ ...profile, bank: { ...profile.bank, iban: invalidIban, keine: true } });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ profile: { ...profile, bank: { keine: true } } });
+    expect((await putProfile(profile)).status).toBe(200);
+  });
+
+  test("rejects an invalid IBAN without echoing or logging it", async () => {
+    const logs = captureLogs();
+    const response = await putProfile({ ...profile, bank: { ...profile.bank, iban: invalidIban } });
+    const body = await response.text();
+
+    expect(response.status).toBe(422);
+    expect(JSON.parse(body)).toEqual({
+      type: "validation",
+      errors: [{ path: "bank.iban", message: expect.any(String) }],
+    });
+    expect(body).not.toContain(invalidIban);
+    const output = logs.flatMap((log) => log.mock.calls.flat()).join("\n");
+    expect(output).toContain("profile_check_failed");
+    expect(output).not.toContain(invalidIban);
+  });
+
+  test("requires an IBAN unless there is no bank account", async () => {
+    const response = await putProfile({ ...profile, bank: { keine: false } });
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ errors: [{ path: "bank.iban" }] });
+  });
+
+  test("rejects a bufa that does not match the tax number", async () => {
+    const logs = captureLogs();
+    const response = await putProfile({ ...profile, bufa: "5301" });
+    const body = await response.text();
+
+    expect(response.status).toBe(422);
+    expect(JSON.parse(body)).toMatchObject({ type: "validation", errors: [{ path: "bufa" }] });
+    expect(body).not.toContain(profile.stnr13);
+    expect(logs.flatMap((log) => log.mock.calls.flat()).join("\n")).not.toContain(profile.stnr13);
+  });
+
+  test("exposes only filled flags and Tätigkeitsstätte labels as status", async () => {
+    expect(await getProfileStatus(userId)).toEqual({
+      filled: {
+        person: true,
+        adresse: true,
+        bufa: true,
+        "person.idnr": true,
+        telefon: true,
+        stnr13: true,
+        bank: true,
+        religion: true,
+        staetten: true,
+      },
+      staetten: [{ id: "staette-1", label: "Betrieb Borken" }],
+    });
+  });
+
+  test("converts a Bescheid tax number without echoing failed input", async () => {
+    const convert = (steuernummerBescheid: string) =>
+      request("/api/v1/profile/steuernummer", {
+        method: "POST",
+        headers: { cookie, "content-type": "application/json" },
+        body: JSON.stringify({ steuernummerBescheid, landesNr: "51", bufaNr: "5104" }),
+      });
+
+    expect(await (await convert("104/123/45678")).json()).toEqual({ ok: true, stnr13: "5104012345678" });
+    expect(await (await convert("104/999/99999")).json()).toEqual({ ok: false });
+  });
+
+  test("proxies Finanzamt land numbers and offices", async () => {
+    const get = (query: string) => request(`/api/v1/profile/finanzaemter${query}`, { headers: { cookie } });
+
+    expect(await (await get("")).json()).toEqual({ landnummern: [{ landNr: "51", name: "Nordrhein-Westfalen (51)" }] });
+    expect(await (await get("?land=51")).json()).toEqual({
+      finanzaemter: [{ bufaNr: "5104", name: "Finanzamt Borken" }],
+    });
+    expect((await get("?land=99")).status).toBe(404);
+  });
+
+  test("rejects MCP OAuth bearer tokens", async () => {
+    const authorization = `Bearer ${await accessToken()}`;
+    const mcp = await request("/mcp", {
+      method: "POST",
+      headers: {
+        authorization,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-protocol-version": LATEST_PROTOCOL_VERSION,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    });
+    expect(mcp.status).toBe(200);
+
+    expect((await request("/api/v1/profile", { headers: { authorization } })).status).toBe(401);
+    expect((await putProfile(profile, { authorization })).status).toBe(401);
+    expect((await request("/api/v1/profile/finanzaemter", { headers: { authorization } })).status).toBe(401);
+  });
+});
