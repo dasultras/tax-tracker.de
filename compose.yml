@@ -28,6 +28,7 @@ services:
     environment:
       HOST: 0.0.0.0
       API_PORT: 3001
+      ERIC_URL: http://eric:3002
       DATABASE_PATH: /app/data/tax-tracker.sqlite
     volumes:
       - tax-tracker-data:/app/data

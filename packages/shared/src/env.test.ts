@@ -7,6 +7,7 @@ describe("environment", () => {
 
     expect(env.HOST).toBe("127.0.0.1");
     expect(env.API_URL).toBe(`http://localhost:${env.API_PORT}`);
+    expect(env.ERIC_URL).toBe(`http://localhost:${env.ERIC_PORT}`);
     expect(env.DATABASE_PATH).toBeUndefined();
     expect(env.BETTER_AUTH_URL).toBe(env.WEB_ORIGIN);
     expect(env.OIDC_DISCOVERY_URL).toBe(`${env.OIDC_ISSUER}/.well-known/openid-configuration`);

@@ -27,6 +27,7 @@ const envSchema = z
     API_PORT: portSchema.default(3001),
     ERIC_PORT: portSchema.default(3002),
     API_URL: httpUrlSchema.optional(),
+    ERIC_URL: httpUrlSchema.optional(),
     WEB_ORIGIN: httpUrlSchema.default("http://localhost:3000"),
     DATABASE_PATH: z.string().min(1).optional(),
     BETTER_AUTH_SECRET: z.string().min(32).optional(),
@@ -46,6 +47,7 @@ const envSchema = z
   .transform((env) => ({
     ...env,
     API_URL: env.API_URL ?? `http://localhost:${env.API_PORT}`,
+    ERIC_URL: env.ERIC_URL ?? `http://localhost:${env.ERIC_PORT}`,
     BETTER_AUTH_URL: env.BETTER_AUTH_URL ?? env.WEB_ORIGIN,
     OIDC_DISCOVERY_URL:
       env.OIDC_DISCOVERY_URL ?? `${env.OIDC_ISSUER.replace(/\/+$/, "")}/.well-known/openid-configuration`,
