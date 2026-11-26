@@ -21,7 +21,7 @@ import { createEntry, deleteEntry, listEntries, updateEntry } from "./services/e
 import { getHealth } from "./services/health";
 import { getProfile, getProfileStatus } from "./services/profile";
 import { getValidation, profileRedactionValues, validateTaxYear } from "./services/tax-validation";
-import { defaultAngaben, getTaxYear, listTaxYears, TaxYearError } from "./services/tax-years";
+import { defaultAngaben, getTaxYear, listTaxYears, TaxYearError, yearSummary } from "./services/tax-years";
 
 const { API_URL, WEB_ORIGIN } = parseEnv(process.env);
 const allowedOrigins = new Set([API_URL, WEB_ORIGIN, oauthIssuer].map((url) => new URL(url).origin));
@@ -30,9 +30,11 @@ const scopes = [mcpStatusScope, mcpTaxScope];
 const supportedYears = [...supportedTaxYearSchema.values].toSorted((a, b) => a - b);
 const minYear = supportedYears[0]!;
 const maxYear = supportedYears.at(-1)!;
-const gwgNettoEuro = Math.round(JAHRESWERTE[maxYear].gwg_netto_cent / 100);
+const euro = (cent: number) => (cent / 100).toLocaleString("de-DE");
+const gwgNettoEuro = euro(JAHRESWERTE[maxYear].gwg_netto_cent);
+const freigrenze23 = `${euro(JAHRESWERTE[2023].freigrenze_23_cent)} € bis 2023, ${euro(JAHRESWERTE[2024].freigrenze_23_cent)} € ab 2024`;
 
-const entryGuidance = `Erfassen und deterministisch rechnen – keine Steuerberatung. Anlage N: lstb = Lohnsteuerbescheinigung, n.wege = Arbeitswege, n.homeoffice = Homeoffice, n.arbeitsmittel = Arbeitsmittel, n.berufsverband = Berufsverband, n.fortbildung = Fortbildung, n.reise = Auswärtstätigkeit, n.verpflegung = Verpflegungsmehraufwand, n.sonstige = übrige Werbungskosten. Beträge in Cent, Belegbezug über document_id aus list_documents. Vor dem Speichern bei fehlenden oder mehrdeutigen Angaben nachfragen. Für n.wege staette_id über get_profile_status ermitteln und bei mehreren passenden Stätten nachfragen. Für Arbeitsmittel Kaufdatum erfragen, über ${gwgNettoEuro} € netto klären, ob ist_computer zutrifft, sonst nutzungsdauer_jahre erfragen. Für Reisen firmenwagen klären, sonst km_gefahren mit fahrzeug oder fahrtkosten_cent erfragen. Bei weiterhin unklarer Zuordnung nach Bestätigung offen verwenden. Persönliche Profildaten niemals raten oder in Einträge übernehmen.`;
+const entryGuidance = `Erfassen und deterministisch rechnen – keine Steuerberatung. Anlage N: lstb = Lohnsteuerbescheinigung, n.wege = Arbeitswege, n.homeoffice = Homeoffice, n.arbeitsmittel = Arbeitsmittel, n.berufsverband = Berufsverband, n.fortbildung = Fortbildung, n.reise = Auswärtstätigkeit, n.verpflegung = Verpflegungsmehraufwand, n.sonstige = übrige Werbungskosten. Anlage KAP: kap.bescheinigung = Jahressteuerbescheinigung einer deutschen Bank je Institut, Werte unverändert übernehmen, Verluste nur laut Verlustbescheinigung; kap.ohne_abzug = Kapitalerträge ohne deutschen Steuerabzug (z. B. Zinsen ausländischer Banken), inland klären, Verluste getrennt angeben. Günstigerprüfung, Überprüfung des Steuereinbehalts und den Sparer-Pauschbetrag für nicht erklärte Kapitalerträge setzt der Nutzer in den Jahresangaben der Web-App. Anlage SO: so.veraeusserung = Verkauf, Tausch oder Bezahlen mit Kryptowerten innerhalb eines Jahres nach Anschaffung (taggenau; danach steuerfrei und nicht erfassen), Verluste immer erfassen, als plattform nur Börsen- oder Anbieternamen angeben (nie Wallet-Adressen oder Kontokennungen); so.leistung = Staking, Lending, Airdrops (§ 22 Nr. 3; bei Airdrops vorab klären, ob eine Gegenleistung erbracht wurde – ohne Gegenleistung nicht steuerbar). Freigrenzen getrennt: § 23 ${freigrenze23}, § 22 Nr. 3 ${euro(JAHRESWERTE[maxYear].freigrenze_22_nr3_cent)} €. Beträge in Cent, Belegbezug über document_id aus list_documents. Vor dem Speichern bei fehlenden oder mehrdeutigen Angaben nachfragen. Für n.wege staette_id über get_profile_status ermitteln und bei mehreren passenden Stätten nachfragen. Für Arbeitsmittel Kaufdatum erfragen, über ${gwgNettoEuro} € netto klären, ob ist_computer zutrifft, sonst nutzungsdauer_jahre erfragen. Für Reisen firmenwagen klären, sonst km_gefahren mit fahrzeug oder fahrtkosten_cent erfragen. Bei weiterhin unklarer Zuordnung nach Bestätigung offen verwenden. Persönliche Profildaten niemals raten oder in Einträge übernehmen.`;
 
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const append = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
@@ -51,9 +53,17 @@ function issueMessage({ code, path, message }: InputIssue): string {
     return "Gib für dieses Arbeitsmittel die Nutzungsdauer in ganzen Jahren an.";
   if (code === "custom" && field === "payload.km") return "km_pkw, km_sammel und km_oepnv müssen zusammen km ergeben.";
   if (code === "custom" && field === "payload.bis") return "bis muss am oder nach dem Startdatum von liegen.";
+  if (code === "custom" && field === "payload.veraeussert_am")
+    return "veraeussert_am muss am oder nach angeschafft_am liegen.";
+  if (code === "custom" && field === "payload.angeschafft_am")
+    return "Nach mehr als einem Jahr Haltedauer ist die Veräußerung steuerfrei und gehört nicht in die Anlage SO.";
+  if (code === "custom" && field === "payload.aktien_gewinn_cent")
+    return "aktien_gewinn_cent ist in ertraege_cent enthalten und darf sie nicht übersteigen.";
   if (code === "invalid_union" && field === "payload") {
     return "Gib für die Reise entweder firmenwagen: true, km_gefahren mit fahrzeug oder fahrtkosten_cent an.";
   }
+  if (message === "must not contain wallet addresses, IBANs or account identifiers")
+    return `Verwende für ${field} nur den Namen der Börse, Bank oder Plattform – keine Wallet-Adresse, IBAN oder Kontokennung.`;
   if (message === "must be single-line ISO-8859-15 text")
     return `Verwende für ${field} einzeiligen Text ohne Sonderzeichen wie Emojis.`;
   return field
@@ -197,14 +207,7 @@ function registerTaxTools(server: McpServer, { userId, via }: { userId: string; 
         return {
           jahr,
           angaben: year?.angaben ?? defaultAngaben,
-          summary: year?.summary ?? {
-            entryCount: 0,
-            lstbCount: 0,
-            offenCount: 0,
-            bruttoCent: 0,
-            werbungskostenCount: 0,
-            werbungskostenCent: 0,
-          },
+          summary: year?.summary ?? yearSummary([], vorschau),
           status,
           hasProfile,
           vorschau,
@@ -293,7 +296,7 @@ function registerTaxTools(server: McpServer, { userId, via }: { userId: string; 
     "validate_year",
     {
       description:
-        "Prüft ESt 1 A und Anlage N mit ELSTER und speichert das Prüfergebnis. Persönliche Angaben werden in der Web-App korrigiert.",
+        "Prüft ESt 1 A und die Anlagen N, KAP und SO mit ELSTER und speichert das Prüfergebnis. Persönliche Angaben werden in der Web-App korrigiert.",
       inputSchema: mcpInput(mcpYearInput),
       annotations: append,
     },

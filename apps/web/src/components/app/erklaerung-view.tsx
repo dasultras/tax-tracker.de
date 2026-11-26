@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 import { ScreenHeader, Surface, SurfaceTitle } from "@/components/app/screen";
+import { FreigrenzeMark } from "@/components/data-marks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getBrowserApi } from "@/lib/api-client";
@@ -203,7 +204,7 @@ export function ErklaerungView({
 
   return (
     <div className="flex flex-col gap-6">
-      <ScreenHeader title={`Erklärung ${jahr}`} subtitle="ESt 1 A und Anlage N prüfen und als PDF ansehen.">
+      <ScreenHeader title={`Erklärung ${jahr}`} subtitle="ESt 1 A und Anlagen prüfen und als PDF ansehen.">
         {yearSwitcher}
       </ScreenHeader>
 
@@ -283,6 +284,58 @@ export function ErklaerungView({
           </Link>
         </Surface>
       </div>
+
+      {vorschau.kap.eintraege || vorschau.so.eintraege ? (
+        <div className="grid items-start gap-6 lg:grid-cols-2">
+          {vorschau.kap.eintraege ? (
+            <Surface aria-labelledby="kap-heading">
+              <SurfaceTitle id="kap-heading">Anlage KAP</SurfaceTitle>
+              <dl className="mt-3 divide-y text-sm">
+                <AmountRow label="Kapitalerträge" cent={vorschau.kap.ertraegeCent} />
+                {vorschau.kap.verlusteCent ? <AmountRow label="Verluste" cent={vorschau.kap.verlusteCent} /> : null}
+                <AmountRow label="Genutzter Sparer-Pauschbetrag" cent={vorschau.kap.sparerPauschbetragCent} />
+                <AmountRow label="Einbehaltene Steuern" cent={vorschau.kap.steuerabzugCent} />
+                {vorschau.kap.auslSteuerOffenCent ? (
+                  <AmountRow label="Anrechenbare ausländische Steuern" cent={vorschau.kap.auslSteuerOffenCent} />
+                ) : null}
+              </dl>
+            </Surface>
+          ) : null}
+          {vorschau.so.eintraege ? (
+            <Surface aria-labelledby="so-heading">
+              <SurfaceTitle id="so-heading">Anlage SO</SurfaceTitle>
+              <dl className="mt-3 divide-y text-sm">
+                <AmountRow
+                  label={
+                    <>
+                      Krypto-Verkäufe (§ 23 EStG)
+                      <FreigrenzeMark
+                        cent={vorschau.so.veraeusserungen.gewinnCent}
+                        freigrenzeCent={vorschau.so.veraeusserungen.freigrenzeCent}
+                        steuerpflichtigCent={vorschau.so.veraeusserungen.steuerpflichtigCent}
+                      />
+                    </>
+                  }
+                  cent={vorschau.so.veraeusserungen.gewinnCent}
+                />
+                <AmountRow
+                  label={
+                    <>
+                      Staking, Lending, Airdrops (§ 22 Nr. 3 EStG)
+                      <FreigrenzeMark
+                        cent={vorschau.so.leistungen.einkuenfteCent}
+                        freigrenzeCent={vorschau.so.leistungen.freigrenzeCent}
+                        steuerpflichtigCent={vorschau.so.leistungen.steuerpflichtigCent}
+                      />
+                    </>
+                  }
+                  cent={vorschau.so.leistungen.einkuenfteCent}
+                />
+              </dl>
+            </Surface>
+          ) : null}
+        </div>
+      ) : null}
 
       <PdfPreview
         key={`${submission?.id ?? "neu"}:${submission?.stale ?? false}`}

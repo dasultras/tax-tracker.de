@@ -241,6 +241,20 @@ function entryAmountCent(entry: Entry, rates: Jahreswerte): number | null {
           (meal.erstattung_cent ?? 0),
       );
     }
+    case "kap.bescheinigung": {
+      const kap = entry.payload;
+      return kap.ertraege_cent - kap.verlustbescheinigung_aktien_cent - kap.verlustbescheinigung_sonst_cent;
+    }
+    case "kap.ohne_abzug": {
+      const kap = entry.payload;
+      return kap.ertraege_cent - (kap.verlust_aktien_cent ?? 0) - (kap.verlust_sonst_cent ?? 0);
+    }
+    case "so.veraeusserung": {
+      const sale = entry.payload;
+      return sale.erloes_cent - sale.anschaffung_cent - sale.wk_cent;
+    }
+    case "so.leistung":
+      return entry.payload.betrag_cent - (entry.payload.wk_cent ?? 0);
   }
 }
 
@@ -258,6 +272,23 @@ export function readYearEntries(db: YearReader, year: TaxYear, kind?: Entry["kin
     });
 }
 
+export function yearSummary(
+  yearEntries: readonly Pick<Entry, "kind">[],
+  { lohn, werbungskostenCent, kap, so }: ReturnType<typeof berechne>["vorschau"],
+) {
+  const count = (match: (kind: Entry["kind"]) => boolean) => yearEntries.filter(({ kind }) => match(kind)).length;
+  return {
+    entryCount: yearEntries.length,
+    lstbCount: count((kind) => kind === "lstb"),
+    offenCount: count((kind) => kind === "offen"),
+    bruttoCent: lohn.bruttoCent,
+    werbungskostenCount: count((kind) => kind.startsWith("n.")),
+    werbungskostenCent,
+    kap,
+    so,
+  };
+}
+
 function yearDetails(db: YearReader, year: TaxYear, profile: Profile | null, equipment: TaxEntry<"n.arbeitsmittel">[]) {
   const yearEntries = readYearEntries(db, year);
   const { vorschau, fehler } = berechne(year.jahr, profile, year, yearEntries, equipment);
@@ -266,20 +297,11 @@ function yearDetails(db: YearReader, year: TaxYear, profile: Profile | null, equ
     profile && validations.length && !fehler.length
       ? eingabenSha256(year.jahr, profile, year.angaben, yearEntries, equipment)
       : null;
-  const lstbCount = yearEntries.filter(({ kind }) => kind === "lstb").length;
-  const offenCount = yearEntries.filter(({ kind }) => kind === "offen").length;
   return {
     ...year,
     status: yearStatus(db, year.id, validations, currentHash),
     entries: yearEntries,
-    summary: {
-      entryCount: yearEntries.length,
-      lstbCount,
-      offenCount,
-      bruttoCent: vorschau.lohn.bruttoCent,
-      werbungskostenCount: yearEntries.length - lstbCount - offenCount,
-      werbungskostenCent: vorschau.werbungskostenCent,
-    },
+    summary: yearSummary(yearEntries, vorschau),
   };
 }
 

@@ -1,11 +1,7 @@
 import { format, parseISO } from "date-fns";
-import { sumBy, type EstEingaben, type TaxRef } from "./berechne";
-import { FELDER, type RoundingMode } from "./felder";
+import { roundEuro, sumBy, type EstEingaben, type TaxRef } from "./berechne";
+import { FELDER } from "./felder";
 import type { SupportedTaxYear } from "./jahreswerte";
-
-function roundEuro(cent: number, mode: RoundingMode = "up"): number {
-  return mode === "down" ? Math.floor(cent / 100) : Math.ceil(cent / 100);
-}
 
 export type EstMode = "validiere" | "sende" | "sende_test";
 export type TraceTarget = { klasse: "B" | "C"; ref: TaxRef | null };
@@ -33,6 +29,29 @@ function render(nodes: XmlChildren): string {
 
 const refs = (rows: readonly { id: string }[]) => ({ entryIds: rows.map(({ id }) => id) });
 
+const VERAEUSSERUNG = {
+  2022: {
+    person: "soWgPerson",
+    text: "soWgText",
+    angeschafft: "soWgAngeschafft",
+    veraeussert: "soWgVeraeussert",
+    erloes: "soWgErloes",
+    kosten: "soWgKosten",
+    wk: "soWgWk",
+    gewinn: "soWgGewinn",
+  },
+  krypto: {
+    person: "soKryptoPerson",
+    text: "soKryptoText",
+    angeschafft: "soKryptoAngeschafft",
+    veraeussert: "soKryptoVeraeussert",
+    erloes: "soKryptoErloes",
+    kosten: "soKryptoKosten",
+    wk: "soKryptoWk",
+    gewinn: "soKryptoGewinn",
+  },
+} as const satisfies Record<string, Record<string, FieldKey>>;
+
 export function buildEst(jahr: SupportedTaxYear, input: EstEingaben, ticket: string, mode: EstMode) {
   const {
     profile,
@@ -49,6 +68,12 @@ export function buildEst(jahr: SupportedTaxYear, input: EstEingaben, ticket: str
     verpflegung,
     sonstige,
     mobilitaetsantrag,
+    kapBescheinigungen,
+    kapOhneAbzug,
+    soVeraeusserungen,
+    soLeistungen,
+    soZufluesse,
+    soLeistungWk,
   } = input;
   const xmlFields: XmlChildren = new Map();
   const trace: EstTrace = Object.create(null);
@@ -365,6 +390,105 @@ export function buildEst(jahr: SupportedTaxYear, input: EstEingaben, ticket: str
   );
   const mealRefund = sumBy(verpflegung, ({ payload }) => payload.erstattung_cent ?? 0);
   write("verpflegungErsatz", mealRefund, mealRefs);
+
+  if (kapBescheinigungen.length || kapOhneAbzug.length) {
+    type Bescheinigung = (typeof kapBescheinigungen)[number]["payload"];
+    type OhneAbzug = (typeof kapOhneAbzug)[number]["payload"];
+    const certRefs = refs(kapBescheinigungen);
+    const bescheinigt = (field: Exclude<keyof Bescheinigung, "institut_label">) =>
+      sumBy(kapBescheinigungen, ({ payload }) => payload[field] ?? 0);
+    write("kapPerson", "PersonA");
+    write("kapGuenstiger", angaben.kap.guenstiger, { angabe: "kap.guenstiger" });
+    write("kapUeberpruefung", angaben.kap.ueberpruefung, { angabe: "kap.ueberpruefung" });
+    write("kapErtraege", bescheinigt("ertraege_cent"), certRefs);
+    write("kapAktien", bescheinigt("aktien_gewinn_cent"), certRefs);
+    write("kapVerlustSonst", bescheinigt("verlustbescheinigung_sonst_cent"), certRefs);
+    write("kapVerlustAktien", bescheinigt("verlustbescheinigung_aktien_cent"), certRefs);
+    // WHY: ERiC requires both Sparer-Pauschbetrag lines (192036, 192051); line 17 carries allowance used on undeclared accounts
+    write("kapSparerPb", bescheinigt("sparer_pb_cent"), certRefs, 1, true);
+    write(
+      "kapSparerPbNicht",
+      angaben.kap.sparer_pb_nicht_erklaert_cent ?? 0,
+      angaben.kap.sparer_pb_nicht_erklaert_cent ? { angabe: "kap.sparer_pb_nicht_erklaert_cent" } : null,
+      1,
+      true,
+    );
+    // WHY: rounding per origin keeps net lines plus contained losses at or above contained share gains (ERiC 101900007)
+    const origins = (["kapInland", "kapAusland"] as const).map((key) => {
+      const rows = kapOhneAbzug.filter(({ payload }) => payload.inland === (key === "kapInland"));
+      const euro = (target: FieldKey, field: Exclude<keyof OhneAbzug, "quelle_label" | "inland">) =>
+        roundEuro(
+          sumBy(rows, ({ payload }) => payload[field] ?? 0),
+          FELDER[target].round,
+        );
+      const verlustSonst = euro("kapOhneVerlustSonst", "verlust_sonst_cent");
+      const verlustAktien = euro("kapOhneVerlustAktien", "verlust_aktien_cent");
+      return {
+        key,
+        rows,
+        netto: euro(key, "ertraege_cent") - verlustSonst - verlustAktien,
+        aktien: euro("kapOhneAktien", "aktien_gewinn_cent"),
+        verlustSonst,
+        verlustAktien,
+      };
+    });
+    for (const { key, rows, netto } of origins) {
+      if (rows.length) write(key, netto * 100, refs(rows), 1, true);
+    }
+    const ohneRefs = refs(kapOhneAbzug);
+    write("kapOhneAktien", sumBy(origins, ({ aktien }) => aktien) * 100, ohneRefs);
+    write("kapOhneVerlustSonst", sumBy(origins, ({ verlustSonst }) => verlustSonst) * 100, ohneRefs);
+    write("kapOhneVerlustAktien", sumBy(origins, ({ verlustAktien }) => verlustAktien) * 100, ohneRefs);
+    // WHY: ERiC 192031 requires an explicit E1904701=0,00 when Steuereinbehalt review is requested on a certificate with zero tax
+    write(
+      "kapKapest",
+      bescheinigt("kapest_cent"),
+      certRefs,
+      1,
+      angaben.kap.ueberpruefung && kapBescheinigungen.length > 0,
+    );
+    write("kapSoli", bescheinigt("soli_cent"), certRefs);
+    write("kapKist", bescheinigt("kist_cent"), certRefs);
+    write("kapAuslAngerechnet", bescheinigt("ausl_st_angerechnet_cent"), certRefs);
+    const auslOffen = [...kapBescheinigungen, ...kapOhneAbzug].filter(({ payload }) => payload.ausl_st_offen_cent);
+    write(
+      "kapAuslOffen",
+      sumBy(auslOffen, ({ payload }) => payload.ausl_st_offen_cent ?? 0),
+      refs(auslOffen),
+    );
+  }
+
+  if (soLeistungen.length || soLeistungWk) {
+    const ref = refs(soZufluesse);
+    const einnahmen = sumBy(soLeistungen, ({ euro }) => euro);
+    write("soLeistPerson", "PersonA");
+    write("soLeistKrypto", true, ref);
+    soLeistungen.forEach(({ rows, text, euro }, index) => {
+      write(jahr === 2022 ? "soLeistText2022" : "soLeistText", text, refs(rows), index + 1);
+      write(jahr === 2022 ? "soLeistBetrag2022" : "soLeistBetrag", euro * 100, refs(rows), index + 1, true);
+    });
+    write("soLeistSum", einnahmen * 100, ref, 1, true);
+    write("soLeistWk", soLeistungWk * 100, refs(soZufluesse.filter(({ payload }) => payload.wk_cent)));
+    write("soLeistEinkuenfte", (einnahmen - soLeistungWk) * 100, ref, 1, true);
+  }
+
+  if (soVeraeusserungen.length) {
+    const fields = VERAEUSSERUNG[jahr === 2022 ? 2022 : "krypto"];
+    write(fields.person, "PersonA");
+    write("soKrypto", true, refs(soVeraeusserungen.flatMap(({ rows }) => rows)));
+    soVeraeusserungen.forEach(({ rows, text, erloes, kosten, wk, gewinn }, index) => {
+      const ref = refs(rows);
+      const n = index + 1;
+      const single = rows.length === 1 ? rows[0]!.payload : undefined;
+      write(fields.text, text, ref, n);
+      write(fields.angeschafft, single?.angeschafft_am, ref, n);
+      write(fields.veraeussert, single?.veraeussert_am, ref, n);
+      write(fields.erloes, erloes * 100, ref, n);
+      write(fields.kosten, kosten * 100, ref, n);
+      write(fields.wk, wk * 100, ref, n);
+      write(fields.gewinn, gewinn * 100, ref, n, true);
+    });
+  }
 
   const contributions = [
     [

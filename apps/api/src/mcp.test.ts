@@ -512,6 +512,83 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     expect(await call("update_entry", { ...entry, id, titel: "Arbeitsmonitor" })).toMatchObject({
       structuredContent: { id, titel: "Arbeitsmonitor", via: clientId },
     });
+    expect(
+      await call("add_entry", {
+        jahr,
+        kind: "so.veraeusserung",
+        titel: "Krypto-Verkauf mit Wallet-Adresse",
+        payload: {
+          asset: "ETH",
+          plattform: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+          angeschafft_am: "2023-01-10",
+          veraeussert_am: "2023-05-10",
+          erloes_cent: 100_000,
+          anschaffung_cent: 80_000,
+          wk_cent: 0,
+        },
+        herkunft: "beleg",
+      }),
+    ).toMatchObject({
+      isError: true,
+      structuredContent: { status: 422, message: expect.stringContaining("keine Wallet-Adresse") },
+    });
+    const certificate = await call("add_entry", {
+      jahr,
+      kind: "kap.bescheinigung",
+      titel: "Jahressteuerbescheinigung Broker",
+      payload: {
+        institut_label: "Broker",
+        ertraege_cent: 120_000,
+        aktien_gewinn_cent: 20_000,
+        verlustbescheinigung_aktien_cent: 0,
+        verlustbescheinigung_sonst_cent: 0,
+        sparer_pb_cent: 100_000,
+        kapest_cent: 5_000,
+        soli_cent: 275,
+        kist_cent: 0,
+      },
+      herkunft: "beleg",
+    });
+    if (
+      !certificate ||
+      typeof certificate !== "object" ||
+      !("structuredContent" in certificate) ||
+      !certificate.structuredContent ||
+      typeof certificate.structuredContent !== "object" ||
+      !("id" in certificate.structuredContent) ||
+      typeof certificate.structuredContent.id !== "string"
+    )
+      throw new Error("Missing KAP entry ID");
+    expect(
+      await call("add_entry", {
+        jahr,
+        kind: "so.veraeusserung",
+        titel: "BTC Verkauf",
+        payload: {
+          asset: "BTC",
+          plattform: "Binance",
+          angeschafft_am: "2022-01-01",
+          veraeussert_am: "2023-01-02",
+          erloes_cent: 100_000,
+          anschaffung_cent: 50_000,
+          wk_cent: 0,
+        },
+        herkunft: "nutzer",
+      }),
+    ).toMatchObject({
+      isError: true,
+      structuredContent: { status: 422, message: expect.stringContaining("mehr als einem Jahr") },
+    });
+    expect(await call("get_year_status", { jahr })).toMatchObject({
+      structuredContent: {
+        summary: { kap: { eintraege: 1, ertraegeCent: 120_000 } },
+        vorschau: { kap: { ertraegeCent: 120_000, steuerabzugCent: 5_275 }, so: { eintraege: 0 } },
+        serverMeldungen: { fehler: [{ code: "kap-antrag", ref: { angabe: "kap" } }] },
+      },
+    });
+    expect(await call("delete_entry", { jahr, id: certificate.structuredContent.id })).toMatchObject({
+      structuredContent: { deleted: true },
+    });
 
     expect(await call("validate_year", { jahr }, otherTokens.access_token)).toMatchObject({
       isError: true,
