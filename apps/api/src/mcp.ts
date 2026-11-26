@@ -17,6 +17,7 @@ import { JAHRESWERTE } from "@tax-tracker/shared/steuer/jahreswerte";
 import { Elysia } from "elysia";
 import { name, version } from "../package.json";
 import { auth, isAllowedUser, mcpResource, oauthIssuer } from "./auth";
+import { listDocuments } from "./services/documents";
 import { createEntry, deleteEntry, listEntries, updateEntry } from "./services/entries";
 import { getHealth } from "./services/health";
 import { getProfileStatus } from "./services/profile";
@@ -28,7 +29,7 @@ const allowedOrigins = new Set([API_URL, WEB_ORIGIN, oauthIssuer].map((url) => n
 const scopes = [mcpStatusScope, mcpTaxScope];
 
 const entryGuidance =
-  "Erfassen und deterministisch rechnen – keine Steuerberatung. Anlage N: lstb = Lohnsteuerbescheinigung, n.wege = Arbeitswege, n.homeoffice = Homeoffice, n.arbeitsmittel = Arbeitsmittel, n.berufsverband = Berufsverband, n.fortbildung = Fortbildung, n.reise = Auswärtstätigkeit, n.verpflegung = Verpflegungsmehraufwand, n.sonstige = übrige Werbungskosten. Beträge in Cent, Belegbezug über document_id. Vor dem Speichern bei fehlenden oder mehrdeutigen Angaben nachfragen. Für n.wege staette_id über get_profile_status ermitteln und bei mehreren passenden Stätten nachfragen. Für Arbeitsmittel Kaufdatum erfragen, über 800 € netto klären, ob ist_computer zutrifft, sonst nutzungsdauer_jahre erfragen. Für Reisen firmenwagen klären, sonst km_gefahren mit fahrzeug oder fahrtkosten_cent erfragen. Bei weiterhin unklarer Zuordnung nach Bestätigung offen verwenden. Persönliche Profildaten niemals raten oder in Einträge übernehmen.";
+  "Erfassen und deterministisch rechnen – keine Steuerberatung. Anlage N: lstb = Lohnsteuerbescheinigung, n.wege = Arbeitswege, n.homeoffice = Homeoffice, n.arbeitsmittel = Arbeitsmittel, n.berufsverband = Berufsverband, n.fortbildung = Fortbildung, n.reise = Auswärtstätigkeit, n.verpflegung = Verpflegungsmehraufwand, n.sonstige = übrige Werbungskosten. Beträge in Cent, Belegbezug über document_id aus list_documents. Vor dem Speichern bei fehlenden oder mehrdeutigen Angaben nachfragen. Für n.wege staette_id über get_profile_status ermitteln und bei mehreren passenden Stätten nachfragen. Für Arbeitsmittel Kaufdatum erfragen, über 800 € netto klären, ob ist_computer zutrifft, sonst nutzungsdauer_jahre erfragen. Für Reisen firmenwagen klären, sonst km_gefahren mit fahrzeug oder fahrtkosten_cent erfragen. Bei weiterhin unklarer Zuordnung nach Bestätigung offen verwenden. Persönliche Profildaten niemals raten oder in Einträge übernehmen.";
 
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const append = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
@@ -193,6 +194,15 @@ function registerTaxTools(server: McpServer, { userId, via }: { userId: string; 
           submission: redactSubmission(submission),
         };
       }),
+  );
+  server.registerTool(
+    "list_documents",
+    {
+      description:
+        "Listet Metadaten (ID, Dateiname, Typ, Größe, Datenklasse und verknüpfte Einträge) der in der Web-App hochgeladenen Belege – niemals Dateiinhalte.",
+      annotations: readOnly,
+    },
+    () => toolResult(() => ({ documents: listDocuments(userId) })),
   );
   server.registerTool(
     "list_entries",

@@ -7,7 +7,7 @@ import {
 import { mcpStatusScope, mcpTaxScope } from "@tax-tracker/shared/contracts/health";
 import type { Profile } from "@tax-tracker/shared/contracts/profile";
 import { migrateDatabase } from "@tax-tracker/shared/db";
-import { oauthClient, oauthClientResource, oauthResource } from "@tax-tracker/shared/db/schema";
+import { documents, oauthClient, oauthClientResource, oauthResource } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
 import { makeSignature } from "better-auth/crypto";
 import { app } from "./app";
@@ -345,6 +345,21 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
   }
 
   saveProfile(owner.id, profile);
+  const classBDocId = crypto.randomUUID();
+  database
+    .insert(documents)
+    .values({
+      id: classBDocId,
+      userId: owner.id,
+      s3Key: `${owner.id}/${classBDocId}.enc`,
+      sha256: "a".repeat(64),
+      mime: "application/pdf",
+      size: 1024,
+      filename: "LStB_2023.pdf",
+      klasse: "B",
+      via: "web",
+    })
+    .run();
   try {
     const catalog = await rpcResult(await postMcp("tools/list", {}, tokens.access_token));
     if (!catalog || typeof catalog !== "object" || !("result" in catalog)) throw new Error("Missing tool catalog");
@@ -354,6 +369,14 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     }
 
     expect(await call("get_system_status")).toMatchObject({ structuredContent: { status: "ok" } });
+    expect(await call("list_documents")).toMatchObject({
+      structuredContent: {
+        documents: [{ id: classBDocId, filename: "LStB_2023.pdf", klasse: "B", linkedEntries: [] }],
+      },
+    });
+    expect(await call("list_documents", {}, otherTokens.access_token)).toMatchObject({
+      structuredContent: { documents: [] },
+    });
     expect(await call("get_profile_status")).toMatchObject({
       structuredContent: {
         filled: { person: true, "person.idnr": true, bank: true },
@@ -485,6 +508,9 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       ["GET", "/api/v1/profile"],
       ["PUT", "/api/v1/profile"],
       ["GET", `/api/v1/years/${jahr}/preview.pdf`],
+      ["GET", "/api/v1/documents"],
+      ["GET", `/api/v1/documents/${classBDocId}/content`],
+      ["DELETE", `/api/v1/documents/${classBDocId}`],
     ] as const;
     const responses = await Promise.all(
       webOnlyRoutes.map(([method, path]) =>
@@ -495,7 +521,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
         }),
       ),
     );
-    expect(responses.map((response) => response.status)).toEqual([401, 401, 401]);
+    expect(responses.map((response) => response.status)).toEqual([401, 401, 401, 401, 401, 401]);
   } finally {
     setEricFetcher(fetch);
     database.$client.run(
@@ -503,6 +529,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       [owner.id, jahr],
     );
     database.$client.run("delete from tax_years where user_id = ? and jahr = ?", [owner.id, jahr]);
+    database.$client.run("delete from documents where id = ?", [classBDocId]);
     database.$client.run("delete from profiles where user_id = ?", [owner.id]);
   }
 });

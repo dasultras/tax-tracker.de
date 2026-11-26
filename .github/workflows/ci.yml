@@ -56,8 +56,8 @@ jobs:
         run: bun x --no-install playwright install --with-deps chromium
       - name: Start Dev-OIDC and Garage
         run: |
-          docker compose -f compose.dev.yml up -d --wait oidc garage-init
-          docker compose -f compose.dev.yml wait garage-init
+          docker compose -f compose.dev.yml up -d --wait oidc garage
+          docker compose -f compose.dev.yml up --no-deps --exit-code-from garage-init garage-init
       - name: Playwright E2E tests
         id: e2e
         run: bun run test:e2e

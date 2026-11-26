@@ -20,11 +20,11 @@ This starts Next.js, the Elysia API, and the isolated ERiC service. The API appl
 | Process | Default address | Scope |
 | --- | --- | --- |
 | Web | `http://localhost:3000` | Homepage; `/login` & `/consent`; session-gated web app (`/app`, `/app/profil`, `/app/belege`, `/app/erklaerung`; `/app/zertifikate` remains a UI mock until M5) |
-| API | `http://localhost:3001/api/v1/health` | Versioned HTTP API (`/profile`, `/years`, `/entries`, `/validate`, `/preview.pdf`); Better Auth under `/api/auth/*` |
-| MCP | `http://localhost:3000/mcp` | OAuth-protected, stateless Streamable HTTP with a read-only `get_system_status` tool |
+| API | `http://localhost:3001/api/v1/health` | Versioned HTTP API (`/profile`, `/documents`, `/years`, `/entries`, `/validate`, `/preview.pdf`); Better Auth under `/api/auth/*` |
+| MCP | `http://localhost:3000/mcp` | OAuth-protected, stateless Streamable HTTP (`mcp:status` for status; `mcp:tax` for Class C tax tools: year/profile status, rates, documents metadata, entry CRUD, ERiC validation) |
 | ERiC service | `http://localhost:3002/health` | Internal serialized ERiC 44.3.6.0 service (`/validate`, `/checks`, `/finanzaemter`); lazy SDK initialization |
 
-API and ERiC listen on loopback by default. MCP currently exposes no tax data or write operations.
+API and ERiC listen on loopback by default. MCP exposes only Class C tax data and never Class B profile values or file contents.
 Do not expose these development services publicly.
 
 ### Sign-in
@@ -77,18 +77,21 @@ docs              Product and technical documentation
 
 The frontend uses the API through Eden, never the database. API handlers and MCP tools call the same backend services.
 The SQLite schema stores Better Auth tables plus the 6 tax tables (`certificates`, `profiles`, `tax_years`, `documents`,
-`entries`, `submissions`); Class B profile data is encrypted with AES-256-GCM (`DATA_KEY`, AAD `profiles:<user_id>`).
-Object storage (Garage S3) and certificate uploads are added in M4/M5.
+`entries`, `submissions`); Class B profile data (`profiles.data_enc`) and all uploaded receipts in Garage S3 are
+encrypted with AES-256-GCM (`DATA_KEY`, AAD `profiles:<user_id>` and `documents:<user_id>`). Certificate uploads are
+added in M5.
 
 ## Docker Compose
 
-`compose.yml` runs `web`, `api`, and the read-only `eric` service on an internal network using the published GHCR image
-(ERiC native libraries are never baked into the image and are mounted read-only via `ERIC_HOST_DIR`). Put your instance
+`compose.yml` runs `web`, `api`, the read-only `eric` service, and self-hosted `garage` (S3) on internal networks using
+the published GHCR image (ERiC native libraries are never baked into the image and are mounted read-only via
+`ERIC_HOST_DIR`). See [dev/garage/README.md](dev/garage/README.md) for Garage bootstrap details. Put your instance
 settings in `.env`:
 
 - `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` (`https://` except `localhost`/loopback), `WEB_ORIGIN`
 - `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `AUTH_ALLOWED_EMAILS`
-- `DATA_KEY` (32-byte key as 64-char hex or base64, required by `api` for encrypted Class B profiles)
+- `DATA_KEY` (32-byte key as 64-char hex or base64, required by `api` for encrypted Class B profiles and receipts)
+- `GARAGE_RPC_SECRET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (required by `garage` and `api` for encrypted receipt storage)
 - `ERIC_HOST_DIR` (optional, defaults to `./vendor/eric/ERiC-44.3.6.0/Linux-x86_64`)
 
 ```sh
@@ -104,15 +107,15 @@ docker compose -f compose.yml -f compose.dev.yml up --build -d
 | `bun run check` | TypeScript, Oxlint with zero warnings, Oxfmt |
 | `bun run fix` | Automatic lint and formatting fixes |
 | `bun run test` | SDK-independent unit tests |
-| `bun run test:e2e` | Playwright E2E tests (auth, MCP OAuth, profile, Anlage N, validation/PDF) in Chromium; requires `oidc` from `compose.dev.yml` |
+| `bun run test:e2e` | Playwright E2E tests (auth, MCP OAuth & tax tools, profile, receipts, Anlage N, validation/PDF) in Chromium; requires `oidc` and `garage-init` from `compose.dev.yml` |
 | `bun run build` | API, ERiC service, Next.js production builds |
 | `bun run db:generate` | Generate migrations after editing the Drizzle schema |
 | `bun run db:migrate` | Apply generated migrations; the API also applies them on start |
 | `bun run eric:extract` | Extract the separately supplied native SDK |
 | `bun run test:native` | Native ERiC integration tests; requires SDK and sample files |
 
-CI runs the same `check`, `test`, and `build` commands after a frozen install, and `test:e2e` against the `oidc`
-service in a separate job. Generated code and build output are excluded
+CI runs the same `check`, `test`, and `build` commands after a frozen install, and `test:e2e` against the `oidc` and
+`garage` services in a separate job. Generated code and build output are excluded
 from lint/format checks. Existing native test commands remain available in [packages/eric](packages/eric/README.md).
 
 ## Configuration
@@ -137,8 +140,13 @@ Environment variables are validated in `packages/shared/src/env.ts`. Defaults re
 | `OIDC_CLIENT_SECRET` | none | OAuth client secret |
 | `AUTH_ALLOWED_EMAILS` | empty | Comma-separated verified email addresses allowed to sign in and use MCP, case-insensitive |
 | `MCP_ALLOW_DCR` | `false` | Enable public OAuth dynamic client registration |
-| `DATA_KEY` | none | 32-byte AES-256-GCM key (64-char hex or base64) in `api` for Class B data (`profiles.data_enc`) |
+| `DATA_KEY` | none | 32-byte AES-256-GCM key (64-char hex or base64) in `api` for Class B data (`profiles.data_enc`) and encrypted receipts |
 | `CERT_KEY` | none | 32-byte AES-256-GCM key (64-char hex or base64) reserved for `eric` Class A certificate storage |
+| `S3_ENDPOINT` | none | Garage S3 endpoint URL (e.g. `http://garage:3900`) |
+| `S3_BUCKET` | `tax-tracker` | Garage bucket for AES-256-GCM encrypted receipts |
+| `S3_REGION` | `garage` | Garage S3 region |
+| `S3_ACCESS_KEY_ID` | none | Garage S3 access key ID |
+| `S3_SECRET_ACCESS_KEY` | none | Garage S3 secret access key |
 
 Native SDK configuration remains documented in [packages/eric/README.md](packages/eric/README.md).
 

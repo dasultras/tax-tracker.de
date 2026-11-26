@@ -26,7 +26,7 @@ const entryFields = {
   herkunft: z
     .enum(HERKUNFT)
     .describe("beleg = aus einem Beleg, nutzer = Nutzerangabe, geschaetzt = als Schätzung bestätigt"),
-  document_id: z.string().min(1).optional().describe("ID eines vorhandenen Belegs"),
+  document_id: z.string().min(1).optional().describe("ID eines vorhandenen Belegs aus list_documents"),
   idempotency_key: z
     .string()
     .min(1)

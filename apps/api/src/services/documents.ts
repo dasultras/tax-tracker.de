@@ -73,6 +73,30 @@ function sanitizeFilename(name: string): string {
   );
 }
 
+export function listDocuments(userId: string) {
+  const linksByDocument = Map.groupBy(linkedEntries(userId), ({ documentId }) => documentId);
+  const submissionLinks = new Set(
+    database.$client
+      .query<{ id: string }, [string]>(
+        `select distinct d.id from documents d
+         join submissions s on s.protokoll_document_id = d.id where d.user_id = ?`,
+      )
+      .all(userId)
+      .map(({ id }) => id),
+  );
+  return database.query.documents
+    .findMany({
+      where: (row, { eq }) => eq(row.userId, userId),
+      orderBy: (row, { desc, asc }) => [desc(row.createdAt), asc(row.id)],
+    })
+    .sync()
+    .map((row) => ({
+      ...metadata(row),
+      linkedEntries: linksByDocument.get(row.id)?.map(entryMetadata) ?? [],
+      linkedSubmission: submissionLinks.has(row.id),
+    }));
+}
+
 export function createDocumentService(
   storage: DocumentStorage | undefined = env.S3_ENDPOINT && env.S3_ACCESS_KEY_ID && env.S3_SECRET_ACCESS_KEY
     ? new Bun.S3Client({
@@ -154,29 +178,7 @@ export function createDocumentService(
       return duplicateResponse(existing);
     },
 
-    listDocuments(userId: string) {
-      const linksByDocument = Map.groupBy(linkedEntries(userId), ({ documentId }) => documentId);
-      const submissionLinks = new Set(
-        database.$client
-          .query<{ id: string }, [string]>(
-            `select distinct d.id from documents d
-             join submissions s on s.protokoll_document_id = d.id where d.user_id = ?`,
-          )
-          .all(userId)
-          .map(({ id }) => id),
-      );
-      return database.query.documents
-        .findMany({
-          where: (row, { eq }) => eq(row.userId, userId),
-          orderBy: (row, { desc, asc }) => [desc(row.createdAt), asc(row.id)],
-        })
-        .sync()
-        .map((row) => ({
-          ...metadata(row),
-          linkedEntries: linksByDocument.get(row.id)?.map(entryMetadata) ?? [],
-          linkedSubmission: submissionLinks.has(row.id),
-        }));
-    },
+    listDocuments,
 
     async getDocumentContent(userId: string, id: string) {
       const { s3Key, mime, filename } = ownedDocument(userId, id);
