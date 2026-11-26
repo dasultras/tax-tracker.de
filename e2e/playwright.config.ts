@@ -16,6 +16,7 @@ export default defineConfig({
       env: {
         DATABASE_PATH: ":memory:",
         AUTH_ALLOWED_EMAILS: "alice@tax-tracker.local",
+        MCP_ALLOW_DCR: "true",
         OIDC_ISSUER: `http://127.0.0.1:${process.env.DEV_OIDC_PORT ?? "9090"}/dev-oidc`,
       },
     },

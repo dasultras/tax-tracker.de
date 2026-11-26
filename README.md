@@ -21,14 +21,11 @@ This starts Next.js, the Elysia API, and the isolated ERiC service. The API appl
 | --- | --- | --- |
 | Web | `http://localhost:3000` | Homepage; sign-in under `/login`; UI mock of the web app with example data under `/app` (requires a session) |
 | API | `http://localhost:3001/api/v1/health` | Versioned HTTP API; Better Auth under `/api/auth/*` |
-| MCP | `http://localhost:3001/mcp` | Stateless Streamable HTTP, read-only `get_system_status` tool |
+| MCP | `http://localhost:3000/mcp` | OAuth-protected, stateless Streamable HTTP with a read-only `get_system_status` tool |
 | ERiC service | `http://localhost:3002/health` | Process liveness only; native SDK not initialized |
 
-API and ERiC listen on loopback by default. MCP currently exposes no tax data or write operations and has no OAuth flow.
+API and ERiC listen on loopback by default. MCP currently exposes no tax data or write operations.
 Do not expose these development services publicly. The ERiC service has no native operation endpoints yet.
-
-The MCP endpoint validates Host and Origin headers against the configured API URL and web origin.
-Clients must send `Accept: application/json, text/event-stream` and JSON requests.
 
 ### Sign-in
 
@@ -46,6 +43,23 @@ sh dev/oidc/start.sh
 
 The script starts the `oidc` service from `compose.dev.yml` on port `9090` (override with `DEV_OIDC_PORT`), allows
 Alice, and runs `bun run dev`. Stop the provider with `docker compose -f compose.dev.yml down -v`.
+
+### MCP authorization
+
+Connect a client to `<BETTER_AUTH_URL>/mcp`. The endpoint advertises its protected-resource metadata in the
+`WWW-Authenticate` header. Follow that document to authorization-server discovery, request the advertised resource
+and scope using Authorization Code with S256 PKCE, and sign in at `/login`. At `/consent`, approve or deny the
+client's permissions. Send the resulting access token as `Authorization: Bearer <token>` and use
+`Accept: application/json, text/event-stream` for JSON requests. MCP access follows the email allowlist. The API
+checks `Host` and any `Origin` against the configured API and public web addresses.
+
+Client ID Metadata Documents (CIMD) are enabled by default. ChatGPT documents support for both CIMD and DCR.
+For older clients that require Dynamic Client Registration (DCR), set `MCP_ALLOW_DCR=true` on the API service.
+That setting publishes a public registration endpoint. Registered clients still need an allowlisted user to grant
+access. The live Claude and ChatGPT connector checks over a public HTTPS tunnel are pending. Use the tunnel origin
+for both `BETTER_AUTH_URL` and `WEB_ORIGIN`, and register the matching OIDC callback with your identity provider.
+See [ChatGPT authentication](https://developers.openai.com/plugins/build/auth) and
+[Claude custom connectors](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp).
 
 ## Layout
 
@@ -71,7 +85,7 @@ Docker deployment are added when their first feature needs them.
 | `bun run check` | TypeScript, Oxlint with zero warnings, Oxfmt |
 | `bun run fix` | Automatic lint and formatting fixes |
 | `bun run test` | SDK-independent unit tests |
-| `bun run test:e2e` | Playwright sign-in tests in Chromium; requires the `oidc` service from `compose.dev.yml` |
+| `bun run test:e2e` | Playwright sign-in and MCP consent tests in Chromium; requires the `oidc` service from `compose.dev.yml` |
 | `bun run build` | API, ERiC service, Next.js production builds |
 | `bun run db:generate` | Generate migrations after editing the Drizzle schema |
 | `bun run db:migrate` | Apply generated migrations; the API also applies them on start |
@@ -101,7 +115,8 @@ Environment variables are validated in `packages/shared/src/env.ts`. Defaults re
 | `OIDC_DISCOVERY_URL` | `<OIDC_ISSUER>/.well-known/openid-configuration` | Provider discovery document |
 | `OIDC_CLIENT_ID` | `tax-tracker-dev` | OAuth client ID |
 | `OIDC_CLIENT_SECRET` | none | OAuth client secret |
-| `AUTH_ALLOWED_EMAILS` | empty | Comma-separated email addresses allowed to sign in, case-insensitive |
+| `AUTH_ALLOWED_EMAILS` | empty | Comma-separated email addresses allowed to sign in and use MCP, case-insensitive |
+| `MCP_ALLOW_DCR` | `false` | Enable public OAuth dynamic client registration |
 
 Native SDK configuration remains documented in [packages/eric/README.md](packages/eric/README.md).
 
