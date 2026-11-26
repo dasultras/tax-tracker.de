@@ -34,3 +34,20 @@ test("rejects an account whose email is not allowed", async ({ page }) => {
   await page.goto("/app");
   await expect(page).toHaveURL("/login");
 });
+
+for (const [target, expected] of [
+  ["/app?source=login", "/app?source=login"],
+  ["https://untrusted.example", "/app"],
+  ["//untrusted.example", "/app"],
+  ["/\\untrusted.example", "/app"],
+] as const) {
+  test(`sign-in validates callback URL ${target}`, async ({ page }) => {
+    await page.route("**/api/auth/sign-in/social", (route) => route.abort());
+    await page.goto(`/login?${new URLSearchParams({ callbackURL: target })}`);
+    const [request] = await Promise.all([
+      page.waitForRequest((outgoing) => outgoing.url().endsWith("/api/auth/sign-in/social")),
+      page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click(),
+    ]);
+    expect(request.postDataJSON().callbackURL).toBe(expected);
+  });
+}

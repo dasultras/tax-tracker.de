@@ -13,7 +13,15 @@ const ERRORS = new Map([
   ["unreachable", "Der Anmeldedienst ist gerade nicht erreichbar. Versuch es gleich noch einmal."],
 ]);
 
-export function SignIn({ error }: { error: string | undefined }) {
+export function SignIn({
+  error,
+  callbackURL,
+  oauthQuery,
+}: {
+  error: string | undefined;
+  callbackURL: string;
+  oauthQuery: string;
+}) {
   const [failure, setFailure] = useState(error);
   const [pending, startTransition] = useTransition();
 
@@ -22,7 +30,16 @@ export function SignIn({ error }: { error: string | undefined }) {
       const response = await fetch("/api/auth/sign-in/social", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ provider: "oidc", callbackURL: "/app", errorCallbackURL: "/login" }),
+        body: JSON.stringify({
+          provider: "oidc",
+          callbackURL,
+          errorCallbackURL: oauthQuery
+            ? `/login?${oauthQuery}`
+            : callbackURL === "/app"
+              ? "/login"
+              : `/login?${new URLSearchParams({ callbackURL })}`,
+          oauth_query: oauthQuery || undefined,
+        }),
       }).catch(() => null);
       const body: { url?: string } | null = response?.ok ? await response.json() : null;
       if (body?.url) window.location.assign(body.url);

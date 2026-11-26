@@ -76,7 +76,13 @@ flowchart LR
 - HTTP- und MCP-Healthcheck nutzen dieselbe Backend-Funktion; Steuerdaten sind
   noch nicht angebunden
 - Web-App-Login per OIDC über better-auth mit E-Mail-Allowlist; `/app` und
-  `/api/v1/*` (außer Health) verlangen eine Session. MCP-OAuth fehlt noch
+  `/api/v1/*` (außer Health) verlangen eine Session
+- `/mcp` nutzt SDK v2 und OAuth 2.1 mit PKCE. Nach `/login` prüfst du den Client
+  und seine Berechtigungen unter `/consent`. Das Access Token gilt für die
+  veröffentlichte MCP-Ressource, solange das Konto auf der Allowlist steht.
+  CIMD ist standardmäßig aktiv. `MCP_ALLOW_DCR=true` öffnet die Client-Registrierung
+  für ältere Connectoren. Der Live-Test mit Claude und ChatGPT über einen öffentlichen
+  HTTPS-Tunnel steht noch aus.
 - Quality-Gates und SDK-unabhängige Unit-Tests laufen vor dem Build in CI,
   Playwright-E2E gegen `mock-oauth2-server` in einem eigenen Job;
   Docker-Deployment folgt mit dem entsprechenden Feature

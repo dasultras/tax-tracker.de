@@ -18,6 +18,7 @@ export const app = new Elysia()
     }
   })
   .get("/health", getHealth, { response: healthSchema })
+  .all("/.well-known/*", ({ request }) => auth.handler(request), { parse: "none" })
   .all("/api/auth/*", ({ request }) => auth.handler(request), { parse: "none" })
   .use(healthRoutes)
   .use(meRoutes)

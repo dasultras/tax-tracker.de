@@ -27,6 +27,10 @@ const envSchema = z
     OIDC_CLIENT_ID: z.string().min(1).default("tax-tracker-dev"),
     OIDC_CLIENT_SECRET: z.string().min(1).optional(),
     AUTH_ALLOWED_EMAILS: emailListSchema.default([]),
+    MCP_ALLOW_DCR: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((value) => value === "true"),
   })
   .transform((env) => ({
     ...env,
