@@ -42,8 +42,9 @@ Formular abtippen muss.
 
 ## Capabilities and Constraints
 
-- Stand heute: technische Grundlage. Healthcheck über HTTP und MCP, ERiC validiert ESt-Datensätze feldgenau. Auth,
-  Steuerdaten, Belegspeicher und Übermittlung sind noch nicht angebunden.
+- Stand heute: technische Grundlage. Healthcheck über HTTP und MCP, ERiC validiert ESt-Datensätze feldgenau. Die
+  Anmeldung zur Web-App läuft per OIDC mit E-Mail-Allowlist, `/mcp` ist über OAuth 2.1 abgesichert, und der
+  Docker-Compose-Stack steht. Steuerdaten, Belegspeicher und Übermittlung sind noch nicht angebunden.
 - Geplant: Belege erfassen und kategorisieren, Anlagen N, KAP, SO (später G, EÜR), Veranlagungszeiträume, Validierung
   und Übermittlung über ERiC, Anmeldung ohne Passwort (OAuth, Magic Link, Passkeys).
 - Keine Steuerberatung im Sinne des StBerG. Das Produkt erfasst, sortiert, rechnet und validiert, es berät nicht.
