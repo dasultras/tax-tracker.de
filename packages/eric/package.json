@@ -15,6 +15,6 @@
     "stnr": "bun run test/stnr.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
-    "test:native": "bun run test/checks.ts && bun run test/validate.ts && bun run test/lifecycle.ts && bun run test/preview.ts"
+    "test:native": "bun run test/checks.ts && bun run test/validate.ts && bun run test/lifecycle.ts && bun run test/preview.ts && bun run test/build-est.ts"
   }
 }

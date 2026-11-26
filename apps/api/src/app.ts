@@ -8,6 +8,7 @@ import { healthRoutes } from "./routes/health";
 import { meRoutes } from "./routes/me";
 import { profileRoutes } from "./routes/profile";
 import { taxYearRoutes } from "./routes/tax-years";
+import { taxValidationRoutes } from "./routes/tax-validation";
 import { getHealth } from "./services/health";
 
 export const app = new Elysia()
@@ -31,6 +32,7 @@ export const app = new Elysia()
   .use(meRoutes)
   .use(profileRoutes)
   .use(taxYearRoutes)
+  .use(taxValidationRoutes)
   .use(entryRoutes)
   .use(mcp);
 

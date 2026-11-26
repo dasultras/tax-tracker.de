@@ -1,0 +1,435 @@
+import { format, parseISO } from "date-fns";
+import { sumBy, type EstEingaben, type TaxRef } from "./berechne";
+import { FELDER } from "./felder";
+import type { SupportedTaxYear } from "./jahreswerte";
+
+export type EstMode = "validiere" | "sende" | "sende_test";
+export type TraceTarget = { klasse: "B" | "C"; ref: TaxRef | null };
+export type EstTrace = Record<string, TraceTarget>;
+type FieldKey = keyof typeof FELDER;
+
+const APP_NAME = "Tax Tracker";
+const CLIENT_VERSION = "1.0";
+const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" };
+
+function escapeXml(text: string | number): string {
+  return String(text).replace(/[&<>"']/g, (character) => ESCAPES[character]!);
+}
+
+type XmlChildren = Map<string, string | XmlChildren>;
+
+function render(nodes: XmlChildren): string {
+  return [...nodes]
+    .map(([segment, value]) => {
+      const tag = segment.replace(/\[\d+\]$/, "");
+      return `<${tag}>${typeof value === "string" ? escapeXml(value) : render(value)}</${tag}>`;
+    })
+    .join("");
+}
+
+const refs = (rows: readonly { id: string }[]) => ({ entryIds: rows.map(({ id }) => id) });
+
+export function buildEst(jahr: SupportedTaxYear, input: EstEingaben, ticket: string, mode: EstMode) {
+  const {
+    profile,
+    angaben,
+    lstb,
+    religion,
+    wege,
+    hoRegulaer,
+    hoOhne,
+    arbeitsmittel,
+    berufsverband,
+    fortbildung,
+    reisen,
+    verpflegung,
+    sonstige,
+    mobilitaetsantrag,
+  } = input;
+  const xmlFields: XmlChildren = new Map();
+  const trace: EstTrace = Object.create(null);
+
+  function write(key: FieldKey, value: string | number | boolean | undefined, ref: TaxRef | null = null, index = 1) {
+    const { xmlPfad, kennung, format: fieldFormat, klasse, jahre } = FELDER[key];
+    if ((jahre?.ab && jahr < jahre.ab) || (jahre?.bis && jahr > jahre.bis)) return;
+    const segments = xmlPfad
+      .split("/")
+      .map((segment) => (segment.endsWith("[]") ? `${segment.slice(0, -2)}[${index}]` : `${segment}[1]`));
+    trace[`/${segments.join("/")}`] = { klasse, ref };
+    const previous = trace[kennung];
+    let fallbackRef = ref;
+    if (previous?.ref && ref && "entryIds" in previous.ref && "entryIds" in ref) {
+      fallbackRef = { entryIds: [...new Set([...previous.ref.entryIds, ...ref.entryIds])] };
+    }
+    trace[kennung] = { klasse, ref: fallbackRef };
+
+    if (value === undefined || value === false || value === "" || value === 0) return;
+    if (fieldFormat === "int") {
+      value = Math.round(Number(value) / 100);
+      if (value === 0) return;
+    }
+    if (fieldFormat === "cent") value = (Number(value) / 100).toFixed(2).replace(".", ",");
+    if (fieldFormat === "datum") value = format(parseISO(String(value)), "dd.MM.yyyy");
+    if (fieldFormat === "flagX") value = "X";
+    if (fieldFormat === "flag1") value = "1";
+
+    let branch = xmlFields;
+    for (const segment of segments.slice(0, -1)) {
+      const child = branch.get(segment);
+      if (child instanceof Map) {
+        branch = child;
+      } else {
+        const nodes: XmlChildren = new Map();
+        branch.set(segment, nodes);
+        branch = nodes;
+      }
+    }
+    branch.set(segments.at(-1)!, String(value));
+  }
+
+  function costs(
+    rows: readonly { id: string; titel: string; cent: number }[],
+    text: FieldKey,
+    amount: FieldKey,
+    total?: FieldKey,
+  ) {
+    const nonzero = rows.filter(({ cent }) => Math.round(cent / 100) !== 0);
+    nonzero.forEach((row, index) => {
+      const ref = refs([row]);
+      write(text, row.titel, ref, index + 1);
+      write(amount, row.cent, ref, index + 1);
+    });
+    if (total)
+      write(
+        total,
+        sumBy(nonzero, ({ cent }) => Math.round(cent / 100) * 100),
+        refs(nonzero),
+      );
+  }
+
+  write("einkommensteuer", true);
+  write("sparZulage", angaben.antraege.spar_zulage, { angabe: "antraege.spar_zulage" });
+  write("kistKap", angaben.antraege.kist_kap, { angabe: "antraege.kist_kap" });
+  write("verlustfeststellung", angaben.antraege.verlustfeststellung, { angabe: "antraege.verlustfeststellung" });
+  write("mobilitaetsantrag", mobilitaetsantrag, refs(wege.filter(({ payload }) => payload.km >= 21)));
+  const { person, adresse, bank } = profile;
+  const ort = adresse.ort.slice(0, jahr <= 2023 ? 20 : 25);
+  const wechsel = new Set(religion).size > 1;
+  write("belege", angaben.belege_nachgereicht, { angabe: "belege_nachgereicht" });
+  write("altesFinanzamt", profile.fa_bisher_by_year?.[jahr], { profile: "fa_bisher_by_year" });
+  write("telefon", profile.telefon, { profile: "telefon" });
+  write("geburtsdatum", person.geburtsdatum, { profile: "person.geburtsdatum" });
+  write("name", person.name, { profile: "person.name" });
+  write("vorname", person.vorname, { profile: "person.vorname" });
+  write("titel", person.titel, { profile: "person.titel" });
+  write("religion", wechsel ? undefined : religion[0], { profile: "religion" });
+  if (wechsel) {
+    const first = religion[0];
+    const last = religion.at(-1);
+    write("religionsWechsel", first === "11" && last !== "11" ? 3 : first !== "11" && last === "11" ? 1 : 2, {
+      profile: "religion",
+    });
+  }
+  if (jahr >= 2023) write("beruf", angaben.beruf, { angabe: "beruf" });
+  write("strasse", adresse.strasse, { profile: "adresse.strasse" });
+  write("hausnr", adresse.hausnr, { profile: "adresse.hausnr" });
+  write("hausnrZusatz", adresse.hausnr_zusatz, { profile: "adresse.hausnr_zusatz" });
+  write("ergaenzung", adresse.ergaenzung, { profile: "adresse.ergaenzung" });
+  write("plz", adresse.plz, { profile: "adresse.plz" });
+  write("plzAusland", adresse.plz_ausland, { profile: "adresse.plz_ausland" });
+  write("ort", ort, { profile: "adresse.ort" });
+  write("staat", adresse.staat, { profile: "adresse.staat" });
+  if (jahr === 2022) write("beruf", angaben.beruf, { angabe: "beruf" });
+  if (bank.keine) {
+    write("keinKonto", true, { profile: "bank.keine" });
+  } else {
+    const accounts = [
+      ["bank.iban", bank.iban],
+      ["bank.iban_ausland", bank.iban_ausland],
+    ] as const;
+    const domestic = accounts.find(([, iban]) => iban?.startsWith("DE"));
+    const foreign = accounts.find(([, iban]) => iban && !iban.startsWith("DE"));
+    write("iban", domestic?.[1], { profile: domestic?.[0] ?? "bank.iban" });
+    write("ibanAusland", foreign?.[1], { profile: foreign?.[0] ?? "bank.iban_ausland" });
+    write("bic", foreign ? bank.bic : undefined, { profile: "bank.bic" });
+    write("eigenesKonto", !bank.inhaber, { profile: "bank.inhaber" });
+    write("inhaber", bank.inhaber, { profile: "bank.inhaber" });
+  }
+  if (angaben.antraege.spar_zulage) {
+    write("sparPerson", "PersonA");
+    write("sparAntrag", true, { angabe: "antraege.spar_zulage" });
+  }
+  if (angaben.ergaenzend !== "keine") {
+    const reason = { nicht_erklaerbar: 1, abweichend: 2, vertieft: 3, mehrere: 4 }[angaben.ergaenzend];
+    write("ergaenzend", jahr === 2025 ? reason : 1, { angabe: "ergaenzend" });
+    write("ergaenzendText", angaben.ergaenzend_text, { angabe: "ergaenzend_text" });
+  }
+
+  if (wechsel) {
+    write("religionsPerson", "PersonA");
+    const months = [
+      "religion0",
+      "religion1",
+      "religion2",
+      "religion3",
+      "religion4",
+      "religion5",
+      "religion6",
+      "religion7",
+      "religion8",
+      "religion9",
+      "religion10",
+      "religion11",
+    ] as const;
+    months.forEach((key, month) => write(key, religion[month], { profile: "religion" }));
+  }
+
+  const kist = lstb.filter(({ payload }) => payload.kist_cent > 0);
+  kist.forEach((row, index) => {
+    const ref = refs([row]);
+    write("kistText", row.titel, ref, index + 1);
+    write("kistBetrag", row.payload.kist_cent, ref, index + 1);
+  });
+  write(
+    "kistSumme",
+    sumBy(kist, ({ payload }) => payload.kist_cent),
+    refs(kist),
+  );
+
+  if (
+    lstb.length ||
+    wege.length ||
+    hoRegulaer.length ||
+    hoOhne.length ||
+    arbeitsmittel.length ||
+    berufsverband.length ||
+    fortbildung.length ||
+    reisen.length ||
+    verpflegung.length ||
+    sonstige.length
+  )
+    write("nPerson", "PersonA");
+
+  for (const klasse6 of [false, true]) {
+    const rows = lstb.filter(({ payload }) => (payload.steuerklasse === 6) === klasse6);
+    rows.forEach((row, index) => {
+      const { payload } = row;
+      const ref = refs([row]);
+      write(klasse6 ? "brutto6" : "brutto", payload.brutto_cent, ref, index + 1);
+      write(klasse6 ? "lohnsteuer6" : "lohnsteuer", payload.lohnsteuer_cent, ref, index + 1);
+      write(klasse6 ? "soli6" : "soli", payload.soli_cent, ref, index + 1);
+      write(klasse6 ? "kist6" : "kist", payload.kist_cent, ref, index + 1);
+    });
+    const main = rows.reduce<(typeof rows)[number] | undefined>(
+      (current, row) => (!current || row.payload.brutto_cent > current.payload.brutto_cent ? row : current),
+      undefined,
+    );
+    if (main && !klasse6) write("steuerklasse", main.payload.steuerklasse, refs([main]));
+    const ref = refs(rows);
+    write(
+      klasse6 ? "bruttoSum6" : "bruttoSum",
+      sumBy(rows, ({ payload }) => payload.brutto_cent),
+      ref,
+    );
+    write(
+      klasse6 ? "lohnsteuerSum6" : "lohnsteuerSum",
+      sumBy(rows, ({ payload }) => payload.lohnsteuer_cent),
+      ref,
+    );
+    write(
+      klasse6 ? "soliSum6" : "soliSum",
+      sumBy(rows, ({ payload }) => payload.soli_cent),
+      ref,
+    );
+    write(
+      klasse6 ? "kistSum6" : "kistSum",
+      sumBy(rows, ({ payload }) => payload.kist_cent),
+      ref,
+    );
+  }
+
+  const stations = new Map(profile.staetten.map((staette) => [staette.id, staette]));
+  const sammelpunkt = ({ payload }: (typeof wege)[number]) => jahr === 2022 && payload.ziel === 2;
+  for (const sammel of [false, true]) {
+    const rows = wege.filter((row) => sammelpunkt(row) === sammel);
+    rows.forEach((row, index) => {
+      const { payload } = row;
+      const staette = stations.get(payload.staette_id);
+      if (!staette) return;
+      const ref = refs([row]);
+      const n = index + 1;
+      if (!sammel) write("ziel", payload.ziel ?? 1, ref, n);
+      write(
+        sammel ? "sammelStaette" : "staette",
+        `${staette.strasse}, ${staette.plz} ${staette.ort}`,
+        { profile: "staetten" },
+        n,
+      );
+      write(
+        sammel ? "sammelZeitraum" : "zeitraum",
+        `${format(parseISO(payload.von), "dd.MM")}-${format(parseISO(payload.bis), "dd.MM")}`,
+        ref,
+        n,
+      );
+      write(sammel ? "sammelTage" : "tage", payload.tage, ref, n);
+      write(sammel ? "sammelKm" : "km", payload.km, ref, n);
+      write(sammel ? "sammelPkw" : "kmPkw", payload.km_pkw, ref, n);
+      write(sammel ? "sammelBef" : "kmSammel", payload.km_sammel, ref, n);
+      write(sammel ? "sammelOepnv" : "kmOepnv", payload.km_oepnv, ref, n);
+      write(sammel ? "sammelOepnvKosten" : "oepnv", payload.oepnv_kosten_cent, ref, n);
+    });
+  }
+  const commute = lstb.filter(({ payload }) => payload.ag_fahrt_stfrei_cent || payload.ag_fahrt_pausch_cent);
+  write(
+    "fahrtStfrei",
+    sumBy(commute, ({ payload }) => payload.ag_fahrt_stfrei_cent ?? 0),
+    refs(commute),
+  );
+  write(
+    "fahrtPausch",
+    sumBy(commute, ({ payload }) => payload.ag_fahrt_pausch_cent ?? 0),
+    refs(commute),
+  );
+  costs(berufsverband, "berufsverbandText", "berufsverbandBetrag", "berufsverbandSum");
+  costs(arbeitsmittel, "arbeitsmittelText", "arbeitsmittelBetrag", "arbeitsmittelSum");
+  write(
+    "homeoffice",
+    sumBy(hoRegulaer, ({ payload }) => payload.tage),
+    refs(hoRegulaer),
+  );
+  write(
+    "homeofficeOhne",
+    sumBy(hoOhne, ({ payload }) => payload.tage),
+    refs(hoOhne),
+  );
+  costs(fortbildung, "fortbildungText", "fortbildungBetrag", "fortbildungSum");
+
+  costs(sonstige, "sonstigeText", "sonstigeBetrag", "sonstigeSum");
+  if (reisen.length) {
+    const fares = reisen.map(({ id, titel, fare }) => {
+      const formula =
+        fare.rate === undefined ? "" : ` (${fare.km} km × ${(fare.rate / 100).toFixed(2).replace(".", ",")} €)`;
+      return { id, titel: titel.slice(0, 999 - formula.length) + formula, cent: fare.cent };
+    });
+    const hotels = reisen.map(({ id, titel, payload }) => ({ id, titel, cent: payload.uebernachtung_cent ?? 0 }));
+    const extras = reisen.map(({ id, titel, payload }) => ({ id, titel, cent: payload.reisenebenkosten_cent ?? 0 }));
+    write("firmenwagen", reisen.every(({ payload }) => payload.firmenwagen) ? 1 : 2, refs(reisen));
+    costs(fares, "reiseText", "reiseBetrag");
+    costs(hotels, "nachtText", "nachtBetrag");
+    costs(extras, "nebenText", "nebenBetrag");
+    write(
+      "reiseSum",
+      sumBy([...fares, ...hotels, ...extras], ({ cent }) => Math.round(cent / 100) * 100),
+      refs(reisen),
+    );
+    write(
+      "reiseErsatz",
+      sumBy(reisen, ({ payload }) => payload.erstattung_cent ?? 0),
+      refs(reisen),
+    );
+  }
+
+  const mealRefs = refs(verpflegung);
+  write(
+    "tage8h",
+    sumBy(verpflegung, ({ payload }) => payload.tage_8h),
+    mealRefs,
+  );
+  write(
+    "tageAnAb",
+    sumBy(verpflegung, ({ payload }) => payload.tage_anab),
+    mealRefs,
+  );
+  write(
+    "tage24h",
+    sumBy(verpflegung, ({ payload }) => payload.tage_24h),
+    mealRefs,
+  );
+  write(
+    "mahlzeiten",
+    sumBy(verpflegung, ({ payload }) => payload.kuerzung_cent ?? 0),
+    mealRefs,
+  );
+  const mealRefund = sumBy(verpflegung, ({ payload }) => payload.erstattung_cent ?? 0);
+  write("verpflegungErsatz", mealRefund, mealRefs);
+
+  const contributions = [
+    [
+      "rvPerson",
+      [
+        ["rvAn", "rv_an_cent"],
+        ["rvAg", "rv_ag_cent"],
+      ],
+    ],
+    [
+      "kvPerson",
+      [
+        ["kvAn", "kv_an_cent"],
+        ["pvAn", "pv_an_cent"],
+      ],
+    ],
+    [
+      "zuschussPerson",
+      [
+        ["kvZuschuss", "kv_zuschuss_24a_cent"],
+        ["kvPrivZuschuss", "kv_zuschuss_24b_cent"],
+        ["pvZuschuss", "kv_zuschuss_24c_cent"],
+      ],
+    ],
+    ["avPerson", [["avAn", "av_an_cent"]]],
+  ] as const;
+  for (const [personKey, fields] of contributions) {
+    for (const [key, value] of fields) {
+      const rows = lstb.filter(({ payload }) => payload[value]);
+      const cent = sumBy(rows, ({ payload }) => payload[value] ?? 0);
+      if (Math.round(cent / 100) === 0) continue;
+      write(personKey, "PersonA");
+      write(key, cent, refs(rows));
+    }
+  }
+
+  if (mobilitaetsantrag) {
+    const ref = refs(wege.filter(({ payload }) => payload.km >= 21));
+    write("mobAntrag", true, ref);
+    write("mobPerson", "PersonA");
+    write("mobLohn", true, ref);
+    write("mobBetrieb", 2, ref);
+  }
+
+  write("unterfallart", "10");
+  write("vorgang", "01");
+  write("stnr13", profile.stnr13, { profile: "stnr13" });
+  write("idnr", person.idnr, { profile: "person.idnr" });
+  write("jahr", jahr);
+  write("absName", `${person.vorname} ${person.name}`.slice(0, 45), { profile: "person" });
+  write("absStr", `${adresse.strasse} ${adresse.hausnr}${adresse.hausnr_zusatz ?? ""}`.slice(0, 30), {
+    profile: "adresse",
+  });
+  write("absPlz", adresse.plz, { profile: "adresse.plz" });
+  write("absOrt", adresse.ort, { profile: "adresse.ort" });
+  write("copyright", APP_NAME);
+  write("ordNrArt", profile.stnr13 ? "S" : "O", { profile: "stnr13" });
+  write("bescheid", 2);
+  trace.E0100081 = trace.ID!;
+  for (const path of [
+    "/DatenTeil[1]/Nutzdatenblock[1]/NutzdatenHeader[1]/Empfaenger[1]",
+    "/NutzdatenHeader[1]/Empfaenger[1]",
+  ]) {
+    trace[path] = { klasse: "B", ref: { profile: "bufa" } };
+  }
+
+  const testmerker = mode === "sende_test" ? "<Testmerker>700000004</Testmerker>" : "";
+  const xml =
+    `<?xml version="1.0" encoding="UTF-8"?><Elster xmlns="http://www.elster.de/elsterxml/schema/v11">` +
+    `<TransferHeader version="11"><Verfahren>ElsterErklaerung</Verfahren><DatenArt>ESt</DatenArt><Vorgang>send-Auth</Vorgang>${testmerker}` +
+    '<SigUser><Sig/></SigUser><Empfaenger id="L"><Ziel>CS</Ziel></Empfaenger><HerstellerID>99999</HerstellerID>' +
+    `<DatenLieferant>${APP_NAME}</DatenLieferant><Datei><Verschluesselung>CMSEncryptedData</Verschluesselung>` +
+    "<Kompression>GZIP</Kompression><Erstellung><Eric><Version></Version></Eric></Erstellung></Datei>" +
+    `<VersionClient>${CLIENT_VERSION}</VersionClient></TransferHeader>` +
+    `<DatenTeil><Nutzdatenblock><NutzdatenHeader version="11"><NutzdatenTicket>${escapeXml(ticket)}</NutzdatenTicket>` +
+    `<Empfaenger id="F">${escapeXml(profile.bufa)}</Empfaenger><Hersteller><ProduktName>${APP_NAME}</ProduktName>` +
+    `<ProduktVersion>${CLIENT_VERSION}</ProduktVersion></Hersteller><DatenLieferant>${APP_NAME}</DatenLieferant></NutzdatenHeader>` +
+    `<Nutzdaten><E10 version="${jahr}" xmlns="http://finkonsens.de/elster/elstererklaerung/est/e10/v${jahr}">` +
+    `${render(xmlFields)}</E10></Nutzdaten></Nutzdatenblock></DatenTeil></Elster>`;
+  return { xml, trace };
+}

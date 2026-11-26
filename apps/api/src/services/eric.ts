@@ -72,3 +72,45 @@ export async function listFinanzaemter(land: string): Promise<Finanzamt[] | null
   if (!isRecord(body) || !isNamedList(body.finanzaemter, "bufaNr")) throw unexpected();
   return body.finanzaemter;
 }
+
+export type EricMeldung = {
+  art: "fehler" | "hinweis";
+  feldidentifikator?: string;
+  feldkennung?: string;
+  vordruckZeilennummer?: string;
+  fehlerId?: string;
+  text: string;
+};
+
+function isEricMeldung(value: unknown): value is EricMeldung {
+  return (
+    isRecord(value) &&
+    (value.art === "fehler" || value.art === "hinweis") &&
+    typeof value.text === "string" &&
+    ["feldidentifikator", "feldkennung", "vordruckZeilennummer", "fehlerId"].every(
+      (key) => value[key] === undefined || typeof value[key] === "string",
+    )
+  );
+}
+
+export async function validateXml(input: {
+  xml: string;
+  datenartVersion: string;
+  preview: boolean;
+  pruefeHinweise: boolean;
+}) {
+  const body = await json(await request("/validate", input));
+  if (!isRecord(body)) throw unexpected();
+  const { code, fehler, hinweise, pdfBase64 } = body;
+  if (
+    typeof code !== "number" ||
+    !Number.isInteger(code) ||
+    !Array.isArray(fehler) ||
+    !fehler.every(isEricMeldung) ||
+    !Array.isArray(hinweise) ||
+    !hinweise.every(isEricMeldung) ||
+    (pdfBase64 !== undefined && typeof pdfBase64 !== "string")
+  )
+    throw unexpected();
+  return { code, fehler, hinweise, pdfBase64 };
+}

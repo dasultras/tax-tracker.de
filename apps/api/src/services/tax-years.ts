@@ -1,6 +1,8 @@
 import { EntrySchema, type Entry } from "@tax-tracker/shared/contracts/entry";
+import type { Profile } from "@tax-tracker/shared/contracts/profile";
 import { YearAngabenSchema, type YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
-import { entries, taxYears } from "@tax-tracker/shared/db/schema";
+import { entries, submissions, taxYears } from "@tax-tracker/shared/db/schema";
+import { berechne, commuteAmounts, eingabenSha256, tripFare, type TaxEntry } from "@tax-tracker/shared/steuer/berechne";
 import {
   JAHRESWERTE,
   supportedTaxYearSchema,
@@ -8,10 +10,11 @@ import {
   type SupportedTaxYear,
 } from "@tax-tracker/shared/steuer/jahreswerte";
 import { database } from "../db";
+import { getProfile } from "./profile";
 
 export class TaxYearError extends Error {
   constructor(
-    readonly status: 403 | 404 | 409 | 422,
+    readonly status: 403 | 404 | 409 | 422 | 500 | 502,
     message: string,
   ) {
     super(message);
@@ -28,9 +31,10 @@ type TaxYear = Omit<typeof taxYears.$inferSelect, "jahr" | "createdAt"> & {
   jahr: SupportedTaxYear;
   createdAt: string;
 };
+type Submission = typeof submissions.$inferSelect;
 type TaxYearStatus = "entwurf" | "geprueft" | "uebermittelt";
 
-const defaultAngaben: YearAngaben = {
+export const defaultAngaben: YearAngaben = {
   beruf: "Nicht angegeben",
   antraege: {},
   elstam_freibetrag: false,
@@ -74,19 +78,71 @@ export function requireTaxYear(db: YearReader, userId: string, jahr: number): Ta
   return year;
 }
 
-function yearStatus(db: YearReader, yearId: string): TaxYearStatus {
+const validEricCodes = [0, 610001003];
+
+export function isValidEricCode(code: number): boolean {
+  return validEricCodes.includes(code);
+}
+
+function wasSent(db: YearReader, yearId: string): boolean {
   const sent = db.query.submissions
     .findFirst({
       columns: { id: true },
       where: (row, { and, eq, inArray }) =>
-        and(eq(row.taxYearId, yearId), eq(row.mode, "sende"), inArray(row.ericCode, [0, 610001003])),
+        and(eq(row.taxYearId, yearId), eq(row.mode, "sende"), inArray(row.ericCode, validEricCodes)),
     })
     .sync();
-  return sent ? "uebermittelt" : "entwurf";
+  return sent !== undefined;
+}
+
+export function validationSubmissions(db: YearReader, yearId: string) {
+  return db.query.submissions
+    .findMany({
+      where: (row, { and, eq }) => and(eq(row.taxYearId, yearId), eq(row.mode, "validiere")),
+      orderBy: (row, { desc }) => [desc(row.createdAt), desc(row.id)],
+    })
+    .sync();
+}
+
+export function yearStatus(
+  db: YearReader,
+  yearId: string,
+  validations: Submission[],
+  currentHash: string | null,
+): TaxYearStatus {
+  if (wasSent(db, yearId)) return "uebermittelt";
+  const latestValid = validations.find(
+    ({ ericCode, meldungen }) =>
+      isValidEricCode(ericCode) &&
+      Array.isArray(meldungen) &&
+      meldungen.every(
+        (meldung: unknown) =>
+          typeof meldung === "object" && meldung !== null && "art" in meldung && meldung.art === "hinweis",
+      ),
+  );
+  return latestValid && latestValid.eingabenSha256 === currentHash ? "geprueft" : "entwurf";
+}
+
+export function allArbeitsmittel(db: YearReader, userId: string) {
+  return db.query.taxYears
+    .findMany({
+      where: (row, { eq }) => eq(row.userId, userId),
+      columns: { id: true },
+    })
+    .sync()
+    .flatMap(({ id }) =>
+      db.query.entries
+        .findMany({
+          where: (row, { and, eq }) => and(eq(row.taxYearId, id), eq(row.kind, "n.arbeitsmittel")),
+        })
+        .sync()
+        .map(serializeEntry),
+    )
+    .filter((entry) => entry.kind === "n.arbeitsmittel");
 }
 
 export function assertTaxYearWritable(db: YearReader, yearId: string): void {
-  if (yearStatus(db, yearId) === "uebermittelt") {
+  if (wasSent(db, yearId)) {
     throw new ConflictError("Dieses Steuerjahr wurde übermittelt und ist schreibgeschützt.");
   }
 }
@@ -149,14 +205,6 @@ export function serializeEntry(row: typeof entries.$inferSelect) {
   return { ...entry, id, taxYearId, createdAt: createdAt.toISOString(), updatedAt: updatedAt.toISOString() };
 }
 
-function commuteAmounts({ tage, km, km_pkw }: Extract<Entry, { kind: "n.wege" }>["payload"], rates: Jahreswerte) {
-  const distanceAmount = (distance: number) =>
-    Math.min(distance, 20) * rates.entfernung_bis_20_km_cent +
-    Math.max(0, distance - 20) * rates.entfernung_ab_21_km_cent;
-  const car = tage * distanceAmount(km_pkw);
-  return { car, other: tage * distanceAmount(km) - car };
-}
-
 function entryAmountCent(entry: Entry, rates: Jahreswerte): number | null {
   switch (entry.kind) {
     case "lstb":
@@ -164,8 +212,16 @@ function entryAmountCent(entry: Entry, rates: Jahreswerte): number | null {
     case "offen":
       return entry.payload.betrag_cent ?? null;
     case "n.wege": {
-      const { car, other } = commuteAmounts(entry.payload, rates);
-      return Math.max(car + Math.min(other, rates.entfernung_hoechstbetrag_cent), entry.payload.oepnv_kosten_cent ?? 0);
+      const { car, shared, transit } = commuteAmounts(entry.payload, rates);
+      const cappedShared = Math.min(shared, rates.entfernung_hoechstbetrag_cent);
+      return (
+        car +
+        cappedShared +
+        Math.max(
+          Math.min(transit, rates.entfernung_hoechstbetrag_cent - cappedShared),
+          entry.payload.oepnv_kosten_cent ?? 0,
+        )
+      );
     }
     case "n.homeoffice":
       return Math.min(entry.payload.tage, rates.homeoffice_max_tage) * rates.homeoffice_tag_cent;
@@ -177,12 +233,7 @@ function entryAmountCent(entry: Entry, rates: Jahreswerte): number | null {
       return Math.max(0, entry.payload.betrag_cent - (entry.payload.zuschuss_cent ?? 0));
     case "n.reise": {
       const trip = entry.payload;
-      const fare =
-        "fahrtkosten_cent" in trip
-          ? trip.fahrtkosten_cent
-          : trip.firmenwagen
-            ? 0
-            : trip.km_gefahren * (trip.fahrzeug === "pkw" ? 30 : 20);
+      const fare = tripFare(trip).cent;
       return Math.max(
         0,
         fare + (trip.uebernachtung_cent ?? 0) + (trip.reisenebenkosten_cent ?? 0) - (trip.erstattung_cent ?? 0),
@@ -215,85 +266,58 @@ export function readYearEntries(db: YearReader, year: TaxYear, kind?: Entry["kin
     });
 }
 
-function summarize(jahr: SupportedTaxYear, yearEntries: ReturnType<typeof readYearEntries>) {
-  const rates = JAHRESWERTE[jahr];
-  const summary = {
-    entryCount: yearEntries.length,
-    lstbCount: 0,
-    bruttoCent: 0,
-    werbungskostenCount: 0,
-    werbungskostenCent: 0,
-    offenCount: 0,
+function yearDetails(db: YearReader, year: TaxYear, profile: Profile | null, equipment: TaxEntry<"n.arbeitsmittel">[]) {
+  const yearEntries = readYearEntries(db, year);
+  const { vorschau, fehler } = berechne(year.jahr, profile, year, yearEntries, equipment);
+  const validations = validationSubmissions(db, year.id);
+  const currentHash =
+    profile && validations.length && !fehler.length
+      ? eingabenSha256(year.jahr, profile, year.angaben, yearEntries, equipment)
+      : null;
+  const lstbCount = yearEntries.filter(({ kind }) => kind === "lstb").length;
+  const offenCount = yearEntries.filter(({ kind }) => kind === "offen").length;
+  return {
+    ...year,
+    status: yearStatus(db, year.id, validations, currentHash),
+    entries: yearEntries,
+    summary: {
+      entryCount: yearEntries.length,
+      lstbCount,
+      offenCount,
+      bruttoCent: vorschau.lohn.bruttoCent,
+      werbungskostenCount: yearEntries.length - lstbCount - offenCount,
+      werbungskostenCent: vorschau.werbungskostenCent,
+    },
   };
-  let homeofficeDays = 0;
-  let commuteCar = 0;
-  let commuteOther = 0;
-  let transitCosts = 0;
-  let commuteReimbursements = 0;
-
-  for (const entry of yearEntries) {
-    if (entry.kind === "lstb") {
-      summary.lstbCount++;
-      summary.bruttoCent += entry.payload.brutto_cent;
-      commuteReimbursements += (entry.payload.ag_fahrt_stfrei_cent ?? 0) + (entry.payload.ag_fahrt_pausch_cent ?? 0);
-      continue;
-    }
-    if (entry.kind === "offen") {
-      summary.offenCount++;
-      continue;
-    }
-
-    summary.werbungskostenCount++;
-    if (entry.kind === "n.wege") {
-      const { car, other } = commuteAmounts(entry.payload, rates);
-      commuteCar += car;
-      commuteOther += other;
-      transitCosts += entry.payload.oepnv_kosten_cent ?? 0;
-    } else if (entry.kind === "n.homeoffice") {
-      homeofficeDays += entry.payload.tage;
-    } else {
-      summary.werbungskostenCent += entry.amountCent ?? 0;
-    }
-  }
-
-  summary.werbungskostenCent +=
-    Math.min(homeofficeDays, rates.homeoffice_max_tage) * rates.homeoffice_tag_cent +
-    Math.max(
-      0,
-      Math.max(commuteCar + Math.min(commuteOther, rates.entfernung_hoechstbetrag_cent), transitCosts) -
-        commuteReimbursements,
-    );
-  return summary;
 }
 
 export function getTaxYear(userId: string, jahr: number) {
-  return database.transaction((tx) => {
-    const year = requireTaxYear(tx, userId, jahr);
-    const yearEntries = readYearEntries(tx, year);
-    return {
-      ...year,
-      status: yearStatus(tx, year.id),
-      entries: yearEntries,
-      summary: summarize(year.jahr, yearEntries),
-    };
-  });
+  const year = requireTaxYear(database, userId, jahr);
+  return getProfile(userId).then((profile) =>
+    database.transaction((tx) =>
+      yearDetails(tx, findTaxYear(tx, userId, jahr) ?? year, profile, allArbeitsmittel(tx, userId)),
+    ),
+  );
 }
 
-export function listTaxYears(userId: string) {
-  return database.transaction((tx) =>
-    tx.query.taxYears
+export async function listTaxYears(userId: string) {
+  const profile = await getProfile(userId);
+  return database.transaction((tx) => {
+    const equipment = allArbeitsmittel(tx, userId);
+    return tx.query.taxYears
       .findMany({
         where: (row, { eq }) => eq(row.userId, userId),
         orderBy: (row, { desc }) => [desc(row.jahr)],
       })
       .sync()
       .map((year) => {
-        const saved = serializeTaxYear(year, supportedTaxYearSchema.parse(year.jahr));
-        return {
-          ...saved,
-          status: yearStatus(tx, saved.id),
-          summary: summarize(saved.jahr, readYearEntries(tx, saved)),
-        };
-      }),
-  );
+        const { entries: _entries, ...details } = yearDetails(
+          tx,
+          serializeTaxYear(year, supportedTaxYearSchema.parse(year.jahr)),
+          profile,
+          equipment,
+        );
+        return details;
+      });
+  });
 }
