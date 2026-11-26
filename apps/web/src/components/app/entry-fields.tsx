@@ -1,4 +1,5 @@
 import type { Entry } from "@tax-tracker/shared/contracts/entry";
+import type { Profile } from "@tax-tracker/shared/contracts/profile";
 import { parseEuro } from "@tax-tracker/shared/euro";
 import { useId, useState } from "react";
 import { type Control, type FieldPath, useController } from "react-hook-form";
@@ -28,6 +29,8 @@ export type EntryFieldSpec = {
   | { type: "text" | "date" | "number" | "euro" | "checkbox" }
   | { type: "select"; options: ReadonlyArray<readonly [string | number, string]> }
 );
+
+export type StaettenOptions = readonly Pick<Profile["staetten"][number], "id" | "label">[];
 
 const euro = (name: FieldPath<Entry>, label: string, optional = false): EntryFieldSpec => ({
   name,
@@ -170,8 +173,25 @@ export const TRAVEL_FIELDS = {
 export const SELECT_CLASS =
   "h-9 w-full min-w-0 rounded-lg border border-input bg-card px-2.5 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive md:text-sm";
 
-export function EntryField({ control, spec }: { control: Control<Entry>; spec: EntryFieldSpec }) {
+export function EntryField({
+  control,
+  spec: fieldSpec,
+  staetten,
+}: {
+  control: Control<Entry>;
+  spec: EntryFieldSpec;
+  staetten?: StaettenOptions;
+}) {
   const id = useId();
+  const spec: EntryFieldSpec = staetten?.length
+    ? {
+        name: fieldSpec.name,
+        label: "Tätigkeitsstätte",
+        type: "select",
+        options: staetten.map((staette) => [staette.id, staette.label]),
+        defaultValue: "",
+      }
+    : fieldSpec;
   const {
     field,
     fieldState: { error },
@@ -183,6 +203,7 @@ export function EntryField({ control, spec }: { control: Control<Entry>; spec: E
   const [euroInput, setEuroInput] = useState(() =>
     typeof field.value === "number" ? formatAmount(field.value / 100) : "",
   );
+  const [previousStaette] = useState(() => (staetten?.length && typeof field.value === "string" ? field.value : ""));
   const { value, onChange, ...input } = field;
   const accessibility = {
     id,
@@ -222,10 +243,13 @@ export function EntryField({ control, spec }: { control: Control<Entry>; spec: E
           value={String(value ?? "")}
           onChange={(event) => {
             const option = spec.options.find(([key]) => String(key) === event.target.value);
-            onChange(option?.[0]);
+            onChange(option?.[0] ?? (staetten?.length ? event.target.value : undefined));
           }}
         >
           <option value="">{spec.optional ? "Keine Angabe" : "Bitte wählen"}</option>
+          {previousStaette && !staetten?.some((item) => item.id === previousStaette) ? (
+            <option value={previousStaette}>Bisherige Auswahl ({previousStaette})</option>
+          ) : null}
           {spec.options.map(([key, label]) => (
             <option key={key} value={key}>
               {label}
