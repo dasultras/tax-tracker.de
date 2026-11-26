@@ -33,16 +33,28 @@ function profileStrings(value: unknown): string[] {
   return [];
 }
 
+export function profileRedactionValues(profile: Profile): string[] {
+  const { staetten, ...rest } = profile;
+  const staettenAddresses = staetten.map(({ strasse, plz, ort }) => ({ strasse, plz, ort }));
+  const raw = [
+    ...profileStrings(rest),
+    ...profileStrings(staettenAddresses),
+    profile.person.geburtsdatum.split("-").toReversed().join("."),
+    profile.adresse.ort.slice(0, 20),
+  ];
+  return [
+    ...new Set(
+      raw.flatMap((value) => {
+        const normalized = value.replace(/\s+/g, " ").trim();
+        const compact = normalized.replace(/\s+/g, "");
+        return compact && compact !== normalized ? [normalized, compact] : normalized ? [normalized] : [];
+      }),
+    ),
+  ].toSorted((a, b) => b.length - a.length);
+}
+
 export function redactMeldungen(meldungen: readonly EricMeldung[], trace: EstTrace, profile: Profile): Meldung[] {
-  const values = [
-    ...new Set([
-      ...profileStrings(profile).map((value) => value.replace(/\s+/g, " ")),
-      profile.person.geburtsdatum.split("-").toReversed().join("."),
-      profile.adresse.ort.slice(0, 20),
-    ]),
-  ]
-    .filter(Boolean)
-    .toSorted((a, b) => b.length - a.length);
+  const values = profileRedactionValues(profile);
   const metadata = (value: string | undefined, format: RegExp) =>
     value &&
     format.test(value) &&

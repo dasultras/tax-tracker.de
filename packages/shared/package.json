@@ -10,6 +10,7 @@
     "./contracts/document": "./src/contracts/document.ts",
     "./contracts/entry": "./src/contracts/entry.ts",
     "./contracts/health": "./src/contracts/health.ts",
+    "./contracts/mcp": "./src/contracts/mcp.ts",
     "./contracts/me": "./src/contracts/me.ts",
     "./contracts/profile": "./src/contracts/profile.ts",
     "./contracts/tax-year": "./src/contracts/tax-year.ts",

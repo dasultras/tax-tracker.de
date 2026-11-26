@@ -90,7 +90,7 @@ flowchart LR
   Live-Test mit Claude und ChatGPT über einen öffentlichen HTTPS-Tunnel steht noch aus.
 - Verschlüsselter Belegspeicher in self-hosted Garage-S3 via `Bun.S3Client` mit
   `sha256`-Deduplizierung, `seal()`/`open()` (AAD `documents:<user_id>`),
-  Streaming-Download über `/api/v1/documents/:id/content` (Web-Session only) und
+  serverseitig entschlüsseltem Download über `/api/v1/documents/:id/content` (Web-Session only) und
   Belegverknüpfung in `/app/belege`
 - Quality-Gates und SDK-unabhängige Unit-Tests laufen vor dem Build in CI,
   Playwright-E2E gegen `mock-oauth2-server`, `garage` (und `e2e/mock-eric.ts`) sowie

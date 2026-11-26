@@ -57,7 +57,9 @@ for (const accept of [true, false]) {
     await expect(page.getByText("https://mcp-client.example")).toBeVisible();
     await expect(page.getByText("Serverstatus abrufen")).toBeVisible();
     await expect(
-      page.getByText("Steuerjahre und Profilstatus lesen, Einträge bearbeiten und Erklärungen mit ELSTER prüfen"),
+      page.getByText(
+        "Steuerjahre, Profilstatus und Beleg-Metadaten lesen, Einträge bearbeiten und Erklärungen mit ELSTER prüfen",
+      ),
     ).toBeVisible();
     await page.getByRole("button", { name: accept ? "Zugriff erlauben" : "Ablehnen" }).click();
 

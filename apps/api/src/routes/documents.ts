@@ -1,16 +1,9 @@
 import { DocumentKlasseSchema, DocumentListSchema } from "@tax-tracker/shared/contracts/document";
 import { Elysia, status, t } from "elysia";
 import { authMacro } from "../auth";
-import { createDocumentService, DocumentError, type DocumentStorage } from "../services/documents";
-
-async function documentResponse<T>(action: () => Promise<T>) {
-  try {
-    return await action();
-  } catch (error) {
-    if (error instanceof DocumentError) return status(error.status, { message: error.message });
-    throw error;
-  }
-}
+import { createDocumentService, type DocumentStorage } from "../services/documents";
+import { TaxYearError } from "../services/tax-years";
+import { yearResponse } from "./tax-years";
 
 export function createDocumentRoutes(storage?: DocumentStorage) {
   const documents = createDocumentService(storage);
@@ -19,10 +12,10 @@ export function createDocumentRoutes(storage?: DocumentStorage) {
     .post(
       "/",
       ({ user, body, set }) =>
-        documentResponse(async () => {
+        yearResponse(async () => {
           set.headers["cache-control"] = "no-store";
           const klasse = DocumentKlasseSchema.safeParse(body.klasse ?? "C");
-          if (!klasse.success) throw new DocumentError(422, "Wähle Datenklasse B oder C.");
+          if (!klasse.success) throw new TaxYearError(422, "Wähle Datenklasse B oder C.");
           const result = await documents.uploadDocument(user.id, body.file, klasse.data);
           return result.duplicate ? status(200, result) : status(201, result);
         }),
@@ -42,20 +35,14 @@ export function createDocumentRoutes(storage?: DocumentStorage) {
     .get(
       "/:id/content",
       ({ user, params }) =>
-        documentResponse(async () => {
+        yearResponse(async () => {
           const { bytes, mime, filename } = await documents.getDocumentContent(user.id, params.id);
           const fallback = filename.replace(/[^a-zA-Z0-9._ -]/g, "_");
           const encoded = encodeURIComponent(filename.toWellFormed()).replace(
             /['()*]/g,
             (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
           );
-          const body = new ReadableStream({
-            start(controller) {
-              controller.enqueue(bytes);
-              controller.close();
-            },
-          });
-          return new Response(body, {
+          return new Response(Buffer.from(bytes), {
             headers: {
               "content-type": mime,
               "content-disposition": `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`,
@@ -69,7 +56,7 @@ export function createDocumentRoutes(storage?: DocumentStorage) {
     .delete(
       "/:id",
       ({ user, params }) =>
-        documentResponse(async () => {
+        yearResponse(async () => {
           await documents.deleteDocument(user.id, params.id);
           return status(204);
         }),
