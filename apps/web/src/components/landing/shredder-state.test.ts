@@ -1,11 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import {
   applyScrollDelta,
+  clampScrollY,
   CLEAR_DURATION,
+  computeShredDistance,
   computeUpperHover,
   createShredderState,
   HOVER_CLAMP_START,
   HOVER_SHRED_LIMIT,
+  MAX_SHRED_DISTANCE_PX,
+  MIN_SHRED_DISTANCE_PX,
   REARM_UP_SCROLL_PX,
   REST_TILT_X,
   RETURN_DURATION,
@@ -196,5 +200,17 @@ describe("shredder-state", () => {
       feedVelocity: 0,
     });
     expect(deepStub.active).toBe(false);
+  });
+
+  test("scales shred distance proportionally on mobile heights and clamps overscroll bounce", () => {
+    expect(computeShredDistance(150)).toBeCloseTo(177, 5);
+    expect(computeShredDistance(80)).toBe(MIN_SHRED_DISTANCE_PX);
+    expect(computeShredDistance(326)).toBeCloseTo(384.68, 2);
+    expect(computeShredDistance(500)).toBe(MAX_SHRED_DISTANCE_PX);
+
+    expect(clampScrollY(-45, 2000)).toBe(0);
+    expect(clampScrollY(0, 2000)).toBe(0);
+    expect(clampScrollY(2060, 2000)).toBe(2000);
+    expect(clampScrollY(50, -10)).toBe(0);
   });
 });
