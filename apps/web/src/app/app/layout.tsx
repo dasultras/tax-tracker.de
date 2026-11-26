@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { AppNav } from "@/components/app/app-nav";
 import { ServerStatus, ServerStatusFallback } from "@/components/app/server-status";
-import { Brand } from "@/components/brand";
+import { TaxTrackerLogo } from "@/components/tax-tracker-logo";
 import { STEUERJAHR } from "@/lib/mock/tax-year";
 
 export const metadata: Metadata = {
@@ -15,7 +15,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     <div className="flex min-h-svh flex-col">
       <header className="mx-auto flex h-[5.25rem] w-full max-w-[76rem] items-center justify-between gap-4 px-5 sm:px-8">
         <Link href="/" aria-label="Tax-Tracker, zur Homepage" className="rounded-full">
-          <Brand />
+          <TaxTrackerLogo size="sm" />
         </Link>
         <p className="flex items-center gap-2 text-sm font-medium">
           <span className="hidden text-muted-foreground sm:inline">Steuerjahr</span>

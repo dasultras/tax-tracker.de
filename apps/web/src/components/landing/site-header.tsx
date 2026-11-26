@@ -1,6 +1,6 @@
 import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
-import { Brand } from "@/components/brand";
+import { TaxTrackerLogo } from "@/components/tax-tracker-logo";
 import { Button } from "@/components/ui/button";
 
 const LINKS = [
@@ -16,7 +16,7 @@ export function SiteHeader() {
     <header className="sticky top-0 z-40 rounded-b-[20px] border-b border-border/70 bg-card/85 shadow-[0_10px_30px_-18px_rgb(34_11_30/0.35)] backdrop-blur-md md:static md:rounded-none md:border-0 md:bg-transparent md:shadow-none md:backdrop-blur-none">
       <div className="mx-auto flex h-16 max-w-[80rem] items-center justify-between gap-4 px-5 md:h-[4.25rem] md:items-end md:px-8">
         <Link href="/" aria-label="Tax-Tracker, Startseite" className="flex h-11 items-center rounded-md">
-          <Brand />
+          <TaxTrackerLogo size="sm" />
         </Link>
         <nav
           aria-label="Abschnitte"
