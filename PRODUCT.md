@@ -42,9 +42,10 @@ Formular abtippen muss.
 
 ## Capabilities and Constraints
 
-- Stand heute: technische Grundlage. Healthcheck über HTTP und MCP, ERiC validiert ESt-Datensätze feldgenau. Die
-  Anmeldung zur Web-App läuft per OIDC mit E-Mail-Allowlist, `/mcp` ist über OAuth 2.1 abgesichert, und der
-  Docker-Compose-Stack steht. Steuerdaten, Belegspeicher und Übermittlung sind noch nicht angebunden.
+- Stand heute: Durchstich „Erfassen → Prüfen → PDF-Vorschau“ für ESt 1 A und Anlage N (VZ 2022–2025). Anmeldung per
+  OIDC mit verifizierter E-Mail-Allowlist, `/mcp` über OAuth 2.1 abgesichert, verschlüsseltes Steuerprofil (Klasse B),
+  Anlage-N-Erfassung, deterministische Berechnung, Live-ERiC-Validierung mit Klasse-B-Schwärzung, RAM-PDF-Vorschau und
+  Docker-Compose-Stack stehen. MCP-Steuer-Tools, KAP/SO/SA/VOR/Mob, Belegspeicher und ELSTER-Übermittlung folgen.
 - Geplant: Belege erfassen und kategorisieren, Anlagen N, KAP, SO (später G, EÜR), Veranlagungszeiträume, Validierung
   und Übermittlung über ERiC, Anmeldung ohne Passwort (OAuth, Magic Link, Passkeys).
 - Keine Steuerberatung im Sinne des StBerG. Das Produkt erfasst, sortiert, rechnet und validiert, es berät nicht.
