@@ -77,9 +77,11 @@ async function accessToken(): Promise<string> {
       resource: mcpResource,
     }),
   });
-  const { access_token } = await exchange.json();
-  if (typeof access_token !== "string") throw new Error("Missing access token");
-  return access_token;
+  const body: unknown = await exchange.json();
+  if (typeof body !== "object" || body === null || !("access_token" in body) || typeof body.access_token !== "string") {
+    throw new Error("Missing access token");
+  }
+  return body.access_token;
 }
 
 beforeAll(async () => {
@@ -93,13 +95,15 @@ beforeAll(async () => {
           ? Response.json({ error: "Unknown Finanzamt land number" }, { status: 404 })
           : Response.json({ landnummern: [{ landNr: "51", name: "Nordrhein-Westfalen (51)" }] });
     }
-    const body = await incoming.json();
-    if (body.kind === "steuernummer") {
-      return Response.json(
-        body.steuernummerBescheid === "104/123/45678" ? { ok: true, stnr13: "5104012345678" } : { ok: false },
-      );
+    const body: unknown = await incoming.json();
+    if (typeof body !== "object" || body === null || !("kind" in body)) {
+      return Response.json({ error: "Invalid request" }, { status: 422 });
     }
-    return Response.json({ ok: body.value !== invalidIban });
+    if (body.kind === "steuernummer") {
+      const ok = "steuernummerBescheid" in body && body.steuernummerBescheid === "104/123/45678";
+      return Response.json(ok ? { ok: true, stnr13: "5104012345678" } : { ok: false });
+    }
+    return Response.json({ ok: "value" in body && body.value !== invalidIban });
   });
 
   database
