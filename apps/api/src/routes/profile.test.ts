@@ -225,25 +225,29 @@ describe("profile", () => {
   });
 
   test("converts a Bescheid tax number without echoing failed input", async () => {
-    const convert = (steuernummerBescheid: string) =>
-      request("/api/v1/profile/steuernummer", {
-        method: "POST",
-        headers: { cookie, "content-type": "application/json" },
-        body: JSON.stringify({ steuernummerBescheid, landesNr: "51", bufaNr: "5104" }),
-      });
+    const valid = await request("/api/v1/profile/steuernummer", {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ steuernummerBescheid: "104/123/45678", landesNr: "51", bufaNr: "5104" }),
+    });
+    const invalid = await request("/api/v1/profile/steuernummer", {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ steuernummerBescheid: "104/999/99999", landesNr: "51", bufaNr: "5104" }),
+    });
 
-    expect(await (await convert("104/123/45678")).json()).toEqual({ ok: true, stnr13: "5104012345678" });
-    expect(await (await convert("104/999/99999")).json()).toEqual({ ok: false });
+    expect(await valid.json()).toEqual({ ok: true, stnr13: "5104012345678" });
+    expect(await invalid.json()).toEqual({ ok: false });
   });
 
   test("proxies Finanzamt land numbers and offices", async () => {
-    const get = (query: string) => request(`/api/v1/profile/finanzaemter${query}`, { headers: { cookie } });
-
-    expect(await (await get("")).json()).toEqual({ landnummern: [{ landNr: "51", name: "Nordrhein-Westfalen (51)" }] });
-    expect(await (await get("?land=51")).json()).toEqual({
+    expect(await (await request("/api/v1/profile/finanzaemter", { headers: { cookie } })).json()).toEqual({
+      landnummern: [{ landNr: "51", name: "Nordrhein-Westfalen (51)" }],
+    });
+    expect(await (await request("/api/v1/profile/finanzaemter?land=51", { headers: { cookie } })).json()).toEqual({
       finanzaemter: [{ bufaNr: "5104", name: "Finanzamt Borken" }],
     });
-    expect((await get("?land=99")).status).toBe(404);
+    expect((await request("/api/v1/profile/finanzaemter?land=99", { headers: { cookie } })).status).toBe(404);
   });
 
   test("rejects MCP OAuth bearer tokens", async () => {
