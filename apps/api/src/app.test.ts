@@ -13,6 +13,12 @@ describe("HTTP API", () => {
     expect(await response.json()).toEqual({ status: "ok" });
   });
 
+  test("GET /api/v1/me requires a session", async () => {
+    const response = await app.handle(new Request(new URL("/api/v1/me", API_URL).href));
+
+    expect(response.status).toBe(401);
+  });
+
   test("unknown routes return 404", async () => {
     const response = await app.handle(new Request(new URL("/unknown", API_URL).href));
 

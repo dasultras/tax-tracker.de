@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tax-Tracker Dev-SSO</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: system-ui, sans-serif;
+        background: #faf8fb;
+        color: #220b1e;
+      }
+
+      body {
+        margin: 4rem auto;
+        max-width: 24rem;
+        padding: 0 1rem;
+      }
+
+      form {
+        display: grid;
+        gap: 0.5rem;
+      }
+
+      button {
+        min-height: 2.75rem;
+        font: inherit;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Dev-Konto auswählen</h1>
+      <form method="post">
+        <button name="username" value="alice">Alice (freigegeben)</button>
+        <button name="username" value="mallory">Mallory (nicht freigegeben)</button>
+      </form>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,31 @@
+{
+  "interactiveLogin": true,
+  "loginPagePath": "/oidc/accounts.html",
+  "tokenCallbacks": [
+    {
+      "issuerId": "dev-oidc",
+      "requestMappings": [
+        {
+          "requestParam": "subject",
+          "match": "alice",
+          "claims": {
+            "sub": "tax-tracker-dev-alice",
+            "name": "Alice Example",
+            "email": "alice@tax-tracker.local",
+            "email_verified": true
+          }
+        },
+        {
+          "requestParam": "subject",
+          "match": "mallory",
+          "claims": {
+            "sub": "tax-tracker-dev-mallory",
+            "name": "Mallory Example",
+            "email": "mallory@tax-tracker.local",
+            "email_verified": true
+          }
+        }
+      ]
+    }
+  ]
+}

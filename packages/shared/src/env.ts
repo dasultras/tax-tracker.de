@@ -2,6 +2,15 @@ import { z } from "zod";
 
 const portSchema = z.coerce.number().int().min(1).max(65535);
 const httpUrlSchema = z.url({ protocol: /^https?$/ });
+const emailListSchema = z
+  .string()
+  .transform((value) =>
+    value
+      .split(",")
+      .map((email) => email.trim().toLowerCase())
+      .filter(Boolean),
+  )
+  .pipe(z.array(z.email()));
 
 const envSchema = z
   .object({
@@ -11,8 +20,21 @@ const envSchema = z
     API_URL: httpUrlSchema.optional(),
     WEB_ORIGIN: httpUrlSchema.default("http://localhost:3000"),
     DATABASE_PATH: z.string().min(1).optional(),
+    BETTER_AUTH_SECRET: z.string().min(32).optional(),
+    BETTER_AUTH_URL: httpUrlSchema.optional(),
+    OIDC_ISSUER: httpUrlSchema.default("http://127.0.0.1:9090/dev-oidc"),
+    OIDC_DISCOVERY_URL: httpUrlSchema.optional(),
+    OIDC_CLIENT_ID: z.string().min(1).default("tax-tracker-dev"),
+    OIDC_CLIENT_SECRET: z.string().min(1).optional(),
+    AUTH_ALLOWED_EMAILS: emailListSchema.default([]),
   })
-  .transform((env) => ({ ...env, API_URL: env.API_URL ?? `http://localhost:${env.API_PORT}` }));
+  .transform((env) => ({
+    ...env,
+    API_URL: env.API_URL ?? `http://localhost:${env.API_PORT}`,
+    BETTER_AUTH_URL: env.BETTER_AUTH_URL ?? env.WEB_ORIGIN,
+    OIDC_DISCOVERY_URL:
+      env.OIDC_DISCOVERY_URL ?? `${env.OIDC_ISSUER.replace(/\/+$/, "")}/.well-known/openid-configuration`,
+  }));
 
 export type Environment = z.infer<typeof envSchema>;
 

@@ -11,11 +11,12 @@
     "build": "bun build src/index.ts --target=bun --packages=external --outdir=dist",
     "start": "bun run dist/index.js",
     "typecheck": "tsc --noEmit",
-    "test": "bun test"
+    "test": "DATABASE_PATH=:memory: AUTH_ALLOWED_EMAILS=alice@tax-tracker.local bun test"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@tax-tracker/shared": "workspace:*",
+    "better-auth": "^1.7.28",
     "elysia": "^1.4.31"
   }
 }
