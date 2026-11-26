@@ -266,7 +266,7 @@ describe("tax years and entries", () => {
 
   test.each([
     { jahr: 2022, mode: "sende", ericCode: 0, transferticket: null, locked: true },
-    { jahr: 2023, mode: "sende", ericCode: 610001007, transferticket: null, locked: true },
+    { jahr: 2023, mode: "sende", ericCode: 610001003, transferticket: null, locked: true },
     { jahr: 2024, mode: "sende_test", ericCode: 0, transferticket: "test-ticket", locked: false },
     { jahr: 2025, mode: "sende", ericCode: 610101210, transferticket: "failed-ticket", locked: false },
     { jahr: 2025, mode: "validiere", ericCode: 0, transferticket: null, locked: false },
