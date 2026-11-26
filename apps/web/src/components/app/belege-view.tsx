@@ -1,13 +1,15 @@
 "use client";
 
+import type { DocumentList } from "@tax-tracker/shared/contracts/document";
 import type { Entry } from "@tax-tracker/shared/contracts/entry";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { cn } from "cn";
-import { ArrowDown, ArrowUp, ArrowUpDown, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Download, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useDeferredValue, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
+import { documentDownloadHref, DocumentUpload } from "@/components/app/document-upload";
 import { ENTRY_LABELS, SELECT_CLASS, type StaettenOptions } from "@/components/app/entry-fields";
 import { EntryForm } from "@/components/app/entry-form";
 import { ScreenHeader } from "@/components/app/screen";
@@ -39,6 +41,7 @@ function matchesFilter(entry: Pick<Entry, "kind">, filter: BelegFilter): boolean
 
 export function BelegeView({
   entries,
+  documents,
   staetten,
   jahr,
   filter,
@@ -47,6 +50,7 @@ export function BelegeView({
   notice,
 }: {
   entries: readonly EntryRow[];
+  documents: DocumentList["documents"] | null;
   staetten: StaettenOptions;
   jahr: SupportedTaxYear;
   filter: BelegFilter;
@@ -61,6 +65,7 @@ export function BelegeView({
   const [editor, setEditor] = useState<{ entry?: EntryRow } | null>(null);
   const [deleting, startDelete] = useTransition();
   const editorTrigger = useRef<HTMLButtonElement>(null);
+  const documentsById = new Map(documents?.map((document) => [document.id, document]));
 
   const rows = entries
     .filter(
@@ -128,6 +133,7 @@ export function BelegeView({
         </div>
       </ScreenHeader>
       {notice}
+      <DocumentUpload documents={documents} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <nav aria-label="Belege filtern" className="flex flex-wrap items-center gap-1.5">
           {filters.map(({ value, label }) => (
@@ -206,6 +212,15 @@ export function BelegeView({
                       <Badge variant="outline" className="h-auto whitespace-normal">
                         {ENTRY_LABELS[entry.kind]}
                       </Badge>
+                      {entry.documentId ? (
+                        <Badge asChild variant="outline" className="h-auto max-w-full whitespace-normal">
+                          <a href={documentDownloadHref(entry.documentId)} download className="font-mono wrap-anywhere">
+                            <Download aria-hidden="true" />
+                            {documentsById.get(entry.documentId)?.filename ?? "Belegdatei"}
+                            <span className="sr-only"> herunterladen</span>
+                          </a>
+                        </Badge>
+                      ) : null}
                       {entry.datum ? (
                         <span className="text-xs text-muted-foreground sm:hidden">{formatDate(entry.datum)}</span>
                       ) : null}
@@ -274,6 +289,7 @@ export function BelegeView({
             <EntryForm
               jahr={jahr}
               entry={editor.entry}
+              documents={documents}
               staetten={staetten}
               initialKind={initialKind}
               onSaved={(kind) => {
