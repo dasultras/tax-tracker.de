@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Brand } from "@/components/brand";
+import { TaxTrackerLogo } from "@/components/tax-tracker-logo";
 import { Button } from "@/components/ui/button";
 
 export function SiteFooter() {
@@ -11,13 +11,13 @@ export function SiteFooter() {
             Der nächste Beleg kann schon der erste sein.
           </p>
           <div className="flex flex-wrap gap-3">
-            <Button asChild variant="accent" size="xl">
+            <Button asChild variant="accent" size="xl" className="rounded-full">
               <a href="#installation">Selbst hosten</a>
             </Button>
             <Button
               asChild
               size="xl"
-              className="border-primary-border bg-transparent hover:bg-primary-raised focus-visible:border-accent-subtle"
+              className="rounded-full border-primary-border bg-transparent hover:bg-primary-raised focus-visible:border-accent-subtle"
             >
               <Link href="/app">Demo ansehen</Link>
             </Button>
@@ -26,7 +26,7 @@ export function SiteFooter() {
 
         <div className="mt-16 grid gap-x-16 gap-y-10 border-t border-primary-border pt-10 lg:grid-cols-12">
           <div className="lg:col-span-4">
-            <Brand />
+            <TaxTrackerLogo variant="inverted" size="sm" />
             <p className="mt-4 max-w-[26rem] text-sm leading-relaxed text-primary-muted-foreground">
               Tax-Tracker ist im Aufbau. Diese Seite zeigt den geplanten Funktionsumfang, alle Zahlen in den Beispielen
               sind erfunden.
@@ -43,7 +43,7 @@ export function SiteFooter() {
                 solltest.
               </p>
             </li>
-            <li className="flex gap-3">
+            <li id="fn-2" className="flex gap-3">
               <span aria-hidden="true" className="font-mono font-semibold text-primary-foreground">
                 2
               </span>
