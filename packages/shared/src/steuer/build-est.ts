@@ -1,5 +1,13 @@
 import { format, parseISO } from "date-fns";
-import { roundEuro, sumBy, type EstEingaben, type TaxRef } from "./berechne";
+import {
+  distributeRoundedEuros,
+  krankengeldCent,
+  roundEuro,
+  sumBy,
+  verdichten,
+  type EstEingaben,
+  type TaxRef,
+} from "./berechne";
 import { FELDER } from "./felder";
 import type { SupportedTaxYear } from "./jahreswerte";
 
@@ -58,6 +66,12 @@ export function buildEst(jahr: SupportedTaxYear, input: EstEingaben, ticket: str
     angaben,
     lstb,
     religion,
+    kistPaidRows,
+    kistRefunds,
+    spenden,
+    kvMeldungen,
+    versicherungen,
+    lohnersatz,
     wege,
     hoRegulaer,
     hoOhne,
@@ -196,6 +210,58 @@ export function buildEst(jahr: SupportedTaxYear, input: EstEingaben, ticket: str
     write("sparPerson", "PersonA");
     write("sparAntrag", true, { angabe: "antraege.spar_zulage" });
   }
+  function positiveAmounts(
+    rows: readonly { id: string; titel: string; payload: { betrag_cent: number } }[],
+    limit: number,
+    label: string,
+    text: FieldKey,
+    amount: FieldKey,
+    total: FieldKey,
+  ) {
+    const groups = verdichten(
+      rows.filter(({ payload }) => payload.betrag_cent > 0),
+      limit,
+      [],
+    );
+    const cents = groups.map((group) => sumBy(group, ({ payload }) => payload.betrag_cent));
+    const sumEuro = roundEuro(
+      sumBy(cents, (cent) => cent),
+      FELDER[amount].round,
+    );
+    const euros = distributeRoundedEuros(cents, sumEuro);
+    let index = 0;
+    groups.forEach((group, position) => {
+      const euro = euros[position]!;
+      if (euro === 0) return;
+      index++;
+      write(text, group.length === 1 ? group[0]!.titel : label, refs(group), index);
+      write(amount, euro * 100, refs(group), index);
+    });
+    write(total, sumEuro * 100, refs(rows));
+  }
+
+  const domesticBenefits = lohnersatz.filter(({ payload }) => !payload.ausland);
+  const foreignBenefits = lohnersatz.filter(({ payload }) => payload.ausland);
+  if ([domesticBenefits, foreignBenefits].some((rows) => sumBy(rows, ({ payload }) => payload.betrag_cent) >= 100)) {
+    write("lohnersatzPerson", "PersonA", refs(lohnersatz));
+    positiveAmounts(
+      domesticBenefits,
+      20,
+      "Inländische Einkommensersatzleistungen",
+      "lohnersatzInlText",
+      "lohnersatzInlBetrag",
+      "lohnersatzInlSum",
+    );
+    positiveAmounts(
+      foreignBenefits,
+      20,
+      "Ausländische Einkommensersatzleistungen",
+      "lohnersatzAuslText",
+      "lohnersatzAuslBetrag",
+      "lohnersatzAuslSum",
+    );
+  }
+
   if (angaben.ergaenzend !== "keine") {
     const reason = { nicht_erklaerbar: 1, abweichend: 2, vertieft: 3, mehrere: 4 }[angaben.ergaenzend];
     write("ergaenzend", jahr === 2025 ? reason : 1, { angabe: "ergaenzend" });
@@ -203,7 +269,7 @@ export function buildEst(jahr: SupportedTaxYear, input: EstEingaben, ticket: str
   }
 
   if (wechsel) {
-    write("religionsPerson", "PersonA");
+    write("religionsPerson", "PersonA", { profile: "religion" });
     const months = [
       "religion0",
       "religion1",
@@ -221,17 +287,49 @@ export function buildEst(jahr: SupportedTaxYear, input: EstEingaben, ticket: str
     months.forEach((key, month) => write(key, religion[month], { profile: "religion" }));
   }
 
-  const kist = lstb.filter(({ payload }) => payload.kist_cent > 0);
-  kist.forEach((row, index) => {
-    const ref = refs([row]);
-    write("kistText", row.titel, ref, index + 1);
-    write("kistBetrag", row.payload.kist_cent, ref, index + 1);
+  verdichten(kistPaidRows, 99, []).forEach((rows, index) => {
+    const ref = refs(rows);
+    write("kistText", rows.length === 1 ? rows[0]!.titel : "Gezahlte Kirchensteuer", ref, index + 1);
+    write(
+      "kistBetrag",
+      sumBy(rows, ({ cent }) => cent),
+      ref,
+      index + 1,
+    );
   });
   write(
     "kistSumme",
-    sumBy(kist, ({ payload }) => payload.kist_cent),
-    refs(kist),
+    sumBy(kistPaidRows, ({ cent }) => cent),
+    refs(kistPaidRows),
   );
+  write(
+    "kistErstattet",
+    sumBy(kistRefunds, ({ payload }) => payload.betrag_cent),
+    refs(kistRefunds),
+  );
+  positiveAmounts(
+    spenden.filter(({ payload }) => payload.empfaenger_art === "gemeinnuetzig"),
+    99,
+    "Gemeinnützige Spenden",
+    "spendeText",
+    "spendeBetrag",
+    jahr === 2022 ? "spendeSum2022" : "spendeSum",
+  );
+  positiveAmounts(
+    spenden.filter(({ payload }) => payload.empfaenger_art === "partei"),
+    99,
+    "Parteispenden",
+    "parteiText",
+    "parteiBetrag",
+    jahr === 2022 ? "parteiSum2022" : "parteiSum",
+  );
+
+  const { verlust } = angaben;
+  if (verlust.vortrag_festgestellt) {
+    write("verlustVortragPerson", "PersonA", { angabe: "verlust.vortrag_festgestellt" });
+    write("verlustVortrag", true, { angabe: "verlust.vortrag_festgestellt" });
+  }
+  write("verlustRuecktrag", verlust.verzicht_ruecktrag_gesamt, { angabe: "verlust.verzicht_ruecktrag_gesamt" });
 
   if (
     lstb.length ||
@@ -470,6 +568,8 @@ export function buildEst(jahr: SupportedTaxYear, input: EstEingaben, ticket: str
     write("soLeistSum", einnahmen * 100, ref, 1, true);
     write("soLeistWk", soLeistungWk * 100, refs(soZufluesse.filter(({ payload }) => payload.wk_cent)));
     write("soLeistEinkuenfte", (einnahmen - soLeistungWk) * 100, ref, 1, true);
+    if (einnahmen < soLeistungWk)
+      write("soLeistRuecktrag", verlust.verzicht_ruecktrag_so22, { angabe: "verlust.verzicht_ruecktrag_so22" });
   }
 
   if (soVeraeusserungen.length) {
@@ -488,6 +588,12 @@ export function buildEst(jahr: SupportedTaxYear, input: EstEingaben, ticket: str
       write(fields.wk, wk * 100, ref, n);
       write(fields.gewinn, gewinn * 100, ref, n, true);
     });
+  }
+
+  if (verlust.verzicht_ruecktrag_so23 && sumBy(soVeraeusserungen, ({ gewinn }) => gewinn) < 0) {
+    const ref = { angabe: "verlust.verzicht_ruecktrag_so23" };
+    write("soVerkaufRuecktragPerson", "PersonA", ref);
+    write("soVerkaufRuecktrag", true, ref);
   }
 
   const contributions = [
@@ -523,12 +629,49 @@ export function buildEst(jahr: SupportedTaxYear, input: EstEingaben, ticket: str
       write(personKey, "PersonA");
       write(key, cent, refs(rows));
     }
+    if (personKey === "kvPerson") {
+      const meldungFields = [
+        ["kvMeldungBasis", "kv_basis_cent"],
+        ["kvMeldungMitKrankengeld", "kv_basis_cent"],
+        ["kvMeldungPv", "pv_cent"],
+        ["kvMeldungErstattet", "erstattet_cent"],
+        ["kvMeldungZuschuss", "zuschuss_cent"],
+        ["kvMeldungWahl", "wahl_cent"],
+      ] as const;
+      for (const [key, value] of meldungFields) {
+        const rows = kvMeldungen.filter(({ payload }) => payload[value]);
+        const cent = sumBy(rows, ({ payload }) =>
+          key === "kvMeldungMitKrankengeld" ? krankengeldCent(payload) : (payload[value] ?? 0),
+        );
+        if (roundEuro(cent, FELDER[key].round) === 0) continue;
+        write(personKey, "PersonA", refs(kvMeldungen));
+        write(key, cent, refs(rows));
+      }
+    }
   }
+
+  const versicherungLimit = jahr >= 2024 ? 99 : 50;
+  positiveAmounts(
+    versicherungen.filter(({ payload }) => payload.art === "bu"),
+    versicherungLimit,
+    "Berufs- und Erwerbsunfähigkeitsversicherungen",
+    "versicherungBuText",
+    "versicherungBuBetrag",
+    "versicherungBuSum",
+  );
+  positiveAmounts(
+    versicherungen.filter(({ payload }) => payload.art === "unfall_haftpflicht_risiko"),
+    versicherungLimit,
+    "Unfall-, Haftpflicht- und Risikoversicherungen",
+    "versicherungRisikoText",
+    "versicherungRisikoBetrag",
+    "versicherungRisikoSum",
+  );
 
   if (mobilitaetsantrag) {
     const ref = refs(wege.filter(({ payload }) => payload.km_pkw + payload.km_oepnv >= 21));
     write("mobAntrag", true, ref);
-    write("mobPerson", "PersonA");
+    write("mobPerson", "PersonA", ref);
     write("mobLohn", true, ref);
     write("mobBetrieb", 2, ref);
   }

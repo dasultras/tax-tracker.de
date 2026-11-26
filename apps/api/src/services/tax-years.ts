@@ -220,7 +220,20 @@ function entryAmountCent(entry: Entry, rates: Jahreswerte): number | null {
     case "n.arbeitsmittel":
     case "n.berufsverband":
     case "n.sonstige":
+    case "sa.spende":
+    case "vor.versicherung":
+    case "est1a.lohnersatz":
       return entry.payload.betrag_cent;
+    case "sa.kirchensteuer":
+      return entry.payload.richtung === "erstattet" ? -entry.payload.betrag_cent : entry.payload.betrag_cent;
+    case "vor.kv_meldung":
+      return (
+        entry.payload.kv_basis_cent +
+        entry.payload.pv_cent +
+        (entry.payload.wahl_cent ?? 0) -
+        (entry.payload.erstattet_cent ?? 0) -
+        (entry.payload.zuschuss_cent ?? 0)
+      );
     case "n.fortbildung":
       return Math.max(0, entry.payload.betrag_cent - (entry.payload.zuschuss_cent ?? 0));
     case "n.reise": {
@@ -274,7 +287,7 @@ export function readYearEntries(db: YearReader, year: TaxYear, kind?: Entry["kin
 
 export function yearSummary(
   yearEntries: readonly Pick<Entry, "kind">[],
-  { lohn, werbungskostenCent, kap, so }: ReturnType<typeof berechne>["vorschau"],
+  { lohn, werbungskostenCent, kap, so, sa, vor, lohnersatzCent, veranlagung }: ReturnType<typeof berechne>["vorschau"],
 ) {
   const count = (match: (kind: Entry["kind"]) => boolean) => yearEntries.filter(({ kind }) => match(kind)).length;
   return {
@@ -286,6 +299,10 @@ export function yearSummary(
     werbungskostenCent,
     kap,
     so,
+    sa,
+    vor,
+    lohnersatzCent,
+    veranlagung,
   };
 }
 

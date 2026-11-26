@@ -442,3 +442,96 @@ test("omits dates on merged sale lines and zero Werbungskosten but keeps zero Ei
   expect(reviewXml).toContain("<E1904701>0,00</E1904701>");
   expect(reviewXml).toContain("<E1905101>-0,01</E1905101>");
 });
+
+test.each([2022, 2023, 2024, 2025] as const)("maps SA, VOR, Lohnersatz, losses and Mob into %i XML", (jahr) => {
+  const rows = [
+    { ...meta, id: "kist", kind: "sa.kirchensteuer", payload: { betrag_cent: 550, richtung: "gezahlt" } },
+    { ...meta, id: "refund", kind: "sa.kirchensteuer", payload: { betrag_cent: 230, richtung: "erstattet" } },
+    { ...meta, id: "donation", kind: "sa.spende", payload: { betrag_cent: 8050, empfaenger_art: "gemeinnuetzig" } },
+    { ...meta, id: "party", kind: "sa.spende", payload: { betrag_cent: 1500, empfaenger_art: "partei" } },
+    {
+      ...meta,
+      id: "kv",
+      kind: "vor.kv_meldung",
+      payload: {
+        kv_basis_cent: 85_000,
+        ohne_krankengeld_cent: 60_000,
+        pv_cent: 13_000,
+        erstattet_cent: 1000,
+        zuschuss_cent: 200,
+        wahl_cent: 1500,
+      },
+    },
+    { ...meta, id: "bu", kind: "vor.versicherung", payload: { betrag_cent: 1500, art: "bu" } },
+    { ...meta, id: "benefit-1", kind: "est1a.lohnersatz", payload: { betrag_cent: 21_199, ausland: false } },
+    { ...meta, id: "benefit-2", kind: "est1a.lohnersatz", payload: { betrag_cent: 21_199, ausland: false } },
+    { ...meta, id: "benefit-foreign", kind: "est1a.lohnersatz", payload: { betrag_cent: 501, ausland: true } },
+    { ...meta, id: "reward-loss", kind: "so.leistung", payload: { art: "staking", betrag_cent: 0, wk_cent: 5000 } },
+    {
+      ...meta,
+      id: "sale-loss",
+      kind: "so.veraeusserung",
+      payload: {
+        asset: "BTC",
+        plattform: "Broker",
+        angeschafft_am: `${jahr}-01-02`,
+        veraeussert_am: `${jahr}-02-01`,
+        erloes_cent: 1000,
+        anschaffung_cent: 5000,
+        wk_cent: 0,
+      },
+    },
+  ] satisfies TaxEntry[];
+  const base = fixture(jahr);
+  const extraAngaben = {
+    ...angaben,
+    antraege: { verlustfeststellung: true },
+    belege_nachgereicht: true,
+    ergaenzend: "vertieft",
+    ergaenzend_text: "Nachweis folgt",
+    verlust: {
+      vortrag_festgestellt: true,
+      verzicht_ruecktrag_gesamt: true,
+      verzicht_ruecktrag_so22: true,
+      verzicht_ruecktrag_so23: true,
+    },
+  } as const;
+  const { eingaben, fehler } = berechne(
+    jahr,
+    profile,
+    { angaben: extraAngaben },
+    [...base.lstb, ...base.wege, ...rows],
+    [],
+  );
+  expect(fehler).toEqual([]);
+  const { xml, trace } = buildEst(jahr, eingaben, ticket, "validiere");
+  const sumTag = jahr === 2022 ? "Sum" : "Sum_Best";
+  expect(xml).toContain(`<${sumTag}><E0108105>81</E0108105></${sumTag}>`);
+  expect(xml).toContain(`<${sumTag}><E0108701>15</E0108701></${sumTag}>`);
+  expect(xml).toContain("<E0107601>207</E0107601></Sum></Gezahlt><Erstattet><E0107602>2</E0107602>");
+  expect(xml).toContain("<E2001805>850</E2001805><E2002005>250</E2002005><E2002105>130</E2002105>");
+  expect(xml).toContain("<E2002207>10</E2002207><E2002402>2</E2002402><E2002206>15</E2002206>");
+  expect(xml).toContain("<E2001503>15</E2001503>");
+  expect(xml).toContain("<E0104801>423</E0104801>");
+  expect(xml).toContain("<E0103910>5</E0103910>");
+  expect(xml).toContain("<E0100003>X</E0100003><E0100302>X</E0100302>");
+  expect(xml).toContain("<E0100012>X</E0100012>");
+  expect(xml).toContain(`<E0109814>${jahr === 2025 ? 3 : 1}</E0109814><E0109815>Nachweis folgt</E0109815>`);
+  expect(xml).toContain("<Vortrag><Person>PersonA</Person><E0190701>1</E0190701></Vortrag>");
+  expect(xml).toContain("<Ruecktrag><E0190802>1</E0190802></Ruecktrag>");
+  expect(xml).toContain("<Verl_Abz><E0301514>1</E0301514></Verl_Abz>");
+  expect(xml).toContain("<Begr_V_Rue><Person>PersonA</Person><E0305209>1</E0305209></Begr_V_Rue>");
+  expect(xml).toContain(
+    "<Mob><Antr><E0420401>1</E0420401></Antr><Ang><Person>PersonA</Person><E0420501>1</E0420501><E0420601>2</E0420601>",
+  );
+  expect(trace[`/SA[1]/Zuw[1]/Sp_MB[1]/Foerd_st_beg_Zw_Inl[1]/${sumTag}[1]/E0108105[1]`]?.ref).toEqual({
+    entryIds: ["donation"],
+  });
+  expect(trace.E0107601?.ref).toEqual({ entryIds: ["wages", "kist"] });
+  expect(trace.E2002005?.ref).toEqual({ entryIds: ["kv"] });
+  expect(trace.E0104801?.ref).toEqual({ entryIds: ["benefit-1", "benefit-2"] });
+  expect(trace.E0305209?.ref).toEqual({ angabe: "verlust.verzicht_ruecktrag_so23" });
+
+  const withoutLoss = berechne(jahr, profile, { angaben: extraAngaben }, [], []).eingaben;
+  expect(buildEst(jahr, withoutLoss, ticket, "validiere").xml).not.toMatch(/E0301514|E0305209/);
+});

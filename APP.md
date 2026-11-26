@@ -99,10 +99,12 @@ flowchart LR
 - `packages/eric` & `apps/eric` — ERiC 44.3.6.0 per `bun:ffi` angebunden, validiert
   `ESt_2022`–`ESt_2025` feldgenau und erzeugt Vorschau-PDFs komplett im RAM. Details:
   [ERiC-Dokumentation](docs/Elster/ERiC.md)
+- M4 (#22–#23): Vorschau und ERiC-Prüfung für ESt 1 A sowie Anlagen N, KAP, SO, SA, VOR, Sonstiges und Mob
+  (VZ 2022–2025). Unterjährige Religionswechsel folgen der NRW-Monatsregel. Jahresübersicht und MCP zeigen die aus
+  erfassten Angaben abgeleitete Veranlagungsart mit Gründen und regulärer Frist.
 
 ## Offene Punkte
 
-- Weitere Anlagen (KAP, SO Krypto, SA, VOR, Mob, Religionswechsel NRW & Veranlagungsart/Frist — M4a/M4b, #22–#23)
 - Zertifikats-Upload und ELSTER-Übermittlung (M5, #25) — blockiert bis zur eigenen Hersteller-ID (`99999` taugt nur lokal)
 - VaSt-Belegabruf prüfen — spart dem Nutzer das Abtippen von Lohnsteuer-
   bescheinigung und Vorsorgeaufwendungen

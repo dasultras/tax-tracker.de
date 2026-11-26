@@ -1,3 +1,4 @@
+import { differenceInCalendarDays, parseISO } from "date-fns";
 import { z } from "zod";
 
 // WHY: ESt_2026 is unknown to ERiC 44.3.6.0 and Vorsatz rule 109000009 blocks a VZ before Jan 1 of the following year
@@ -95,3 +96,14 @@ export const DATENART = {
   2024: "ESt_2024",
   2025: "ESt_2025",
 } as const satisfies Record<SupportedTaxYear, `ESt_${SupportedTaxYear}`>;
+
+const berlinDate = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Europe/Berlin",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+export function daysUntilTaxDeadline(frist: string, now: Date): number {
+  return differenceInCalendarDays(parseISO(frist), parseISO(berlinDate.format(now)));
+}

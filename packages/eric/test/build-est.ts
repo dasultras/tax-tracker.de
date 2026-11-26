@@ -202,6 +202,47 @@ try {
         payload: { betrag_cent: 30_050, art: "staking", wk_cent: 1_000 },
       },
       { ...metadata, id: "airdrop", kind: "so.leistung", payload: { betrag_cent: 4_000, art: "airdrop" } },
+      { ...metadata, id: "kist-paid", kind: "sa.kirchensteuer", payload: { betrag_cent: 5000, richtung: "gezahlt" } },
+      {
+        ...metadata,
+        id: "kist-refund",
+        kind: "sa.kirchensteuer",
+        payload: { betrag_cent: 2900, richtung: "erstattet" },
+      },
+      {
+        ...metadata,
+        id: "charity",
+        kind: "sa.spende",
+        payload: { betrag_cent: 12000, empfaenger_art: "gemeinnuetzig" },
+      },
+      { ...metadata, id: "party", kind: "sa.spende", payload: { betrag_cent: 8300, empfaenger_art: "partei" } },
+      {
+        ...metadata,
+        id: "health-report",
+        kind: "vor.kv_meldung",
+        payload: {
+          kv_basis_cent: 50000,
+          ohne_krankengeld_cent: 40000,
+          pv_cent: 6000,
+          erstattet_cent: 2000,
+          zuschuss_cent: 1000,
+          wahl_cent: 1500,
+        },
+      },
+      { ...metadata, id: "bu", kind: "vor.versicherung", payload: { betrag_cent: 35000, art: "bu" } },
+      {
+        ...metadata,
+        id: "liability",
+        kind: "vor.versicherung",
+        payload: { betrag_cent: 5500, art: "unfall_haftpflicht_risiko" },
+      },
+      {
+        ...metadata,
+        id: "benefit-domestic",
+        kind: "est1a.lohnersatz",
+        payload: { betrag_cent: 60000, ausland: false },
+      },
+      { ...metadata, id: "benefit-foreign", kind: "est1a.lohnersatz", payload: { betrag_cent: 40000, ausland: true } },
     ] satisfies TaxEntry[];
     const profile = {
       person: { idnr: "86095742719", name: "Muster", vorname: "Alex", geburtsdatum: "1990-01-01", titel: "Dr." },
@@ -245,6 +286,8 @@ try {
     assert.deepEqual(fehler, []);
     const { xml } = buildEst(jahr, eingaben, "00000000000000000000000000000001", "validiere");
     const datenart = DATENART[jahr];
+    const schema = eric.checkXML(xml, datenart);
+    assert.ok(schema.ok, `${datenart}: ${schema.fehlertext}`);
     const result = eric.bearbeiteVorgang(xml, datenart, Flag.VALIDIERE);
     assert.equal(result.code, ERIC.ERIC_OK, `${datenart}: ${result.codeName} ${result.rueckgabe}`);
     assert.deepEqual(result.fehler, []);
@@ -258,6 +301,38 @@ try {
     );
     assert.match(xml, /<E1905101>50,67<\/E1905101>/);
     assert.match(xml, /<E030(?:4703|7701)>-400<\/E030(?:4703|7701)>/);
+
+    assert.match(xml, /<E2001805>500<\/E2001805><E2002005>100<\/E2002005>/);
+    assert.match(xml, /<Rel_Wechs><Person>PersonA<\/Person><E0100410>03<\/E0100410>/);
+    assert.match(xml, /<E0100415>03<\/E0100415><E0100416>11<\/E0100416>/);
+    assert.doesNotMatch(xml, /<E0100402>/);
+    assert.equal(xml.includes("<E0101105>1</E0101105>"), jahr >= 2024);
+    assert.match(
+      xml,
+      /<Mob><Antr><E0420401>1<\/E0420401><\/Antr><Ang><Person>PersonA<\/Person><E0420501>1<\/E0420501><E0420601>2<\/E0420601>/,
+    );
+
+    if (jahr >= 2024) {
+      for (const [before, after, code] of [
+        ["03", "02", 2],
+        ["11", "03", 3],
+      ] as const) {
+        const changedProfile = {
+          ...profile,
+          religion: [
+            { ab: "1990-01-01", code: before },
+            { ab: `${jahr}-07-01`, code: after },
+          ],
+        };
+        const changed = berechne(jahr, changedProfile, { angaben }, entries, [device]);
+        assert.deepEqual(changed.fehler, []);
+        const changeXml = buildEst(jahr, changed.eingaben, "00000000000000000000000000000005", "validiere").xml;
+        assert.ok(changeXml.includes(`<E0101105>${code}</E0101105>`));
+        const changeResult = eric.bearbeiteVorgang(changeXml, datenart, Flag.VALIDIERE);
+        assert.equal(changeResult.code, ERIC.ERIC_OK, `${datenart} religion ${code}: ${changeResult.rueckgabe}`);
+        assert.deepEqual(changeResult.fehler, []);
+      }
+    }
 
     const losses = [
       {
@@ -312,7 +387,19 @@ try {
     const lossCase = berechne(
       jahr,
       profile,
-      { angaben: { ...angaben, kap: { guenstiger: true, ueberpruefung: false } } },
+      {
+        angaben: {
+          ...angaben,
+          kap: { guenstiger: true, ueberpruefung: false },
+          antraege: { ...angaben.antraege, verlustfeststellung: true },
+          verlust: {
+            vortrag_festgestellt: true,
+            verzicht_ruecktrag_gesamt: true,
+            verzicht_ruecktrag_so22: true,
+            verzicht_ruecktrag_so23: true,
+          },
+        },
+      },
       losses,
       [],
     );
@@ -320,11 +407,14 @@ try {
     assert.ok(
       lossCase.vorschau.so.veraeusserungen.gewinnCent < 0 && lossCase.vorschau.so.leistungen.einkuenfteCent < 0,
     );
-    const lossResult = eric.bearbeiteVorgang(
-      buildEst(jahr, lossCase.eingaben, "00000000000000000000000000000002", "validiere").xml,
-      datenart,
-      Flag.VALIDIERE,
+    const lossXml = buildEst(jahr, lossCase.eingaben, "00000000000000000000000000000002", "validiere").xml;
+    assert.match(
+      lossXml,
+      /<E0190701>1<\/E0190701>.*<E0190802>1<\/E0190802>.*<E0301514>1<\/E0301514>.*<E0305209>1<\/E0305209>/,
     );
+    const lossSchema = eric.checkXML(lossXml, datenart);
+    assert.ok(lossSchema.ok, `${datenart} losses: ${lossSchema.fehlertext}`);
+    const lossResult = eric.bearbeiteVorgang(lossXml, datenart, Flag.VALIDIERE);
     assert.equal(lossResult.code, ERIC.ERIC_OK, `${datenart} losses: ${lossResult.codeName} ${lossResult.rueckgabe}`);
     assert.deepEqual(lossResult.fehler, []);
 
@@ -421,7 +511,7 @@ try {
     assert.deepEqual(undeclaredPbResult.fehler, []);
 
     assert.deepEqual(readdirSync(sandbox), filesBefore);
-    console.log(`${datenart}: ERIC_OK, 0 Fehler, PDF im RAM, KAP/SO Gewinne, Verluste & Sonderfälle`);
+    console.log(`${datenart}: ERIC_OK, 0 Fehler, PDF im RAM, ESt 1 A, N, KAP, SO, SA, VOR, Sonstiges und Mob`);
   }
 } finally {
   process.chdir(cwd);
