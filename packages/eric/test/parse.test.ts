@@ -32,7 +32,7 @@ describe("ERiC response parser", () => {
     expect(result.fehler[0]).toMatchObject({
       art: "fehler",
       feldkennung: "E0100401",
-      vordruckZeilennummer: 12,
+      vordruckZeilennummer: "12",
       fehlerId: "invalidValue",
       text: "Invalid value",
     });
@@ -66,7 +66,21 @@ describe("ERiC response parser", () => {
     expect(result.hinweise[0]).toMatchObject({
       nutzdatenticket: "A&B",
       feldkennung: "E0100401",
-      vordruckZeilennummer: 12,
+      vordruckZeilennummer: "12",
     });
+  });
+
+  test("preserves alphanumeric line numbers and extracts telenummer", () => {
+    const lineResult = parseVorgangXml(`
+      <Ergebnis><FehlerRegelpruefung>
+        <Feldidentifikator>/KAP[1]/E1902602[1]</Feldidentifikator>
+        <VordruckZeilennummer>26a</VordruckZeilennummer>
+        <Text>Check</Text>
+      </FehlerRegelpruefung></Ergebnis>
+    `);
+    expect(lineResult.fehler[0]?.vordruckZeilennummer).toBe("26a");
+
+    const okResult = parseVorgangXml("<Ergebnis><Erfolg><Telenummer>AB1</Telenummer></Erfolg></Ergebnis>");
+    expect(okResult).toEqual({ erfolg: true, telenummer: "AB1", fehler: [], hinweise: [] });
   });
 });

@@ -17,10 +17,10 @@
     "check": "bun run check:type && bun run check:lint && bun run check:format",
     "check:type": "bun run --filter '*' typecheck",
     "check:lint": "oxlint --deny-warnings .",
-    "check:format": "prettier --check .",
+    "check:format": "oxfmt --check .",
     "fix": "bun run fix:lint && bun run fix:format",
     "fix:lint": "oxlint --fix .",
-    "fix:format": "prettier --write .",
+    "fix:format": "oxfmt .",
     "test": "bun run --filter '*' test",
     "test:native": "bun run --filter @tax-tracker/eric test:native",
     "db:generate": "bun run --filter @tax-tracker/shared db:generate",
@@ -30,9 +30,8 @@
   "devDependencies": {
     "@types/bun": "^1.4.4",
     "concurrently": "^10.0.7",
+    "oxfmt": "0.78.0",
     "oxlint": "^1.93.0",
-    "prettier": "^3.9.10",
-    "prettier-plugin-tailwindcss": "^0.8.1",
     "typescript": "^6.0.3"
   }
 }

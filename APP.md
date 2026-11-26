@@ -39,7 +39,7 @@
 | Storage (Belege)          | **Garage** (S3-kompatibel, self-hosted) – später ggf. Cloudflare R2                                                       |
 | Deployment                | **Docker Compose** (self-hosted), API unter `/api/v1`, MCP unter `/mcp`; zum Start eine Backend-Instanz mit SQLite-Volume |
 | Proxy/TLS                 | **Cloudflare Tunnel** (`cloudflared`) – Proxy + Zertifikate                                                               |
-| Quality                   | **oxlint** + **prettier**                                                                                                 |
+| Quality                   | **oxlint** + **oxfmt**                                                                                                    |
 | Tests                     | Unit-Tests (Bun Test) + **Playwright** E2E mit lokalem OAuth-Provider-Wrapper                                             |
 | CI                        | GitHub Actions, siehe [CI/CD](#cicd)                                                                                      |
 
@@ -47,7 +47,7 @@
 
 Stufen laufen nacheinander, jede muss grün sein, bevor die nächste startet:
 
-1. **Syntax/Quality** – oxlint, prettier --check, `tsc --noEmit`
+1. **Syntax/Quality** – oxlint, oxfmt --check, `tsc --noEmit`
 2. **Unit-Tests** – Bun Test
 3. **E2E-Tests** – Playwright gegen lokal hochgefahrenen Stack (Elysia-Backend + Next.js), OAuth über lokalen Provider-Wrapper (kein echter Google/GitHub-Login in CI)
 4. **Build** – Next.js-Web-Build und Docker-Images für Backend und ERiC

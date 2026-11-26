@@ -3,8 +3,8 @@
 Was von den Entwicklerbereich-Downloads wir brauchen, was nicht, und was beim
 Anbinden von ERiC herausgekommen ist.
 
-Der Ordner `docs/Elster/` ist per `docs/.gitignore` **komplett aus Git
-ausgeschlossen**: die Pakete stammen aus dem passwortgeschützten
+Der Ordner `docs/Elster/` schließt per `docs/Elster/.gitignore` alle Dateien
+außer `*.md` aus Git aus: die Pakete stammen aus dem passwortgeschützten
 Entwicklerbereich, die ERiC-Jars sind je 0,5–0,8 GB, und die Lizenz erlaubt
 keine Weitergabe. Neu aufsetzen: im Entwicklerbereich herunterladen und nach
 `docs/Elster/` legen.
@@ -55,15 +55,15 @@ Gemessen mit `bun run --cwd packages/eric behaviour`:
 | RSS nach 50 Validierungen | 106 MB, stabil                          | keine Leaks erkennbar         |
 
 Daraus folgt der Zuschnitt fürs Backend: ERiC läuft **nicht** inline im
-Hono-Prozess, sondern als eigener Service mit serialisierter Queue oder einem
+Elysia-Prozess, sondern als eigener Service mit serialisierter Queue oder einem
 Pool aus mehreren Prozessen. Ein einzelner blockierender Aufruf würde sonst
 jeden parallelen Request ausbremsen.
 
 ### Hersteller-ID
 
 - `74931` aus dem Beispieldatensatz ist **gesperrt** → `ERIC_IO_TESTHERSTELLERID_GESPERRT`
-- `99999` funktioniert als Test-ID und validiert vollständig durch
-- Produktivbetrieb braucht eine **eigene**, im Entwicklerbereich beantragte ID
+- `99999` funktioniert als Test-ID **nur lokal** (`VALIDIERE` und `DRUCKE`-Vorschau); beim `SENDE` lehnt der ELSTER-Annahmeserver sie auch mit `Testmerker=700000004` ab (`601015001` im TransferHeader)
+- Schon für Test-Sendungen braucht es eine **eigene**, im Entwicklerbereich beantragte ID
 
 Die Hersteller-ID wird geprüft, **bevor** die Plausibilitätsprüfung läuft —
 mit gesperrter ID bleibt der Rückgabepuffer leer und man sieht keine
@@ -116,10 +116,16 @@ löscht es am Ende.
 | `log.filter`   | leer     | nimmt `ERROR`, `WARN`, `FATAL` an, die Steuernummer steht trotzdem drin  |
 | `log.level`, `log.aktiv`, `log.ebene`, `log.maxsize` | – | unbekannter Name (`610001860`)                         |
 
-`EricPruefeIBAN` schreibt die IBAN dagegen nicht ins Log. Die gültigen Werte
-für `log.filter` stehen vermutlich im Entwicklerhandbuch (Kapitel „Bedeutung
-der ERiC-Einstellungen“), das noch fehlt. Bis dahin gilt: Log-Verzeichnis
-kurzlebig halten.
+`EricPruefeIBAN` schreibt die IBAN dagegen nicht ins Log. Über
+`EricRegistriereLogCallback(cb, 0, NULL)` (`ericapi.h`, mit `threadsafe: false`
+und Abmeldung per `NULL` vor `EricBeende`) unterdrückt ERiC das Schreiben von
+Aufrufen nach `eric.log` (getestet gegen `libericapi.so` 44.3.6.0). Die 19
+Init-Zeilen von `EricInitialisiere` (ohne Steuerdaten) entstehen vor der
+Registrierung; das private Temp-Log-Verzeichnis bleibt daher nötig.
+`log.filter` ist im Entwicklerhandbuch nicht dokumentiert (`log.ebene` gilt nur
+für Otto); gültige Einstellungen stehen in Tab. 4-1 des Entwicklerhandbuchs
+(u. a. `validieren.fehler_max`/`hinweise_max` auf `1000`, Default `20`, und
+`basis.test_id_erlaubt`).
 
 ### Test-IdNr sind absichtlich ungültig
 
@@ -147,8 +153,9 @@ Unter Linux (Docker, CI) entfällt das.
 - Basis-Image **Debian-slim**, nicht Alpine — ERiC ist gegen glibc gelinkt
 - Ziel-Architektur beachten: Apple Silicon ist arm64, Docker-Deploy meist
   x86_64. Das Linux-Jar liefert nur x86_64.
-- Plugins werden beim Start aus `lib/plugins/` geladen; wir extrahieren nur das
-  benötigte Subset (siehe `scripts/extract-eric.sh`)
+- Plugins werden bei Bedarf rekursiv unter `lib/plugins/` geladen und bleiben
+  bis `EricEntladePlugins` im Speicher; wir extrahieren nur das benötigte Subset
+  (siehe `scripts/extract-eric.sh`)
 
 ## Testzertifikate
 
@@ -165,10 +172,6 @@ Fehler. Laut beiliegendem Readme nicht weitergeben.
 ## Offen
 
 - **Eigene Hersteller-ID** im Entwicklerbereich beantragen
-- **ERiC-Dokumentationspaket** fehlt noch (`ERiC-<version>-Dokumentation.zip`)
-  mit `ERiC-Entwicklerhandbuch.pdf`, `ERiC-Tutorial.pdf` und
-  `Datenartversionmatrix.xml` — letztere brauchen wir, um gültige
-  `datenartVersion`-Werte je Jahr aufzulösen
 - **Zulassungsverfahren** als Softwarehersteller vor Produktivbetrieb
 - **VaSt-Belegabruf** — Voraussetzungen und Ablauf aus der Präsentation
   herausarbeiten
