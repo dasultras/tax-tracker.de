@@ -107,22 +107,12 @@ export const FELDER = {
   kistErstattet: feld("SA/KiSt/Erstattet/E0107602", "Erstattete Kirchensteuer", "int", "C", undefined, "down"),
   spendeText: feld("SA/Zuw/Sp_MB/Foerd_st_beg_Zw_Inl/Einz[]/E0108102", "Spenden und Mitgliedsbeiträge", "text"),
   spendeBetrag: feld("SA/Zuw/Sp_MB/Foerd_st_beg_Zw_Inl/Einz[]/E0108103", "Spenden und Mitgliedsbeiträge", "int"),
-  spendeFaBetrag: feld("SA/Zuw/Sp_MB/Foerd_st_beg_Zw_Inl/Einz[]/E0108104", "Spenden und Mitgliedsbeiträge", "int"),
   spendeSum2022: feld("SA/Zuw/Sp_MB/Foerd_st_beg_Zw_Inl/Sum/E0108105", "Summe der Spenden", "int", "C", { bis: 2022 }),
   spendeSum: feld("SA/Zuw/Sp_MB/Foerd_st_beg_Zw_Inl/Sum_Best/E0108105", "Summe der Spenden", "int", "C", { ab: 2023 }),
-  spendeFaSum2022: feld("SA/Zuw/Sp_MB/Foerd_st_beg_Zw_Inl/Sum/E0108106", "Summe der Spenden", "int", "C", {
-    bis: 2022,
-  }),
-  spendeFaSum: feld("SA/Zuw/Sp_MB/Foerd_st_beg_Zw_Inl/Sum_Betr_FA/E0108106", "Summe der Spenden", "int", "C", {
-    ab: 2023,
-  }),
-  parteiText: feld("SA/Zuw/Sp_MB/Polit_P/Einz[]/E0108716", "Spenden und Mitgliedsbeiträge", "text"),
+  parteiText: feld("SA/Zuw/Sp_MB/Polit_P/Einz[]/E0108716", "Spenden und Mitgliedsbeiträge", "text", "B"),
   parteiBetrag: feld("SA/Zuw/Sp_MB/Polit_P/Einz[]/E0108717", "Spenden und Mitgliedsbeiträge", "int"),
-  parteiFaBetrag: feld("SA/Zuw/Sp_MB/Polit_P/Einz[]/E0108718", "Spenden und Mitgliedsbeiträge", "int"),
   parteiSum2022: feld("SA/Zuw/Sp_MB/Polit_P/Sum/E0108701", "Summe der Spenden", "int", "C", { bis: 2022 }),
   parteiSum: feld("SA/Zuw/Sp_MB/Polit_P/Sum_Best/E0108701", "Summe der Spenden", "int", "C", { ab: 2023 }),
-  parteiFaSum2022: feld("SA/Zuw/Sp_MB/Polit_P/Sum/E0108702", "Summe der Spenden", "int", "C", { bis: 2022 }),
-  parteiFaSum: feld("SA/Zuw/Sp_MB/Polit_P/Sum_Betr_FA/E0108702", "Summe der Spenden", "int", "C", { ab: 2023 }),
 
   verlustVortragPerson: feld("Sonst/Verl_Abz/Vortrag/Person", "Person"),
   verlustVortrag: feld("Sonst/Verl_Abz/Vortrag/E0190701", "Festgestellter Verlustvortrag aus dem Vorjahr", "flag1"),
@@ -172,14 +162,6 @@ export const FELDER = {
   kvMeldungErstattet: feld(
     "VOR/Beitr_g_KV_PV_Inl/And_Pers/E2002207",
     "Erstattete Kranken- und Pflegeversicherungsbeiträge",
-    "int",
-    "C",
-    undefined,
-    "down",
-  ),
-  kvMeldungErstattetOhne: feld(
-    "VOR/Beitr_g_KV_PV_Inl/And_Pers/E2002302",
-    "Erstattete Beiträge mit Anspruch auf Krankengeld",
     "int",
     "C",
     undefined,

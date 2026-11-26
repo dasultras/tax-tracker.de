@@ -599,6 +599,27 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       structuredContent: { deleted: true },
     });
 
+    saveProfile(owner.id, {
+      ...profile,
+      bufa: "9101",
+      stnr13: "9101047392816",
+      religion: [
+        { ab: "2000-01-01", code: "03" },
+        { ab: `${jahr}-06-15`, code: "11" },
+      ],
+    });
+    const profileRedacted = await call("get_year_status", { jahr });
+    expect(profileRedacted).toMatchObject({
+      structuredContent: {
+        serverMeldungen: {
+          fehler: [{ code: "profile", ref: { profile: "profile" } }],
+        },
+      },
+    });
+    expect(JSON.stringify(profileRedacted)).not.toContain("religion-bundesland");
+    expect(JSON.stringify(profileRedacted)).not.toContain("NRW");
+    saveProfile(owner.id, profile);
+
     expect(await call("validate_year", { jahr }, otherTokens.access_token)).toMatchObject({
       isError: true,
       structuredContent: { status: 422, message: "Speichere zuerst dein Steuerprofil." },

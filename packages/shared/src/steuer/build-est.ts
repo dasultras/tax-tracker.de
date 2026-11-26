@@ -216,7 +216,7 @@ export function buildEst(jahr: SupportedTaxYear, input: EstEingaben, ticket: str
     label: string,
     text: FieldKey,
     amount: FieldKey,
-    total: FieldKey,
+    total: FieldKey | readonly FieldKey[],
   ) {
     const groups = verdichten(
       rows.filter(({ payload }) => payload.betrag_cent > 0),
@@ -237,7 +237,9 @@ export function buildEst(jahr: SupportedTaxYear, input: EstEingaben, ticket: str
       write(text, group.length === 1 ? group[0]!.titel : label, refs(group), index);
       write(amount, euro * 100, refs(group), index);
     });
-    write(total, sumEuro * 100, refs(rows));
+    for (const key of Array.isArray(total) ? total : [total]) {
+      write(key, sumEuro * 100, refs(rows));
+    }
   }
 
   const domesticBenefits = lohnersatz.filter(({ payload }) => !payload.ausland);
@@ -313,7 +315,7 @@ export function buildEst(jahr: SupportedTaxYear, input: EstEingaben, ticket: str
     "Gemeinnützige Spenden",
     "spendeText",
     "spendeBetrag",
-    jahr === 2022 ? "spendeSum2022" : "spendeSum",
+    ["spendeSum2022", "spendeSum"],
   );
   positiveAmounts(
     spenden.filter(({ payload }) => payload.empfaenger_art === "partei"),
@@ -321,7 +323,7 @@ export function buildEst(jahr: SupportedTaxYear, input: EstEingaben, ticket: str
     "Parteispenden",
     "parteiText",
     "parteiBetrag",
-    jahr === 2022 ? "parteiSum2022" : "parteiSum",
+    ["parteiSum2022", "parteiSum"],
   );
 
   const { verlust } = angaben;

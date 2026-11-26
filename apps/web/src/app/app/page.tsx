@@ -1,4 +1,4 @@
-import { daysUntilTaxDeadline, JAHRESWERTE } from "@tax-tracker/shared/steuer/jahreswerte";
+import { JAHRESWERTE } from "@tax-tracker/shared/steuer/jahreswerte";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ScreenHeader, Surface, SurfaceTitle } from "@/components/app/screen";
@@ -11,6 +11,17 @@ import { Button } from "@/components/ui/button";
 import { filingTypeLabel, formatDate, plural } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Übersicht" };
+
+const berlinDate = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Europe/Berlin",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+function daysUntilTaxDeadline(frist: string, now: Date): number {
+  return Math.round((Date.parse(frist) - Date.parse(berlinDate.format(now))) / 86_400_000);
+}
 
 export default async function UebersichtPage({
   searchParams,
@@ -60,7 +71,9 @@ export default async function UebersichtPage({
               <span className="text-muted-foreground">
                 {" · "}
                 {daysLeft < 0
-                  ? `Seit ${plural(-daysLeft, "Tag", "Tagen")} abgelaufen`
+                  ? veranlagung.art === "pflicht"
+                    ? `Seit ${plural(-daysLeft, "Tag", "Tagen")} abgelaufen · Abgabe nachholen (Festsetzungsfrist bis ${formatDate(veranlagung.festsetzungBis)})`
+                    : `Seit ${plural(-daysLeft, "Tag", "Tagen")} abgelaufen`
                   : daysLeft === 0
                     ? "Endet heute"
                     : `Noch ${plural(daysLeft, "Tag", "Tage")}`}

@@ -300,6 +300,14 @@ export function ErklaerungView({
                 <time dateTime={veranlagung.frist}>{formatDate(veranlagung.frist)}</time>
               </dd>
             </div>
+            {veranlagung.art === "pflicht" ? (
+              <div className="flex items-baseline justify-between gap-4 py-2">
+                <dt>Festsetzungsfrist (Abgabe nachholen bis)</dt>
+                <dd className="font-mono tabular-nums">
+                  <time dateTime={veranlagung.festsetzungBis}>{formatDate(veranlagung.festsetzungBis)}</time>
+                </dd>
+              </div>
+            ) : null}
             {lohnersatzCent ? <AmountRow label="Einkommensersatzleistungen" cent={lohnersatzCent} /> : null}
           </dl>
         </Surface>

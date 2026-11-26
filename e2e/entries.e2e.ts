@@ -106,6 +106,8 @@ test("zeigt nach der Erfassung von Lohnersatz die Pflichtveranlagung mit Frist",
   const status = page.getByRole("region", { name: "Veranlagung" });
   await expect(status.getByText("Pflichtveranlagung")).toBeVisible();
   await expect(status.getByText("02.10.2023")).toBeVisible();
+  await expect(status.getByText("Abgabe nachholen", { exact: false })).toBeVisible();
+  await expect(status.getByText("31.12.2029")).toBeVisible();
   await expect(status.getByText("Lohnersatzleistungen über 410 €", { exact: false })).toBeVisible();
   await page.getByLabel("Ergänzende Angaben").selectOption("vertieft");
   await page.getByLabel("Erläuterung", { exact: true }).fill("Bitte prüfen.");
@@ -117,9 +119,15 @@ test("zeigt nach der Erfassung von Lohnersatz die Pflichtveranlagung mit Frist",
   await expect(page.getByLabel("Erläuterung", { exact: true })).toHaveValue("Bitte prüfen.");
   await expect(page.getByLabel("Arbeitnehmer-Sparzulage beantragen")).toBeChecked();
   await expect(page.getByLabel("Verlustvortrag aus dem Vorjahr wurde festgestellt")).toBeChecked();
+  await page.getByLabel("Ergänzende Angaben").selectOption("keine");
+  await page.getByRole("button", { name: "Jahresangaben speichern" }).click();
+  await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Ergänzende Angaben")).toHaveValue("keine");
 
   await page.goto("/app/erklaerung?jahr=2022");
   const main = page.getByRole("region", { name: "Hauptvordruck ESt 1 A" });
   await expect(main.getByText("411,00 €")).toBeVisible();
   await expect(main.getByText("02.10.2023")).toBeVisible();
+  await expect(main.getByText("31.12.2029")).toBeVisible();
 });
