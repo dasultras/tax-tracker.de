@@ -50,15 +50,22 @@ const server = Bun.serve({
     },
     "/checks": {
       POST: async (request) => {
-        const body = await request.json();
+        const body: unknown = await request.json();
+        if (typeof body !== "object" || body === null || !("kind" in body) || typeof body.kind !== "string") {
+          return Response.json({ error: "Invalid request" }, { status: 422 });
+        }
         if (body.kind === "steuernummer") {
-          const stnr13 = toStnr13(body.steuernummerBescheid, body.landesNr, body.bufaNr);
+          const { steuernummerBescheid, landesNr, bufaNr } = body as Record<string, unknown>;
+          if (typeof steuernummerBescheid !== "string" || typeof landesNr !== "string" || typeof bufaNr !== "string") {
+            return Response.json({ error: "Invalid request" }, { status: 422 });
+          }
+          const stnr13 = toStnr13(steuernummerBescheid, landesNr, bufaNr);
           return Response.json(stnr13 ? { ok: true, stnr13 } : { ok: false });
         }
         const check = CHECKS[body.kind];
-        if (!check || typeof body.value !== "string")
-          return Response.json({ error: "Invalid request" }, { status: 422 });
-        return Response.json({ ok: check(body.value) });
+        const value = "value" in body ? body.value : undefined;
+        if (!check || typeof value !== "string") return Response.json({ error: "Invalid request" }, { status: 422 });
+        return Response.json({ ok: check(value) });
       },
     },
   },
