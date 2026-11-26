@@ -185,11 +185,12 @@ test("records a successful ELSTER check with hints and invalidates it after an e
   expect(await (await yearRequest("")).json()).toMatchObject({ status: "entwurf" });
 });
 
-test("redacts unknown and Class B targets and scrubs profile data from Class C messages before storage", async () => {
+test("never emits raw ERiC free text (including formatted Class B values on Class C rules) before storage", async () => {
   saveProfile(userId, profile);
   const entry = await yearRequest("/entries", "POST", equipment);
   const id = await entryId(entry);
-  const secrets = profilePlaintext.join(" / ");
+  const spacedIban = invalidIban.replace(/(.{4})/g, "$1 ").trim();
+  const secrets = `${profilePlaintext.join(" / ")} / ${spacedIban}`;
   setEricFetcher(async (incoming) => {
     expect(await incoming.json()).toMatchObject({ xml: expect.stringContaining(invalidIban) });
     return Response.json({
@@ -206,7 +207,7 @@ test("redacts unknown and Class B targets and scrubs profile data from Class C m
         {
           art: "fehler",
           feldidentifikator: "/N[0]/Wk[0]/Weitere_Wk[0]/Sonst[0]/E0205406[0]",
-          text: `Weitere Werbungskosten ${secrets}`,
+          text: `Original Weitere Werbungskosten ${secrets}`,
         },
         { art: "fehler", text: `Original Unbekannt ${secrets}` },
       ],
@@ -228,7 +229,7 @@ test("redacts unknown and Class B targets and scrubs profile data from Class C m
     stored!,
     JSON.stringify(JSON.parse(reload).submission.meldungen),
   ]) {
-    for (const secret of profilePlaintext) {
+    for (const secret of [...profilePlaintext, spacedIban]) {
       if (/^\d+$/.test(secret) && secret.length < 6) {
         for (const { text } of JSON.parse(messageData)) expect(text).not.toContain(secret);
       } else {
@@ -236,7 +237,7 @@ test("redacts unknown and Class B targets and scrubs profile data from Class C m
       }
     }
     expect(messageData).not.toContain("Original");
-    expect(messageData).toContain("Weitere Werbungskosten");
+    expect(messageData).toContain("Betrag der weiteren Werbungskosten");
   }
   for (const data of [body, reload]) {
     for (const secret of [

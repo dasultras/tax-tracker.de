@@ -64,7 +64,7 @@ function CorrectionLink({
   const links = new Set<string>();
   for (const id of refTarget.entryIds) {
     const entry = entryLinks[id];
-    if (entry) links.add(`/app/belege?jahr=${entry.jahr}&filter=${encodeURIComponent(entry.kind)}`);
+    if (entry) links.add(`/app/belege?jahr=${entry.jahr}&filter=${encodeURIComponent(entry.kind)}#entry-${id}`);
   }
   if (links.size === 0) links.add(`/app/belege?jahr=${jahr}`);
   return [...links].map((href, index) => (

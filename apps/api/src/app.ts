@@ -11,19 +11,40 @@ import { taxYearRoutes } from "./routes/tax-years";
 import { taxValidationRoutes } from "./routes/tax-validation";
 import { getHealth } from "./services/health";
 
+const SAFE_FIELD = /^[a-zA-Z0-9._[\]/]{1,80}$/;
+
+function safePath(request: Request, route?: string): string {
+  if (route && route.startsWith("/")) return route;
+  return new URL(request.url).pathname
+    .replace(/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?=\/|$)/gi, "/:id")
+    .replace(/\/\d+(?=\/|$)/g, "/:n");
+}
+
 export const app = new Elysia()
-  .onError(({ code, error, status, request }) => {
-    const meta = { method: request.method, path: new URL(request.url).pathname };
+  .onError(({ code, error, status, request, route }) => {
+    const meta = { method: request.method, path: safePath(request, route) };
     // WHY: Elysia echoes the rejected input as `value`/`found`, which may carry Class B data.
     if (code === "VALIDATION") {
-      for (const { path } of error.all) logEvent("warn", "validation_failed", { ...meta, status: 422, field: path });
+      for (const { path } of error.all) {
+        logEvent("warn", "validation_failed", {
+          ...meta,
+          status: 422,
+          ...(SAFE_FIELD.test(path) ? { field: path } : {}),
+        });
+      }
       return status(422, {
         type: "validation",
         on: error.type,
         errors: error.all.map(({ path, message }) => ({ path, message })),
       });
     }
-    if (code !== "NOT_FOUND") logEvent("error", "request_failed", { ...meta, code: String(code) });
+    if (code === "PARSE") {
+      logEvent("warn", "parse_failed", { ...meta, status: 400 });
+      return status(400, { error: "Invalid request" });
+    }
+    if (code === "NOT_FOUND") return status(404, { error: "Not found" });
+    logEvent("error", "request_failed", { ...meta, status: 500, code: String(code) });
+    return status(500, { error: "Internal server error" });
   })
   .get("/health", getHealth, { response: healthSchema })
   .all("/.well-known/*", ({ request }) => auth.handler(request), { parse: "none" })

@@ -54,17 +54,28 @@ export function EntryForm({
     defaultValues: entry ?? { kind: initialKind, herkunft: "nutzer" },
     resolver: (values, context, options) => {
       const meta = { via: entry?.via ?? "web", documentId: entry?.documentId, idempotencyKey: requestKey };
-      const input =
-        values.kind === "n.arbeitsmittel"
-          ? { ...values, ...meta, payload: { ...values.payload, beruflicher_anteil_pct: 100 as const } }
-          : values.kind === "offen"
-            ? { ...values, ...meta, payload: values.payload ?? {} }
-            : { ...values, ...meta };
-      return resolveEntry(input, context, options);
+      let input: unknown = { ...values, ...meta };
+      if (values.kind === "n.arbeitsmittel") {
+        input = { ...values, ...meta, payload: { ...values.payload, beruflicher_anteil_pct: 100 as const } };
+      } else if (values.kind === "n.homeoffice" && jahr === 2022) {
+        const { kein_anderer_arbeitsplatz: _, ...payload } = values.payload;
+        input = { ...values, ...meta, payload };
+      } else if (values.kind === "n.reise" && values.payload?.firmenwagen) {
+        const { tage, uebernachtung_cent, reisenebenkosten_cent, erstattung_cent } = values.payload;
+        input = {
+          ...values,
+          ...meta,
+          payload: { tage, uebernachtung_cent, reisenebenkosten_cent, erstattung_cent, firmenwagen: true as const },
+        };
+      } else if (values.kind === "offen") {
+        input = { ...values, ...meta, payload: values.payload ?? {} };
+      }
+      return resolveEntry(input as Entry, context, options);
     },
     shouldUnregister: true,
   });
   const kind = useWatch({ control, name: "kind" }) ?? initialKind;
+  const firmenwagen = useWatch({ control, name: "payload.firmenwagen" }) === true;
 
   const submit = handleSubmit(
     async (values) => {
@@ -117,7 +128,7 @@ export function EntryForm({
               options: HERKUNFT.map((value) => [value, sources[value]]),
             }}
           />
-          {kind === "n.reise" ? (
+          {kind === "n.reise" && !firmenwagen ? (
             <Field>
               <FieldLabel htmlFor={travelModeId}>Fahrt erfassen nach</FieldLabel>
               <select
@@ -134,17 +145,19 @@ export function EntryForm({
               </select>
             </Field>
           ) : null}
-          {kind === "n.reise"
+          {kind === "n.reise" && !firmenwagen
             ? TRAVEL_FIELDS[travelMode].map((spec) => <EntryField key={spec.name} control={control} spec={spec} />)
             : null}
-          {ENTRY_FIELDS[kind].map((spec) => (
-            <EntryField
-              key={spec.name}
-              control={control}
-              spec={spec}
-              staetten={spec.name === "payload.staette_id" ? staetten : undefined}
-            />
-          ))}
+          {ENTRY_FIELDS[kind]
+            .filter((spec) => !(jahr === 2022 && spec.name === "payload.kein_anderer_arbeitsplatz"))
+            .map((spec) => (
+              <EntryField
+                key={spec.name}
+                control={control}
+                spec={spec}
+                staetten={spec.name === "payload.staette_id" ? staetten : undefined}
+              />
+            ))}
         </FieldGroup>
       </fieldset>
       <div className="border-t px-5 py-4">

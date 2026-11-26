@@ -1,7 +1,11 @@
 import { format, parseISO } from "date-fns";
 import { sumBy, type EstEingaben, type TaxRef } from "./berechne";
-import { FELDER } from "./felder";
+import { FELDER, type RoundingMode } from "./felder";
 import type { SupportedTaxYear } from "./jahreswerte";
+
+function roundEuro(cent: number, mode: RoundingMode = "up"): number {
+  return mode === "down" ? Math.floor(cent / 100) : Math.ceil(cent / 100);
+}
 
 export type EstMode = "validiere" | "sende" | "sende_test";
 export type TraceTarget = { klasse: "B" | "C"; ref: TaxRef | null };
@@ -49,8 +53,14 @@ export function buildEst(jahr: SupportedTaxYear, input: EstEingaben, ticket: str
   const xmlFields: XmlChildren = new Map();
   const trace: EstTrace = Object.create(null);
 
-  function write(key: FieldKey, value: string | number | boolean | undefined, ref: TaxRef | null = null, index = 1) {
-    const { xmlPfad, kennung, format: fieldFormat, klasse, jahre } = FELDER[key];
+  function write(
+    key: FieldKey,
+    value: string | number | boolean | undefined,
+    ref: TaxRef | null = null,
+    index = 1,
+    allowZero = false,
+  ) {
+    const { xmlPfad, kennung, format: fieldFormat, klasse, jahre, round } = FELDER[key];
     if ((jahre?.ab && jahr < jahre.ab) || (jahre?.bis && jahr > jahre.bis)) return;
     const segments = xmlPfad
       .split("/")
@@ -63,10 +73,10 @@ export function buildEst(jahr: SupportedTaxYear, input: EstEingaben, ticket: str
     }
     trace[kennung] = { klasse, ref: fallbackRef };
 
-    if (value === undefined || value === false || value === "" || value === 0) return;
+    if (value === undefined || value === false || value === "" || (value === 0 && !allowZero)) return;
     if (fieldFormat === "int") {
-      value = Math.round(Number(value) / 100);
-      if (value === 0) return;
+      value = roundEuro(Number(value), round);
+      if (value === 0 && !allowZero) return;
     }
     if (fieldFormat === "cent") value = (Number(value) / 100).toFixed(2).replace(".", ",");
     if (fieldFormat === "datum") value = format(parseISO(String(value)), "dd.MM.yyyy");
@@ -92,26 +102,28 @@ export function buildEst(jahr: SupportedTaxYear, input: EstEingaben, ticket: str
     text: FieldKey,
     amount: FieldKey,
     total?: FieldKey,
-  ) {
-    const nonzero = rows.filter(({ cent }) => Math.round(cent / 100) !== 0);
-    nonzero.forEach((row, index) => {
+  ): number {
+    const round = FELDER[amount].round;
+    const written = rows.map((row) => ({ ...row, euro: roundEuro(row.cent, round) })).filter(({ euro }) => euro !== 0);
+    written.forEach((row, index) => {
       const ref = refs([row]);
       write(text, row.titel, ref, index + 1);
-      write(amount, row.cent, ref, index + 1);
+      write(amount, row.euro * 100, ref, index + 1);
     });
-    if (total)
-      write(
-        total,
-        sumBy(nonzero, ({ cent }) => Math.round(cent / 100) * 100),
-        refs(nonzero),
-      );
+    const sumEuro = sumBy(written, ({ euro }) => euro);
+    if (total && sumEuro !== 0) write(total, sumEuro * 100, refs(written));
+    return sumEuro;
   }
 
   write("einkommensteuer", true);
   write("sparZulage", angaben.antraege.spar_zulage, { angabe: "antraege.spar_zulage" });
   write("kistKap", angaben.antraege.kist_kap, { angabe: "antraege.kist_kap" });
   write("verlustfeststellung", angaben.antraege.verlustfeststellung, { angabe: "antraege.verlustfeststellung" });
-  write("mobilitaetsantrag", mobilitaetsantrag, refs(wege.filter(({ payload }) => payload.km >= 21)));
+  write(
+    "mobilitaetsantrag",
+    mobilitaetsantrag,
+    refs(wege.filter(({ payload }) => payload.km_pkw + payload.km_oepnv >= 21)),
+  );
   const { person, adresse, bank } = profile;
   const ort = adresse.ort.slice(0, jahr <= 2023 ? 20 : 25);
   const wechsel = new Set(religion).size > 1;
@@ -226,11 +238,15 @@ export function buildEst(jahr: SupportedTaxYear, input: EstEingaben, ticket: str
     );
     if (main && !klasse6) write("steuerklasse", main.payload.steuerklasse, refs([main]));
     const ref = refs(rows);
-    write(
-      klasse6 ? "bruttoSum6" : "bruttoSum",
-      sumBy(rows, ({ payload }) => payload.brutto_cent),
-      ref,
-    );
+    if (rows.length > 0) {
+      write(
+        klasse6 ? "bruttoSum6" : "bruttoSum",
+        sumBy(rows, ({ payload }) => payload.brutto_cent),
+        ref,
+        1,
+        true,
+      );
+    }
     write(
       klasse6 ? "lohnsteuerSum6" : "lohnsteuerSum",
       sumBy(rows, ({ payload }) => payload.lohnsteuer_cent),
@@ -314,14 +330,11 @@ export function buildEst(jahr: SupportedTaxYear, input: EstEingaben, ticket: str
     const hotels = reisen.map(({ id, titel, payload }) => ({ id, titel, cent: payload.uebernachtung_cent ?? 0 }));
     const extras = reisen.map(({ id, titel, payload }) => ({ id, titel, cent: payload.reisenebenkosten_cent ?? 0 }));
     write("firmenwagen", reisen.every(({ payload }) => payload.firmenwagen) ? 1 : 2, refs(reisen));
-    costs(fares, "reiseText", "reiseBetrag");
-    costs(hotels, "nachtText", "nachtBetrag");
-    costs(extras, "nebenText", "nebenBetrag");
-    write(
-      "reiseSum",
-      sumBy([...fares, ...hotels, ...extras], ({ cent }) => Math.round(cent / 100) * 100),
-      refs(reisen),
-    );
+    const fareSum = costs(fares, "reiseText", "reiseBetrag");
+    const hotelSum = costs(hotels, "nachtText", "nachtBetrag");
+    const extraSum = costs(extras, "nebenText", "nebenBetrag");
+    const totalTravelEuro = fareSum + hotelSum + extraSum;
+    if (totalTravelEuro !== 0) write("reiseSum", totalTravelEuro * 100, refs(reisen));
     write(
       "reiseErsatz",
       sumBy(reisen, ({ payload }) => payload.erstattung_cent ?? 0),
@@ -382,14 +395,14 @@ export function buildEst(jahr: SupportedTaxYear, input: EstEingaben, ticket: str
     for (const [key, value] of fields) {
       const rows = lstb.filter(({ payload }) => payload[value]);
       const cent = sumBy(rows, ({ payload }) => payload[value] ?? 0);
-      if (Math.round(cent / 100) === 0) continue;
+      if (roundEuro(cent, FELDER[key].round) === 0) continue;
       write(personKey, "PersonA");
       write(key, cent, refs(rows));
     }
   }
 
   if (mobilitaetsantrag) {
-    const ref = refs(wege.filter(({ payload }) => payload.km >= 21));
+    const ref = refs(wege.filter(({ payload }) => payload.km_pkw + payload.km_oepnv >= 21));
     write("mobAntrag", true, ref);
     write("mobPerson", "PersonA");
     write("mobLohn", true, ref);

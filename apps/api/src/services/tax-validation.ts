@@ -3,6 +3,7 @@ import type { Profile } from "@tax-tracker/shared/contracts/profile";
 import { submissions } from "@tax-tracker/shared/db/schema";
 import { berechne, eingabenSha256, type TaxRef } from "@tax-tracker/shared/steuer/berechne";
 import { buildEst, type EstTrace } from "@tax-tracker/shared/steuer/build-est";
+import { FELDER } from "@tax-tracker/shared/steuer/felder";
 import { DATENART, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { database } from "../db";
 import { logEvent } from "../logger";
@@ -24,6 +25,8 @@ type Meldung = Pick<EricMeldung, "art" | "fehlerId" | "feldkennung" | "vordruckZ
   ref: TaxRef | null;
 };
 
+const FIELD_LABELS = new Map<string, string>(Object.values(FELDER).map(({ kennung, label }) => [kennung, label]));
+
 function profileStrings(value: unknown): string[] {
   if (typeof value === "string") return value ? [value] : [];
   if (value && typeof value === "object") return Object.values(value).flatMap(profileStrings);
@@ -40,8 +43,6 @@ export function redactMeldungen(meldungen: readonly EricMeldung[], trace: EstTra
   ]
     .filter(Boolean)
     .toSorted((a, b) => b.length - a.length);
-  const scrub = (text: string) =>
-    values.reduce((safe, value) => safe.replaceAll(value, "…"), text.replace(/\s+/g, " "));
   const metadata = (value: string | undefined, format: RegExp) =>
     value &&
     format.test(value) &&
@@ -61,16 +62,15 @@ export function redactMeldungen(meldungen: readonly EricMeldung[], trace: EstTra
     const fehlerId = metadata(meldung.fehlerId, /^(?:\d{1,9}|[a-zA-Z][a-zA-Z0-9]{0,59})$/);
     const feldkennung = metadata(field, /^E\d{7}$/);
     const vordruckZeilennummer = metadata(meldung.vordruckZeilennummer, /^\d{1,15}[a-z]?$/);
-    const text =
-      target?.klasse === "C" && target.ref
-        ? meldung.text
-        : `ELSTER meldet ${meldung.art === "fehler" ? "einen Fehler" : "einen Hinweis"}${fehlerId ? ` (${fehlerId})` : ""}${vordruckZeilennummer ? ` in Zeile ${vordruckZeilennummer}` : ""}.`;
+    const fieldLabel = target?.klasse === "C" && target.ref && feldkennung ? FIELD_LABELS.get(feldkennung) : undefined;
+    // INVARIANT: raw ERiC free text may contain formatted Class B values even on Class C rules, so never persist or return it.
+    const text = `ELSTER meldet ${meldung.art === "fehler" ? "einen Fehler" : "einen Hinweis"}${fieldLabel ? ` zu „${fieldLabel}“` : ""}${fehlerId ? ` (${fehlerId})` : ""}${vordruckZeilennummer ? ` in Zeile ${vordruckZeilennummer}` : ""}.`;
     return {
       art: meldung.art,
       fehlerId,
       feldkennung,
       vordruckZeilennummer,
-      text: scrub(text),
+      text,
       ref: target?.ref ?? null,
     };
   });

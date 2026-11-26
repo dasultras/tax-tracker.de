@@ -38,59 +38,54 @@ export function eingabenSha256(
     .digest("hex");
 }
 
-export function foreignTaxHinweis(
-  ertraegeCent: number,
-  anrechenbareSteuerCent: number,
-  entryIds: string[],
-): ServerMeldung | undefined {
-  if (anrechenbareSteuerCent * 4 <= ertraegeCent) return;
-  return {
-    code: "E1905101",
-    text: "Die noch anrechenbare ausländische Steuer übersteigt 25 % der Kapitalerträge.",
-    ref: { entryIds },
-  };
-}
-
 export function sumBy<T>(rows: readonly T[], value: (row: T) => number): number {
   return rows.reduce((sum, row) => sum + value(row), 0);
 }
 
-export function commuteAmounts({ tage, km, km_pkw, km_sammel }: TaxEntry<"n.wege">["payload"], rates: Jahreswerte) {
+// WHY: BMF Entfernungspauschale Rz. 14 & 22: tax-free Sammelbeförderung yields no allowance; car km consume the 20 km tier first.
+export function commuteAmounts({ tage, km_pkw, km_oepnv }: TaxEntry<"n.wege">["payload"], rates: Jahreswerte) {
   const distanceAmount = (distance: number) =>
     tage *
     (Math.min(distance, 20) * rates.entfernung_bis_20_km_cent +
       Math.max(0, distance - 20) * rates.entfernung_ab_21_km_cent);
+  const eligibleKm = km_pkw + km_oepnv;
+  const total = distanceAmount(eligibleKm);
   const car = distanceAmount(km_pkw);
-  const nonTransit = distanceAmount(km_pkw + km_sammel);
   return {
     car,
-    shared: nonTransit - car,
-    transit: distanceAmount(km) - nonTransit,
+    other: total - car,
     longCar: Math.max(0, km_pkw - 20) * tage * rates.entfernung_ab_21_km_cent,
-    longOther: Math.max(0, km - Math.max(20, km_pkw)) * tage * rates.entfernung_ab_21_km_cent,
+    longOther: Math.max(0, eligibleKm - Math.max(20, km_pkw)) * tage * rates.entfernung_ab_21_km_cent,
   };
 }
 
 export function tripFare(payload: TaxEntry<"n.reise">["payload"]) {
+  if (payload.firmenwagen) return { cent: 0 };
   if ("fahrtkosten_cent" in payload) return { cent: payload.fahrtkosten_cent };
   const rate = payload.fahrzeug === "pkw" ? 30 : 20;
-  return { cent: payload.firmenwagen ? 0 : payload.km_gefahren * rate, rate, km: payload.km_gefahren };
+  return { cent: payload.km_gefahren * rate, rate, km: payload.km_gefahren };
 }
 
-function afa(jahr: SupportedTaxYear, { datum, payload }: Arbeitsmittel): number {
+function afa(jahr: SupportedTaxYear, { datum, payload }: Arbeitsmittel): { cent: number; missingDuration: boolean } {
   const purchase = parseISO(datum);
   const purchaseYear = getYear(purchase);
   const netto = Math.round(payload.betrag_cent / (1 + payload.ust_pct / 100));
   const supportedPurchaseYear = supportedTaxYearSchema.safeParse(purchaseYear);
   const gwg = JAHRESWERTE[supportedPurchaseYear.success ? supportedPurchaseYear.data : jahr].gwg_netto_cent;
-  if (payload.ist_computer || netto <= gwg) return purchaseYear === jahr ? payload.betrag_cent : 0;
-  const totalMonths = (payload.nutzungsdauer_jahre ?? 3) * 12;
+  if (payload.ist_computer || netto <= gwg) {
+    return { cent: purchaseYear === jahr ? payload.betrag_cent : 0, missingDuration: false };
+  }
+  if (payload.nutzungsdauer_jahre === undefined) return { cent: 0, missingDuration: purchaseYear <= jahr };
+  const totalMonths = payload.nutzungsdauer_jahre * 12;
   const elapsed = (jahr - purchaseYear) * 12 - getMonth(purchase);
   const before = Math.min(totalMonths, Math.max(0, elapsed));
   const after = Math.min(totalMonths, Math.max(0, elapsed + 12));
-  return (
-    Math.round((payload.betrag_cent * after) / totalMonths) - Math.round((payload.betrag_cent * before) / totalMonths)
-  );
+  return {
+    cent:
+      Math.round((payload.betrag_cent * after) / totalMonths) -
+      Math.round((payload.betrag_cent * before) / totalMonths),
+    missingDuration: false,
+  };
 }
 
 export function berechne<P extends Profile | null>(
@@ -105,10 +100,11 @@ export function berechne<P extends Profile | null>(
   const lstb = sorted.filter((entry) => entry.kind === "lstb");
   const wege = sorted.filter((entry) => entry.kind === "n.wege");
   const homeoffice = sorted.filter((entry) => entry.kind === "n.homeoffice");
-  const arbeitsmittel = allArbeitsmittel
+  const equipmentEvaluated = allArbeitsmittel
     .toSorted((a, b) => a.datum.localeCompare(b.datum) || a.id.localeCompare(b.id))
-    .map((entry) => ({ ...entry, cent: afa(jahr, entry) }))
-    .filter(({ cent }) => cent !== 0);
+    .map((entry) => ({ ...entry, ...afa(jahr, entry) }));
+  const missingDuration = equipmentEvaluated.filter(({ missingDuration: missing }) => missing);
+  const arbeitsmittel = equipmentEvaluated.filter(({ cent }) => cent !== 0);
   const berufsverband = sorted
     .filter((entry) => entry.kind === "n.berufsverband")
     .map((entry) => ({ ...entry, cent: entry.payload.betrag_cent }));
@@ -156,15 +152,14 @@ export function berechne<P extends Profile | null>(
   const badDistance = wege.filter(
     ({ payload: { km, km_pkw, km_sammel, km_oepnv } }) => km !== km_pkw + km_sammel + km_oepnv,
   );
+  const badPeriod = wege.filter(
+    ({ payload: { von, bis } }) => von > bis || getYear(parseISO(von)) !== jahr || getYear(parseISO(bis)) !== jahr,
+  );
   const missingStaetten = profile
     ? wege.filter(({ payload }) => !profile.staetten.some(({ id }) => id === payload.staette_id))
     : [];
   const missingStaettenIds = new Set(missingStaetten.map(({ id }) => id));
-  if (
-    sumBy(wege, ({ payload }) => payload.tage) +
-      sumBy(homeoffice, ({ payload }) => (payload.kein_anderer_arbeitsplatz ? 0 : payload.tage)) >
-    kalenderTage
-  ) {
+  if (sumBy(wege, ({ payload }) => payload.tage) + sumBy(hoRegulaer, ({ payload }) => payload.tage) > kalenderTage) {
     fehler.push({
       code: "kalendertage",
       text: `Fahrtage und reguläre Homeoffice-Tage überschreiten die ${kalenderTage} Kalendertage.`,
@@ -176,6 +171,18 @@ export function berechne<P extends Profile | null>(
       code: "wege-km",
       text: "Die Teilstrecken ergeben zusammen nicht die gesamte Entfernung.",
       ref: { entryIds: badDistance.map(({ id }) => id) },
+    });
+  if (badPeriod.length)
+    fehler.push({
+      code: "wege-zeitraum",
+      text: "Der Zeitraum der Arbeitswege muss vollständig im gewählten Steuerjahr liegen.",
+      ref: { entryIds: badPeriod.map(({ id }) => id) },
+    });
+  if (missingDuration.length)
+    fehler.push({
+      code: "arbeitsmittel-nutzungsdauer",
+      text: "Für Arbeitsmittel über 800 € netto fehlt die Nutzungsdauer in Jahren.",
+      ref: { entryIds: missingDuration.map(({ id }) => id) },
     });
   if (jahr === 2022 && hoTage > rates.homeoffice_max_tage)
     fehler.push({
@@ -207,13 +214,9 @@ export function berechne<P extends Profile | null>(
 
   const commute = wege.map(({ payload }) => commuteAmounts(payload, rates));
   const car = sumBy(commute, (part) => part.car);
-  const shared = Math.min(
+  const other = Math.min(
     rates.entfernung_hoechstbetrag_cent,
-    sumBy(commute, (part) => part.shared),
-  );
-  const transit = Math.min(
-    rates.entfernung_hoechstbetrag_cent - shared,
-    sumBy(commute, (part) => part.transit),
+    sumBy(commute, (part) => part.other),
   );
   const actualTransit = sumBy(wege, ({ payload }) => payload.oepnv_kosten_cent ?? 0);
   const erstattungWege = lStbCent("ag_fahrt_stfrei_cent") + lStbCent("ag_fahrt_pausch_cent");
@@ -223,7 +226,7 @@ export function berechne<P extends Profile | null>(
   );
   const reiseErsatz = sumBy(reisen, ({ payload }) => payload.erstattung_cent ?? 0);
   const werbungskosten = {
-    wegeCent: Math.max(0, car + shared + Math.max(transit, actualTransit) - erstattungWege),
+    wegeCent: Math.max(0, Math.max(car + other, actualTransit) - erstattungWege),
     homeofficeCent: Math.min(hoTage, rates.homeoffice_max_tage) * rates.homeoffice_tag_cent,
     arbeitsmittelCent: sumBy(arbeitsmittel, ({ cent }) => cent),
     berufsverbandCent: sumBy(berufsverband, ({ cent }) => cent),
@@ -245,12 +248,12 @@ export function berechne<P extends Profile | null>(
   const werbungskostenCent = sumBy(Object.values(werbungskosten), (cent) => cent);
   const pauschbetragCent = rates.an_pauschbetrag_cent;
   const ueberPauschbetragCent = Math.max(0, werbungskostenCent - pauschbetragCent);
-  const mobilitaetsantrag = wege.some(({ payload }) => payload.km >= 21);
+  const mobilitaetsantrag = wege.some(({ payload }) => payload.km_pkw + payload.km_oepnv >= 21);
   const abKm21Cent = Math.max(
     0,
     sumBy(commute, ({ longCar }) => longCar) +
       Math.min(
-        shared + transit,
+        other,
         sumBy(commute, ({ longOther }) => longOther),
       ) -
       erstattungWege,

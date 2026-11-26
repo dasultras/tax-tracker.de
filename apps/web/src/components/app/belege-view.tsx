@@ -199,7 +199,7 @@ export function BelegeView({
             </TableHeader>
             <TableBody>
               {rows.map((entry) => (
-                <TableRow key={entry.id}>
+                <TableRow key={entry.id} id={`entry-${entry.id}`} className="scroll-mt-24 target:bg-accent-subtle/40">
                   <TableCell className="py-3 pl-4 whitespace-normal">
                     <span className="block font-semibold break-words">{entry.titel}</span>
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">

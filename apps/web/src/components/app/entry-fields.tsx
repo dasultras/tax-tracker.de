@@ -297,9 +297,13 @@ export function EntryField({
         <FieldError id={`${id}-error`}>
           {error.type === "custom" && spec.name === "payload.km"
             ? "Die Teilstrecken müssen zusammen die einfache Entfernung ergeben."
-            : spec.type === "euro"
-              ? "Gib einen gültigen Eurobetrag ab 0 € ein."
-              : "Prüfe deine Eingabe."}
+            : error.type === "custom" && spec.name === "payload.bis"
+              ? "Das Enddatum darf nicht vor dem Startdatum liegen."
+              : error.type === "custom" && spec.name === "payload.nutzungsdauer_jahre"
+                ? "Über 800 € netto braucht dieses Arbeitsmittel eine Nutzungsdauer in Jahren."
+                : spec.type === "euro"
+                  ? "Gib einen gültigen Eurobetrag ab 0 € ein."
+                  : "Prüfe deine Eingabe."}
         </FieldError>
       ) : null}
     </Field>

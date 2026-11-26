@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Profile } from "../contracts/profile";
 import type { YearAngaben } from "../contracts/tax-year";
-import { berechne, eingabenSha256, foreignTaxHinweis, type TaxEntry } from "./berechne";
+import { berechne, eingabenSha256, type TaxEntry } from "./berechne";
 import type { SupportedTaxYear } from "./jahreswerte";
 
 const angaben: YearAngaben = {
@@ -32,7 +32,7 @@ const device: TaxEntry<"n.arbeitsmittel"> = {
   id: "device",
   kind: "n.arbeitsmittel",
   datum: "2022-10-01",
-  payload: { betrag_cent: 360_001, ust_pct: 19, beruflicher_anteil_pct: 100 },
+  payload: { betrag_cent: 360_001, ust_pct: 19, beruflicher_anteil_pct: 100, nutzungsdauer_jahre: 3 },
 };
 const route: TaxEntry<"n.wege"> = {
   ...meta,
@@ -85,28 +85,82 @@ test("deducts gross GWG and computers once, and assigns linear AfA by month down
     [["device", 120_001]],
     [["device", 90_000]],
   ]);
-  const nextCent = { ...gwg, payload: { ...gwg.payload, betrag_cent: 95_201 } };
+  const nextCent = { ...gwg, payload: { ...gwg.payload, betrag_cent: 95_201, nutzungsdauer_jahre: 3 } };
   expect(calculate(2022, [], [nextCent]).vorschau.werbungskosten.arbeitsmittelCent).toBe(7933);
+  const missingDuration: TaxEntry<"n.arbeitsmittel"> = {
+    ...meta,
+    id: "desk",
+    kind: "n.arbeitsmittel",
+    datum: "2022-01-10",
+    payload: { betrag_cent: 130_000, ust_pct: 19, beruflicher_anteil_pct: 100 },
+  };
+  const missingResult = calculate(2022, [], [missingDuration]);
+  expect(missingResult.vorschau.werbungskosten.arbeitsmittelCent).toBe(0);
+  expect(missingResult.fehler.map(({ code }) => code)).toEqual(["arbeitsmittel-nutzungsdauer"]);
 });
 
-test("caps only non-car km, applies the 21 km band and compares public transport with its share of the allowance", () => {
-  const byCarAndOther = calculate(2025, [route]).vorschau;
-  expect(byCarAndOther.werbungskosten.wegeCent).toBe(1_108_000);
-  const twoRoutes = calculate(2025, [
-    route,
-    {
-      ...route,
-      id: "another",
-      payload: { ...route.payload, tage: 100 },
+test("excludes Sammelbeförderung, caps non-car km and compares transit costs against total annual allowance", () => {
+  const mixed: TaxEntry<"n.wege"> = {
+    ...route,
+    payload: {
+      staette_id: "office",
+      von: "2025-01-01",
+      bis: "2025-12-31",
+      tage: 100,
+      km: 30,
+      km_pkw: 10,
+      km_sammel: 0,
+      km_oepnv: 20,
+      oepnv_kosten_cent: 80_000,
     },
-  ]).vorschau;
-  expect(twoRoutes.werbungskosten.wegeCent).toBe(1_542_000);
-  const actual = calculate(2025, [{ ...route, payload: { ...route.payload, oepnv_kosten_cent: 300_000 } }]).vorschau;
-  expect(actual.werbungskosten.wegeCent).toBe(1_256_000);
-  expect(actual.mobilitaetspraemie).toEqual({ antrag: true, maximalCent: 138_320 });
+  };
+  expect(calculate(2025, [mixed]).vorschau.werbungskosten.wegeCent).toBe(98_000);
   expect(
-    calculate(2022, [{ ...route, payload: { ...route.payload, km: 20, km_pkw: 20, km_oepnv: 0, km_sammel: 0 } }])
-      .vorschau.mobilitaetspraemie,
+    calculate(2025, [{ ...mixed, payload: { ...mixed.payload, oepnv_kosten_cent: 120_000 } }]).vorschau.werbungskosten
+      .wegeCent,
+  ).toBe(120_000);
+
+  // Sammelbeförderung yields zero allowance and does not trigger Mobilitätsprämie.
+  const sharedOnly: TaxEntry<"n.wege"> = {
+    ...route,
+    payload: {
+      staette_id: "office",
+      von: "2025-01-01",
+      bis: "2025-12-31",
+      tage: 100,
+      km: 30,
+      km_pkw: 0,
+      km_sammel: 30,
+      km_oepnv: 0,
+    },
+  };
+  expect(calculate(2025, [sharedOnly]).vorschau.werbungskosten.wegeCent).toBe(0);
+  expect(calculate(2025, [sharedOnly]).vorschau.mobilitaetspraemie).toEqual({ antrag: false, maximalCent: 0 });
+
+  const byCarAndOther = calculate(2025, [route]).vorschau;
+  // eligible = 100 km pkw + 20 km oepnv (30 km sammel excluded): car = 7280 €, other = 1520 € (under 4500 € cap)
+  expect(byCarAndOther.werbungskosten.wegeCent).toBe(880_000);
+  const twoRoutes = calculate(2025, [
+    { ...route, payload: { ...route.payload, km_pkw: 0, km_sammel: 0, km_oepnv: 150 } },
+  ]).vorschau;
+  // pure non-car capped at 4500 €
+  expect(twoRoutes.werbungskosten.wegeCent).toBe(450_000);
+  expect(byCarAndOther.mobilitaetspraemie).toEqual({ antrag: true, maximalCent: 105_980 });
+  expect(
+    calculate(2022, [
+      {
+        ...route,
+        payload: {
+          ...route.payload,
+          von: "2022-01-01",
+          bis: "2022-12-31",
+          km: 20,
+          km_pkw: 20,
+          km_oepnv: 0,
+          km_sammel: 0,
+        },
+      },
+    ]).vorschau.mobilitaetspraemie,
   ).toEqual({ antrag: false, maximalCent: 0 });
 });
 
@@ -128,6 +182,7 @@ test("derives 2022 and 2023+ homeoffice, travel and meal rates", () => {
     },
     { ...meta, id: "motor", kind: "n.reise", payload: { tage: 1, fahrzeug: "sonst_motor", km_gefahren: 10 } },
     { ...meta, id: "direct", kind: "n.reise", payload: { tage: 1, fahrtkosten_cent: 800 } },
+    { ...meta, id: "company-car", kind: "n.reise", payload: { tage: 2, firmenwagen: true, uebernachtung_cent: 500 } },
     {
       ...meta,
       id: "meals",
@@ -137,18 +192,32 @@ test("derives 2022 and 2023+ homeoffice, travel and meal rates", () => {
   ] satisfies TaxEntry[];
   expect(calculate(2022, entries).vorschau.werbungskosten).toMatchObject({
     homeofficeCent: 60_000,
-    reisenCent: 5200,
+    reisenCent: 5700,
     verpflegungCent: 6200,
   });
+  // Defense-in-depth: even if legacy stored data had firmenwagen + fahrtkosten_cent, tripFare yields 0.
+  expect(
+    calculate(2025, [
+      {
+        ...meta,
+        id: "legacy-company-car",
+        kind: "n.reise",
+        payload: { tage: 1, firmenwagen: true, fahrtkosten_cent: 10_000 } as unknown as TaxEntry<"n.reise">["payload"],
+      },
+    ]).vorschau.werbungskosten.reisenCent,
+  ).toBe(0);
   const future = calculate(2023, entries);
   expect(future.vorschau.werbungskosten.homeofficeCent).toBe(126_000);
   expect(future.eingaben.hoOhne.map(({ id }) => id)).toEqual(["home"]);
 });
 
-test("returns server plausibilities and handles leap years", () => {
-  const work = { ...route, payload: { ...route.payload, tage: 244, km: 151 } };
-  const entries: TaxEntry[] = [
-    work,
+test("returns server plausibilities and handles leap years, 2022 homeoffice flag and commute period", () => {
+  const work = (jahr: SupportedTaxYear) => ({
+    ...route,
+    payload: { ...route.payload, von: `${jahr}-01-01`, bis: `${jahr}-12-31`, tage: 244, km: 151 },
+  });
+  const baseEntries = (jahr: SupportedTaxYear): TaxEntry[] => [
+    work(jahr),
     { ...home, payload: { tage: 122 } },
     { ...meta, id: "unassigned", kind: "offen", payload: {} },
     {
@@ -170,17 +239,22 @@ test("returns server plausibilities and handles leap years", () => {
       },
     },
   ];
-  const result = calculate(2022, entries);
+  const result = calculate(2022, baseEntries(2022));
   expect(result.fehler.map(({ code }) => code)).toEqual(["kalendertage", "wege-km", "homeoffice-2022"]);
   expect(result.hinweise.map(({ code }) => code)).toEqual(["steuerklasse", "religion-kist", "offen"]);
-  expect(calculate(2024, entries).fehler.map(({ code }) => code)).toEqual(["wege-km"]);
   expect(
-    calculate(2025, [work, { ...home, payload: { tage: 122, kein_anderer_arbeitsplatz: true } }]).fehler.map(
+    calculate(2022, [
+      { ...route, payload: { ...route.payload, von: "2022-01-01", bis: "2022-12-31", tage: 250 } },
+      { ...home, payload: { tage: 120, kein_anderer_arbeitsplatz: true } },
+    ]).fehler.map(({ code }) => code),
+  ).toEqual(["kalendertage"]);
+  expect(calculate(2022, [route]).fehler.map(({ code }) => code)).toEqual(["wege-zeitraum"]);
+  expect(calculate(2024, baseEntries(2024)).fehler.map(({ code }) => code)).toEqual(["wege-km"]);
+  expect(
+    calculate(2025, [work(2025), { ...home, payload: { tage: 122, kein_anderer_arbeitsplatz: true } }]).fehler.map(
       ({ code }) => code,
     ),
   ).toEqual(["wege-km"]);
-  expect(foreignTaxHinweis(400, 100, ["kap"])).toBeUndefined();
-  expect(foreignTaxHinweis(400, 101, ["kap"])).toMatchObject({ code: "E1905101", ref: { entryIds: ["kap"] } });
 });
 
 test("hashes canonical tax input and invalidates after a profile, year or cross-year equipment change", () => {

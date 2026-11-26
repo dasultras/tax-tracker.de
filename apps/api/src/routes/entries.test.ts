@@ -299,10 +299,11 @@ describe("tax years and entries", () => {
       expect((await request(`${path}/entries`, "POST", offen)).status).toBe(locked ? 409 : 200);
       expect((await request(`${path}/entries/${id}`, "PUT", offen)).status).toBe(locked ? 409 : 200);
       expect((await request(`${path}/entries/${id}`, "DELETE")).status).toBe(locked ? 409 : 204);
-      expect((await request(path, "DELETE")).status).toBe(409);
+      const deleteProtected = mode === "sende";
+      expect((await request(path, "DELETE")).status).toBe(deleteProtected ? 409 : 204);
     } finally {
       database.$client.run("delete from submissions where id = ?", [submission.id]);
-      expect((await request(path, "DELETE")).status).toBe(204);
+      if (mode === "sende") expect((await request(path, "DELETE")).status).toBe(204);
     }
   });
 });

@@ -7,7 +7,14 @@ import { checkProfile, getProfile, saveProfile } from "../services/profile";
 
 export const profileRoutes = new Elysia({ prefix: "/api/v1/profile" })
   .use(authMacro)
-  .get("", async ({ user }) => ({ profile: await getProfile(user.id) }), { auth: true })
+  .get(
+    "",
+    async ({ user, set }) => {
+      set.headers["cache-control"] = "no-store";
+      return { profile: await getProfile(user.id) };
+    },
+    { auth: true },
+  )
   .put(
     "",
     async ({ user, body, status }) => {
