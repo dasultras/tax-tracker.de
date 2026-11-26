@@ -7,11 +7,23 @@ import { database } from "./db";
 beforeAll(() => migrateDatabase(database));
 
 describe("email allowlist", () => {
-  test("creates users whose email is allowed, ignoring case", async () => {
+  test("rejects users whose email is not verified", async () => {
     const { internalAdapter } = await auth.$context;
 
     const created = await internalAdapter.createUser(
-      { email: "Alice@Tax-Tracker.local", name: "Alice" },
+      { email: "alice@tax-tracker.local", name: "Alice", emailVerified: false },
+      { method: "oauth" },
+    );
+
+    expect(created).toBeNull();
+    expect(await internalAdapter.findUserByEmail("alice@tax-tracker.local")).toBeNull();
+  });
+
+  test("creates users whose verified email is allowed, ignoring case", async () => {
+    const { internalAdapter } = await auth.$context;
+
+    const created = await internalAdapter.createUser(
+      { email: "Alice@Tax-Tracker.local", name: "Alice", emailVerified: true },
       { method: "oauth" },
     );
 
@@ -22,7 +34,7 @@ describe("email allowlist", () => {
     const { internalAdapter } = await auth.$context;
 
     const created = await internalAdapter.createUser(
-      { email: "mallory@tax-tracker.local", name: "Mallory" },
+      { email: "mallory@tax-tracker.local", name: "Mallory", emailVerified: true },
       { method: "oauth" },
     );
 
@@ -32,10 +44,27 @@ describe("email allowlist", () => {
 
   test("rejects sessions for existing users that are no longer allowed", async () => {
     const { internalAdapter } = await auth.$context;
-    database.insert(user).values({ id: "removed", name: "Removed", email: "removed@tax-tracker.local" }).run();
+    database
+      .insert(user)
+      .values({ id: "removed", name: "Removed", email: "removed@tax-tracker.local", emailVerified: true })
+      .run();
 
     const session = await internalAdapter.createSession("removed");
 
     expect(session).toBeNull();
+  });
+
+  test("rejects sessions for existing users with unverified email", async () => {
+    const { internalAdapter } = await auth.$context;
+    const alice = await internalAdapter.findUserByEmail("alice@tax-tracker.local");
+    if (!alice) throw new Error("Missing allowed test user");
+
+    await internalAdapter.updateUser(alice.user.id, { emailVerified: false });
+    try {
+      const session = await internalAdapter.createSession(alice.user.id);
+      expect(session).toBeNull();
+    } finally {
+      await internalAdapter.updateUser(alice.user.id, { emailVerified: true });
+    }
   });
 });

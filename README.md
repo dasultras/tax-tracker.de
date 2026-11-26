@@ -29,10 +29,12 @@ Do not expose these development services publicly. The ERiC service has no nativ
 
 ### Sign-in
 
-The web app signs in through an OpenID Connect provider via Better Auth. Next.js rewrites `/api/*`, `/mcp` and
-`/.well-known/*` to the API, so session cookies stay first-party on the web origin. Only addresses listed in
-`AUTH_ALLOWED_EMAILS` can create an account or a session; an empty list rejects every sign-in. Every `/api/v1/*` route
-except `/api/v1/health` requires a session.
+The web app signs in through an OpenID Connect provider via Better Auth. `apps/web/src/proxy.ts` forwards `/api/*`,
+`/mcp`, and `/.well-known/*` to `API_URL` at runtime, so session cookies stay first-party on the web origin. Only
+verified email addresses (`email_verified: true`) listed in `AUTH_ALLOWED_EMAILS` can create an account or a session;
+an empty list rejects every sign-in. Identity providers that omit `email_verified` require a custom
+`mapProfileToUser` mapping in `apps/api/src/auth.ts`. Every `/api/v1/*` route except `/api/v1/health` requires a
+session.
 
 For local development, `dev/oidc` configures [mock-oauth2-server](https://github.com/navikt/mock-oauth2-server) with an
 allowed account (`alice@tax-tracker.local`) and a rejected one (`mallory@tax-tracker.local`):
@@ -51,7 +53,7 @@ Connect a client to `<BETTER_AUTH_URL>/mcp`. The endpoint advertises its protect
 and scope using Authorization Code with S256 PKCE, and sign in at `/login`. At `/consent`, approve or deny the
 client's permissions. Send the resulting access token as `Authorization: Bearer <token>` and use
 `Accept: application/json, text/event-stream` for JSON requests. MCP access follows the email allowlist. The API
-checks `Host` and any `Origin` against the configured API and public web addresses.
+checks any `Origin` header against the configured API and public web addresses.
 
 Client ID Metadata Documents (CIMD) are enabled by default. ChatGPT documents support for both CIMD and DCR.
 For older clients that require Dynamic Client Registration (DCR), set `MCP_ALLOW_DCR=true` on the API service.
@@ -75,8 +77,24 @@ docs              Product and technical documentation
 
 The frontend uses the API through Eden, never the database. API handlers and MCP tools call the same backend services.
 The database schema holds only the Better Auth tables until the tax data model is defined. The web app under `/app` is a
-UI mock: it renders invented example data from `apps/web/src/lib/mock` and stores nothing. Storage infrastructure and
-Docker deployment are added when their first feature needs them.
+UI mock: it renders invented example data from `apps/web/src/lib/mock` and stores nothing. Object storage is added when
+receipt uploads are implemented.
+
+## Docker Compose
+
+`compose.yml` runs `web`, `api`, and the read-only `eric` service on an internal network using the published GHCR image
+(ERiC native libraries are never baked into the image and are mounted read-only via `ERIC_HOST_DIR`). Put your instance
+settings in `.env`:
+
+- `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` (`https://` except `localhost`/loopback), `WEB_ORIGIN`
+- `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `AUTH_ALLOWED_EMAILS`
+- `ERIC_HOST_DIR` (optional, defaults to `./vendor/eric/ERiC-44.3.6.0/Linux-x86_64`)
+
+```sh
+docker compose up -d
+# Build locally instead of pulling from GHCR:
+docker compose -f compose.yml -f compose.dev.yml up --build -d
+```
 
 ## Commands
 
@@ -105,17 +123,17 @@ Environment variables are validated in `packages/shared/src/env.ts`. Defaults re
 | `HOST` | `127.0.0.1` | API and ERiC listen address |
 | `API_PORT` | `3001` | API listen port |
 | `ERIC_PORT` | `3002` | ERiC service listen port |
-| `API_URL` | `http://localhost:<API_PORT>` | API URL used by the web server and MCP Host validation |
+| `API_URL` | `http://localhost:<API_PORT>` | API URL used by the web server |
 | `WEB_ORIGIN` | `http://localhost:3000` | Allowed web origin for MCP and Better Auth |
 | `DATABASE_PATH` | Absolute repo-root `data/tax-tracker.sqlite` | SQLite file, independent of the working directory |
 | `PORT` | `3000` | Next.js listen port; set `WEB_ORIGIN` accordingly when overriding |
 | `BETTER_AUTH_SECRET` | Better Auth development secret | Session signing key, at least 32 characters; required in production |
-| `BETTER_AUTH_URL` | `WEB_ORIGIN` | Public base URL of the sign-in flow; the OIDC redirect URI is `<BETTER_AUTH_URL>/api/auth/callback/oidc` |
+| `BETTER_AUTH_URL` | `WEB_ORIGIN` | Public base URL of the sign-in and MCP OAuth flow (`https://` required except `localhost`/loopback); OIDC callback is `<BETTER_AUTH_URL>/api/auth/callback/oidc` |
 | `OIDC_ISSUER` | `http://127.0.0.1:9090/dev-oidc` | OpenID Connect issuer |
 | `OIDC_DISCOVERY_URL` | `<OIDC_ISSUER>/.well-known/openid-configuration` | Provider discovery document |
 | `OIDC_CLIENT_ID` | `tax-tracker-dev` | OAuth client ID |
 | `OIDC_CLIENT_SECRET` | none | OAuth client secret |
-| `AUTH_ALLOWED_EMAILS` | empty | Comma-separated email addresses allowed to sign in and use MCP, case-insensitive |
+| `AUTH_ALLOWED_EMAILS` | empty | Comma-separated verified email addresses allowed to sign in and use MCP, case-insensitive |
 | `MCP_ALLOW_DCR` | `false` | Enable public OAuth dynamic client registration |
 
 Native SDK configuration remains documented in [packages/eric/README.md](packages/eric/README.md).

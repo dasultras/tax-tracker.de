@@ -111,17 +111,16 @@ describe("MCP OAuth", () => {
     expect(response.headers.get("www-authenticate")).toContain("invalid_token");
   });
 
-  test.each([
-    { host: "untrusted.example", origin: API_URL },
-    { host: new URL(API_URL).host, origin: "https://untrusted.example" },
-  ])("rejects untrusted hosts and origins: %j", async (headers) => {
-    expect((await request("/mcp", { method: "POST", headers })).status).toBe(403);
+  test("rejects an untrusted origin", async () => {
+    expect((await request("/mcp", { method: "POST", headers: { origin: "https://untrusted.example" } })).status).toBe(
+      403,
+    );
   });
 
   test("accepts an OAuth access token and rejects it after the user loses access", async () => {
     const { internalAdapter, authCookies, secret } = await auth.$context;
     const alice = await internalAdapter.createUser(
-      { email: "mcp@tax-tracker.local", name: "MCP test" },
+      { email: "mcp@tax-tracker.local", name: "MCP test", emailVerified: true },
       { method: "oauth" },
     );
     if (!alice) throw new Error("Missing test user");

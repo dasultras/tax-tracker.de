@@ -6,7 +6,7 @@ services:
     restart: unless-stopped
     command: ["node", "apps/web/server.js"]
     environment:
-      API_URL: &api-url http://api:3001
+      API_URL: http://api:3001
     ports:
       - "${PORT:-3000}:3000"
     healthcheck:
@@ -21,15 +21,13 @@ services:
     platform: linux/amd64
     init: true
     restart: unless-stopped
-    command: ["sh", "-c", "bun run db:migrate && exec bun run apps/api/dist/index.js"]
+    command: ["bun", "run", "apps/api/dist/index.js"]
     env_file:
       - path: .env
         required: false
     environment:
       HOST: 0.0.0.0
       API_PORT: 3001
-      API_URL: *api-url
-      ERIC_URL: http://eric:3002
       DATABASE_PATH: /app/data/tax-tracker.sqlite
     volumes:
       - tax-tracker-data:/app/data
