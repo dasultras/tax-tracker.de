@@ -7,6 +7,14 @@ updates:
     groups:
       dependencies:
         update-types: [minor, patch]
+    ignore:
+      - dependency-name: typescript
+        versions: [">=7.0.0"]
+      # UPSTREAM: prebuilt linux-x64 binaries require x86-64-v3 (SIGILL on non-AVX2 hosts)
+      - dependency-name: oxlint
+        versions: [">=1.95.0"]
+      - dependency-name: oxfmt
+        versions: [">=0.80.0"]
 
   - package-ecosystem: github-actions
     directory: /
@@ -20,3 +28,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # WHY: stay on Node LTS (odd majors are non-LTS)
+      - dependency-name: node
+        versions: ["25.x"]
