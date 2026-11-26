@@ -1,0 +1,59 @@
+services:
+  web:
+    build:
+      context: .
+  api:
+    build:
+      context: .
+    env_file: ./dev/garage/credentials
+    environment:
+      S3_ACCESS_KEY_ID: !reset null
+      S3_SECRET_ACCESS_KEY: !reset null
+    depends_on:
+      garage-init:
+        condition: service_completed_successfully
+  eric:
+    build:
+      context: .
+  oidc:
+    image: ghcr.io/navikt/mock-oauth2-server:6.1.1
+    environment:
+      JSON_CONFIG_PATH: /oidc/config.json
+    ports:
+      - "127.0.0.1:${DEV_OIDC_PORT:-9090}:8080"
+    volumes:
+      - ./dev/oidc:/oidc:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/isalive"]
+      interval: 1s
+      timeout: 2s
+      retries: 20
+  garage:
+    extends:
+      file: compose.yml
+      service: garage
+    environment:
+      GARAGE_RPC_SECRET: &garage-dev-secret ${GARAGE_RPC_SECRET:-0000000000000000000000000000000000000000000000000000000000000000}
+    ports:
+      - "127.0.0.1:${DEV_GARAGE_PORT:-3900}:3900"
+  garage-init:
+    build: ./dev/garage
+    depends_on:
+      garage:
+        condition: service_healthy
+    network_mode: service:garage
+    env_file: ./dev/garage/credentials
+    environment:
+      GARAGE_RPC_SECRET: *garage-dev-secret
+      S3_BUCKET: ${S3_BUCKET:-tax-tracker}
+    volumes:
+      - ./dev/garage/garage.toml:/etc/garage.toml:ro
+      - garage-meta:/var/lib/garage/meta:ro
+
+networks:
+  garage:
+    internal: false
+
+volumes:
+  garage-meta:
+  garage-data:

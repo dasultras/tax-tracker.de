@@ -57,7 +57,7 @@ export const HERKUNFT: Record<Herkunft, { titel: string; beschreibung: string }>
   geschaetzt: { titel: "Geschätzt", beschreibung: "Unsicher gelesen, bitte prüfen" },
 };
 
-export const KATEGORIEN = [
+const KATEGORIEN = [
   "Arbeitsmittel",
   "Wege zur Arbeit",
   "Homeoffice",
@@ -316,7 +316,7 @@ export const SUMMEN: Record<Anlage, number> = {
   SO: summe(BELEGE, "SO"),
 };
 
-export const OFFENE_BELEGE = BELEGE.filter((beleg) => beleg.anlage === null).length;
+const OFFENE_BELEGE = BELEGE.filter((beleg) => beleg.anlage === null).length;
 
 /** Jahreswerte für den Veranlagungszeitraum 2025. */
 export const JAHRESWERTE = {
@@ -327,44 +327,6 @@ export const JAHRESWERTE = {
   sparerPauschbetrag: 1000,
   freigrenzeVeraeusserung: 1000,
 } as const;
-
-export interface Pauschale {
-  id: string;
-  titel: string;
-  /** Angesetzter Wert */
-  wert: number;
-  /** Grenze, gegen die gemessen wird */
-  grenze: number;
-  einheit: "€" | "Tage";
-  hinweis: string;
-}
-
-export const PAUSCHALEN: readonly Pauschale[] = [
-  {
-    id: "homeoffice",
-    titel: "Homeoffice-Tagespauschale",
-    wert: HOMEOFFICE_TAGE,
-    grenze: JAHRESWERTE.homeofficeHoechsttage,
-    einheit: "Tage",
-    hinweis: `${HOMEOFFICE_TAGE} Tage zu je ${HOMEOFFICE_SATZ},00 €, Höchstbetrag 1.260,00 €`,
-  },
-  {
-    id: "sparer",
-    titel: "Sparer-Pauschbetrag",
-    wert: SUMMEN.KAP,
-    grenze: JAHRESWERTE.sparerPauschbetrag,
-    einheit: "€",
-    hinweis: "Kapitalerträge laut Jahressteuerbescheinigung",
-  },
-  {
-    id: "freigrenze",
-    titel: "Freigrenze private Veräußerungsgeschäfte",
-    wert: SUMMEN.SO,
-    grenze: JAHRESWERTE.freigrenzeVeraeusserung,
-    einheit: "€",
-    hinweis: "Ab 1.000,00 € Gewinn ist der gesamte Betrag steuerpflichtig",
-  },
-];
 
 export const HOMEOFFICE = {
   tage: HOMEOFFICE_TAGE,
@@ -533,40 +495,6 @@ export const PRUEFMELDUNGEN: readonly Pruefmeldung[] = [
     text: "Belege ohne Anlage werden nicht übermittelt. Ordne sie zu oder lass sie bewusst weg.",
     ziel: "N",
     href: "/app/belege?filter=offen",
-  },
-];
-
-export interface Aktivitaet {
-  id: string;
-  zeit: string;
-  quelle: Quelle;
-  text: string;
-  betrag: number | null;
-}
-
-export const AKTIVITAETEN: readonly Aktivitaet[] = [
-  {
-    id: "a-1",
-    zeit: "31.12., 10:14",
-    quelle: "Claude",
-    text: "Jahressteuerbescheinigung gelesen, Anlage KAP",
-    betrag: 412.36,
-  },
-  {
-    id: "a-2",
-    zeit: "19.12., 18:02",
-    quelle: "Claude",
-    text: "Homeoffice-Tage auf 148 gesetzt",
-    betrag: HOMEOFFICE_TAGE * HOMEOFFICE_SATZ,
-  },
-  { id: "a-3", zeit: "28.11., 08:40", quelle: "Web-App", text: "Kontoführung von Hand ergänzt", betrag: 16 },
-  { id: "a-4", zeit: "04.11., 21:27", quelle: "Claude", text: "Webcam als Arbeitsmittel erfasst", betrag: 59.9 },
-  {
-    id: "a-5",
-    zeit: "23.10., 12:55",
-    quelle: "Claude",
-    text: "Quittung unsicher gelesen, Zuordnung offen",
-    betrag: 23.4,
   },
 ];
 

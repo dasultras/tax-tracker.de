@@ -7,6 +7,7 @@ import { closeEric, Eric, getEric } from "../src/index";
 const sandbox = mkdtempSync(join(tmpdir(), "eric-lifecycle-"));
 const originalCwd = process.cwd();
 const originalTmpDir = process.env.TMPDIR;
+const originalTestIdMode = process.env.ERIC_TEST_ID_ERLAUBT;
 const workDir = join(sandbox, "work");
 mkdirSync(workDir);
 process.env.TMPDIR = sandbox;
@@ -38,8 +39,13 @@ try {
   ];
   for (const unsafeCall of unsafeCalls) assert.throws(unsafeCall, TypeError);
 
-  first.makeElsterSteuernummer("181/815/08155", "91", "9181");
-  assert.ok(readFileSync(join(logPath, "eric.log"), "utf8").includes("181/815/08155"));
+  const taxNumber = "181/815/08155";
+  first.makeElsterSteuernummer(taxNumber, "91", "9181");
+  assert.throws(
+    () => first.makeElsterSteuernummer(taxNumber, "9", "9181"),
+    (error: unknown) => error instanceof Error && !error.message.includes(taxNumber),
+  );
+  assert.equal(readFileSync(join(logPath, "eric.log"), "utf8").includes(taxNumber), false);
   const entriesBeforeFailure = readdirSync(sandbox).toSorted();
   assert.throws(() => new Eric(), /ERIC_GLOBAL_MEHRFACHE_INITIALISIERUNG/);
   assert.deepEqual(readdirSync(sandbox).toSorted(), entriesBeforeFailure);
@@ -54,9 +60,11 @@ try {
   assert.ok(second.version().includes("EricVersion"));
   second[Symbol.dispose]();
 
+  process.env.ERIC_TEST_ID_ERLAUBT = "true";
   const third = getEric();
   assert.notEqual(third, second);
   assert.ok(third.version().includes("EricVersion"));
+  assert.equal(third.pruefeIdNr("07792563183"), true);
   closeEric();
   closeEric();
   assert.deepEqual(readdirSync(sandbox), ["work"]);
@@ -73,6 +81,8 @@ try {
   process.chdir(originalCwd);
   if (originalTmpDir === undefined) delete process.env.TMPDIR;
   else process.env.TMPDIR = originalTmpDir;
+  if (originalTestIdMode === undefined) delete process.env.ERIC_TEST_ID_ERLAUBT;
+  else process.env.ERIC_TEST_ID_ERLAUBT = originalTestIdMode;
   rmSync(sandbox, { recursive: true, force: true });
 }
 

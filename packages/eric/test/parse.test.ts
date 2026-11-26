@@ -1,5 +1,29 @@
 import { describe, expect, test } from "bun:test";
-import { parseVorgangXml } from "../src/parse";
+import { parseFinanzamtLandNummern, parseFinanzaemter, parseVorgangXml } from "../src/parse";
+
+test("parses Finanzamt land numbers and decodes XML names", () => {
+  expect(
+    parseFinanzamtLandNummern(`
+    <EricHoleFinanzamtLandNummern xmlns="http://www.elster.de/EricXML/1.0/EricHoleFinanzamtLandNummern">
+      <FinanzamtLand><FinanzamtLandNummer>51</FinanzamtLandNummer><Name>Nordrhein-Westfalen (51)</Name></FinanzamtLand>
+      <FinanzamtLand><FinanzamtLandNummer>92</FinanzamtLandNummer><Name>Bayern &amp; Umgebung</Name></FinanzamtLand>
+    </EricHoleFinanzamtLandNummern>`),
+  ).toEqual([
+    { landNr: "51", name: "Nordrhein-Westfalen (51)" },
+    { landNr: "92", name: "Bayern & Umgebung" },
+  ]);
+});
+
+test("parses Finanzamt offices and skips incomplete entries", () => {
+  expect(
+    parseFinanzaemter(`
+    <EricHoleFinanzaemter xmlns="http://www.elster.de/EricXML/1.0/EricHoleFinanzaemter">
+      <Finanzamt><BuFaNummer>5103</BuFaNummer><Name>Finanzamt D&#252;sseldorf-Altstadt</Name></Finanzamt>
+      <Finanzamt><BuFaNummer>5104</BuFaNummer></Finanzamt>
+    </EricHoleFinanzaemter>`),
+  ).toEqual([{ bufaNr: "5103", name: "Finanzamt Düsseldorf-Altstadt" }]);
+  expect(parseFinanzaemter("")).toEqual([]);
+});
 
 describe("ERiC response parser", () => {
   test("handles empty responses", () => {
