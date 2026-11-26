@@ -169,7 +169,10 @@ function BelegEditor({
             <AnlageBadge anlage={zuordnung.anlage} />
           </dd>
           <dt className="text-muted-foreground">ELSTER-Feld</dt>
-          <dd>{zuordnung.feld ? <FieldCode code={zuordnung.feld} /> : "Wird nicht übermittelt"}</dd>
+          <dd>
+            {zuordnung.feld ? <FieldCode code={zuordnung.feld} /> : "Wird nicht übermittelt"}
+            {zuordnung.hinweis ? <span className="mt-0.5 block text-muted-foreground">{zuordnung.hinweis}</span> : null}
+          </dd>
           <dt className="text-muted-foreground">Herkunft</dt>
           <dd>
             <HerkunftMark herkunft={beleg.herkunft} />

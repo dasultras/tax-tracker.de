@@ -1,4 +1,4 @@
-import { Check, EyeOff, Minus } from "lucide-react";
+import { Check, EyeOff, LockKeyhole, MessageSquareText, Minus } from "lucide-react";
 import type { ReactNode } from "react";
 
 interface Row {
@@ -42,14 +42,41 @@ const MODELL: Record<Row["modell"], ReactNode> = {
   ),
 };
 
-const FACTS = [
+const KLASSEN = [
   {
-    titel: "Selbst gehostet",
-    text: "Tax-Tracker läuft auf deinem eigenen Server. Die Datenbank liegt bei dir, nicht bei einem Anbieter.",
+    klasse: "A",
+    titel: "Nie an die KI",
+    icon: LockKeyhole,
+    angaben: ["ELSTER-Zertifikat (.pfx)", "PIN", "Schlüssel"],
+    beispiel: "elster_zertifikat_2025.pfx",
+    verbleib: "Bleibt auf dem Server. Hochgeladen wird nur in der Web-App.",
   },
   {
-    titel: "Datensparsam",
-    text: "Das Modell bekommt, was es zum Zuordnen braucht: Beträge, Belege, Kategorien. Identität und Zugangsdaten bleiben draußen.",
+    klasse: "B",
+    titel: "Nur „gefüllt“",
+    icon: EyeOff,
+    angaben: ["Name", "Steuernummer", "Identifikationsnummer", "Adresse", "IBAN"],
+    beispiel: "5•• / •••• / •••3",
+    verbleib: "Trägst du selbst in der Web-App ein. Die KI erfährt nur, ob das Feld gefüllt ist.",
+  },
+  {
+    klasse: "C",
+    titel: "Im Chat verarbeitet",
+    icon: MessageSquareText,
+    angaben: ["Beträge", "Belege", "Kategorien"],
+    beispiel: "monitor_rechnung.pdf · 148 Tage",
+    verbleib: "Nötig, damit die KI deine Angaben der richtigen Anlage zuordnen kann.",
+  },
+] as const;
+
+const FACTS = [
+  {
+    titel: "Selbst gehostet oder Public Server",
+    text: "Mit Docker Compose betreibst du Tax-Tracker selbst, dann liegt die Datenbank bei dir. Der Public Server ist geplant.",
+  },
+  {
+    titel: "Datensparsam nach Architektur",
+    text: "Die Klassen sind Teil der Architektur, keine Einstellung. Was die KI nicht braucht, gibt der Server nicht heraus.",
   },
   {
     titel: "Abgabe nur durch dich",
@@ -66,13 +93,37 @@ export function DataSafety() {
             id="daten-titel"
             className="text-[clamp(1.875rem,2vw+1rem,2.75rem)] leading-[1.1] font-bold tracking-[-0.03em] lg:col-span-6"
           >
-            Deine Steuerdaten bleiben auf deinem Server.
+            Was die KI sieht – und was nie<span className="text-accent">.</span>
           </h2>
           <p className="max-w-[36rem] text-lg leading-relaxed text-muted-foreground lg:col-span-6">
-            Was das Modell zu sehen bekommt, ist auf das Nötige begrenzt, so wie es die DSGVO mit Datensparsamkeit
-            meint. Die Tabelle zeigt, was bei dir liegt und was im Chat ankommt.
+            Jede Angabe gehört zu einer von drei Datenklassen. Das Modell bekommt nur, was es zum Zuordnen braucht.
           </p>
         </div>
+
+        <ul className="mt-12 grid gap-5 lg:grid-cols-3">
+          {KLASSEN.map(({ klasse, titel, icon: Icon, angaben, beispiel, verbleib }) => (
+            <li key={klasse} className="flex flex-col gap-5 rounded-2xl bg-card p-6">
+              <div className="flex items-center gap-3">
+                <span className="flex size-10 items-center justify-center rounded-full bg-accent-subtle">
+                  <Icon aria-hidden="true" className="size-5 text-accent" />
+                </span>
+                <div>
+                  <p className="text-xs font-bold tracking-[0.14em] text-accent uppercase">Klasse {klasse}</p>
+                  <h3 className="text-lg font-semibold tracking-[-0.01em]">{titel}</h3>
+                </div>
+              </div>
+              <ul className="flex flex-wrap gap-2">
+                {angaben.map((angabe) => (
+                  <li key={angabe} className="rounded-full border px-3 py-1 text-sm font-medium">
+                    {angabe}
+                  </li>
+                ))}
+              </ul>
+              <p className="font-mono text-sm font-medium break-all text-muted-foreground">{beispiel}</p>
+              <p className="mt-auto border-t pt-4 text-sm leading-relaxed text-muted-foreground">{verbleib}</p>
+            </li>
+          ))}
+        </ul>
 
         <div className="mt-12 overflow-hidden rounded-2xl bg-card">
           <table className="w-full text-left">

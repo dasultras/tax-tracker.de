@@ -19,9 +19,10 @@ export interface Beleg {
   kategorie: Kategorie;
   /** `null` heißt: noch keiner Anlage zugeordnet, wird nicht übermittelt */
   anlage: Anlage | null;
-  /** ERiC-Feldkennung, in die der Betrag einfließt */
+  /** ERiC-Feldkennung(en); bei Pauschalen (Wege, Homeoffice) übermittelt ELSTER Rohwerte (Tage/km) statt Euro */
   feld: string | null;
   herkunft: Herkunft;
+  /** Betrag in Euro; bei Pauschalen die berechnete Vorschau */
   betrag: number;
   erfasstUeber: Quelle;
 }
@@ -69,11 +70,18 @@ export const KATEGORIEN = [
 
 export type Kategorie = (typeof KATEGORIEN)[number];
 
-/** Feste Zuordnung: Jede Kategorie gehört zu genau einer Anlage und einem ELSTER-Feld. */
-export const ZUORDNUNG: Record<Kategorie, { anlage: Anlage | null; feld: string | null }> = {
+export const ZUORDNUNG: Record<Kategorie, { anlage: Anlage | null; feld: string | null; hinweis?: string }> = {
   Arbeitsmittel: { anlage: "N", feld: "E0204401" },
-  "Wege zur Arbeit": { anlage: "N", feld: "E0203504" },
-  Homeoffice: { anlage: "N", feld: "E0204507" },
+  "Wege zur Arbeit": {
+    anlage: "N",
+    feld: "E0203503 / E0203504",
+    hinweis: "An ELSTER gehen Tage und km; der Betrag ist die berechnete Pauschale.",
+  },
+  Homeoffice: {
+    anlage: "N",
+    feld: "E0204507",
+    hinweis: "An ELSTER gehen Kalendertage; der Betrag ist die berechnete Pauschale.",
+  },
   Berufsverbände: { anlage: "N", feld: "E0204001" },
   Kontoführung: { anlage: "N", feld: "E0224701" },
   Kapitalerträge: { anlage: "KAP", feld: "E1900701" },
@@ -275,7 +283,7 @@ export const BELEGE: readonly Beleg[] = [
     datei: null,
     kategorie: "Wege zur Arbeit",
     anlage: "N",
-    feld: "E0203504",
+    feld: "E0203503 / E0203504",
     herkunft: "nutzer",
     betrag: BUERO_TAGE * ENTFERNUNG_KM * ENTFERNUNG_SATZ,
     erfasstUeber: "Claude",

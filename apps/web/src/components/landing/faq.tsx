@@ -27,6 +27,11 @@ const FRAGEN = [
       "Der Server prüft jeden Aufruf. Ungültige Angaben lehnt er mit einer Begründung ab, nichts wird halb gespeichert. Vor der Übermittlung validiert ERiC die Erklärung feldgenau, und in der Web-App kannst du jede Zuordnung von Hand korrigieren.",
   },
   {
+    frage: "Public Server oder Self-Hosting: was ist der Unterschied?",
+    antwort:
+      "Beim Public Server trägst du nur den Connector ein und musst nichts selbst betreiben. Beim Self-Hosting startest du den Stack per Docker Compose auf deinem eigenen Server, Datenbank und Belege liegen dann ganz bei dir. Beides ist im Aufbau, die Bedienung im Chat und in der Web-App ist gleich.",
+  },
+  {
     frage: "Brauche ich ein ELSTER-Zertifikat?",
     antwort:
       "Ja, für die Übermittlung. Du bekommst es kostenlos mit deinem Konto bei Mein ELSTER und lädst die Datei einmal in der Web-App hoch.",
@@ -35,7 +40,7 @@ const FRAGEN = [
 
 export function Faq() {
   return (
-    <section id="faq" aria-labelledby="faq-titel" className="pb-20 sm:pb-28">
+    <section id="faq" aria-labelledby="faq-titel" className="py-20 sm:py-28">
       <div className="mx-auto grid max-w-[76rem] gap-x-16 gap-y-8 px-5 sm:px-8 lg:grid-cols-12">
         <div className="lg:col-span-4">
           <h2
