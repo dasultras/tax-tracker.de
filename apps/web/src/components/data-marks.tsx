@@ -10,7 +10,7 @@ export function Amount({ value, className }: { value: number; className?: string
   );
 }
 
-/** ERiC-Feldkennung, z. B. `E0204401`. */
+/** ERiC-Feldkennung, z. B. `E0204402`. */
 export function FieldCode({ code, className }: { code: string; className?: string }) {
   return (
     <code
