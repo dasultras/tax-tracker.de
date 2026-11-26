@@ -1,0 +1,283 @@
+import type { Entry } from "@tax-tracker/shared/contracts/entry";
+import { parseEuro } from "@tax-tracker/shared/euro";
+import { useId, useState } from "react";
+import { type Control, type FieldPath, useController } from "react-hook-form";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { formatAmount } from "@/lib/format";
+
+export const ENTRY_LABELS = {
+  offen: "Ohne Zuordnung",
+  lstb: "Lohnsteuerbescheinigung",
+  "n.wege": "Wege zur Arbeit",
+  "n.homeoffice": "Homeoffice",
+  "n.arbeitsmittel": "Arbeitsmittel",
+  "n.berufsverband": "Berufsverband",
+  "n.fortbildung": "Fortbildung",
+  "n.reise": "Dienstreise",
+  "n.verpflegung": "Verpflegung",
+  "n.sonstige": "Sonstige Werbungskosten",
+} satisfies Record<Entry["kind"], string>;
+
+export type EntryFieldSpec = {
+  name: FieldPath<Entry>;
+  label: string;
+  optional?: boolean;
+  defaultValue?: string | number;
+} & (
+  | { type: "text" | "date" | "number" | "euro" | "checkbox" }
+  | { type: "select"; options: ReadonlyArray<readonly [string | number, string]> }
+);
+
+const euro = (name: FieldPath<Entry>, label: string, optional = false): EntryFieldSpec => ({
+  name,
+  label,
+  type: "euro",
+  optional,
+});
+
+const number = (name: FieldPath<Entry>, label: string, defaultValue?: number): EntryFieldSpec => ({
+  name,
+  label,
+  type: "number",
+  defaultValue,
+});
+
+export const ENTRY_FIELDS = {
+  lstb: [
+    { name: "payload.arbeitgeber_label", label: "Arbeitgeber", type: "text" },
+    {
+      name: "payload.steuerklasse",
+      label: "Steuerklasse",
+      type: "select",
+      options: [1, 2, 3, 4, 5, 6].map((klasse) => [klasse, String(klasse)] as const),
+    },
+    euro("payload.brutto_cent", "Bruttoarbeitslohn"),
+    euro("payload.lohnsteuer_cent", "Einbehaltene Lohnsteuer"),
+    euro("payload.soli_cent", "Solidaritätszuschlag"),
+    euro("payload.kist_cent", "Kirchensteuer"),
+    euro("payload.rv_an_cent", "Rentenversicherung (Arbeitnehmeranteil)"),
+    euro("payload.rv_ag_cent", "Rentenversicherung (Arbeitgeberanteil)"),
+    euro("payload.kv_an_cent", "Krankenversicherung (Arbeitnehmeranteil)"),
+    euro("payload.pv_an_cent", "Pflegeversicherung (Arbeitnehmeranteil)"),
+    euro("payload.av_an_cent", "Arbeitslosenversicherung (Arbeitnehmeranteil)"),
+    euro("payload.ag_fahrt_stfrei_cent", "Steuerfreie Fahrtkostenzuschüsse", true),
+    euro("payload.ag_fahrt_pausch_cent", "Pauschal besteuerte Fahrtkostenzuschüsse", true),
+    euro("payload.kv_zuschuss_24a_cent", "Arbeitgeberzuschuss Nr. 24a", true),
+    euro("payload.kv_zuschuss_24b_cent", "Arbeitgeberzuschuss Nr. 24b", true),
+    euro("payload.kv_zuschuss_24c_cent", "Arbeitgeberzuschuss Nr. 24c", true),
+  ],
+  "n.wege": [
+    {
+      name: "payload.staette_id",
+      label: "Tätigkeitsstätte (ID oder Bezeichnung)",
+      type: "text",
+      defaultValue: "hauptstaette",
+    },
+    { name: "payload.von", label: "Zeitraum von", type: "date" },
+    { name: "payload.bis", label: "Zeitraum bis", type: "date" },
+    number("payload.tage", "Arbeitstage vor Ort"),
+    number("payload.km", "Einfache Entfernung (km)"),
+    number("payload.km_pkw", "Davon mit dem Pkw (km)", 0),
+    number("payload.km_sammel", "Davon mit Sammelbeförderung (km)", 0),
+    number("payload.km_oepnv", "Davon mit öffentlichen Verkehrsmitteln oder anders (km)", 0),
+    euro("payload.oepnv_kosten_cent", "Kosten für öffentliche Verkehrsmittel", true),
+    {
+      name: "payload.ziel",
+      label: "Ziel",
+      type: "select",
+      optional: true,
+      options: [
+        [1, "Erste Tätigkeitsstätte"],
+        [2, "Sammelpunkt oder weiträumiges Tätigkeitsgebiet"],
+      ],
+    },
+  ],
+  "n.homeoffice": [
+    number("payload.tage", "Homeoffice-Tage"),
+    { name: "payload.kein_anderer_arbeitsplatz", label: "Kein anderer Arbeitsplatz verfügbar", type: "checkbox" },
+  ],
+  "n.arbeitsmittel": [
+    euro("payload.betrag_cent", "Kaufpreis (brutto)"),
+    {
+      name: "payload.ust_pct",
+      label: "Umsatzsteuersatz",
+      type: "select",
+      options: [
+        [19, "19 %"],
+        [7, "7 %"],
+        [0, "0 %"],
+      ],
+    },
+    { name: "payload.ist_computer", label: "Computer, Zubehör oder Software", type: "checkbox" },
+    { ...number("payload.nutzungsdauer_jahre", "Nutzungsdauer (Jahre)"), optional: true },
+  ],
+  "n.berufsverband": [
+    euro("payload.betrag_cent", "Beitrag"),
+    { name: "payload.gewerkschaft", label: "Gewerkschaftsbeitrag", type: "checkbox" },
+  ],
+  "n.fortbildung": [
+    euro("payload.betrag_cent", "Fortbildungskosten"),
+    euro("payload.zuschuss_cent", "Erhaltener Zuschuss", true),
+  ],
+  "n.reise": [
+    number("payload.tage", "Reisetage"),
+    { name: "payload.firmenwagen", label: "Mit Firmenwagen", type: "checkbox" },
+    euro("payload.uebernachtung_cent", "Übernachtungskosten", true),
+    euro("payload.reisenebenkosten_cent", "Reisenebenkosten", true),
+    euro("payload.erstattung_cent", "Erstattungen", true),
+  ],
+  "n.verpflegung": [
+    number("payload.tage_8h", "Tage mit mehr als 8 Stunden Abwesenheit", 0),
+    number("payload.tage_anab", "An- und Abreisetage", 0),
+    number("payload.tage_24h", "Tage mit 24 Stunden Abwesenheit", 0),
+    euro("payload.kuerzung_cent", "Kürzung für Mahlzeiten", true),
+    euro("payload.erstattung_cent", "Erstattungen", true),
+  ],
+  "n.sonstige": [
+    euro("payload.betrag_cent", "Betrag"),
+    {
+      name: "payload.art",
+      label: "Art der Ausgaben",
+      type: "select",
+      options: [
+        ["kontofuehrung", "Kontoführung"],
+        ["bewerbung", "Bewerbung"],
+        ["umzug", "Umzug"],
+        ["sonstige", "Sonstiges"],
+      ],
+    },
+  ],
+  offen: [euro("payload.betrag_cent", "Betrag", true)],
+} satisfies Record<Entry["kind"], readonly EntryFieldSpec[]>;
+
+export const TRAVEL_FIELDS = {
+  kosten: [euro("payload.fahrtkosten_cent", "Fahrtkosten")],
+  kilometer: [
+    number("payload.km_gefahren", "Gefahrene Kilometer"),
+    {
+      name: "payload.fahrzeug",
+      label: "Fahrzeug",
+      type: "select",
+      options: [
+        ["pkw", "Pkw"],
+        ["sonst_motor", "Anderes motorisiertes Fahrzeug"],
+      ],
+    },
+  ],
+} satisfies Record<"kosten" | "kilometer", readonly EntryFieldSpec[]>;
+
+export const SELECT_CLASS =
+  "h-9 w-full min-w-0 rounded-lg border border-input bg-card px-2.5 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive md:text-sm";
+
+export function EntryField({ control, spec }: { control: Control<Entry>; spec: EntryFieldSpec }) {
+  const id = useId();
+  const {
+    field,
+    fieldState: { error },
+  } = useController({
+    name: spec.name,
+    control,
+    defaultValue: spec.defaultValue ?? (spec.type === "checkbox" ? false : undefined),
+  });
+  const [euroInput, setEuroInput] = useState(() =>
+    typeof field.value === "number" ? formatAmount(field.value / 100) : "",
+  );
+  const { value, onChange, ...input } = field;
+  const accessibility = {
+    id,
+    "aria-invalid": Boolean(error),
+    "aria-describedby": error ? `${id}-error` : undefined,
+  };
+
+  if (spec.type === "checkbox") {
+    return (
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          {...input}
+          id={id}
+          type="checkbox"
+          checked={value === true}
+          onChange={(event) => onChange(event.target.checked)}
+          className="size-4 accent-accent"
+        />
+        {spec.label}
+      </label>
+    );
+  }
+
+  return (
+    <Field data-invalid={Boolean(error)}>
+      <FieldLabel htmlFor={id}>
+        {spec.label}
+        {spec.type === "euro" ? " (€)" : ""}
+        {spec.optional ? <span className="text-xs font-normal text-muted-foreground">optional</span> : null}
+      </FieldLabel>
+      {spec.type === "select" ? (
+        <select
+          {...input}
+          {...accessibility}
+          aria-required={!spec.optional}
+          className={SELECT_CLASS}
+          value={String(value ?? "")}
+          onChange={(event) => {
+            const option = spec.options.find(([key]) => String(key) === event.target.value);
+            onChange(option?.[0]);
+          }}
+        >
+          <option value="">{spec.optional ? "Keine Angabe" : "Bitte wählen"}</option>
+          {spec.options.map(([key, label]) => (
+            <option key={key} value={key}>
+              {label}
+            </option>
+          ))}
+        </select>
+      ) : spec.type === "euro" ? (
+        <Input
+          {...input}
+          {...accessibility}
+          aria-required={!spec.optional}
+          inputMode="decimal"
+          className="h-9 font-mono tabular-nums"
+          value={euroInput}
+          placeholder="0,00"
+          onChange={(event) => {
+            const raw = event.target.value;
+            setEuroInput(raw);
+            try {
+              onChange(raw.trim() === "" ? undefined : parseEuro(raw));
+            } catch {
+              onChange(Number.NaN);
+            }
+          }}
+          onBlur={() => {
+            field.onBlur();
+            if (typeof value === "number" && Number.isFinite(value)) setEuroInput(formatAmount(value / 100));
+          }}
+        />
+      ) : (
+        <Input
+          {...input}
+          {...accessibility}
+          aria-required={!spec.optional}
+          className="h-9"
+          type={spec.type}
+          value={typeof value === "number" || typeof value === "string" ? value : ""}
+          onChange={(event) => {
+            const next = event.target.value;
+            onChange(next === "" ? undefined : spec.type === "number" ? event.target.valueAsNumber : next);
+          }}
+        />
+      )}
+      {error ? (
+        <FieldError id={`${id}-error`}>
+          {error.type === "custom" && spec.name === "payload.km"
+            ? "Die Teilstrecken müssen zusammen die einfache Entfernung ergeben."
+            : spec.type === "euro"
+              ? "Gib einen gültigen Eurobetrag ab 0 € ein."
+              : "Prüfe deine Eingabe."}
+        </FieldError>
+      ) : null}
+    </Field>
+  );
+}

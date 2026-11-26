@@ -2,8 +2,10 @@ import { healthSchema } from "@tax-tracker/shared/contracts/health";
 import { Elysia } from "elysia";
 import { auth } from "./auth";
 import { mcp } from "./mcp";
+import { entryRoutes } from "./routes/entries";
 import { healthRoutes } from "./routes/health";
 import { meRoutes } from "./routes/me";
+import { taxYearRoutes } from "./routes/tax-years";
 import { getHealth } from "./services/health";
 
 export const app = new Elysia()
@@ -22,6 +24,8 @@ export const app = new Elysia()
   .all("/api/auth/*", ({ request }) => auth.handler(request), { parse: "none" })
   .use(healthRoutes)
   .use(meRoutes)
+  .use(taxYearRoutes)
+  .use(entryRoutes)
   .use(mcp);
 
 export type App = typeof app;

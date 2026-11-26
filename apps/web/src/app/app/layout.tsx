@@ -7,7 +7,6 @@ import { ServerStatus, ServerStatusFallback } from "@/components/app/server-stat
 import { SignOutButton } from "@/components/app/sign-out-button";
 import { TaxTrackerLogo, TaxTrackerMark } from "@/components/tax-tracker-logo";
 import { api } from "@/lib/api";
-import { STEUERJAHR } from "@/lib/mock/tax-year";
 
 export const metadata: Metadata = {
   robots: { index: false },
@@ -26,19 +25,10 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           <TaxTrackerLogo size="sm" className="max-sm:hidden" />
         </Link>
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-          <p className="flex items-center gap-2 text-sm font-medium">
-            <span className="hidden text-muted-foreground 2xl:inline">Steuerjahr</span>
-            <span className="font-mono font-semibold tabular-nums">{STEUERJAHR}</span>
-            <span className="ml-1 rounded-full bg-accent-subtle px-2.5 py-1 text-xs font-semibold text-accent-subtle-foreground">
-              Beispieldaten
-            </span>
+          <p className="max-w-[9rem] truncate text-sm font-semibold sm:max-w-48" title={me.email}>
+            {me.name}
           </p>
-          <div className="flex min-w-0 items-center gap-1 border-l pl-2 sm:pl-3">
-            <p className="hidden max-w-[9rem] truncate text-sm font-semibold xl:block" title={me.email}>
-              {me.name}
-            </p>
-            <SignOutButton />
-          </div>
+          <SignOutButton />
         </div>
       </header>
 
