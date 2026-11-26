@@ -24,6 +24,26 @@ export function FieldCode({ code, className }: { code: string; className?: strin
   );
 }
 
+export function FreigrenzeMark({
+  cent,
+  freigrenzeCent,
+  steuerpflichtigCent,
+}: {
+  cent: number;
+  freigrenzeCent: number;
+  steuerpflichtigCent: number;
+}) {
+  if (cent === 0) return null;
+  const grenze = formatEuro(freigrenzeCent / 100);
+  const [text, tone] =
+    cent < 0
+      ? ["Verlust, wird zur Verrechnung erklärt", "text-muted-foreground"]
+      : steuerpflichtigCent > 0
+        ? [`Freigrenze von ${grenze} erreicht: voll steuerpflichtig`, "text-warning"]
+        : [`Unter der Freigrenze von ${grenze}: steuerfrei`, "text-success"];
+  return <span className={cn("mt-0.5 block text-xs font-medium", tone)}>{text}</span>;
+}
+
 const HERKUNFT_ICON = {
   beleg: FileText,
   nutzer: UserRound,

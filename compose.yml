@@ -1,0 +1,101 @@
+services:
+  web:
+    image: ghcr.io/dasultras/tax-tracker.de:latest
+    platform: linux/amd64
+    init: true
+    restart: unless-stopped
+    command: ["node", "apps/web/server.js"]
+    environment:
+      API_URL: http://api:3001
+    ports:
+      - "${PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "bun", "-e", "process.exit((await fetch('http://127.0.0.1:3000/')).ok ? 0 : 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  api:
+    image: ghcr.io/dasultras/tax-tracker.de:latest
+    platform: linux/amd64
+    init: true
+    restart: unless-stopped
+    command: ["bun", "run", "apps/api/dist/index.js"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HOST: 0.0.0.0
+      API_PORT: 3001
+      ERIC_URL: http://eric:3002
+      DATABASE_PATH: /app/data/tax-tracker.sqlite
+      S3_ENDPOINT: http://garage:3900
+      S3_BUCKET: ${S3_BUCKET:-tax-tracker}
+      S3_REGION: ${S3_REGION:-garage}
+      S3_ACCESS_KEY_ID:
+      S3_SECRET_ACCESS_KEY:
+    volumes:
+      - tax-tracker-data:/app/data
+    networks:
+      - default
+      - eric
+      - garage
+    healthcheck:
+      test: ["CMD", "bun", "-e", "process.exit((await fetch('http://127.0.0.1:3001/api/v1/health')).ok ? 0 : 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  eric:
+    image: ghcr.io/dasultras/tax-tracker.de:latest
+    platform: linux/amd64
+    init: true
+    restart: unless-stopped
+    command: ["bun", "run", "apps/eric/dist/index.js"]
+    environment:
+      HOST: 0.0.0.0
+      ERIC_PORT: 3002
+      ERIC_LIB_DIR: /opt/eric/lib
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - ${ERIC_HOST_DIR:-./vendor/eric/ERiC-44.3.6.0/Linux-x86_64}:/opt/eric:ro
+    networks:
+      - eric
+    healthcheck:
+      test: ["CMD", "bun", "-e", "process.exit((await fetch('http://127.0.0.1:3002/health')).ok ? 0 : 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  garage:
+    image: dxflrs/garage:v2.0.0
+    restart: unless-stopped
+    environment:
+      GARAGE_RPC_SECRET:
+    networks:
+      - garage
+    volumes:
+      - ./dev/garage/garage.toml:/etc/garage.toml:ro
+      - garage-meta:/var/lib/garage/meta
+      - garage-data:/var/lib/garage/data
+    healthcheck:
+      test: ["CMD", "/garage", "status"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+networks:
+  eric:
+    internal: true
+  garage:
+    internal: true
+
+volumes:
+  tax-tracker-data:
+  garage-meta:
+  garage-data:

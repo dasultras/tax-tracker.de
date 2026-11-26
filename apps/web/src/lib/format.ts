@@ -30,3 +30,8 @@ export function monthOf(iso: string): number {
 export function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
+
+export const filingTypeLabel = {
+  pflicht: "Pflichtveranlagung",
+  antrag: "Antragsveranlagung",
+} as const;

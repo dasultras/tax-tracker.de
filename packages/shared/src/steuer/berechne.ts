@@ -1,0 +1,727 @@
+import { createHash } from "node:crypto";
+import { addMonths, getDaysInYear, getMonth, getYear, parseISO, startOfMonth } from "date-fns";
+import type { Entry } from "../contracts/entry";
+import type { Profile } from "../contracts/profile";
+import type { YearAngaben } from "../contracts/tax-year";
+import type { RoundingMode } from "./felder";
+import { JAHRESWERTE, supportedTaxYearSchema, type Jahreswerte, type SupportedTaxYear } from "./jahreswerte";
+
+export type TaxEntry<K extends Entry["kind"] = Entry["kind"]> = Extract<Entry, { kind: K }> & { id: string };
+// WHY: previously validated PDFs omit fields introduced by the current mapping.
+const EST_MAPPING_VERSION = 2;
+
+type Arbeitsmittel = TaxEntry<"n.arbeitsmittel">;
+export type TaxRef = { entryIds: string[] } | { profile: string } | { angabe: string };
+export type ServerMeldung = { code: string; text: string; ref: TaxRef };
+
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value)
+        .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([key, child]) => [key, canonical(child)]),
+    );
+  }
+  return value;
+}
+
+export function eingabenSha256(
+  jahr: SupportedTaxYear,
+  profile: Profile | null,
+  angaben: YearAngaben,
+  entries: readonly TaxEntry[],
+  allArbeitsmittel: readonly Arbeitsmittel[],
+): string {
+  const content = (rows: readonly TaxEntry[]) =>
+    rows
+      .map(({ id, kind, titel, datum, payload }) => [id, kind, titel, datum ?? null, payload])
+      .toSorted(([a], [b]) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0));
+  return createHash("sha256")
+    .update(
+      JSON.stringify(
+        canonical([EST_MAPPING_VERSION, jahr, profile, angaben, content(entries), content(allArbeitsmittel)]),
+      ),
+    )
+    .digest("hex");
+}
+
+export function sumBy<T>(rows: readonly T[], value: (row: T) => number): number {
+  return rows.reduce((sum, row) => sum + value(row), 0);
+}
+
+export function roundEuro(cent: number, mode: RoundingMode = "up"): number {
+  return mode === "down" ? Math.floor(cent / 100) : Math.ceil(cent / 100);
+}
+
+export function krankengeldCent({ kv_basis_cent, ohne_krankengeld_cent }: TaxEntry<"vor.kv_meldung">["payload"]) {
+  return kv_basis_cent - (ohne_krankengeld_cent ?? 0);
+}
+
+const LEISTUNGEN = {
+  staking: "Staking",
+  lending: "Lending",
+  airdrop: "Airdrops",
+  sonstige: "Sonstige Leistungen",
+} as const satisfies Record<TaxEntry<"so.leistung">["payload"]["art"], string>;
+
+// WHY: ERiC caps each Einz block (99 lines, Leist 2022: 15), so rows merge by the first key that fits
+export function verdichten<T extends { id: string }>(
+  rows: readonly T[],
+  max: number,
+  keys: ((row: T) => string)[],
+): T[][] {
+  if (rows.length <= max) return rows.map((row) => [row]);
+  for (const key of [...keys, () => ""]) {
+    const groups = [...Map.groupBy(rows, key).values()];
+    if (groups.length <= max) return groups;
+  }
+  return [];
+}
+
+export function distributeRoundedEuros(cents: readonly number[], targetEuro: number): number[] {
+  const base = cents.map((cent) => Math.floor(cent / 100));
+  const diff = targetEuro - sumBy(base, (euro) => euro);
+  if (diff <= 0) return base;
+  const order = cents
+    .map((cent, index) => ({ index, rem: ((cent % 100) + 100) % 100 }))
+    .toSorted((a, b) => b.rem - a.rem || a.index - b.index);
+  const result = [...base];
+  for (let index = 0; index < diff && index < order.length; index++) {
+    result[order[index]!.index]! += 1;
+  }
+  return result;
+}
+
+// WHY: BMF Entfernungspauschale Rz. 14 & 22: tax-free Sammelbeförderung yields no allowance; car km consume the 20 km tier first.
+export function commuteAmounts({ tage, km_pkw, km_oepnv }: TaxEntry<"n.wege">["payload"], rates: Jahreswerte) {
+  const distanceAmount = (distance: number) =>
+    tage *
+    (Math.min(distance, 20) * rates.entfernung_bis_20_km_cent +
+      Math.max(0, distance - 20) * rates.entfernung_ab_21_km_cent);
+  const eligibleKm = km_pkw + km_oepnv;
+  const total = distanceAmount(eligibleKm);
+  const car = distanceAmount(km_pkw);
+  return {
+    car,
+    other: total - car,
+    longCar: Math.max(0, km_pkw - 20) * tage * rates.entfernung_ab_21_km_cent,
+    longOther: Math.max(0, eligibleKm - Math.max(20, km_pkw)) * tage * rates.entfernung_ab_21_km_cent,
+  };
+}
+
+export function tripFare(payload: TaxEntry<"n.reise">["payload"]) {
+  if (payload.firmenwagen) return { cent: 0 };
+  if ("fahrtkosten_cent" in payload) return { cent: payload.fahrtkosten_cent };
+  const rate = payload.fahrzeug === "pkw" ? 30 : 20;
+  return { cent: payload.km_gefahren * rate, rate, km: payload.km_gefahren };
+}
+
+function afa(jahr: SupportedTaxYear, { datum, payload }: Arbeitsmittel): { cent: number; missingDuration: boolean } {
+  const purchase = parseISO(datum);
+  const purchaseYear = getYear(purchase);
+  const netto = Math.round(payload.betrag_cent / (1 + payload.ust_pct / 100));
+  const supportedPurchaseYear = supportedTaxYearSchema.safeParse(purchaseYear);
+  const gwg = JAHRESWERTE[supportedPurchaseYear.success ? supportedPurchaseYear.data : jahr].gwg_netto_cent;
+  if (payload.ist_computer || netto <= gwg) {
+    return { cent: purchaseYear === jahr ? payload.betrag_cent : 0, missingDuration: false };
+  }
+  if (payload.nutzungsdauer_jahre === undefined) return { cent: 0, missingDuration: purchaseYear <= jahr };
+  const totalMonths = payload.nutzungsdauer_jahre * 12;
+  const elapsed = (jahr - purchaseYear) * 12 - getMonth(purchase);
+  const before = Math.min(totalMonths, Math.max(0, elapsed));
+  const after = Math.min(totalMonths, Math.max(0, elapsed + 12));
+  return {
+    cent:
+      Math.round((payload.betrag_cent * after) / totalMonths) -
+      Math.round((payload.betrag_cent * before) / totalMonths),
+    missingDuration: false,
+  };
+}
+
+export function berechne<P extends Profile | null>(
+  jahr: SupportedTaxYear,
+  profile: P,
+  year: { angaben: YearAngaben },
+  entries: readonly TaxEntry[],
+  allArbeitsmittel: readonly Arbeitsmittel[],
+) {
+  const rates = JAHRESWERTE[jahr];
+  const sorted = entries.toSorted((a, b) => (a.datum ?? "").localeCompare(b.datum ?? "") || a.id.localeCompare(b.id));
+  const lstb = sorted.filter((entry) => entry.kind === "lstb");
+  const wege = sorted.filter((entry) => entry.kind === "n.wege");
+  const homeoffice = sorted.filter((entry) => entry.kind === "n.homeoffice");
+  const equipmentEvaluated = allArbeitsmittel
+    .toSorted((a, b) => a.datum.localeCompare(b.datum) || a.id.localeCompare(b.id))
+    .map((entry) => ({ ...entry, ...afa(jahr, entry) }));
+  const missingDuration = equipmentEvaluated.filter(({ missingDuration: missing }) => missing);
+  const arbeitsmittel = equipmentEvaluated.filter(({ cent }) => cent !== 0);
+  const berufsverband = sorted
+    .filter((entry) => entry.kind === "n.berufsverband")
+    .map((entry) => ({ ...entry, cent: entry.payload.betrag_cent }));
+  const fortbildung = sorted
+    .filter((entry) => entry.kind === "n.fortbildung")
+    .map((entry) => ({ ...entry, cent: Math.max(0, entry.payload.betrag_cent - (entry.payload.zuschuss_cent ?? 0)) }));
+  const sonstige = sorted
+    .filter((entry) => entry.kind === "n.sonstige")
+    .map((entry) => ({ ...entry, cent: entry.payload.betrag_cent }));
+  const reisen = sorted
+    .filter((entry) => entry.kind === "n.reise")
+    .map((entry) => ({ ...entry, fare: tripFare(entry.payload) }));
+  const verpflegung = sorted.filter((entry) => entry.kind === "n.verpflegung");
+  const kapBescheinigungen = sorted.filter((entry) => entry.kind === "kap.bescheinigung");
+  const kapOhneAbzug = sorted.filter((entry) => entry.kind === "kap.ohne_abzug");
+  const soVerkaeufe = sorted
+    .filter((entry) => entry.kind === "so.veraeusserung")
+    .toSorted((a, b) => a.payload.veraeussert_am.localeCompare(b.payload.veraeussert_am) || a.id.localeCompare(b.id));
+  const soZufluesse = sorted.filter((entry) => entry.kind === "so.leistung");
+  const hoOhne = homeoffice.filter(({ payload }) => jahr >= 2023 && payload.kein_anderer_arbeitsplatz);
+  const hoRegulaer = homeoffice.filter((entry) => !hoOhne.includes(entry));
+  const hoTage = sumBy(homeoffice, ({ payload }) => payload.tage);
+  const kalenderTage = getDaysInYear(new Date(jahr, 0, 1));
+  const lStbCent = (key: keyof TaxEntry<"lstb">["payload"]) =>
+    sumBy(lstb, ({ payload }) => {
+      const value = payload[key];
+      return typeof value === "number" ? value : 0;
+    });
+  const lohn = {
+    bruttoCent: lStbCent("brutto_cent"),
+    lohnsteuerCent: lStbCent("lohnsteuer_cent"),
+    soliCent: lStbCent("soli_cent"),
+    kistCent: lStbCent("kist_cent"),
+  };
+
+  const fehler: ServerMeldung[] = [];
+  const hinweise: ServerMeldung[] = [];
+  const nrw = profile?.bufa.startsWith("5");
+  const religionChanges = (profile?.religion ?? []).toSorted((a, b) => a.ab.localeCompare(b.ab));
+  const effectiveReligion = religionChanges
+    .map(({ ab, code }, index) => {
+      const month = startOfMonth(parseISO(ab));
+      const previous = religionChanges[index - 1]?.code ?? "11";
+      const exit = code === "11" && previous !== "11";
+      const rejoinedSameMonth = religionChanges
+        .slice(index + 1)
+        .some(({ ab: nextAb, code: nextCode }) => nextCode !== "11" && nextAb.slice(0, 7) === ab.slice(0, 7));
+      const followingMonth = addMonths(month, 1);
+      return {
+        date: nrw && exit && !rejoinedSameMonth ? followingMonth : month,
+        month,
+        followingMonth,
+        code,
+        previous,
+        exit,
+        index,
+      };
+    })
+    .toSorted((a, b) => a.date.getTime() - b.date.getTime() || a.index - b.index);
+  const religion = Array.from(
+    { length: 12 },
+    (_, month) => effectiveReligion.findLast(({ date }) => date <= new Date(jahr, month, 1))?.code ?? "11",
+  );
+  if (
+    profile &&
+    !nrw &&
+    effectiveReligion.some(
+      ({ month, followingMonth, code, previous, exit, index }) =>
+        code !== previous &&
+        ((index > 0 && getYear(month) === jahr) ||
+          (exit && (getYear(month) === jahr || getYear(followingMonth) === jahr))),
+    )
+  ) {
+    fehler.push({
+      code: "religion-bundesland",
+      text: "Unterjährige Religionsänderungen werden nur für NRW (BuFa 5xxx) unterstützt. Die Monatsregeln zur Kirchensteuer unterscheiden sich je nach Bundesland.",
+      ref: { profile: "religion" },
+    });
+  }
+
+  const kistOutside = sorted.filter((entry) => entry.kind === "sa.kirchensteuer");
+  const paidKist = kistOutside.filter(({ payload }) => payload.richtung === "gezahlt" && payload.betrag_cent > 0);
+  const kistPaidRows = [
+    ...lstb
+      .filter(({ payload }) => payload.kist_cent > 0)
+      .map(({ id, titel, payload }) => ({ id, titel, cent: payload.kist_cent })),
+    ...paidKist.map(({ id, titel, payload }) => ({ id, titel, cent: payload.betrag_cent })),
+  ];
+  const kistRefunds = kistOutside.filter(({ payload }) => payload.richtung === "erstattet" && payload.betrag_cent > 0);
+  const kistGezahltCent = sumBy(kistPaidRows, ({ cent }) => cent);
+  const kistErstattetCent = sumBy(kistRefunds, ({ payload }) => payload.betrag_cent);
+  const kistErstattungsueberhangCent = Math.max(0, kistErstattetCent - kistGezahltCent);
+  const spenden = sorted.filter((entry) => entry.kind === "sa.spende");
+  const kvMeldungen = sorted.filter((entry) => entry.kind === "vor.kv_meldung");
+  const versicherungen = sorted.filter((entry) => entry.kind === "vor.versicherung");
+  const lohnersatz = sorted.filter((entry) => entry.kind === "est1a.lohnersatz");
+  const lohnersatzCent = sumBy(lohnersatz, ({ payload }) => payload.betrag_cent);
+  const fremderLohnersatz = lohnersatz.filter(({ datum }) => datum && getYear(parseISO(datum)) !== jahr);
+
+  if (paidKist.length && lohn.kistCent > 0)
+    hinweise.push({
+      code: "sa-kirchensteuer-doppelt",
+      text: "Die Kirchensteuer aus der Lohnsteuerbescheinigung wird automatisch übernommen. Erfasse hier nur zusätzlich gezahlte Kirchensteuer.",
+      ref: { entryIds: kistPaidRows.map(({ id }) => id) },
+    });
+  if (kistErstattungsueberhangCent > 0)
+    hinweise.push({
+      code: "sa-kirchensteuer-erstattungsueberhang",
+      text: "Die Kirchensteuererstattungen übersteigen die Zahlungen. Der Überhang erhöht den Gesamtbetrag der Einkünfte (§ 10 Abs. 4b Satz 3 EStG).",
+      ref: { entryIds: [...kistPaidRows, ...kistRefunds].map(({ id }) => id) },
+    });
+  if (kvMeldungen.length && lStbCent("kv_an_cent") > 0)
+    hinweise.push({
+      code: "vor-kv-doppelt",
+      text: "KV- und PV-Beiträge aus der Lohnsteuerbescheinigung werden automatisch übernommen. Erfasse in der Kassenmeldung nur Beiträge außerhalb der Bescheinigung.",
+      ref: { entryIds: [...lstb.filter(({ payload }) => payload.kv_an_cent > 0), ...kvMeldungen].map(({ id }) => id) },
+    });
+  if (fremderLohnersatz.length)
+    fehler.push({
+      code: "lohnersatz-jahr",
+      text: "Das Datum der Lohnersatzleistung muss im gewählten Steuerjahr liegen.",
+      ref: { entryIds: fremderLohnersatz.map(({ id }) => id) },
+    });
+  if (year.angaben.ergaenzend !== "keine" && !year.angaben.ergaenzend_text) {
+    fehler.push({
+      code: "ergaenzend-text",
+      text: "Ergänze zu den ergänzenden Angaben eine Erläuterung.",
+      ref: { angabe: "ergaenzend_text" },
+    });
+  }
+  const invalidClasses = lstb.filter(({ payload }) => payload.steuerklasse === 3 || payload.steuerklasse === 4);
+  const badDistance = wege.filter(
+    ({ payload: { km, km_pkw, km_sammel, km_oepnv } }) => km !== km_pkw + km_sammel + km_oepnv,
+  );
+  const badPeriod = wege.filter(
+    ({ payload: { von, bis } }) => von > bis || getYear(parseISO(von)) !== jahr || getYear(parseISO(bis)) !== jahr,
+  );
+  const missingStaetten = profile
+    ? wege.filter(({ payload }) => !profile.staetten.some(({ id }) => id === payload.staette_id))
+    : [];
+  const missingStaettenIds = new Set(missingStaetten.map(({ id }) => id));
+  if (sumBy(wege, ({ payload }) => payload.tage) + sumBy(hoRegulaer, ({ payload }) => payload.tage) > kalenderTage) {
+    fehler.push({
+      code: "kalendertage",
+      text: `Fahrtage und reguläre Homeoffice-Tage überschreiten die ${kalenderTage} Kalendertage.`,
+      ref: { entryIds: [...wege, ...hoRegulaer].map(({ id }) => id) },
+    });
+  }
+  if (badDistance.length)
+    fehler.push({
+      code: "wege-km",
+      text: "Die Teilstrecken ergeben zusammen nicht die gesamte Entfernung.",
+      ref: { entryIds: badDistance.map(({ id }) => id) },
+    });
+  if (badPeriod.length)
+    fehler.push({
+      code: "wege-zeitraum",
+      text: "Der Zeitraum der Arbeitswege muss vollständig im gewählten Steuerjahr liegen.",
+      ref: { entryIds: badPeriod.map(({ id }) => id) },
+    });
+  if (missingDuration.length)
+    fehler.push({
+      code: "arbeitsmittel-nutzungsdauer",
+      text: "Für Arbeitsmittel über 800 € netto fehlt die Nutzungsdauer in Jahren.",
+      ref: { entryIds: missingDuration.map(({ id }) => id) },
+    });
+  if (jahr === 2022 && hoTage > rates.homeoffice_max_tage)
+    fehler.push({
+      code: "homeoffice-2022",
+      text: "Für 2022 sind höchstens 120 Homeoffice-Tage möglich.",
+      ref: { entryIds: homeoffice.map(({ id }) => id) },
+    });
+  if (invalidClasses.length)
+    hinweise.push({
+      code: "steuerklasse",
+      text: "Die Steuerklasse 3 oder 4 passt üblicherweise nicht zur Einzelveranlagung einer ledigen Person.",
+      ref: { entryIds: invalidClasses.map(({ id }) => id) },
+    });
+  if (profile && religion.every((code) => code === "11") && lohn.kistCent > 0)
+    hinweise.push({
+      code: "religion-kist",
+      text: "Die Lohnsteuerbescheinigung enthält Kirchensteuer. Prüfe die Religionsangaben für dieses Jahr.",
+      ref: { profile: "religion" },
+    });
+  if (missingStaetten.length)
+    fehler.push({
+      code: "taetigkeitsstaette",
+      text: "Mindestens eine Fahrt verweist auf eine fehlende Tätigkeitsstätte.",
+      ref: { entryIds: missingStaetten.map(({ id }) => id) },
+    });
+  const kapErtraegeCent = sumBy([...kapBescheinigungen, ...kapOhneAbzug], ({ payload }) => payload.ertraege_cent);
+  const bescheinigtCent = sumBy(kapBescheinigungen, ({ payload }) => payload.ertraege_cent);
+  const sparerPbBescheinigtCent = sumBy(kapBescheinigungen, ({ payload }) => payload.sparer_pb_cent);
+  const sparerPbNichtErklaertCent = year.angaben.kap.sparer_pb_nicht_erklaert_cent ?? 0;
+  const sparerPbCent = sparerPbBescheinigtCent + sparerPbNichtErklaertCent;
+  const auslSteuer = [...kapBescheinigungen, ...kapOhneAbzug].filter(({ payload }) => payload.ausl_st_offen_cent);
+  const auslSteuerOffenCent = sumBy(auslSteuer, ({ payload }) => payload.ausl_st_offen_cent ?? 0);
+  const auslSteuerUeber25 = auslSteuer.filter(
+    ({ payload }) =>
+      (payload.ausl_st_offen_cent ?? 0) > 0 && (payload.ausl_st_offen_cent ?? 0) * 4 > payload.ertraege_cent,
+  );
+  const kapRef: TaxRef = kapBescheinigungen.length
+    ? { entryIds: kapBescheinigungen.map(({ id }) => id) }
+    : { angabe: "kap.sparer_pb_nicht_erklaert_cent" };
+  const fremdesJahr = soVerkaeufe.filter(({ payload }) => getYear(parseISO(payload.veraeussert_am)) !== jahr);
+  const fremdesLeistungsJahr = soZufluesse.filter(
+    ({ datum }) => datum !== undefined && getYear(parseISO(datum)) !== jahr,
+  );
+  if (bescheinigtCent > 0 && !year.angaben.kap.guenstiger && !year.angaben.kap.ueberpruefung)
+    fehler.push({
+      code: "kap-antrag",
+      text: "Für Kapitalerträge mit Steuerabzug brauchst du die Günstigerprüfung oder die Überprüfung des Steuereinbehalts.",
+      ref: { angabe: "kap" },
+    });
+  if (year.angaben.kap.ueberpruefung && kapBescheinigungen.length === 0)
+    fehler.push({
+      code: "kap-ueberpruefung-ohne-bescheinigung",
+      text: "Für die Überprüfung des Steuereinbehalts brauchst du mindestens eine Jahressteuerbescheinigung.",
+      ref: { angabe: "kap.ueberpruefung" },
+    });
+  if (year.angaben.kap.guenstiger && sparerPbNichtErklaertCent > 0)
+    fehler.push({
+      code: "kap-guenstiger-sppb-nicht-erklaert",
+      text: "Bei der Günstigerprüfung müssen alle Kapitalerträge erklärt werden – der Sparer-Pauschbetrag für nicht erklärte Kapitalerträge muss 0 € sein.",
+      ref: { angabe: "kap.sparer_pb_nicht_erklaert_cent" },
+    });
+  if (sparerPbCent > rates.sparer_pauschbetrag_cent)
+    hinweise.push({
+      code: "sparer-pauschbetrag",
+      text: `Die genutzten Sparer-Pauschbeträge übersteigen zusammen ${(rates.sparer_pauschbetrag_cent / 100).toLocaleString("de-DE")} €. Prüfe deine Freistellungsaufträge.`,
+      ref: kapRef,
+    });
+  if (sparerPbBescheinigtCent > bescheinigtCent)
+    hinweise.push({
+      code: "sparer-pauschbetrag-ertraege",
+      text: "Der genutzte Sparer-Pauschbetrag ist höher als die bescheinigten Kapitalerträge.",
+      ref: kapRef,
+    });
+  // WHY: § 32d Abs. 5 EStG caps the creditable foreign tax at 25 % of each taxable capital income item
+  if (auslSteuerUeber25.length)
+    hinweise.push({
+      code: "kap-auslaendische-steuer",
+      text: "Die anrechenbaren ausländischen Steuern liegen bei mindestens einem Eintrag über 25 % der Kapitalerträge. Prüfe die Beträge.",
+      ref: { entryIds: auslSteuerUeber25.map(({ id }) => id) },
+    });
+  if (fremdesJahr.length)
+    fehler.push({
+      code: "so-jahr",
+      text: "Der Verkauf oder Tausch muss im gewählten Steuerjahr liegen.",
+      ref: { entryIds: fremdesJahr.map(({ id }) => id) },
+    });
+  if (fremdesLeistungsJahr.length)
+    fehler.push({
+      code: "so-leistung-jahr",
+      text: "Das Zuflussdatum der Leistung muss im gewählten Steuerjahr liegen.",
+      ref: { entryIds: fremdesLeistungsJahr.map(({ id }) => id) },
+    });
+  for (const { id } of sorted.filter((entry) => entry.kind === "offen")) {
+    hinweise.push({ code: "offen", text: "Eintrag ohne Zuordnung.", ref: { entryIds: [id] } });
+  }
+
+  const commute = wege.map(({ payload }) => commuteAmounts(payload, rates));
+  const car = sumBy(commute, (part) => part.car);
+  const other = Math.min(
+    rates.entfernung_hoechstbetrag_cent,
+    sumBy(commute, (part) => part.other),
+  );
+  const actualTransit = sumBy(wege, ({ payload }) => payload.oepnv_kosten_cent ?? 0);
+  const erstattungWege = lStbCent("ag_fahrt_stfrei_cent") + lStbCent("ag_fahrt_pausch_cent");
+  const reiseKosten = sumBy(
+    reisen,
+    ({ fare, payload }) => fare.cent + (payload.uebernachtung_cent ?? 0) + (payload.reisenebenkosten_cent ?? 0),
+  );
+  const reiseErsatz = sumBy(reisen, ({ payload }) => payload.erstattung_cent ?? 0);
+  const werbungskosten = {
+    wegeCent: Math.max(0, Math.max(car + other, actualTransit) - erstattungWege),
+    homeofficeCent: Math.min(hoTage, rates.homeoffice_max_tage) * rates.homeoffice_tag_cent,
+    arbeitsmittelCent: sumBy(arbeitsmittel, ({ cent }) => cent),
+    berufsverbandCent: sumBy(berufsverband, ({ cent }) => cent),
+    fortbildungCent: sumBy(fortbildung, ({ cent }) => cent),
+    reisenCent: Math.max(0, reiseKosten - reiseErsatz),
+    verpflegungCent: Math.max(
+      0,
+      sumBy(
+        verpflegung,
+        ({ payload }) =>
+          (payload.tage_8h + payload.tage_anab) * rates.verpflegung_8h_cent +
+          payload.tage_24h * rates.verpflegung_24h_cent -
+          (payload.kuerzung_cent ?? 0) -
+          (payload.erstattung_cent ?? 0),
+      ),
+    ),
+    sonstigeCent: sumBy(sonstige, ({ cent }) => cent),
+  };
+  const werbungskostenCent = sumBy(Object.values(werbungskosten), (cent) => cent);
+  const pauschbetragCent = rates.an_pauschbetrag_cent;
+  const ueberPauschbetragCent = Math.max(0, werbungskostenCent - pauschbetragCent);
+  const mobilitaetsantrag = wege.some(({ payload }) => payload.km_pkw + payload.km_oepnv >= 21);
+  const abKm21Cent = Math.max(
+    0,
+    sumBy(commute, ({ longCar }) => longCar) +
+      Math.min(
+        other,
+        sumBy(commute, ({ longOther }) => longOther),
+      ) -
+      erstattungWege,
+  );
+  const soGewinnCent = sumBy(
+    soVerkaeufe,
+    ({ payload }) => payload.erloes_cent - payload.anschaffung_cent - payload.wk_cent,
+  );
+  const saleGroups = verdichten(soVerkaeufe, 99, [
+    ({ payload }) => `${payload.plattform}\n${payload.asset}`,
+    ({ payload }) => payload.plattform,
+  ]);
+  const saleEuros = distributeRoundedEuros(
+    saleGroups.map((rows) =>
+      sumBy(rows, ({ payload }) => payload.erloes_cent - payload.anschaffung_cent - payload.wk_cent),
+    ),
+    Math.floor(soGewinnCent / 100),
+  );
+  const soVeraeusserungen = saleGroups.map((rows, index) => {
+    const { payload } = rows[0]!;
+    const kostenCent = sumBy(rows, (row) => row.payload.anschaffung_cent);
+    const wkCent = sumBy(rows, (row) => row.payload.wk_cent);
+    const gewinn = saleEuros[index]!;
+    let kosten = Math.floor(kostenCent / 100);
+    let wk = Math.floor(wkCent / 100);
+    let erloes = kosten + wk + gewinn;
+    if (erloes < 0) {
+      if (kostenCent === 0 && wkCent > 0) wk += -erloes;
+      else kosten += -erloes;
+      erloes = 0;
+    }
+    const asset = rows.every((row) => row.payload.asset === payload.asset) ? payload.asset : "Kryptowerte";
+    const plattform = rows.every((row) => row.payload.plattform === payload.plattform) ? ` (${payload.plattform})` : "";
+    return {
+      rows,
+      text: `${asset}${plattform}${rows.length > 1 ? `, ${rows.length} Veräußerungen` : ""}`.slice(0, 999),
+      erloes,
+      kosten,
+      wk,
+      gewinn,
+    };
+  });
+  const soLeistungEinnahmenCent = sumBy(soZufluesse, ({ payload }) => payload.betrag_cent);
+  const soLeistungWkCent = sumBy(soZufluesse, ({ payload }) => payload.wk_cent ?? 0);
+  const soEinkuenfteCent = soLeistungEinnahmenCent - soLeistungWkCent;
+  const leistungEinnahmenEuro = Math.floor(soLeistungEinnahmenCent / 100);
+  const soLeistungWk = leistungEinnahmenEuro - Math.floor(soEinkuenfteCent / 100);
+  const leistungGroups = verdichten(soZufluesse, jahr === 2022 ? 15 : 99, [({ payload }) => payload.art]);
+  const leistungEuros = distributeRoundedEuros(
+    leistungGroups.map((rows) => sumBy(rows, ({ payload }) => payload.betrag_cent)),
+    leistungEinnahmenEuro,
+  );
+  const allSoLeistungen = leistungGroups.map((rows, index) => {
+    const first = rows[0]!;
+    const art = rows.every(({ payload }) => payload.art === first.payload.art)
+      ? LEISTUNGEN[first.payload.art]
+      : "Leistungen aus Kryptowerten";
+    return {
+      rows,
+      text: rows.length === 1 ? first.titel : `${art}, ${rows.length} Zuflüsse`,
+      euro: leistungEuros[index]!,
+    };
+  });
+  const nonZeroSoLeistungen = allSoLeistungen.filter(({ euro }) => euro !== 0);
+  // WHY: ERiC requires an explicit 0-euro Einz row and E0305101=0 when § 22 Nr. 3 has expenses without income (196, 101300030, 101300053)
+  const soLeistungen = nonZeroSoLeistungen.length
+    ? nonZeroSoLeistungen
+    : soLeistungWk > 0
+      ? allSoLeistungen.slice(0, 1)
+      : [];
+  const maxPraemieCent = Math.round(
+    (Math.min(ueberPauschbetragCent, abKm21Cent, rates.grundfreibetrag_cent) * rates.mobilitaetspraemie_pct) / 100,
+  );
+
+  const kvErstattetCent = sumBy(kvMeldungen, ({ payload }) => payload.erstattet_cent ?? 0);
+  const kvMitKrankengeldCent = lStbCent("kv_an_cent") + sumBy(kvMeldungen, ({ payload }) => krankengeldCent(payload));
+  const basisKvPvCent = Math.max(
+    0,
+    kvMitKrankengeldCent -
+      Math.round((kvMitKrankengeldCent * 4) / 100) +
+      lStbCent("pv_an_cent") +
+      sumBy(
+        kvMeldungen,
+        ({ payload }) => (payload.ohne_krankengeld_cent ?? 0) + payload.pv_cent - (payload.zuschuss_cent ?? 0),
+      ) -
+      kvErstattetCent -
+      lStbCent("kv_zuschuss_24a_cent") -
+      lStbCent("kv_zuschuss_24c_cent"),
+  );
+  const sonstigeVorsorgeCent =
+    lStbCent("av_an_cent") +
+    sumBy(versicherungen, ({ payload }) => payload.betrag_cent) +
+    sumBy(kvMeldungen, ({ payload }) => payload.wahl_cent ?? 0);
+  // WHY: § 10 Abs. 4 S. 2 EStG sets 1.900 € with tax-free employer/public contributions, 2.800 € for self-payers (e.g. KVdS)
+  const hasSteuerfreierZuschuss =
+    lStbCent("kv_an_cent") > 0 ||
+    lStbCent("kv_zuschuss_24a_cent") > 0 ||
+    lStbCent("kv_zuschuss_24b_cent") > 0 ||
+    lStbCent("kv_zuschuss_24c_cent") > 0 ||
+    sumBy(kvMeldungen, ({ payload }) => payload.zuschuss_cent ?? 0) > 0;
+  const hoechstbetragCent = hasSteuerfreierZuschuss ? 190_000 : 280_000;
+  const so23SteuerpflichtigCent = soGewinnCent >= rates.freigrenze_23_cent ? soGewinnCent : 0;
+  const so22SteuerpflichtigCent = soEinkuenfteCent >= rates.freigrenze_22_nr3_cent ? soEinkuenfteCent : 0;
+  const pflichtSchwelleCent = rates.grundfreibetrag_cent + pauschbetragCent + 3_600;
+  const pflichtgrenzeCent = 41_000;
+  const untaxedKapNetCent =
+    sumBy(kapOhneAbzug, ({ payload }) => payload.ertraege_cent - (payload.verlust_sonst_cent ?? 0)) -
+    Math.min(
+      sumBy(kapOhneAbzug, ({ payload }) => payload.aktien_gewinn_cent ?? 0),
+      sumBy(kapOhneAbzug, ({ payload }) => payload.verlust_aktien_cent ?? 0),
+    );
+  const pflichtGruende = [
+    {
+      zutreffend: lstb.some(({ payload }) => payload.steuerklasse === 6),
+      code: "steuerklasse-6",
+      text: "Arbeitslohn mit Steuerklasse VI",
+      norm: "§ 46 Abs. 2 Nr. 2 EStG",
+    },
+    {
+      // WHY: for VZ 2022–2025 § 46 Abs. 2 Nr. 3 triggers whenever the payroll Mindestvorsorgepauschale exceeds deductible KV/PV
+      zutreffend: lstb.length > 0 && lStbCent("kv_an_cent") === 0 && lohn.bruttoCent > pflichtSchwelleCent,
+      code: "mindestvorsorgepauschale",
+      text: "Keine KV-Beiträge auf der Lohnsteuerbescheinigung über der Lohngrenze – Mindestvorsorgepauschale wahrscheinlich (Pflicht prüfen)",
+      norm: "§ 46 Abs. 2 Nr. 3 EStG",
+    },
+    {
+      zutreffend: year.angaben.elstam_freibetrag && lohn.bruttoCent > pflichtSchwelleCent,
+      code: "elstam-freibetrag",
+      text: "ELStAM-Freibetrag und Arbeitslohn über der gesetzlichen Schwelle",
+      norm: "§ 46 Abs. 2 Nr. 4 EStG",
+    },
+    {
+      zutreffend: lohnersatzCent > pflichtgrenzeCent,
+      code: "lohnersatz",
+      text: "Lohnersatzleistungen über 410 €",
+      norm: "§ 46 Abs. 2 Nr. 1 EStG",
+    },
+    {
+      zutreffend: so23SteuerpflichtigCent + so22SteuerpflichtigCent > pflichtgrenzeCent,
+      code: "nebeneinkuenfte",
+      text: "Steuerpflichtige sonstige Einkünfte über 410 €",
+      norm: "§ 46 Abs. 2 Nr. 1 EStG",
+    },
+    {
+      zutreffend: untaxedKapNetCent > 0,
+      code: "kap-ohne-abzug",
+      text: "Positive Kapitalerträge ohne deutschen Steuerabzug",
+      norm: "§ 32d Abs. 3 Satz 3 EStG",
+    },
+    {
+      zutreffend: Boolean(year.angaben.antraege.kist_kap),
+      code: "kist-kap",
+      text: "Festsetzung der Kirchensteuer auf Kapitalerträge beantragt (bei Sperrvermerk Pflicht)",
+      norm: "§ 51a Abs. 2d EStG",
+    },
+    {
+      zutreffend: year.angaben.verlust.vortrag_festgestellt,
+      code: "verlustvortrag",
+      text: "Verbleibender Verlustvortrag aus dem Vorjahr festgestellt",
+      norm: "§ 56 Satz 2 EStDV",
+    },
+  ].flatMap(({ zutreffend, ...grund }) => (zutreffend ? [grund] : []));
+  const pflicht = pflichtGruende.length > 0;
+  const veranlagung = {
+    art: pflicht ? ("pflicht" as const) : ("antrag" as const),
+    gruende: pflichtGruende,
+    frist: pflicht ? rates.frist_pflicht : rates.frist_antrag,
+    festsetzungBis: `${jahr + 7}-12-31`,
+  };
+
+  return {
+    eingaben: {
+      profile,
+      angaben: year.angaben,
+      lstb,
+      religion,
+      kistPaidRows,
+      kistRefunds,
+      spenden,
+      kvMeldungen,
+      versicherungen,
+      lohnersatz,
+      wege: wege.filter(({ id }) => !missingStaettenIds.has(id)),
+      hoRegulaer,
+      hoOhne,
+      arbeitsmittel,
+      berufsverband,
+      fortbildung,
+      reisen,
+      verpflegung,
+      sonstige,
+      mobilitaetsantrag,
+      kapBescheinigungen,
+      kapOhneAbzug,
+      soVeraeusserungen,
+      soLeistungen,
+      soZufluesse,
+      soLeistungWk,
+    },
+    vorschau: {
+      lohn,
+      werbungskosten,
+      werbungskostenCent,
+      pauschbetragCent,
+      sa: {
+        kistGezahltCent,
+        kistErstattetCent,
+        kistErstattungsueberhangCent,
+        spendenGemeinnuetzigCent: sumBy(
+          spenden.filter(({ payload }) => payload.empfaenger_art === "gemeinnuetzig"),
+          ({ payload }) => payload.betrag_cent,
+        ),
+        spendenParteiCent: sumBy(
+          spenden.filter(({ payload }) => payload.empfaenger_art === "partei"),
+          ({ payload }) => payload.betrag_cent,
+        ),
+      },
+      vor: {
+        basisKvPvCent,
+        sonstigeVorsorgeCent,
+        hoechstbetragCent,
+        abziehbarSonstigeCent: Math.min(sonstigeVorsorgeCent, Math.max(0, hoechstbetragCent - basisKvPvCent)),
+      },
+      lohnersatzCent,
+      veranlagung,
+      ueberPauschbetragCent,
+      mobilitaetspraemie: {
+        antrag: mobilitaetsantrag,
+        maximalCent: maxPraemieCent >= rates.mobilitaetspraemie_min_cent ? maxPraemieCent : 0,
+      },
+      kap: {
+        eintraege: kapBescheinigungen.length + kapOhneAbzug.length,
+        ertraegeCent: kapErtraegeCent,
+        verlusteCent:
+          sumBy(
+            kapBescheinigungen,
+            ({ payload }) => payload.verlustbescheinigung_aktien_cent + payload.verlustbescheinigung_sonst_cent,
+          ) +
+          sumBy(kapOhneAbzug, ({ payload }) => (payload.verlust_aktien_cent ?? 0) + (payload.verlust_sonst_cent ?? 0)),
+        sparerPauschbetragCent: sparerPbCent,
+        steuerabzugCent: sumBy(
+          kapBescheinigungen,
+          ({ payload }) => payload.kapest_cent + payload.soli_cent + payload.kist_cent,
+        ),
+        auslSteuerOffenCent,
+      },
+      so: {
+        eintraege: soVerkaeufe.length + soZufluesse.length,
+        veraeusserungen: {
+          gewinnCent: soGewinnCent,
+          freigrenzeCent: rates.freigrenze_23_cent,
+          steuerpflichtigCent: so23SteuerpflichtigCent,
+        },
+        leistungen: {
+          einkuenfteCent: soEinkuenfteCent,
+          freigrenzeCent: rates.freigrenze_22_nr3_cent,
+          steuerpflichtigCent: so22SteuerpflichtigCent,
+        },
+      },
+    },
+    hinweise,
+    fehler,
+  };
+}
+
+export type EstEingaben = ReturnType<typeof berechne<Profile>>["eingaben"];
