@@ -3,25 +3,17 @@
  *
  * - Die Nummer wird interaktiv abgefragt (nicht als Argument oder Env-Variable,
  *   damit sie nicht in der Shell-History landet).
- * - ERiC protokolliert makeElsterStnr-Aufrufe im Klartext in eric.log. Darum
- *   laeuft ERiC hier mit einem temporaeren Log-Verzeichnis, das am Ende
- *   geloescht wird.
  * - Die Ausgabe ist maskiert und kann gefahrlos geteilt werden.
  *
  * Aufruf: bun run --cwd packages/eric stnr
  */
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { Eric } from "../src/index";
+import { codeName, Eric, EricError } from "../src/index";
 
 const maskiere = (s: string) =>
   s.length <= 4 ? "*".repeat(s.length) : s.slice(0, 4) + "*".repeat(s.length - 5) + s.slice(-1);
 
-const logDir = mkdtempSync(join(tmpdir(), "eric-stnr-"));
-const eric = new Eric(logDir);
-
 try {
+  using eric = new Eric();
   const eingabe = (prompt("Steuernummer laut Bescheid (z. B. 123/4567/8901) oder 13-stellig:") ?? "").trim();
   const ziffern = eingabe.replace(/\D/g, "");
 
@@ -42,12 +34,7 @@ try {
   console.log(`ELSTER-Format: ${maskiere(elster)} (${elster.length} Stellen)`);
   console.log(gueltig ? "Ergebnis: gueltig" : "Ergebnis: UNGUELTIG");
   process.exitCode = gueltig ? 0 : 1;
-} catch (e) {
-  // Die Fehlermeldung von EricMakeElsterStnr enthaelt die Nummer - nur den Code ausgeben.
-  const text = e instanceof Error ? e.message : String(e);
-  console.log(`Abgelehnt: ${text.match(/ERIC_[A-Z_]+/)?.[0] ?? "unbekannter Fehler"}`);
+} catch (error) {
+  console.log(`Abgelehnt: ${error instanceof EricError ? codeName(error.code) : "unbekannter Fehler"}`);
   process.exitCode = 1;
-} finally {
-  eric.close();
-  rmSync(logDir, { recursive: true, force: true });
 }

@@ -5,11 +5,21 @@
   "type": "module",
   "exports": {
     "./env": "./src/env.ts",
+    "./crypto": "./src/crypto.ts",
+    "./euro": "./src/euro.ts",
+    "./contracts/entry": "./src/contracts/entry.ts",
     "./contracts/health": "./src/contracts/health.ts",
     "./contracts/me": "./src/contracts/me.ts",
+    "./contracts/profile": "./src/contracts/profile.ts",
+    "./contracts/tax-year": "./src/contracts/tax-year.ts",
+    "./contracts/xml-text": "./src/contracts/xml-text.ts",
     "./db": "./src/db/index.ts",
     "./db/paths": "./src/db/paths.ts",
-    "./db/schema": "./src/db/schema.ts"
+    "./db/schema": "./src/db/schema.ts",
+    "./steuer/berechne": "./src/steuer/berechne.ts",
+    "./steuer/build-est": "./src/steuer/build-est.ts",
+    "./steuer/felder": "./src/steuer/felder.ts",
+    "./steuer/jahreswerte": "./src/steuer/jahreswerte.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -18,6 +28,7 @@
     "db:migrate": "bun run src/db/migrate.ts"
   },
   "dependencies": {
+    "date-fns": "^4.4.0",
     "drizzle-orm": "^0.45.4",
     "zod": "^4.6.7"
   },

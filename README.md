@@ -19,13 +19,13 @@ This starts Next.js, the Elysia API, and the isolated ERiC service. The API appl
 
 | Process | Default address | Scope |
 | --- | --- | --- |
-| Web | `http://localhost:3000` | Homepage; sign-in under `/login`; UI mock of the web app with example data under `/app` (requires a session) |
-| API | `http://localhost:3001/api/v1/health` | Versioned HTTP API; Better Auth under `/api/auth/*` |
+| Web | `http://localhost:3000` | Homepage; `/login` & `/consent`; session-gated web app (`/app`, `/app/profil`, `/app/belege`, `/app/erklaerung`; `/app/zertifikate` remains a UI mock until M5) |
+| API | `http://localhost:3001/api/v1/health` | Versioned HTTP API (`/profile`, `/years`, `/entries`, `/validate`, `/preview.pdf`); Better Auth under `/api/auth/*` |
 | MCP | `http://localhost:3000/mcp` | OAuth-protected, stateless Streamable HTTP with a read-only `get_system_status` tool |
-| ERiC service | `http://localhost:3002/health` | Process liveness only; native SDK not initialized |
+| ERiC service | `http://localhost:3002/health` | Internal serialized ERiC 44.3.6.0 service (`/validate`, `/checks`, `/finanzaemter`); lazy SDK initialization |
 
 API and ERiC listen on loopback by default. MCP currently exposes no tax data or write operations.
-Do not expose these development services publicly. The ERiC service has no native operation endpoints yet.
+Do not expose these development services publicly.
 
 ### Sign-in
 
@@ -76,9 +76,9 @@ docs              Product and technical documentation
 ```
 
 The frontend uses the API through Eden, never the database. API handlers and MCP tools call the same backend services.
-The database schema holds only the Better Auth tables until the tax data model is defined. The web app under `/app` is a
-UI mock: it renders invented example data from `apps/web/src/lib/mock` and stores nothing. Object storage is added when
-receipt uploads are implemented.
+The SQLite schema stores Better Auth tables plus the 6 tax tables (`certificates`, `profiles`, `tax_years`, `documents`,
+`entries`, `submissions`); Class B profile data is encrypted with AES-256-GCM (`DATA_KEY`, AAD `profiles:<user_id>`).
+Object storage (Garage S3) and certificate uploads are added in M4/M5.
 
 ## Docker Compose
 
@@ -88,6 +88,7 @@ settings in `.env`:
 
 - `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` (`https://` except `localhost`/loopback), `WEB_ORIGIN`
 - `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `AUTH_ALLOWED_EMAILS`
+- `DATA_KEY` (32-byte key as 64-char hex or base64, required by `api` for encrypted Class B profiles)
 - `ERIC_HOST_DIR` (optional, defaults to `./vendor/eric/ERiC-44.3.6.0/Linux-x86_64`)
 
 ```sh
@@ -103,7 +104,7 @@ docker compose -f compose.yml -f compose.dev.yml up --build -d
 | `bun run check` | TypeScript, Oxlint with zero warnings, Oxfmt |
 | `bun run fix` | Automatic lint and formatting fixes |
 | `bun run test` | SDK-independent unit tests |
-| `bun run test:e2e` | Playwright sign-in and MCP consent tests in Chromium; requires the `oidc` service from `compose.dev.yml` |
+| `bun run test:e2e` | Playwright E2E tests (auth, MCP OAuth, profile, Anlage N, validation/PDF) in Chromium; requires `oidc` from `compose.dev.yml` |
 | `bun run build` | API, ERiC service, Next.js production builds |
 | `bun run db:generate` | Generate migrations after editing the Drizzle schema |
 | `bun run db:migrate` | Apply generated migrations; the API also applies them on start |
@@ -124,6 +125,7 @@ Environment variables are validated in `packages/shared/src/env.ts`. Defaults re
 | `API_PORT` | `3001` | API listen port |
 | `ERIC_PORT` | `3002` | ERiC service listen port |
 | `API_URL` | `http://localhost:<API_PORT>` | API URL used by the web server |
+| `ERIC_URL` | `http://localhost:<ERIC_PORT>` | Internal ERiC service URL used by the API |
 | `WEB_ORIGIN` | `http://localhost:3000` | Allowed web origin for MCP and Better Auth |
 | `DATABASE_PATH` | Absolute repo-root `data/tax-tracker.sqlite` | SQLite file, independent of the working directory |
 | `PORT` | `3000` | Next.js listen port; set `WEB_ORIGIN` accordingly when overriding |
@@ -135,6 +137,8 @@ Environment variables are validated in `packages/shared/src/env.ts`. Defaults re
 | `OIDC_CLIENT_SECRET` | none | OAuth client secret |
 | `AUTH_ALLOWED_EMAILS` | empty | Comma-separated verified email addresses allowed to sign in and use MCP, case-insensitive |
 | `MCP_ALLOW_DCR` | `false` | Enable public OAuth dynamic client registration |
+| `DATA_KEY` | none | 32-byte AES-256-GCM key (64-char hex or base64) in `api` for Class B data (`profiles.data_enc`) |
+| `CERT_KEY` | none | 32-byte AES-256-GCM key (64-char hex or base64) reserved for `eric` Class A certificate storage |
 
 Native SDK configuration remains documented in [packages/eric/README.md](packages/eric/README.md).
 

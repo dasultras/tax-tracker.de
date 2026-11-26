@@ -1,349 +1,300 @@
 "use client";
 
-import { cn } from "cn";
-import { Check, CircleAlert, Info, LoaderCircle, LockKeyhole, Send } from "lucide-react";
+import type { TaxRef } from "@tax-tracker/shared/steuer/berechne";
+import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
+import { ArrowUpRight, CheckCircle2, Download, FileText, RefreshCw } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { toast } from "sonner";
 import { ScreenHeader, Surface, SurfaceTitle } from "@/components/app/screen";
-import { FieldCode, HerkunftMark } from "@/components/data-marks";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { plural } from "@/lib/format";
-import type { Anlage, Erklaerungszeile, Pruefmeldung, Stammfeld } from "@/lib/mock/tax-year";
+import { getBrowserApi } from "@/lib/api-client";
+import { formatEuro } from "@/lib/format";
 
-type Reiter = "haupt" | Anlage;
+type YearApi = ReturnType<ReturnType<typeof getBrowserApi>["api"]["v1"]["years"]>;
+type Validation = NonNullable<Awaited<ReturnType<YearApi["validation"]["get"]>>["data"]>;
 
-const REITER: readonly { value: Reiter; label: string; short: string }[] = [
-  { value: "haupt", label: "Hauptvordruck", short: "Haupt" },
-  { value: "N", label: "Anlage N", short: "N" },
-  { value: "KAP", label: "Anlage KAP", short: "KAP" },
-  { value: "SO", label: "Anlage SO", short: "SO" },
-];
+const STATUS = { entwurf: "Entwurf", geprueft: "Geprüft", uebermittelt: "Übermittelt" } as const;
+const KOSTEN = {
+  wegeCent: "Wege zur Arbeit",
+  homeofficeCent: "Homeoffice",
+  arbeitsmittelCent: "Arbeitsmittel",
+  berufsverbandCent: "Berufsverbände",
+  fortbildungCent: "Fortbildung",
+  reisenCent: "Reisekosten",
+  verpflegungCent: "Verpflegung",
+  sonstigeCent: "Weitere Werbungskosten",
+} as const;
 
-const ANLAGEN_REITER: readonly Anlage[] = ["N", "KAP", "SO"];
-const STNR_ID = "steuernummer";
-const TRANSFERTICKET = "et2026031219420417";
-
-/** ELSTER erwartet die Steuernummer als 13 Ziffern. */
-function stnrDigits(value: string): string {
-  return value.replaceAll(/\D/g, "");
-}
-
-interface Props {
-  jahr: number;
-  zeilen: Record<Anlage, readonly Erklaerungszeile[]>;
-  stammfelder: readonly Stammfeld[];
-  meldungen: readonly Pruefmeldung[];
-}
-
-export function ErklaerungView({ jahr, zeilen, stammfelder, meldungen }: Props) {
-  const [reiter, setReiter] = useState<Reiter>("haupt");
-  const [steuernummer, setSteuernummer] = useState("");
-  /** Steuernummer, mit der zuletzt geprüft wurde. Leer heißt: Beim Laden fehlte sie. */
-  const [geprueft, setGeprueft] = useState("");
-  const [laeuft, setLaeuft] = useState(false);
-  const [uebermittelt, setUebermittelt] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const stnrInput = useRef<HTMLInputElement>(null);
-
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-    },
-    [],
+function AmountRow({ label, cent }: { label: ReactNode; cent: number }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 py-2">
+      <dt className="min-w-0">{label}</dt>
+      <dd className="shrink-0 text-right font-mono tabular-nums">{formatEuro(cent / 100)}</dd>
+    </div>
   );
+}
 
-  const stnrOk = stnrDigits(geprueft).length === 13;
-  const geaendert = stnrDigits(steuernummer) !== stnrDigits(geprueft);
-  const offen = meldungen.filter((meldung) => (meldung.id === "p-stnr" ? !stnrOk : true));
-  const fehler = offen.filter((meldung) => meldung.schweregrad === "fehler").length;
-  const hinweise = offen.length - fehler;
-  const bereit = fehler === 0 && !geaendert && !laeuft;
-
-  function pruefen() {
-    setLaeuft(true);
-    const value = steuernummer;
-    timer.current = setTimeout(() => {
-      setGeprueft(value);
-      setLaeuft(false);
-    }, 900);
+function CorrectionLink({
+  refTarget,
+  jahr,
+  entryLinks,
+}: {
+  refTarget: TaxRef | null;
+  jahr: SupportedTaxYear;
+  entryLinks: Validation["entryLinks"];
+}) {
+  if (!refTarget) return null;
+  if ("profile" in refTarget)
+    return (
+      <Link className="underline underline-offset-4" href="/app/profil">
+        Zum Profil
+      </Link>
+    );
+  if ("angabe" in refTarget) {
+    return (
+      <Link className="underline underline-offset-4" href={`/app?jahr=${jahr}`}>
+        Zu den Jahresangaben
+      </Link>
+    );
   }
 
-  function zumFeld(meldung: Pruefmeldung) {
-    setReiter(meldung.ziel);
-    if (meldung.id === "p-stnr") requestAnimationFrame(() => stnrInput.current?.focus());
+  const links = new Set<string>();
+  for (const id of refTarget.entryIds) {
+    const entry = entryLinks[id];
+    if (entry) links.add(`/app/belege?jahr=${entry.jahr}&filter=${encodeURIComponent(entry.kind)}#entry-${id}`);
+  }
+  if (links.size === 0) links.add(`/app/belege?jahr=${jahr}`);
+  return [...links].map((href, index) => (
+    <Link key={href} href={href} className="underline underline-offset-4">
+      {links.size === 1 ? "Zu den Belegen" : `Zu den Belegen (${index + 1})`}
+    </Link>
+  ));
+}
+
+function PdfPreview({ jahr, blocked }: { jahr: SupportedTaxYear; blocked: string | null }) {
+  const requestRef = useRef<AbortController>(null);
+  const [pdfUrl, setPdfUrl] = useState<string>();
+  const [error, setError] = useState<string>();
+  const [pending, startTransition] = useTransition();
+
+  useEffect(() => {
+    if (pdfUrl) return () => URL.revokeObjectURL(pdfUrl);
+  }, [pdfUrl]);
+
+  useEffect(() => () => requestRef.current?.abort(), []);
+
+  function load() {
+    requestRef.current?.abort();
+    const controller = new AbortController();
+    requestRef.current = controller;
+    startTransition(async () => {
+      setError(undefined);
+      try {
+        const response = await fetch(`/api/v1/years/${jahr}/preview.pdf`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!response.ok || response.headers.get("content-type") !== "application/pdf") {
+          setPdfUrl(undefined);
+          setError(
+            response.status === 422
+              ? "Prüfe die Erklärung mit ELSTER und korrigiere die offenen Fehler."
+              : "Die PDF-Vorschau konnte nicht geladen werden. Versuch es erneut.",
+          );
+          return;
+        }
+        const pdf = await response.blob();
+        if (!controller.signal.aborted) setPdfUrl(URL.createObjectURL(pdf));
+      } catch {
+        if (controller.signal.aborted) return;
+        setPdfUrl(undefined);
+        setError("Die PDF-Vorschau konnte nicht geladen werden. Versuch es erneut.");
+      }
+    });
+  }
+
+  return (
+    <Surface aria-labelledby="pdf-heading">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <SurfaceTitle id="pdf-heading">PDF-Vorschau</SurfaceTitle>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={load} disabled={pending || blocked !== null}>
+            {pdfUrl ? <RefreshCw aria-hidden="true" /> : <FileText aria-hidden="true" />}
+            {pending ? "PDF wird erstellt …" : pdfUrl ? "Vorschau neu laden" : "PDF-Vorschau anzeigen"}
+          </Button>
+          {pdfUrl && !blocked && (
+            <Button asChild variant="ghost">
+              <a href={pdfUrl} download={`tax-tracker-vorschau-${jahr}.pdf`}>
+                <Download aria-hidden="true" />
+                Herunterladen
+              </a>
+            </Button>
+          )}
+        </div>
+      </div>
+      {blocked ? <p className="mt-3 text-sm text-muted-foreground">{blocked}</p> : null}
+      {error ? (
+        <p role="alert" className="mt-3 text-sm text-foreground">
+          {error}
+        </p>
+      ) : null}
+      {pdfUrl && !blocked ? (
+        // oxlint-disable-next-line react/iframe-missing-sandbox -- WHY: Chromium blocks its PDF viewer in sandboxed frames.
+        <iframe
+          title={`PDF-Vorschau der Steuererklärung ${jahr}`}
+          src={pdfUrl}
+          className="mt-4 h-[min(72vh,48rem)] min-h-72 w-full rounded-md border bg-muted"
+        />
+      ) : null}
+    </Surface>
+  );
+}
+
+export function ErklaerungView({
+  jahr,
+  data,
+  yearSwitcher,
+}: {
+  jahr: SupportedTaxYear;
+  data: Validation;
+  yearSwitcher: ReactNode;
+}) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const { status, submission, serverMeldungen, vorschau, hasProfile } = data;
+  const ericMeldungen = submission?.stale ? [] : (submission?.meldungen ?? []);
+  const messages = [
+    ...serverMeldungen.fehler.map((message) => ({ ...message, art: "fehler" })),
+    ...serverMeldungen.hinweise.map((message) => ({ ...message, art: "hinweis" })),
+    ...ericMeldungen,
+  ];
+  const meldungen = [
+    ...new Map(
+      messages.map((message) => [JSON.stringify([message.art, message.text, message.ref]), message]),
+    ).entries(),
+  ];
+  const hasErrors = messages.some(({ art }) => art === "fehler");
+
+  function validate() {
+    startTransition(async () => {
+      try {
+        const { data: result, error } = await getBrowserApi().api.v1.years({ jahr }).validate.post();
+        if (!result) {
+          const message = error?.value;
+          toast.error(
+            message && typeof message === "object" && "message" in message && typeof message.message === "string"
+              ? message.message
+              : "Die Prüfung konnte nicht abgeschlossen werden.",
+          );
+          return;
+        }
+        if (result.submission.stale) toast.info("Die Angaben wurden während der Prüfung geändert. Prüfe erneut.");
+        else if (result.valid) toast.success("ELSTER-Prüfung abgeschlossen.");
+        else toast.error("Die Prüfung hat offene Fehler gefunden.");
+        router.refresh();
+      } catch {
+        toast.error("Die Prüfung konnte nicht abgeschlossen werden. Versuch es erneut.");
+      }
+    });
   }
 
   return (
     <div className="flex flex-col gap-6">
-      <ScreenHeader
-        title={`Erklärung ${jahr}`}
-        subtitle="So geht sie an ELSTER. Jede Zeile zeigt ihr Feld und woher der Wert stammt."
-      />
+      <ScreenHeader title={`Erklärung ${jahr}`} subtitle="ESt 1 A und Anlage N prüfen und als PDF ansehen.">
+        {yearSwitcher}
+      </ScreenHeader>
 
-      <div className="grid gap-6 lg:grid-cols-12 lg:items-start">
-        <Tabs
-          value={reiter}
-          onValueChange={(value) => setReiter(value as Reiter)}
-          className="min-w-0 gap-4 lg:col-span-8"
-        >
-          <TabsList className="h-11! w-full sm:w-fit">
-            {REITER.map((eintrag) => (
-              <TabsTrigger
-                key={eintrag.value}
-                value={eintrag.value}
-                aria-label={eintrag.label}
-                className="px-3 sm:px-4"
-              >
-                <span className="sm:hidden">{eintrag.short}</span>
-                <span className="hidden sm:inline">{eintrag.label}</span>
-              </TabsTrigger>
-            ))}
-          </TabsList>
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(19rem,0.85fr)]">
+        <Surface aria-labelledby="anlage-heading">
+          <SurfaceTitle id="anlage-heading">Anlage N</SurfaceTitle>
+          <dl className="mt-3 divide-y text-sm">
+            <AmountRow label="Bruttoarbeitslohn" cent={vorschau.lohn.bruttoCent} />
+            <AmountRow label="Einbehaltene Lohnsteuer" cent={vorschau.lohn.lohnsteuerCent} />
+            {vorschau.lohn.soliCent ? <AmountRow label="Solidaritätszuschlag" cent={vorschau.lohn.soliCent} /> : null}
+            {vorschau.lohn.kistCent ? <AmountRow label="Kirchensteuer" cent={vorschau.lohn.kistCent} /> : null}
+          </dl>
+          <h3 className="mt-5 font-semibold">Werbungskosten</h3>
+          <dl className="mt-1 divide-y text-sm">
+            {(Object.keys(KOSTEN) as (keyof typeof KOSTEN)[]).map((key) =>
+              vorschau.werbungskosten[key] > 0 ? (
+                <AmountRow key={key} label={KOSTEN[key]} cent={vorschau.werbungskosten[key]} />
+              ) : null,
+            )}
+            <AmountRow label={<strong>Werbungskosten gesamt</strong>} cent={vorschau.werbungskostenCent} />
+            <AmountRow label="Arbeitnehmer-Pauschbetrag" cent={vorschau.pauschbetragCent} />
+            {vorschau.ueberPauschbetragCent > 0 ? (
+              <AmountRow label="Über dem Pauschbetrag" cent={vorschau.ueberPauschbetragCent} />
+            ) : null}
+          </dl>
+          {vorschau.mobilitaetspraemie.antrag ? (
+            <p className="mt-4 border-t pt-4 text-sm text-muted-foreground">
+              Der Antrag auf Mobilitätsprämie ist enthalten.
+              {vorschau.mobilitaetspraemie.maximalCent > 0
+                ? ` Je nach zu versteuerndem Einkommen sind bis zu ${formatEuro(vorschau.mobilitaetspraemie.maximalCent / 100)} möglich.`
+                : null}
+            </p>
+          ) : null}
+        </Surface>
 
-          <TabsContent value="haupt" className="flex flex-col gap-6 text-base">
-            <Surface aria-labelledby="stnr-titel">
-              <SurfaceTitle id="stnr-titel">Steuernummer</SurfaceTitle>
-              <div className="mt-4 flex max-w-md flex-col gap-2">
-                <Label htmlFor={STNR_ID}>Steuernummer im ELSTER-Format</Label>
-                <Input
-                  ref={stnrInput}
-                  id={STNR_ID}
-                  value={steuernummer}
-                  onChange={(event) => setSteuernummer(event.target.value)}
-                  inputMode="numeric"
-                  autoComplete="off"
-                  maxLength={17}
-                  disabled={uebermittelt}
-                  aria-invalid={!stnrOk && !geaendert}
-                  aria-describedby="stnr-hilfe"
-                  className="h-11 font-mono text-base tracking-wide tabular-nums md:text-base"
-                />
-                <p id="stnr-hilfe" className="text-sm leading-relaxed text-muted-foreground">
-                  {stnrOk || geaendert
-                    ? "13 Ziffern. Du trägst sie selbst ein, das Modell erfährt nur, ob das Feld gefüllt ist."
-                    : "Die Steuernummer fehlt oder hat keine 13 Ziffern. Du findest sie auf deinem letzten Steuerbescheid."}
-                </p>
-              </div>
-            </Surface>
-
-            <div className="rounded-lg border bg-card">
-              <Table className="text-base">
-                <caption className="sr-only">Persönliche Angaben, die nur du siehst</caption>
-                <TableHeader>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead className="hidden pl-4 font-semibold text-muted-foreground sm:table-cell sm:pl-5">
-                      Feld
-                    </TableHead>
-                    <TableHead className="pl-4 font-semibold text-muted-foreground sm:pl-2">Angabe</TableHead>
-                    <TableHead className="pr-4 text-right font-semibold text-muted-foreground sm:pr-5">
-                      Bei dir gespeichert
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {stammfelder.map((feld) => (
-                    <TableRow key={feld.feld} className="hover:bg-transparent">
-                      <TableCell className="hidden py-3.5 pl-4 sm:table-cell sm:pl-5">
-                        <FieldCode code={feld.feld} />
-                      </TableCell>
-                      <TableCell className="py-3.5 pl-4 font-medium whitespace-normal sm:pl-2">{feld.titel}</TableCell>
-                      <TableCell className="pr-4 text-right font-mono text-sm font-medium whitespace-normal sm:pr-5">
-                        {feld.anzeige ?? "Fehlt"}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-              <p className="flex items-start gap-2.5 border-t px-4 py-3.5 text-sm leading-relaxed text-muted-foreground sm:px-5">
-                <LockKeyhole aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-accent" />
-                Diese Angaben bleiben in der Web-App. Im Chat sieht das Modell nur „gefüllt“ oder „fehlt“.
-              </p>
-            </div>
-          </TabsContent>
-
-          {ANLAGEN_REITER.map((anlage) => (
-            <TabsContent key={anlage} value={anlage} className="text-base">
-              <div className="rounded-lg border bg-card">
-                <Table className="text-base">
-                  <caption className="sr-only">Zeilen der Anlage {anlage}</caption>
-                  <TableHeader>
-                    <TableRow className="hover:bg-transparent">
-                      <TableHead className="hidden pl-4 font-semibold text-muted-foreground sm:table-cell sm:pl-5">
-                        Feld
-                      </TableHead>
-                      <TableHead className="pl-4 font-semibold text-muted-foreground sm:pl-2">Bezeichnung</TableHead>
-                      <TableHead className="hidden font-semibold text-muted-foreground md:table-cell">
-                        Herkunft
-                      </TableHead>
-                      <TableHead className="pr-4 text-right font-semibold text-muted-foreground sm:pr-5">
-                        Wert
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {zeilen[anlage].map((zeile) => (
-                      <TableRow key={zeile.feld}>
-                        <TableCell className="hidden py-3.5 pl-4 sm:table-cell sm:pl-5">
-                          <FieldCode code={zeile.feld} />
-                        </TableCell>
-                        <TableCell className="py-3.5 pl-4 font-medium whitespace-normal sm:pl-2">
-                          {zeile.titel}
-                          <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 md:hidden">
-                            <FieldCode code={zeile.feld} className="sm:hidden" />
-                            <HerkunftMark herkunft={zeile.herkunft} />
-                          </span>
-                        </TableCell>
-                        <TableCell className="hidden md:table-cell">
-                          <span className="flex flex-wrap items-center gap-x-2">
-                            <HerkunftMark herkunft={zeile.herkunft} />
-                            {zeile.belege > 0 ? (
-                              <span className="text-sm text-muted-foreground">
-                                {plural(zeile.belege, "Beleg", "Belege")}
-                              </span>
-                            ) : null}
-                          </span>
-                        </TableCell>
-                        <TableCell className="pr-4 text-right align-top font-mono font-medium tabular-nums sm:pr-5 md:align-middle">
-                          {zeile.wert}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            </TabsContent>
-          ))}
-        </Tabs>
-
-        <Surface aria-labelledby="pruefung-titel" className="min-w-0 lg:sticky lg:top-24 lg:col-span-4">
-          <SurfaceTitle id="pruefung-titel">ELSTER-Prüfung</SurfaceTitle>
-
-          {uebermittelt ? (
-            <div className="mt-4 flex flex-col gap-4">
-              <div className="flex items-start gap-3 rounded-md bg-success-subtle p-3.5 text-success">
-                <Check aria-hidden="true" className="mt-0.5 size-5 shrink-0" strokeWidth={2.5} />
-                <div>
-                  <p role="status" className="font-semibold">
-                    An ELSTER übermittelt
-                  </p>
-                  <p className="mt-1 text-sm">In der Demo wurde nichts gesendet.</p>
-                </div>
-              </div>
-              <dl className="text-sm">
-                <dt className="text-muted-foreground">Transferticket</dt>
-                <dd className="mt-1 font-mono font-medium break-all">{TRANSFERTICKET}</dd>
-              </dl>
-            </div>
-          ) : (
-            <>
-              <p role="status" className="mt-1.5 text-muted-foreground">
-                {laeuft
-                  ? "ERiC prüft die Erklärung feldgenau."
-                  : geaendert
-                    ? "Geändert seit der letzten Prüfung."
-                    : `${fehler === 0 ? "Keine Fehler" : plural(fehler, "Fehler", "Fehler")}, ${plural(hinweise, "Hinweis", "Hinweise")}.`}
-              </p>
-
-              <ul className={cn("mt-4 flex flex-col transition-opacity", laeuft ? "opacity-50" : null)}>
-                {offen.map((meldung) => {
-                  const istFehler = meldung.schweregrad === "fehler";
-                  const Icon = istFehler ? CircleAlert : Info;
-                  return (
-                    <li key={meldung.id} className="flex gap-3 border-t py-3.5">
-                      <Icon
-                        aria-hidden="true"
-                        className={cn("mt-0.5 size-5 shrink-0", istFehler ? "text-destructive-strong" : "text-warning")}
-                      />
-                      <div className="min-w-0">
-                        <p className="leading-snug font-semibold">
-                          <span className="sr-only">{istFehler ? "Fehler: " : "Hinweis: "}</span>
-                          {meldung.titel}
-                        </p>
-                        <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{meldung.text}</p>
-                        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                          <FieldCode code={meldung.feld} />
-                          {meldung.href ? (
-                            <Link
-                              href={meldung.href}
-                              className="rounded-sm text-sm font-semibold text-accent hover:underline"
-                            >
-                              Zu den Belegen
-                            </Link>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => zumFeld(meldung)}
-                              className="rounded-sm text-sm font-semibold text-accent hover:underline"
-                            >
-                              {meldung.ziel === "haupt" ? "Zum Hauptvordruck" : `Zur Anlage ${meldung.ziel}`}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-
-              <div className="flex flex-col gap-2.5 border-t pt-4">
-                <Button variant="outline" size="xl" onClick={pruefen} disabled={laeuft}>
-                  {laeuft ? (
-                    <LoaderCircle aria-hidden="true" data-icon="inline-start" className="animate-spin" />
-                  ) : null}
-                  {laeuft ? "Prüfung läuft" : "Erneut prüfen"}
-                </Button>
-                <AlertDialog>
-                  <AlertDialogTrigger asChild>
-                    <Button variant="accent" size="xl" disabled={!bereit} aria-describedby="abgabe-hinweis">
-                      <Send aria-hidden="true" data-icon="inline-start" />
-                      An ELSTER übermitteln
-                    </Button>
-                  </AlertDialogTrigger>
-                  <AlertDialogContent>
-                    <AlertDialogHeader>
-                      <AlertDialogTitle className="text-lg leading-snug font-semibold">
-                        Erklärung {jahr} an ELSTER übermitteln?
-                      </AlertDialogTitle>
-                      <AlertDialogDescription>
-                        Die Übermittlung lässt sich nicht zurücknehmen. Danach kannst du nur noch eine berichtigte
-                        Erklärung abgeben.
-                      </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                      <AlertDialogCancel size="xl">Abbrechen</AlertDialogCancel>
-                      <AlertDialogAction variant="accent" size="xl" onClick={() => setUebermittelt(true)}>
-                        Übermitteln
-                      </AlertDialogAction>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
-                </AlertDialog>
-                <p id="abgabe-hinweis" className="text-sm leading-relaxed text-muted-foreground">
-                  {bereit
-                    ? "Bereit. Hinweise halten die Übermittlung nicht auf."
-                    : geaendert
-                      ? "Prüfe erneut, bevor du übermittelst."
-                      : "Erst möglich, wenn kein Fehler mehr offen ist."}
-                </p>
-              </div>
-            </>
-          )}
+        <Surface aria-labelledby="validation-heading">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <SurfaceTitle id="validation-heading">ELSTER-Prüfung</SurfaceTitle>
+            <Badge variant={status === "entwurf" ? "outline" : "secondary"}>{STATUS[status]}</Badge>
+          </div>
+          {!hasProfile ? (
+            <p className="mt-3 text-sm text-muted-foreground">
+              Speichere zuerst dein{" "}
+              <Link href="/app/profil" className="text-foreground underline underline-offset-4">
+                Steuerprofil
+              </Link>
+              .
+            </p>
+          ) : null}
+          {submission?.stale ? (
+            <p className="mt-3 text-sm text-muted-foreground">Seit der letzten Prüfung haben sich Angaben geändert.</p>
+          ) : null}
+          <Button className="mt-4" onClick={validate} disabled={!hasProfile || pending}>
+            <CheckCircle2 aria-hidden="true" />
+            {pending ? "ELSTER prüft …" : "Jetzt mit ELSTER prüfen"}
+          </Button>
+          {meldungen.length ? (
+            <ul className="mt-4 divide-y border-t text-sm">
+              {meldungen.map(([key, meldung]) => (
+                <li key={key} className="space-y-1.5 py-3">
+                  <p className="font-semibold">{meldung.art === "fehler" ? "Fehler" : "Hinweis"}</p>
+                  <p className="wrap-break-word">{meldung.text}</p>
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 text-accent">
+                    <CorrectionLink refTarget={meldung.ref} jahr={jahr} entryLinks={data.entryLinks} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : status === "geprueft" ? (
+            <p className="mt-3 text-sm text-muted-foreground">ELSTER hat keine Fehler gefunden.</p>
+          ) : null}
+          <Link
+            href={`/app?jahr=${jahr}`}
+            className="mt-4 inline-flex items-center gap-1 text-sm underline underline-offset-4"
+          >
+            Angaben im Hauptvordruck <ArrowUpRight className="size-3.5" aria-hidden="true" />
+          </Link>
         </Surface>
       </div>
+
+      <PdfPreview
+        key={`${submission?.id ?? "neu"}:${submission?.stale ?? false}`}
+        jahr={jahr}
+        blocked={
+          !hasProfile
+            ? "Für die Vorschau brauchst du ein gespeichertes Steuerprofil."
+            : hasErrors
+              ? "Korrigiere zuerst die offenen Fehler."
+              : null
+        }
+      />
     </div>
   );
 }

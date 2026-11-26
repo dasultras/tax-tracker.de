@@ -11,7 +11,7 @@
     "build": "bun build src/index.ts --target=bun --packages=external --outdir=dist",
     "start": "bun run dist/index.js",
     "typecheck": "tsc --noEmit",
-    "test": "DATABASE_PATH=:memory: AUTH_ALLOWED_EMAILS=alice@tax-tracker.local,mcp@tax-tracker.local bun test"
+    "test": "DATABASE_PATH=:memory: AUTH_ALLOWED_EMAILS=alice@tax-tracker.local,mcp@tax-tracker.local DATA_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef bun test"
   },
   "dependencies": {
     "@better-auth/cimd": "1.7.28",
