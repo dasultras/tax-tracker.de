@@ -72,11 +72,15 @@ flowchart LR
 ## Stand
 
 - Bun-Workspace mit `apps/web` (Next.js), `apps/api` (Elysia + MCP), `apps/eric`
-  (separater Prozess) und `packages/shared` (Zod, Drizzle/SQLite)
-- HTTP- und MCP-Healthcheck nutzen dieselbe Backend-Funktion; Steuerdaten sind
-  noch nicht angebunden
-- Web-App-Login per OIDC über better-auth mit E-Mail-Allowlist; `/app` und
-  `/api/v1/*` (außer Health) verlangen eine Session
+  (separater Prozess mit serieller Queue) und `packages/shared` (Zod, Drizzle/SQLite,
+  AES-256-GCM `seal()`/`open()`, `berechne()` & `buildEst()`)
+- Durchstich für ESt 1 A + Anlage N (VZ 2022–2025) steht: verschlüsseltes Steuerprofil
+  (Klasse B unter `/app/profil`), Veranlagungsjahre & Anlage-N-Fakten (`/app`,
+  `/app/belege`), deterministische Berechnung inkl. mehrjähriger AfA, ERiC-XML-Erzeugung
+  mit `trace`, Live-Plausibilitätsprüfung mit Klasse-B-Schwärzung und RAM-basierte
+  PDF-Vorschau unter `/app/erklaerung`
+- Web-App-Login per OIDC über better-auth mit verifizierter E-Mail-Allowlist; `/app` und
+  `/api/v1/*` (außer Health) verlangen eine Web-Session
 - `/mcp` nutzt SDK v2 und OAuth 2.1 mit PKCE. Nach `/login` prüfst du den Client
   und seine Berechtigungen unter `/consent`. Das Access Token gilt für die
   veröffentlichte MCP-Ressource, solange das Konto auf der Allowlist steht.
@@ -84,19 +88,17 @@ flowchart LR
   für ältere Connectoren. Der Live-Test mit Claude und ChatGPT über einen öffentlichen
   HTTPS-Tunnel steht noch aus.
 - Quality-Gates und SDK-unabhängige Unit-Tests laufen vor dem Build in CI,
-  Playwright-E2E gegen `mock-oauth2-server` und der Docker-Build in eigenen Jobs;
-  `compose.yml` startet `web`, `api` und den isolierten `eric`-Container
-- `packages/eric` — ERiC per `bun:ffi` angebunden, validiert ESt-Datensätze
-  feldgenau. Details und Messwerte: [ERiC-Dokumentation](docs/Elster/ERiC.md)
+  Playwright-E2E gegen `mock-oauth2-server` (und `e2e/mock-eric.ts`) sowie der
+  Docker-Build in eigenen Jobs; `compose.yml` startet `web`, `api` und den isolierten
+  `eric`-Container
+- `packages/eric` & `apps/eric` — ERiC 44.3.6.0 per `bun:ffi` angebunden, validiert
+  `ESt_2022`–`ESt_2025` feldgenau und erzeugt Vorschau-PDFs komplett im RAM. Details:
+  [ERiC-Dokumentation](docs/Elster/ERiC.md)
 
 ## Offene Punkte
 
-- Datenmodell: Belege, Kategorien, Veranlagungszeitraum, Anlagen (N, KAP, SO, G, EÜR)
-  — Anker sind die ERiC-Feldkennungen (`E0102102`) aus der Plausibilitätsprüfung
-  — liegt als Drizzle-Schema in `packages/shared`, siehe [Architektur](#architektur)
-- Native Operationen in `apps/eric` anbinden, eigener Container mit serialisierter Queue
-  (ERiC blockiert den Event-Loop, nur eine Instanz je Prozess)
-  — läuft im selben Docker-Compose-Stack, Debian-slim wegen glibc, x86_64 fürs Linux-Jar
-- Eigene Hersteller-ID beantragen; `99999` trägt nur bis zum Testbetrieb
+- MCP-Steuer-Tools (M3, #21): Veranlagungsjahre, Einträge, Status & Validierung über `/mcp`
+- Weitere Anlagen (KAP, SO Krypto, SA, VOR, Mob) und verschlüsselter Belegspeicher in Garage (M4, #22–#24)
+- Zertifikats-Upload und ELSTER-Übermittlung (M5, #25) — blockiert bis zur eigenen Hersteller-ID (`99999` taugt nur lokal)
 - VaSt-Belegabruf prüfen — spart dem Nutzer das Abtippen von Lohnsteuer-
   bescheinigung und Vorsorgeaufwendungen
