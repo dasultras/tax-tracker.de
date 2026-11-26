@@ -1,0 +1,73 @@
+services:
+  web:
+    image: ghcr.io/dasultras/tax-tracker.de:latest
+    platform: linux/amd64
+    init: true
+    restart: unless-stopped
+    command: ["node", "apps/web/server.js"]
+    environment:
+      API_URL: http://api:3001
+    ports:
+      - "${PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "bun", "-e", "process.exit((await fetch('http://127.0.0.1:3000/')).ok ? 0 : 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  api:
+    image: ghcr.io/dasultras/tax-tracker.de:latest
+    platform: linux/amd64
+    init: true
+    restart: unless-stopped
+    command: ["bun", "run", "apps/api/dist/index.js"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HOST: 0.0.0.0
+      API_PORT: 3001
+      DATABASE_PATH: /app/data/tax-tracker.sqlite
+    volumes:
+      - tax-tracker-data:/app/data
+    networks:
+      - default
+      - eric
+    healthcheck:
+      test: ["CMD", "bun", "-e", "process.exit((await fetch('http://127.0.0.1:3001/api/v1/health')).ok ? 0 : 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  eric:
+    image: ghcr.io/dasultras/tax-tracker.de:latest
+    platform: linux/amd64
+    init: true
+    restart: unless-stopped
+    command: ["bun", "run", "apps/eric/dist/index.js"]
+    environment:
+      HOST: 0.0.0.0
+      ERIC_PORT: 3002
+      ERIC_LIB_DIR: /opt/eric/lib
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - ${ERIC_HOST_DIR:-./vendor/eric/ERiC-44.3.6.0/Linux-x86_64}:/opt/eric:ro
+    networks:
+      - eric
+    healthcheck:
+      test: ["CMD", "bun", "-e", "process.exit((await fetch('http://127.0.0.1:3002/health')).ok ? 0 : 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+networks:
+  eric:
+    internal: true
+
+volumes:
+  tax-tracker-data:

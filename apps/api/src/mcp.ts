@@ -1,30 +1,22 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import { healthSchema } from "@tax-tracker/shared/contracts/health";
+import { requireMcpAuth } from "@better-auth/mcp";
+import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import { healthSchema, mcpStatusScope } from "@tax-tracker/shared/contracts/health";
 import { parseEnv } from "@tax-tracker/shared/env";
 import { Elysia } from "elysia";
 import { name, version } from "../package.json";
+import { auth, isAllowedUser, mcpResource, oauthIssuer } from "./auth";
 import { getHealth } from "./services/health";
 
-export const mcp = new Elysia().post(
-  "/mcp",
-  async ({ request }) => {
-    const env = parseEnv(process.env);
-    const apiUrl = new URL(env.API_URL);
-    const server = new McpServer({ name, version });
-    const transport = new WebStandardStreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-      enableJsonResponse: true,
-      enableDnsRebindingProtection: true,
-      allowedHosts: [apiUrl.host],
-      allowedOrigins: [apiUrl.origin, env.WEB_ORIGIN],
-    });
+const { API_URL, WEB_ORIGIN } = parseEnv(process.env);
+const allowedOrigins = new Set([API_URL, WEB_ORIGIN, oauthIssuer].map((url) => new URL(url).origin));
 
+const handler = createMcpHandler(
+  () => {
+    const server = new McpServer({ name, version });
     server.registerTool(
       "get_system_status",
       {
         description: "Check whether the Tax-Tracker API is running.",
-        inputSchema: {},
         outputSchema: healthSchema,
         annotations: {
           readOnlyHint: true,
@@ -41,13 +33,31 @@ export const mcp = new Elysia().post(
         };
       },
     );
+    return server;
+  },
+  { legacy: "stateless" },
+);
 
-    try {
-      await server.connect(transport);
-      return await transport.handleRequest(request);
-    } finally {
-      await server.close();
+const protectedRequest = requireMcpAuth(
+  auth,
+  async (request, claims): Promise<Response> => {
+    if (!claims.sub || !(await isAllowedUser(claims.sub))) {
+      // WHY: The auth guard builds the RFC 9728 challenge for a token whose owner has lost access.
+      return protectedRequest(new Request(request.url));
     }
+    return handler.fetch(request);
+  },
+  { resource: mcpResource, issuer: oauthIssuer, requiredScopes: [mcpStatusScope] },
+);
+
+export const mcp = new Elysia().all(
+  "/mcp",
+  ({ request }) => {
+    const origin = request.headers.get("origin");
+    if (origin !== null && !allowedOrigins.has(origin)) {
+      return new Response(null, { status: 403 });
+    }
+    return protectedRequest(request);
   },
   { parse: "none" },
 );

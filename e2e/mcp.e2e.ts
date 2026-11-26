@@ -1,0 +1,103 @@
+import { createHash, randomBytes } from "node:crypto";
+import { expect, test } from "@playwright/test";
+
+const redirectUri = "https://mcp-client.example/callback";
+
+for (const accept of [true, false]) {
+  test(`MCP OAuth ${accept ? "consent issues a working access token" : "denial returns access_denied"}`, async ({
+    page,
+    request,
+  }) => {
+    const unauthenticated = await request.post("/mcp");
+    expect(unauthenticated.status()).toBe(401);
+    const metadataUrl = unauthenticated.headers()["www-authenticate"]?.match(/resource_metadata="([^"]+)"/)?.[1];
+    if (!metadataUrl) throw new Error("Missing MCP discovery URL");
+
+    const protectedResource = await request.get(metadataUrl);
+    expect(protectedResource.ok()).toBeTruthy();
+    const { resource, authorization_servers, scopes_supported } = await protectedResource.json();
+    const authorizationServer = await request.get(
+      new URL("/.well-known/oauth-authorization-server", authorization_servers[0]).href,
+    );
+    expect(authorizationServer.ok()).toBeTruthy();
+    const { authorization_endpoint, token_endpoint, registration_endpoint, code_challenge_methods_supported } =
+      await authorizationServer.json();
+    expect(code_challenge_methods_supported).toContain("S256");
+
+    const registration = await request.post(registration_endpoint, {
+      data: {
+        client_name: "Playwright MCP",
+        redirect_uris: [redirectUri],
+        token_endpoint_auth_method: "none",
+      },
+    });
+    expect(registration.status()).toBe(201);
+    const { client_id } = await registration.json();
+    const verifier = randomBytes(32).toString("base64url");
+    const state = randomBytes(16).toString("hex");
+    const authorize = new URL(authorization_endpoint);
+    authorize.search = new URLSearchParams({
+      client_id,
+      response_type: "code",
+      redirect_uri: redirectUri,
+      resource,
+      scope: scopes_supported.join(" "),
+      state,
+      code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+      code_challenge_method: "S256",
+    }).toString();
+
+    await page.route(`${redirectUri}?*`, (route) => route.fulfill({ body: "OAuth callback" }));
+    await page.goto(authorize.href);
+    await expect(page).toHaveURL(/\/login\?/);
+    await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
+    await page.getByRole("button", { name: /^Alice/ }).click();
+    await expect(page.getByRole("heading", { name: "MCP-Zugriff freigeben" })).toBeVisible();
+    await expect(page.getByText("Playwright MCP")).toBeVisible();
+    await expect(page.getByText("https://mcp-client.example")).toBeVisible();
+    await expect(page.getByText("Serverstatus abrufen")).toBeVisible();
+    await page.getByRole("button", { name: accept ? "Zugriff erlauben" : "Ablehnen" }).click();
+
+    await expect(page).toHaveURL(new RegExp(`^${redirectUri}\\?`));
+    const callback = new URL(page.url());
+    expect(callback.searchParams.get("state")).toBe(state);
+    expect(callback.searchParams.get("iss")).toBe(authorization_servers[0]);
+    if (!accept) {
+      expect(callback.searchParams.get("error")).toBe("access_denied");
+      expect(callback.searchParams.has("code")).toBe(false);
+      return;
+    }
+
+    const code = callback.searchParams.get("code");
+    if (!code) throw new Error("Missing authorization code");
+    const token = await request.post(token_endpoint, {
+      form: {
+        grant_type: "authorization_code",
+        client_id,
+        redirect_uri: redirectUri,
+        code,
+        code_verifier: verifier,
+        resource,
+      },
+    });
+    expect(token.ok()).toBeTruthy();
+    const { access_token, token_type } = await token.json();
+    expect(token_type.toLowerCase()).toBe("bearer");
+    const result = await request.post(resource, {
+      headers: {
+        authorization: `Bearer ${access_token}`,
+        accept: "application/json, text/event-stream",
+        "mcp-protocol-version": "2025-11-25",
+      },
+      data: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_system_status", arguments: {} } },
+    });
+    expect(result.ok()).toBeTruthy();
+    const body = await result.text();
+    const data =
+      body
+        .split("\n")
+        .find((line) => line.startsWith("data: "))
+        ?.slice(6) ?? body;
+    expect(JSON.parse(data)).toMatchObject({ result: { structuredContent: { status: "ok" } } });
+  });
+}

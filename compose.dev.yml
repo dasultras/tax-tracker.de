@@ -1,0 +1,23 @@
+services:
+  web:
+    build:
+      context: .
+  api:
+    build:
+      context: .
+  eric:
+    build:
+      context: .
+  oidc:
+    image: ghcr.io/navikt/mock-oauth2-server:6.1.1
+    environment:
+      JSON_CONFIG_PATH: /oidc/config.json
+    ports:
+      - "127.0.0.1:${DEV_OIDC_PORT:-9090}:8080"
+    volumes:
+      - ./dev/oidc:/oidc:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/isalive"]
+      interval: 1s
+      timeout: 2s
+      retries: 20
