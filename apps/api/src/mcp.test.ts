@@ -1,10 +1,11 @@
-import { beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   CLIENT_CAPABILITIES_META_KEY,
   LATEST_PROTOCOL_VERSION,
   PROTOCOL_VERSION_META_KEY,
 } from "@modelcontextprotocol/server";
-import { mcpStatusScope } from "@tax-tracker/shared/contracts/health";
+import { mcpStatusScope, mcpTaxScope } from "@tax-tracker/shared/contracts/health";
+import type { Profile } from "@tax-tracker/shared/contracts/profile";
 import { migrateDatabase } from "@tax-tracker/shared/db";
 import { oauthClient, oauthClientResource, oauthResource } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
@@ -12,6 +13,8 @@ import { makeSignature } from "better-auth/crypto";
 import { app } from "./app";
 import { auth, mcpResource, oauthIssuer } from "./auth";
 import { database } from "./db";
+import { setEricFetcher } from "./services/eric";
+import { saveProfile } from "./services/profile";
 
 const { API_URL } = parseEnv(process.env);
 const authorizationEndpoint = "/api/auth/oauth2/authorize";
@@ -19,6 +22,7 @@ const tokenEndpoint = "/api/auth/oauth2/token";
 const redirectUri = "https://mcp-client.example/callback";
 const clientId = "integration-mcp-client";
 const verifier = "integration-pkce-verifier-01234567890-abcdefgh";
+const createdUsers: string[] = [];
 
 function request(path: string, init?: RequestInit) {
   return app.handle(new Request(new URL(path, API_URL).href, init));
@@ -45,6 +49,75 @@ async function rpcResult(response: Response): Promise<unknown> {
   return JSON.parse(data?.slice(6) ?? body);
 }
 
+async function authorizeClient(email: string, scopes: string[]) {
+  const { internalAdapter, authCookies, secret } = await auth.$context;
+  const existing = (await internalAdapter.findUserByEmail(email))?.user;
+  const user =
+    existing ??
+    (await internalAdapter.createUser({ email, name: "MCP test", emailVerified: true }, { method: "oauth" }));
+  if (!user) throw new Error("Missing test user");
+  if (!existing) createdUsers.push(user.id);
+  const session = await internalAdapter.createSession(user.id);
+  if (!session) throw new Error("Failed to create test session");
+  const signature = await makeSignature(session.token, secret);
+  const cookie = `${authCookies.sessionToken.name}=${encodeURIComponent(`${session.token}.${signature}`)}`;
+
+  const authorizeQuery = new URLSearchParams({
+    client_id: clientId,
+    response_type: "code",
+    redirect_uri: redirectUri,
+    scope: scopes.join(" "),
+    resource: mcpResource,
+    code_challenge_method: "S256",
+    code_challenge: new Bun.CryptoHasher("sha256").update(verifier).digest("base64url"),
+  });
+  const authorize = await request(`${authorizationEndpoint}?${authorizeQuery}`, {
+    headers: { cookie, accept: "text/html" },
+  });
+  const consentUrl = new URL(authorize.headers.get("location") ?? "", oauthIssuer);
+  expect(consentUrl.searchParams.get("error_description")).toBeNull();
+  expect(consentUrl.pathname).toBe("/consent");
+
+  const consent = await request("/api/auth/oauth2/consent", {
+    method: "POST",
+    headers: { cookie, origin: oauthIssuer, "content-type": "application/json" },
+    body: JSON.stringify({ accept: true, oauth_query: consentUrl.search.slice(1) }),
+  });
+  expect(consent.status).toBe(200);
+  const consentBody = await consent.json();
+  if (
+    !consentBody ||
+    typeof consentBody !== "object" ||
+    !("url" in consentBody) ||
+    typeof consentBody.url !== "string"
+  ) {
+    throw new Error("Missing OAuth callback URL");
+  }
+  const callback = new URL(consentBody.url);
+  const code = callback.searchParams.get("code");
+  expect(code).toBeTruthy();
+
+  const exchange = await request(tokenEndpoint, {
+    method: "POST",
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      client_id: clientId,
+      code: code ?? "",
+      redirect_uri: redirectUri,
+      code_verifier: verifier,
+      resource: mcpResource,
+    }),
+  });
+  expect(exchange.status).toBe(200);
+  const tokens = await exchange.json();
+  if (!tokens || typeof tokens !== "object" || !("access_token" in tokens) || typeof tokens.access_token !== "string") {
+    throw new Error("Missing OAuth tokens");
+  }
+  const access_token = tokens.access_token;
+  const refresh_token = "refresh_token" in tokens ? tokens.refresh_token : undefined;
+  return { user, cookie, authorizeQuery, tokens: { access_token, refresh_token } };
+}
+
 beforeAll(() => {
   migrateDatabase(database);
   database
@@ -60,12 +133,17 @@ beforeAll(() => {
       redirectUris: [redirectUri],
       tokenEndpointAuthMethod: "none",
       grantTypes: ["authorization_code", "refresh_token"],
-      scopes: [mcpStatusScope, "offline_access"],
+      scopes: [mcpStatusScope, mcpTaxScope, "offline_access"],
       requirePKCE: true,
       name: "Integration Client",
     })
     .run();
   database.insert(oauthClientResource).values({ id: clientId, clientId, resourceId: mcpResource }).run();
+});
+
+afterAll(() => {
+  database.$client.run("delete from oauth_client where id = ?", [clientId]);
+  for (const id of createdUsers) database.$client.run("delete from user where id = ?", [id]);
 });
 
 describe("MCP OAuth", () => {
@@ -85,7 +163,7 @@ describe("MCP OAuth", () => {
         resource: mcpResource,
         authorization_servers: [oauthIssuer],
         bearer_methods_supported: ["header"],
-        scopes_supported: [mcpStatusScope],
+        scopes_supported: [mcpStatusScope, mcpTaxScope],
       });
     },
   );
@@ -118,75 +196,20 @@ describe("MCP OAuth", () => {
   });
 
   test("accepts an OAuth access token and rejects it after the user loses access", async () => {
-    const { internalAdapter, authCookies, secret } = await auth.$context;
-    const alice = await internalAdapter.createUser(
-      { email: "mcp@tax-tracker.local", name: "MCP test", emailVerified: true },
-      { method: "oauth" },
-    );
-    if (!alice) throw new Error("Missing test user");
-    const session = await internalAdapter.createSession(alice.id);
-    if (!session) throw new Error("Failed to create test session");
-    const signature = await makeSignature(session.token, secret);
-    const cookie = `${authCookies.sessionToken.name}=${encodeURIComponent(`${session.token}.${signature}`)}`;
+    const {
+      user: alice,
+      cookie,
+      authorizeQuery,
+      tokens,
+    } = await authorizeClient("mcp@tax-tracker.local", [mcpStatusScope, "offline_access"]);
+    const { internalAdapter } = await auth.$context;
+    if (typeof tokens.refresh_token !== "string") throw new Error("Missing refresh token");
 
-    const authorizeQuery = new URLSearchParams({
-      client_id: clientId,
-      response_type: "code",
-      redirect_uri: redirectUri,
-      scope: `${mcpStatusScope} offline_access`,
-      resource: mcpResource,
-      code_challenge_method: "S256",
-      code_challenge: new Bun.CryptoHasher("sha256").update(verifier).digest("base64url"),
-    });
-    const authorize = await request(`${authorizationEndpoint}?${authorizeQuery}`, {
-      headers: { cookie, accept: "text/html" },
-    });
-    const consentUrl = new URL(authorize.headers.get("location") ?? "", oauthIssuer);
-    expect(consentUrl.searchParams.get("error_description")).toBeNull();
-    expect(consentUrl.pathname).toBe("/consent");
-
-    const consent = await request("/api/auth/oauth2/consent", {
-      method: "POST",
-      headers: { cookie, origin: oauthIssuer, "content-type": "application/json" },
-      body: JSON.stringify({ accept: true, oauth_query: consentUrl.search.slice(1) }),
-    });
-    expect(consent.status).toBe(200);
-    const consentBody = await consent.json();
-    if (
-      !consentBody ||
-      typeof consentBody !== "object" ||
-      !("url" in consentBody) ||
-      typeof consentBody.url !== "string"
-    ) {
-      throw new Error("Missing OAuth callback URL");
-    }
-    const callback = new URL(consentBody.url);
-    const code = callback.searchParams.get("code");
-    expect(code).toBeTruthy();
-
-    const exchange = await request(tokenEndpoint, {
-      method: "POST",
-      body: new URLSearchParams({
-        grant_type: "authorization_code",
-        client_id: clientId,
-        code: code ?? "",
-        redirect_uri: redirectUri,
-        code_verifier: verifier,
-        resource: mcpResource,
-      }),
-    });
-    expect(exchange.status).toBe(200);
-    const tokens = await exchange.json();
-    if (
-      !tokens ||
-      typeof tokens !== "object" ||
-      !("access_token" in tokens) ||
-      typeof tokens.access_token !== "string" ||
-      !("refresh_token" in tokens) ||
-      typeof tokens.refresh_token !== "string"
-    ) {
-      throw new Error("Missing OAuth tokens");
-    }
+    const catalog = await rpcResult(await postMcp("tools/list", {}, tokens.access_token));
+    expect(catalog).toMatchObject({ result: { tools: [expect.objectContaining({ name: "get_system_status" })] } });
+    expect(
+      await rpcResult(await postMcp("tools/call", { name: "get_profile_status" }, tokens.access_token)),
+    ).toHaveProperty("error");
 
     expect(
       await rpcResult(
@@ -246,4 +269,240 @@ describe("MCP OAuth", () => {
       await internalAdapter.updateUser(alice.id, { email: alice.email });
     }
   });
+});
+
+test("isolates account data and keeps Class B plaintext out of every MCP tool response", async () => {
+  const taxScopes = [mcpStatusScope, mcpTaxScope];
+  const { user: owner, tokens } = await authorizeClient("mcp@tax-tracker.local", taxScopes);
+  const { user: other, tokens: otherTokens } = await authorizeClient("alice@tax-tracker.local", taxScopes);
+  const jahr = 2023;
+  const profile = {
+    person: {
+      idnr: "86427513908",
+      name: "Geheimnachname",
+      vorname: "Geheimvorname",
+      geburtsdatum: "1987-06-21",
+      titel: "Geheimtitel",
+    },
+    adresse: {
+      strasse: "Geheimstraße",
+      hausnr: "9487",
+      plz: "46273",
+      ort: "Geheimort",
+      hausnr_zusatz: "ZUSATZ",
+      ergaenzung: "Geheimer Adresszusatz",
+    },
+    telefon: "02137 9476215",
+    bufa: "5938",
+    stnr13: "5938047392816",
+    bank: { iban: "DE71210501700013784926", bic: "ZXCVDE2AXYZ", keine: false, inhaber: "Geheimkontoinhaber" },
+    religion: [{ ab: "2021-03-18", code: "63" }],
+    staetten: [
+      { id: "reference-workplace", label: "Büro", strasse: "Geheimarbeitsweg", plz: "47361", ort: "Geheimarbeitsort" },
+    ],
+  } satisfies Profile;
+  const { id: _staetteId, label: _staetteLabel, ...staetteAddress } = profile.staetten[0]!;
+  const spacedValues = ["DE71 2105 0170 0013 7849 26", "86 427 513 908", "5938 0 4739 2816", "21.06.1987"];
+  const privateValues = [
+    ...Object.values(profile.person),
+    ...Object.values(profile.adresse),
+    ...Object.values(staetteAddress),
+    ...Object.values(profile.bank).filter((value) => typeof value === "string"),
+    profile.telefon,
+    profile.bufa,
+    profile.stnr13,
+    profile.religion[0]!.ab,
+    ...spacedValues,
+  ];
+  const rawEricText = [...privateValues, profile.religion[0]!.code].join(" | ");
+  const entry = {
+    jahr,
+    kind: "n.arbeitsmittel",
+    titel: "Büromonitor",
+    datum: "2023-05-03",
+    payload: { betrag_cent: 19999, ust_pct: 19, beruflicher_anteil_pct: 100 },
+    herkunft: "beleg",
+    idempotency_key: "one-monitor",
+  };
+
+  const called = new Set<string>();
+  async function call(name: string, args: object = {}, token = tokens.access_token) {
+    const response = await postMcp("tools/call", { name, arguments: args }, token);
+    const body = await response.clone().text();
+    // WHY: random UUIDs can contain digits that coincide with short profile values.
+    const wireBody = body.replaceAll(/\b[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\b/gi, "");
+    for (const value of privateValues) {
+      expect(wireBody).not.toContain(value);
+    }
+    // WHY: a two-digit religion code can also occur in a UUID, amount or timestamp.
+    const code = profile.religion[0]!.code;
+    expect(wireBody.replaceAll('\\"', '"')).not.toContain(`"${code}"`);
+    expect(wireBody).not.toContain(` | ${code}`);
+    const rpc = await rpcResult(response);
+    if (!rpc || typeof rpc !== "object" || !("result" in rpc)) throw new Error(`Missing result for ${name}`);
+    if (token === tokens.access_token) called.add(name);
+    return rpc.result;
+  }
+
+  saveProfile(owner.id, profile);
+  try {
+    const catalog = await rpcResult(await postMcp("tools/list", {}, tokens.access_token));
+    if (!catalog || typeof catalog !== "object" || !("result" in catalog)) throw new Error("Missing tool catalog");
+    const { result } = catalog;
+    if (!result || typeof result !== "object" || !("tools" in result) || !Array.isArray(result.tools)) {
+      throw new Error("Missing tools");
+    }
+
+    expect(await call("get_system_status")).toMatchObject({ structuredContent: { status: "ok" } });
+    expect(await call("get_profile_status")).toMatchObject({
+      structuredContent: {
+        filled: { person: true, "person.idnr": true, bank: true },
+        staetten: [{ id: "reference-workplace", label: "Büro" }],
+      },
+    });
+    expect(await call("get_jahreswerte")).toMatchObject({
+      structuredContent: { 2023: { an_pauschbetrag_cent: 123_000 } },
+    });
+    expect(await call("get_jahreswerte", { jahr })).toMatchObject({
+      structuredContent: { an_pauschbetrag_cent: 123_000 },
+    });
+    expect(await call("get_year_status", { jahr })).toMatchObject({
+      structuredContent: {
+        status: "entwurf",
+        hasProfile: true,
+        summary: { entryCount: 0 },
+        submission: null,
+        vorschau: { werbungskostenCent: 0 },
+      },
+    });
+    expect(await call("list_entries", { jahr })).toMatchObject({ structuredContent: { entries: [] } });
+
+    expect(await call("add_entry", { ...entry, via: profile.person.vorname, userId: other.id })).toMatchObject({
+      isError: true,
+      content: [{ text: expect.stringContaining("Entferne unbekannte Felder") }],
+    });
+    expect(
+      await call("add_entry", { ...entry, payload: { ...entry.payload, [profile.person.name]: profile.bank.iban } }),
+    ).toMatchObject({
+      isError: true,
+      structuredContent: { status: 422, message: "Entferne unbekannte Felder aus payload." },
+    });
+    expect(await call("add_entry", { ...entry, jahr: 2026 })).toMatchObject({
+      isError: true,
+      content: [{ text: expect.stringContaining("Wähle ein Steuerjahr") }],
+    });
+    expect(await call("add_entry", { ...entry, payload: { ...entry.payload, betrag_cent: 190000 } })).toMatchObject({
+      isError: true,
+      structuredContent: { status: 422, message: expect.stringContaining("Nutzungsdauer") },
+    });
+    const created = await call("add_entry", entry);
+    if (
+      !created ||
+      typeof created !== "object" ||
+      !("structuredContent" in created) ||
+      !created.structuredContent ||
+      typeof created.structuredContent !== "object" ||
+      !("id" in created.structuredContent) ||
+      typeof created.structuredContent.id !== "string"
+    )
+      throw new Error("Missing entry ID");
+    const { id } = created.structuredContent;
+    expect(created).toMatchObject({ structuredContent: { via: clientId } });
+    expect(await call("add_entry", entry)).toEqual(created);
+    expect(await call("add_entry", { ...entry, titel: "Anderer Monitor" })).toMatchObject({
+      isError: true,
+      structuredContent: { status: 409, message: expect.stringContaining("Idempotenzschlüssel") },
+    });
+    expect(await call("get_year_status")).toMatchObject({
+      structuredContent: { years: [{ jahr, status: "entwurf" }] },
+    });
+    expect(await call("list_entries", { jahr, kind: entry.kind })).toMatchObject({
+      structuredContent: { entries: [{ id }] },
+    });
+    expect(await call("list_entries", { jahr, kind: "lstb" })).toMatchObject({ structuredContent: { entries: [] } });
+
+    expect(await call("list_entries", { jahr }, otherTokens.access_token)).toMatchObject({
+      structuredContent: { entries: [] },
+    });
+    expect(await call("update_entry", { ...entry, id }, otherTokens.access_token)).toMatchObject({
+      isError: true,
+      structuredContent: { status: 404 },
+    });
+    expect(await call("delete_entry", { jahr, id }, otherTokens.access_token)).toMatchObject({
+      isError: true,
+      structuredContent: { status: 404 },
+    });
+    expect(await call("update_entry", { ...entry, id, idempotency_key: "new-key" })).toMatchObject({
+      isError: true,
+      structuredContent: { status: 409 },
+    });
+    expect(await call("update_entry", { ...entry, id, titel: "Arbeitsmonitor" })).toMatchObject({
+      structuredContent: { id, titel: "Arbeitsmonitor", via: clientId },
+    });
+
+    expect(await call("validate_year", { jahr }, otherTokens.access_token)).toMatchObject({
+      isError: true,
+      structuredContent: { status: 422, message: "Speichere zuerst dein Steuerprofil." },
+    });
+    setEricFetcher(async () =>
+      Response.json({
+        code: 610001002,
+        fehler: ["StNr", "E0201101"].map((feldkennung) => ({ art: "fehler", feldkennung, text: rawEricText })),
+        hinweise: [],
+      }),
+    );
+    const failedValidation = {
+      status: "entwurf",
+      submission: { meldungen: [{ art: "fehler" }, { art: "fehler", feldkennung: "E0201101" }] },
+    };
+    expect(await call("validate_year", { jahr })).toMatchObject({
+      structuredContent: { ...failedValidation, valid: false },
+    });
+    expect(await call("get_year_status", { jahr })).toMatchObject({ structuredContent: failedValidation });
+    setEricFetcher(async () => Response.json({ message: rawEricText }, { status: 503 }));
+    expect(await call("validate_year", { jahr })).toMatchObject({ isError: true, structuredContent: { status: 502 } });
+    setEricFetcher(async () => Response.json({ code: 0, fehler: [], hinweise: [] }));
+    expect(await call("validate_year", { jahr })).toMatchObject({
+      structuredContent: { valid: true, status: "geprueft" },
+    });
+
+    expect(await call("delete_entry", { jahr, id })).toMatchObject({ structuredContent: { deleted: true } });
+    expect(await call("delete_entry", { jahr, id })).toMatchObject({
+      isError: true,
+      structuredContent: { status: 404 },
+    });
+    expect(await call("list_entries", { jahr })).toMatchObject({ structuredContent: { entries: [] } });
+
+    const tools: unknown[] = result.tools;
+    const toolNames = tools.map((tool) => {
+      if (!tool || typeof tool !== "object" || !("name" in tool) || typeof tool.name !== "string") {
+        throw new Error("Missing tool name");
+      }
+      return tool.name;
+    });
+    expect(called).toEqual(new Set(toolNames));
+    const webOnlyRoutes = [
+      ["GET", "/api/v1/profile"],
+      ["PUT", "/api/v1/profile"],
+      ["GET", `/api/v1/years/${jahr}/preview.pdf`],
+    ] as const;
+    const responses = await Promise.all(
+      webOnlyRoutes.map(([method, path]) =>
+        request(path, {
+          method,
+          headers: { authorization: `Bearer ${tokens.access_token}`, "content-type": "application/json" },
+          body: method === "PUT" ? JSON.stringify(profile) : undefined,
+        }),
+      ),
+    );
+    expect(responses.map((response) => response.status)).toEqual([401, 401, 401]);
+  } finally {
+    setEricFetcher(fetch);
+    database.$client.run(
+      "delete from submissions where tax_year_id in (select id from tax_years where user_id = ? and jahr = ?)",
+      [owner.id, jahr],
+    );
+    database.$client.run("delete from tax_years where user_id = ? and jahr = ?", [owner.id, jahr]);
+    database.$client.run("delete from profiles where user_id = ?", [owner.id]);
+  }
 });
