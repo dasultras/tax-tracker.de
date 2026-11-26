@@ -1,10 +1,11 @@
+import { FFIType, JSCallback, ptr, toArrayBuffer, type Pointer } from "bun:ffi";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { lib, resolveLibDir, type Pointer } from "./ffi";
+import { getLibrary, resolveLibDir } from "./ffi";
 import { ERIC, codeName } from "./codes";
 import { toCString } from "./cstring";
-import { parseVorgangXml, type Meldung } from "./parse";
+import { parseFinanzamtLandNummern, parseFinanzaemter, parseVorgangXml, type Meldung } from "./parse";
 
 export { ERIC, codeName, parseVorgangXml };
 export type { Meldung };
@@ -29,22 +30,6 @@ export class EricError extends Error {
   }
 }
 
-/** Legt einen Rueckgabepuffer an, uebergibt ihn an fn und gibt ihn garantiert wieder frei. */
-function withBuffer<T>(fn: (handle: Pointer) => T): T {
-  const handle = lib.EricRueckgabepufferErzeugen();
-  if (typeof handle !== "number" || handle === 0)
-    throw new Error("EricRueckgabepufferErzeugen lieferte keinen Pointer");
-  try {
-    return fn(handle);
-  } finally {
-    lib.EricRueckgabepufferFreigeben(handle);
-  }
-}
-
-function readBuffer(handle: Pointer): string {
-  return lib.EricRueckgabepufferInhalt(handle)?.toString() ?? "";
-}
-
 export interface VorgangResult {
   code: number;
   codeName: string;
@@ -59,33 +44,92 @@ export interface VorgangResult {
   fehler: Meldung[];
   /** Hinweise (nur mit Flag.PRUEFE_HINWEISE). */
   hinweise: Meldung[];
+  pdf?: Uint8Array;
+}
+
+export interface CreateTHParams {
+  xml: string;
+  verfahren: string;
+  datenart: string;
+  vorgang: string;
+  testmerker?: string;
+  herstellerId: string;
+  datenLieferant: string;
+  versionClient: string;
+  publicKey?: string;
 }
 
 export class Eric {
+  #lib: ReturnType<typeof getLibrary>;
+  #logCallback?: JSCallback;
   #initialisiert = false;
   #temporaryLogDir?: string;
 
-  constructor(logPfad?: string, pluginPfad = join(resolveLibDir(), "plugins")) {
+  constructor(logPfad?: string, pluginPfad?: string) {
     if (logPfad === "") throw new TypeError("Log directory must not be empty");
+    const libDir = resolveLibDir();
+    this.#lib = getLibrary(libDir);
     const logDir = logPfad === undefined ? mkdtempSync(join(tmpdir(), "eric-")) : logPfad;
     this.#temporaryLogDir = logPfad === undefined ? logDir : undefined;
     try {
-      const code = lib.EricInitialisiere(toCString(pluginPfad), toCString(logDir));
+      const code = this.#lib.EricInitialisiere(toCString(pluginPfad ?? join(libDir, "plugins")), toCString(logDir));
       if (code !== ERIC.ERIC_OK) throw new EricError(code, "EricInitialisiere");
       this.#initialisiert = true;
+      // WHY: ERiC log messages can contain plaintext tax numbers.
+      this.#logCallback = new JSCallback(() => {}, {
+        args: [FFIType.cstring, FFIType.i32, FFIType.cstring, FFIType.ptr],
+        returns: FFIType.void,
+        threadsafe: false,
+      });
+      const callbackCode = this.#lib.EricRegistriereLogCallback(this.#logCallback.ptr, 0, null);
+      if (callbackCode !== ERIC.ERIC_OK) throw new EricError(callbackCode, "EricRegistriereLogCallback");
+
+      this.#setSetting("validieren.fehler_max", "1000");
+      this.#setSetting("validieren.hinweise_max", "1000");
+      if (process.env.ERIC_TEST_ID_ERLAUBT === "true") this.#setSetting("basis.test_id_erlaubt", "ja");
     } catch (error) {
-      if (this.#temporaryLogDir) rmSync(this.#temporaryLogDir, { recursive: true, force: true });
+      this.close();
       throw error;
     }
   }
 
-  /** Muss am Ende aufgerufen werden. Idempotent. */
+  #withBuffer<T>(fn: (handle: Pointer) => T): T {
+    const handle = this.#lib.EricRueckgabepufferErzeugen();
+    if (typeof handle !== "number" || handle === 0)
+      throw new Error("EricRueckgabepufferErzeugen lieferte keinen Pointer");
+    try {
+      return fn(handle);
+    } finally {
+      this.#lib.EricRueckgabepufferFreigeben(handle);
+    }
+  }
+
+  #readBuffer(handle: Pointer): string {
+    return this.#lib.EricRueckgabepufferInhalt(handle)?.toString() ?? "";
+  }
+
+  #setSetting(name: string, value: string): void {
+    const code = this.#lib.EricEinstellungSetzen(toCString(name), toCString(value));
+    if (code !== ERIC.ERIC_OK) throw new EricError(code, "EricEinstellungSetzen");
+  }
+
   close(): void {
-    if (!this.#initialisiert) return;
-    this.#initialisiert = false;
-    lib.EricBeende();
-    if (instanz === this) instanz = undefined;
-    if (this.#temporaryLogDir) rmSync(this.#temporaryLogDir, { recursive: true, force: true });
+    try {
+      if (!this.#initialisiert) return;
+      this.#initialisiert = false;
+      if (this.#logCallback) {
+        this.#lib.EricRegistriereLogCallback(null, 0, null);
+        this.#logCallback.close();
+        this.#logCallback = undefined;
+      }
+      this.#lib.EricBeende();
+    } finally {
+      if (instanz === this) instanz = undefined;
+      if (this.#temporaryLogDir) {
+        rmSync(this.#temporaryLogDir, { recursive: true, force: true });
+        this.#temporaryLogDir = undefined;
+      }
+    }
   }
 
   [Symbol.dispose]() {
@@ -94,78 +138,113 @@ export class Eric {
 
   /** Versions- und Plattforminfos als XML. */
   version(): string {
-    return withBuffer((buf) => {
-      const code = lib.EricVersion(buf);
+    return this.#withBuffer((buf) => {
+      const code = this.#lib.EricVersion(buf);
       if (code !== ERIC.ERIC_OK) throw new EricError(code, "EricVersion");
-      return readBuffer(buf);
+      return this.#readBuffer(buf);
     });
   }
 
   /** Klartext zu einem Fehlercode. */
   fehlerText(code: number): string {
-    return withBuffer((buf) => {
-      const rc = lib.EricHoleFehlerText(code, buf);
-      return rc === ERIC.ERIC_OK ? readBuffer(buf) : codeName(code);
+    return this.#withBuffer((buf) => {
+      const rc = this.#lib.EricHoleFehlerText(code, buf);
+      return rc === ERIC.ERIC_OK ? this.#readBuffer(buf) : codeName(code);
     });
   }
 
-  /**
-   * Zentrale Funktion: validiert, sendet und/oder druckt einen Datensatz.
-   * Druck- und Verschluesselungsparameter sind vorerst nicht angebunden (NULL),
-   * damit reichen VALIDIERE und PRUEFE_HINWEISE.
-   */
-  bearbeiteVorgang(xml: string, datenartVersion: string, flags: number = Flag.VALIDIERE): VorgangResult {
-    return withBuffer((rueckgabe) =>
-      withBuffer((serverantwort) => {
-        const code = lib.EricBearbeiteVorgang(
-          toCString(xml),
-          toCString(datenartVersion),
-          flags,
-          null,
-          null,
-          rueckgabe,
-          serverantwort,
+  bearbeiteVorgang(
+    xml: string,
+    datenartVersion: string,
+    flags: number = Flag.VALIDIERE,
+    options?: { druck?: { vorschau?: boolean; fussText?: string } },
+  ): VorgangResult {
+    let pdf: Uint8Array | undefined;
+    let pdfCallback: JSCallback | undefined;
+    try {
+      let printParameters: Buffer | null = null;
+      if (flags & Flag.DRUCKE) {
+        const footText = options?.druck?.fussText === undefined ? undefined : toCString(options.druck.fussText);
+        // INVARIANT: eric_druck_parameter_t v4 uses 48 bytes on the supported 64-bit platforms.
+        const structSize = 48;
+        printParameters = Buffer.alloc(structSize + (footText?.length ?? 0));
+        printParameters.writeUInt32LE(4, 0);
+        printParameters.writeUInt32LE(options?.druck?.vorschau === false ? 0 : 1, 4);
+        if (footText) {
+          footText.copy(printParameters, structSize);
+          printParameters.writeBigUInt64LE(BigInt(ptr(printParameters, structSize)), 24);
+        }
+        pdfCallback = new JSCallback(
+          (_identifier, buffer: Pointer | null, size: number) => {
+            // WHY: ERiC only owns the PDF buffer until this callback returns.
+            if (buffer && size > 0) pdf = new Uint8Array(toArrayBuffer(buffer, 0, size).slice(0));
+            return 0;
+          },
+          {
+            args: [FFIType.cstring, FFIType.ptr, FFIType.u32, FFIType.ptr],
+            returns: FFIType.i32,
+            threadsafe: false,
+          },
         );
-        const rueckgabeXml = readBuffer(rueckgabe);
-        const parsed = parseVorgangXml(rueckgabeXml);
-        return {
-          code,
-          codeName: codeName(code),
-          ok: code === ERIC.ERIC_OK,
-          rueckgabe: rueckgabeXml,
-          serverantwort: readBuffer(serverantwort),
-          ...(parsed.telenummer !== undefined ? { telenummer: parsed.telenummer } : {}),
-          fehler: parsed.fehler,
-          hinweise: parsed.hinweise,
-        };
-      }),
-    );
+        if (!pdfCallback.ptr) throw new Error("ERiC PDF callback allocation failed");
+        printParameters.writeBigUInt64LE(BigInt(pdfCallback.ptr), 32);
+      }
+
+      return this.#withBuffer((rueckgabe) =>
+        this.#withBuffer((serverantwort) => {
+          const code = this.#lib.EricBearbeiteVorgang(
+            toCString(xml),
+            toCString(datenartVersion),
+            flags,
+            printParameters,
+            null,
+            rueckgabe,
+            serverantwort,
+          );
+          const rueckgabeXml = this.#readBuffer(rueckgabe);
+          const parsed = parseVorgangXml(rueckgabeXml);
+          return {
+            code,
+            codeName: codeName(code),
+            ok: code === ERIC.ERIC_OK,
+            rueckgabe: rueckgabeXml,
+            serverantwort: this.#readBuffer(serverantwort),
+            ...(parsed.telenummer !== undefined ? { telenummer: parsed.telenummer } : {}),
+            fehler: parsed.fehler,
+            hinweise: parsed.hinweise,
+            ...(pdf ? { pdf } : {}),
+          };
+        }),
+      );
+    } finally {
+      pdfCallback?.close();
+    }
   }
 
   /** Reine XML-Schemapruefung ohne Plausibilitaeten. */
   checkXML(xml: string, datenartVersion: string): { code: number; codeName: string; ok: boolean; fehlertext: string } {
-    return withBuffer((buf) => {
-      const code = lib.EricCheckXML(toCString(xml), toCString(datenartVersion), buf);
-      return { code, codeName: codeName(code), ok: code === ERIC.ERIC_OK, fehlertext: readBuffer(buf) };
+    return this.#withBuffer((buf) => {
+      const code = this.#lib.EricCheckXML(toCString(xml), toCString(datenartVersion), buf);
+      return { code, codeName: codeName(code), ok: code === ERIC.ERIC_OK, fehlertext: this.#readBuffer(buf) };
     });
   }
 
   /** 11-stellige Steuer-Identifikationsnummer (IdNr). */
   pruefeIdNr(idNr: string): boolean {
-    return lib.EricPruefeIdentifikationsMerkmal(toCString(idNr)) === ERIC.ERIC_OK;
+    return this.#lib.EricPruefeIdentifikationsMerkmal(toCString(idNr)) === ERIC.ERIC_OK;
   }
 
   /** 13-stellige Steuernummer im ELSTER-Format. */
   pruefeSteuernummer(stNr: string): boolean {
-    return lib.EricPruefeSteuernummer(toCString(stNr)) === ERIC.ERIC_OK;
+    return this.#lib.EricPruefeSteuernummer(toCString(stNr)) === ERIC.ERIC_OK;
   }
 
   pruefeIBAN(iban: string): boolean {
-    return lib.EricPruefeIBAN(toCString(iban)) === ERIC.ERIC_OK;
+    return this.#lib.EricPruefeIBAN(toCString(iban)) === ERIC.ERIC_OK;
   }
 
   pruefeBIC(bic: string): boolean {
-    return lib.EricPruefeBIC(toCString(bic)) === ERIC.ERIC_OK;
+    return this.#lib.EricPruefeBIC(toCString(bic)) === ERIC.ERIC_OK;
   }
 
   /**
@@ -175,32 +254,75 @@ export class Eric {
    * @param bufaNr   4-stellige Bundesfinanzamtsnummer
    */
   makeElsterSteuernummer(steuernummerBescheid: string, landesNr: string, bufaNr: string): string {
-    return withBuffer((buf) => {
-      const code = lib.EricMakeElsterStnr(toCString(steuernummerBescheid), toCString(landesNr), toCString(bufaNr), buf);
+    return this.#withBuffer((buf) => {
+      const code = this.#lib.EricMakeElsterStnr(
+        toCString(steuernummerBescheid),
+        toCString(landesNr),
+        toCString(bufaNr),
+        buf,
+      );
       // WHY: buffer contains the plain-text tax number on failure
       if (code !== ERIC.ERIC_OK) throw new EricError(code, "EricMakeElsterStnr");
-      return readBuffer(buf);
+      return this.#readBuffer(buf);
+    });
+  }
+
+  pruefeBuFaNummer(bufa: string): boolean {
+    return this.#lib.EricPruefeBuFaNummer(toCString(bufa)) === ERIC.ERIC_OK;
+  }
+
+  createTH(params: CreateTHParams): string {
+    return this.#withBuffer((buf) => {
+      const code = this.#lib.EricCreateTH(
+        toCString(params.xml),
+        toCString(params.verfahren),
+        toCString(params.datenart),
+        toCString(params.vorgang),
+        params.testmerker === undefined ? null : toCString(params.testmerker),
+        toCString(params.herstellerId),
+        toCString(params.datenLieferant),
+        toCString(params.versionClient),
+        params.publicKey === undefined ? null : toCString(params.publicKey),
+        buf,
+      );
+      if (code !== ERIC.ERIC_OK) throw new EricError(code, "EricCreateTH");
+      return this.#readBuffer(buf);
+    });
+  }
+
+  finanzamtLandNummern(): ReturnType<typeof parseFinanzamtLandNummern> {
+    return this.#withBuffer((buf) => {
+      const code = this.#lib.EricHoleFinanzamtLandNummern(buf);
+      if (code !== ERIC.ERIC_OK) throw new EricError(code, "EricHoleFinanzamtLandNummern");
+      return parseFinanzamtLandNummern(this.#readBuffer(buf));
+    });
+  }
+
+  finanzaemter(landNr: string): ReturnType<typeof parseFinanzaemter> {
+    return this.#withBuffer((buf) => {
+      const code = this.#lib.EricHoleFinanzaemter(toCString(landNr), buf);
+      if (code !== ERIC.ERIC_OK) throw new EricError(code, "EricHoleFinanzaemter");
+      return parseFinanzaemter(this.#readBuffer(buf));
+    });
+  }
+
+  auswahlListen(datenartVersion: string, feldkennung: string): string {
+    return this.#withBuffer((buf) => {
+      const code = this.#lib.EricGetAuswahlListen(toCString(datenartVersion), toCString(feldkennung), buf);
+      if (code !== ERIC.ERIC_OK) throw new EricError(code, "EricGetAuswahlListen");
+      return this.#readBuffer(buf);
     });
   }
 
   /** Testfinanzaemter als XML (nur mit Testmerker nutzbar). */
   testFinanzaemter(): string {
-    return withBuffer((buf) => {
-      const code = lib.EricHoleTestfinanzaemter(buf);
+    return this.#withBuffer((buf) => {
+      const code = this.#lib.EricHoleTestfinanzaemter(buf);
       if (code !== ERIC.ERIC_OK) throw new EricError(code, "EricHoleTestfinanzaemter");
-      return readBuffer(buf);
+      return this.#readBuffer(buf);
     });
   }
 }
-
-// ---------------------------------------------------------------------------
-// Singleton
-//
-// EricInitialisiere laesst sich pro Prozess nur einmal aufrufen, ein zweiter
-// Aufruf liefert ERIC_GLOBAL_MEHRFACHE_INITIALISIERUNG. Ausserdem blockieren
-// die FFI-Aufrufe den Event-Loop (~50-70ms je Validierung). Deshalb: eine
-// Instanz je Prozess, und im Backend ein eigener Service statt Inline-Aufruf.
-// ---------------------------------------------------------------------------
 
 let instanz: Eric | undefined;
 
@@ -209,7 +331,10 @@ export function getEric(logPfad?: string): Eric {
   return instanz;
 }
 
+export function isEricInitialized(): boolean {
+  return instanz !== undefined;
+}
+
 export function closeEric(): void {
   instanz?.close();
-  instanz = undefined;
 }
