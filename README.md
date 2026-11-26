@@ -51,7 +51,7 @@ Docker deployment, and Playwright tests are added when their first feature needs
 
 | Command | Purpose |
 | --- | --- |
-| `bun run check` | TypeScript, Oxlint with zero warnings, Prettier |
+| `bun run check` | TypeScript, Oxlint with zero warnings, Oxfmt |
 | `bun run fix` | Automatic lint and formatting fixes |
 | `bun run test` | SDK-independent unit tests |
 | `bun run build` | API, ERiC service, Next.js production builds |
