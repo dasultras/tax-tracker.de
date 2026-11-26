@@ -10,6 +10,7 @@ import { documents } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
 import { database } from "../db";
 import { logEvent } from "../logger";
+import { TaxYearError } from "./tax-years";
 
 type DocumentRow = typeof documents.$inferSelect;
 export type DocumentStorage = {
@@ -17,15 +18,6 @@ export type DocumentStorage = {
   file: (key: string) => { bytes: () => Promise<Uint8Array> };
   delete: (key: string) => Promise<void>;
 };
-
-export class DocumentError extends Error {
-  constructor(
-    readonly status: 403 | 404 | 409 | 422 | 503,
-    message: string,
-  ) {
-    super(message);
-  }
-}
 
 const env = parseEnv(process.env);
 const signatures = {
@@ -58,8 +50,8 @@ function linkedEntries(userId: string, documentId?: string) {
 
 function ownedDocument(userId: string, id: string): DocumentRow {
   const row = database.query.documents.findFirst({ where: (document, { eq }) => eq(document.id, id) }).sync();
-  if (!row) throw new DocumentError(404, "Beleg nicht gefunden.");
-  if (row.userId !== userId) throw new DocumentError(403, "Dieser Beleg gehört dir nicht.");
+  if (!row) throw new TaxYearError(404, "Beleg nicht gefunden.");
+  if (row.userId !== userId) throw new TaxYearError(403, "Dieser Beleg gehört dir nicht.");
   return row;
 }
 
@@ -109,17 +101,17 @@ export function createDocumentService(
     : undefined,
 ) {
   function configuredStorage() {
-    if (!storage || !env.DATA_KEY) throw new DocumentError(503, "Der Belegspeicher ist noch nicht eingerichtet.");
+    if (!storage || !env.DATA_KEY) throw new TaxYearError(503, "Der Belegspeicher ist noch nicht eingerichtet.");
     return { client: storage, key: env.DATA_KEY };
   }
 
   return {
     async uploadDocument(userId: string, file: File, klasse: DocumentKlasse): Promise<DocumentUploadResponse> {
       if (file.size === 0 || file.size > DOCUMENT_MAX_BYTES) {
-        throw new DocumentError(422, "Wähle eine Datei mit Inhalt und höchstens 25 MiB.");
+        throw new TaxYearError(422, "Wähle eine Datei mit Inhalt und höchstens 25 MiB.");
       }
       const mime = DOCUMENT_MIME_TYPES.find((type) => type === file.type);
-      if (!mime) throw new DocumentError(422, "Lade eine PDF-, PNG-, JPEG- oder WebP-Datei hoch.");
+      if (!mime) throw new TaxYearError(422, "Lade eine PDF-, PNG-, JPEG- oder WebP-Datei hoch.");
 
       const bytes = Buffer.from(await file.arrayBuffer());
       const signature = signatures[mime];
@@ -127,7 +119,7 @@ export function createDocumentService(
         !bytes.subarray(0, signature.length).equals(signature) ||
         (mime === "image/webp" && bytes.toString("latin1", 8, 12) !== "WEBP")
       ) {
-        throw new DocumentError(422, "Der Dateiinhalt passt nicht zum angegebenen Dateiformat.");
+        throw new TaxYearError(422, "Der Dateiinhalt passt nicht zum angegebenen Dateiformat.");
       }
 
       const sha256 = Bun.SHA256.hash(bytes, "hex");
@@ -172,9 +164,9 @@ export function createDocumentService(
       }
       if (row) return { duplicate: false, document: metadata(row), linkedEntries: [] };
 
-      await client.delete(s3Key);
+      await client.delete(s3Key).catch(() => logEvent("error", "document_duplicate_cleanup_failed", {}));
       const existing = findDuplicate();
-      if (!existing) throw new DocumentError(409, "Der Beleg wurde gleichzeitig gelöscht. Lade ihn erneut hoch.");
+      if (!existing) throw new TaxYearError(409, "Der Beleg wurde gleichzeitig gelöscht. Lade ihn erneut hoch.");
       return duplicateResponse(existing);
     },
 
@@ -198,7 +190,7 @@ export function createDocumentService(
       );
       if (!changes) {
         ownedDocument(userId, id);
-        throw new DocumentError(
+        throw new TaxYearError(
           409,
           "Der Beleg ist noch mit einem Eintrag oder einem Übermittlungsprotokoll verknüpft.",
         );

@@ -96,7 +96,12 @@ settings in `.env`:
 
 ```sh
 docker compose up -d
-# Build locally instead of pulling from GHCR:
+```
+
+For local development only (builds locally, exposes Dev-OIDC and Garage on loopback with checked-in dev credentials —
+never use for self-hosting):
+
+```sh
 docker compose -f compose.yml -f compose.dev.yml up --build -d
 ```
 

@@ -18,7 +18,6 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { getBrowserApi } from "@/lib/api-client";
-import { formatDate } from "@/lib/format";
 
 const mimeLabels = {
   "application/pdf": "PDF",
@@ -27,6 +26,12 @@ const mimeLabels = {
   "image/webp": "WebP",
 };
 const numberFormat = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 1 });
+const uploadDateFormat = new Intl.DateTimeFormat("de-DE", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  timeZone: "Europe/Berlin",
+});
 
 export function documentDownloadHref(id: string): string {
   return `/api/v1/documents/${encodeURIComponent(id)}/content`;
@@ -171,7 +176,7 @@ export function DocumentUpload({ documents }: { documents: DocumentList["documen
                   <p className="font-mono text-sm font-medium wrap-anywhere">{filename}</p>
                   <p className="text-xs text-muted-foreground">
                     {mimeLabels[mime]} · {numberFormat.format(size / 1024)} KiB ·{" "}
-                    {klasse === "B" ? "Vertraulich (B)" : "Beleg (C)"} · {formatDate(createdAt.slice(0, 10))}
+                    {klasse === "B" ? "Vertraulich (B)" : "Beleg (C)"} · {uploadDateFormat.format(new Date(createdAt))}
                   </p>
                   {linkedEntries.length ? <LinkedEntries entries={linkedEntries} /> : null}
                   {linked ? (

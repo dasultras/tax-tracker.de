@@ -1,35 +1,38 @@
 import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler, McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import { EntrySchema } from "@tax-tracker/shared/contracts/entry";
+import { healthSchema, mcpStatusScope, mcpTaxScope } from "@tax-tracker/shared/contracts/health";
 import {
-  healthSchema,
-  mcpStatusScope,
-  mcpTaxScope,
-  mcpYearInput,
-  mcpOptionalYearInput,
-  mcpListEntriesInput,
   mcpAddEntryInput,
-  mcpUpdateEntryInput,
   mcpDeleteEntryInput,
-} from "@tax-tracker/shared/contracts/health";
+  mcpListEntriesInput,
+  mcpOptionalYearInput,
+  mcpUpdateEntryInput,
+  mcpYearInput,
+} from "@tax-tracker/shared/contracts/mcp";
+import type { Profile } from "@tax-tracker/shared/contracts/profile";
 import { parseEnv } from "@tax-tracker/shared/env";
-import { JAHRESWERTE } from "@tax-tracker/shared/steuer/jahreswerte";
+import { JAHRESWERTE, supportedTaxYearSchema } from "@tax-tracker/shared/steuer/jahreswerte";
 import { Elysia } from "elysia";
 import { name, version } from "../package.json";
 import { auth, isAllowedUser, mcpResource, oauthIssuer } from "./auth";
 import { listDocuments } from "./services/documents";
 import { createEntry, deleteEntry, listEntries, updateEntry } from "./services/entries";
 import { getHealth } from "./services/health";
-import { getProfileStatus } from "./services/profile";
-import { getValidation, validateTaxYear } from "./services/tax-validation";
+import { getProfile, getProfileStatus } from "./services/profile";
+import { getValidation, profileRedactionValues, validateTaxYear } from "./services/tax-validation";
 import { defaultAngaben, getTaxYear, listTaxYears, TaxYearError } from "./services/tax-years";
 
 const { API_URL, WEB_ORIGIN } = parseEnv(process.env);
 const allowedOrigins = new Set([API_URL, WEB_ORIGIN, oauthIssuer].map((url) => new URL(url).origin));
 const scopes = [mcpStatusScope, mcpTaxScope];
 
-const entryGuidance =
-  "Erfassen und deterministisch rechnen – keine Steuerberatung. Anlage N: lstb = Lohnsteuerbescheinigung, n.wege = Arbeitswege, n.homeoffice = Homeoffice, n.arbeitsmittel = Arbeitsmittel, n.berufsverband = Berufsverband, n.fortbildung = Fortbildung, n.reise = Auswärtstätigkeit, n.verpflegung = Verpflegungsmehraufwand, n.sonstige = übrige Werbungskosten. Beträge in Cent, Belegbezug über document_id aus list_documents. Vor dem Speichern bei fehlenden oder mehrdeutigen Angaben nachfragen. Für n.wege staette_id über get_profile_status ermitteln und bei mehreren passenden Stätten nachfragen. Für Arbeitsmittel Kaufdatum erfragen, über 800 € netto klären, ob ist_computer zutrifft, sonst nutzungsdauer_jahre erfragen. Für Reisen firmenwagen klären, sonst km_gefahren mit fahrzeug oder fahrtkosten_cent erfragen. Bei weiterhin unklarer Zuordnung nach Bestätigung offen verwenden. Persönliche Profildaten niemals raten oder in Einträge übernehmen.";
+const supportedYears = [...supportedTaxYearSchema.values].toSorted((a, b) => a - b);
+const minYear = supportedYears[0]!;
+const maxYear = supportedYears.at(-1)!;
+const gwgNettoEuro = Math.round(JAHRESWERTE[maxYear].gwg_netto_cent / 100);
+
+const entryGuidance = `Erfassen und deterministisch rechnen – keine Steuerberatung. Anlage N: lstb = Lohnsteuerbescheinigung, n.wege = Arbeitswege, n.homeoffice = Homeoffice, n.arbeitsmittel = Arbeitsmittel, n.berufsverband = Berufsverband, n.fortbildung = Fortbildung, n.reise = Auswärtstätigkeit, n.verpflegung = Verpflegungsmehraufwand, n.sonstige = übrige Werbungskosten. Beträge in Cent, Belegbezug über document_id aus list_documents. Vor dem Speichern bei fehlenden oder mehrdeutigen Angaben nachfragen. Für n.wege staette_id über get_profile_status ermitteln und bei mehreren passenden Stätten nachfragen. Für Arbeitsmittel Kaufdatum erfragen, über ${gwgNettoEuro} € netto klären, ob ist_computer zutrifft, sonst nutzungsdauer_jahre erfragen. Für Reisen firmenwagen klären, sonst km_gefahren mit fahrzeug oder fahrtkosten_cent erfragen. Bei weiterhin unklarer Zuordnung nach Bestätigung offen verwenden. Persönliche Profildaten niemals raten oder in Einträge übernehmen.`;
 
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const append = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
@@ -40,7 +43,7 @@ type InputIssue = NonNullable<ReturnType<typeof EntrySchema.safeParse>["error"]>
 function issueMessage({ code, path, message }: InputIssue): string {
   const field = path.join(".");
   if (code === "unrecognized_keys") return `Entferne unbekannte Felder aus ${field || "den Tool-Argumenten"}.`;
-  if (field === "jahr") return "Wähle ein Steuerjahr von 2022 bis 2025 als Zahl.";
+  if (field === "jahr") return `Wähle ein Steuerjahr von ${minYear} bis ${maxYear} als Zahl.`;
   if (field === "kind") return "Wähle eine Eintragsart aus der Liste im Tool-Schema.";
   if (field === "herkunft") return "Gib beleg, nutzer oder geschaetzt als Herkunft an.";
   if (field === "datum") return "Gib das Datum als JJJJ-MM-TT an (für Arbeitsmittel erforderlich).";
@@ -134,6 +137,21 @@ function redactSubmission(submission: Awaited<ReturnType<typeof getValidation>>[
   };
 }
 
+function redactDocumentFilename(filename: string, profile: Profile | null): string {
+  if (!profile) return filename;
+  const secrets = profileRedactionValues(profile).filter((value) => value.length >= 3);
+  let sanitized = filename;
+  for (const secret of secrets) {
+    const pattern = new RegExp(secret.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+    sanitized = sanitized.replaceAll(pattern, "[geschwärzt]");
+  }
+  const compactName = sanitized.replace(/[\s_-]+/g, "").toLowerCase();
+  if (secrets.some((secret) => secret.length >= 6 && compactName.includes(secret.toLowerCase()))) {
+    return "[Belegdatei]";
+  }
+  return sanitized;
+}
+
 function registerTaxTools(server: McpServer, { userId, via }: { userId: string; via: string }) {
   server.registerTool(
     "get_profile_status",
@@ -199,10 +217,28 @@ function registerTaxTools(server: McpServer, { userId, via }: { userId: string; 
     "list_documents",
     {
       description:
-        "Listet Metadaten (ID, Dateiname, Typ, Größe, Datenklasse und verknüpfte Einträge) der in der Web-App hochgeladenen Belege – niemals Dateiinhalte.",
+        "Listet Metadaten (ID, Typ, Größe, Datenklasse, verknüpfte Einträge und bei Klasse C den geschwärzten Dateinamen) der in der Web-App hochgeladenen Belege – niemals Dateiinhalte oder Klasse-B-Dateinamen.",
       annotations: readOnly,
     },
-    () => toolResult(() => ({ documents: listDocuments(userId) })),
+    () =>
+      toolResult(async () => {
+        const profile = await getProfile(userId);
+        return {
+          documents: listDocuments(userId).map(
+            ({ id, filename, mime, size, klasse, via: source, createdAt, linkedEntries, linkedSubmission }) => ({
+              id,
+              ...(klasse === "C" ? { filename: redactDocumentFilename(filename, profile) } : {}),
+              mime,
+              size,
+              klasse,
+              via: source,
+              createdAt,
+              linkedEntries,
+              linkedSubmission,
+            }),
+          ),
+        };
+      }),
   );
   server.registerTool(
     "list_entries",
@@ -233,7 +269,7 @@ function registerTaxTools(server: McpServer, { userId, via }: { userId: string; 
   server.registerTool(
     "update_entry",
     {
-      description: `Ersetzt einen Eintrag vollständig. Verwende die ID aus list_entries. Gib idempotency_key nur an, wenn er dem ursprünglichen Schlüssel entspricht. ${entryGuidance}`,
+      description: `Ersetzt einen Eintrag vollständig. Verwende die ID aus list_entries. Übermittle documentId aus list_entries als document_id mit, sonst wird eine bestehende Belegverknüpfung entfernt. Gib idempotency_key nur an, wenn er dem ursprünglichen Schlüssel entspricht. ${entryGuidance}`,
       inputSchema: mcpInput(mcpUpdateEntryInput),
       annotations: destructive,
     },

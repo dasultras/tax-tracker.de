@@ -7,12 +7,16 @@ For self-hosting, set `GARAGE_RPC_SECRET` to 32 random bytes encoded in hex. Con
 `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, and `DATA_KEY` for the API. Garage key IDs use `GK`
 followed by 24 hex digits, and S3 secrets use 64 hex digits.
 
-With the deployment's credentials available in the shell, bootstrap the production bucket once:
+With the deployment's credentials available in the shell, bootstrap the production bucket once without `compose.dev.yml`:
 
 ```sh
-export GARAGE_RPC_SECRET="${GARAGE_RPC_SECRET:?}"
+export S3_BUCKET="${S3_BUCKET:-tax-tracker}"
 export S3_ACCESS_KEY_ID="${S3_ACCESS_KEY_ID:?}" S3_SECRET_ACCESS_KEY="${S3_SECRET_ACCESS_KEY:?}"
 docker compose up -d --wait garage
-docker compose -f compose.yml -f compose.dev.yml run --build --rm --no-deps \
-  -e S3_ACCESS_KEY_ID -e S3_SECRET_ACCESS_KEY garage-init
+NODE_ID=$(docker compose exec -T garage /garage node id -q)
+docker compose exec -T garage /garage layout assign -z local -c 1G "$NODE_ID"
+docker compose exec -T garage /garage layout apply --version 1
+docker compose exec -T garage /garage key import --yes -n tax-tracker "$S3_ACCESS_KEY_ID" "$S3_SECRET_ACCESS_KEY"
+docker compose exec -T garage /garage bucket create "$S3_BUCKET"
+docker compose exec -T garage /garage bucket allow --read --write --key "$S3_ACCESS_KEY_ID" "$S3_BUCKET"
 ```

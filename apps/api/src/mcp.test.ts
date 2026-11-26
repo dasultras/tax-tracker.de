@@ -346,19 +346,45 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
 
   saveProfile(owner.id, profile);
   const classBDocId = crypto.randomUUID();
+  const classCDocId = crypto.randomUUID();
+  const classCIbanDocId = crypto.randomUUID();
   database
     .insert(documents)
-    .values({
-      id: classBDocId,
-      userId: owner.id,
-      s3Key: `${owner.id}/${classBDocId}.enc`,
-      sha256: "a".repeat(64),
-      mime: "application/pdf",
-      size: 1024,
-      filename: "LStB_2023.pdf",
-      klasse: "B",
-      via: "web",
-    })
+    .values([
+      {
+        id: classBDocId,
+        userId: owner.id,
+        s3Key: `${owner.id}/${classBDocId}.enc`,
+        sha256: "a".repeat(64),
+        mime: "application/pdf",
+        size: 1024,
+        filename: `Lohnsteuerbescheinigung_2023_${profile.person.name}_${profile.stnr13}.pdf`,
+        klasse: "B",
+        via: "web",
+      },
+      {
+        id: classCDocId,
+        userId: owner.id,
+        s3Key: `${owner.id}/${classCDocId}.enc`,
+        sha256: "b".repeat(64),
+        mime: "application/pdf",
+        size: 512,
+        filename: `Rechnung_${profile.person.name}_Monitor.pdf`,
+        klasse: "C",
+        via: "web",
+      },
+      {
+        id: classCIbanDocId,
+        userId: owner.id,
+        s3Key: `${owner.id}/${classCIbanDocId}.enc`,
+        sha256: "c".repeat(64),
+        mime: "application/pdf",
+        size: 256,
+        filename: "Kontoauszug_DE71_2105_0170_0013_7849_26.pdf",
+        klasse: "C",
+        via: "web",
+      },
+    ])
     .run();
   try {
     const catalog = await rpcResult(await postMcp("tools/list", {}, tokens.access_token));
@@ -369,11 +395,35 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     }
 
     expect(await call("get_system_status")).toMatchObject({ structuredContent: { status: "ok" } });
-    expect(await call("list_documents")).toMatchObject({
+    const docsResult = await call("list_documents");
+    expect(docsResult).toMatchObject({
       structuredContent: {
-        documents: [{ id: classBDocId, filename: "LStB_2023.pdf", klasse: "B", linkedEntries: [] }],
+        documents: expect.arrayContaining([
+          expect.objectContaining({
+            id: classBDocId,
+            mime: "application/pdf",
+            size: 1024,
+            klasse: "B",
+            via: "web",
+            linkedEntries: [],
+            linkedSubmission: false,
+          }),
+          expect.objectContaining({
+            id: classCDocId,
+            filename: "Rechnung_[geschwärzt]_Monitor.pdf",
+            klasse: "C",
+          }),
+          expect.objectContaining({
+            id: classCIbanDocId,
+            filename: "[Belegdatei]",
+            klasse: "C",
+          }),
+        ]),
       },
     });
+    const docsJson = JSON.stringify(docsResult);
+    expect(docsJson).not.toContain("sha256");
+    expect(docsJson).not.toContain("Lohnsteuerbescheinigung");
     expect(await call("list_documents", {}, otherTokens.access_token)).toMatchObject({
       structuredContent: { documents: [] },
     });
@@ -504,24 +554,39 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       return tool.name;
     });
     expect(called).toEqual(new Set(toolNames));
-    const webOnlyRoutes = [
-      ["GET", "/api/v1/profile"],
-      ["PUT", "/api/v1/profile"],
-      ["GET", `/api/v1/years/${jahr}/preview.pdf`],
-      ["GET", "/api/v1/documents"],
-      ["GET", `/api/v1/documents/${classBDocId}/content`],
-      ["DELETE", `/api/v1/documents/${classBDocId}`],
-    ] as const;
-    const responses = await Promise.all(
-      webOnlyRoutes.map(([method, path]) =>
-        request(path, {
-          method,
+    const uploadForm = new FormData();
+    uploadForm.set("file", new File(["%PDF-1.7\n%%EOF"], "test.pdf", { type: "application/pdf" }));
+    uploadForm.set("klasse", "B");
+    const webOnlyRequests: Array<[string, RequestInit]> = [
+      ["/api/v1/profile", { method: "GET", headers: { authorization: `Bearer ${tokens.access_token}` } }],
+      [
+        "/api/v1/profile",
+        {
+          method: "PUT",
           headers: { authorization: `Bearer ${tokens.access_token}`, "content-type": "application/json" },
-          body: method === "PUT" ? JSON.stringify(profile) : undefined,
-        }),
-      ),
-    );
-    expect(responses.map((response) => response.status)).toEqual([401, 401, 401, 401, 401, 401]);
+          body: JSON.stringify(profile),
+        },
+      ],
+      [
+        `/api/v1/years/${jahr}/preview.pdf`,
+        { method: "GET", headers: { authorization: `Bearer ${tokens.access_token}` } },
+      ],
+      ["/api/v1/documents", { method: "GET", headers: { authorization: `Bearer ${tokens.access_token}` } }],
+      [
+        "/api/v1/documents",
+        { method: "POST", headers: { authorization: `Bearer ${tokens.access_token}` }, body: uploadForm },
+      ],
+      [
+        `/api/v1/documents/${classBDocId}/content`,
+        { method: "GET", headers: { authorization: `Bearer ${tokens.access_token}` } },
+      ],
+      [
+        `/api/v1/documents/${classBDocId}`,
+        { method: "DELETE", headers: { authorization: `Bearer ${tokens.access_token}` } },
+      ],
+    ];
+    const responses = await Promise.all(webOnlyRequests.map(([path, init]) => request(path, init)));
+    expect(responses.map((response) => response.status)).toEqual([401, 401, 401, 401, 401, 401, 401]);
   } finally {
     setEricFetcher(fetch);
     database.$client.run(
@@ -529,7 +594,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       [owner.id, jahr],
     );
     database.$client.run("delete from tax_years where user_id = ? and jahr = ?", [owner.id, jahr]);
-    database.$client.run("delete from documents where id = ?", [classBDocId]);
+    database.$client.run("delete from documents where id in (?, ?, ?)", [classBDocId, classCDocId, classCIbanDocId]);
     database.$client.run("delete from profiles where user_id = ?", [owner.id]);
   }
 });
