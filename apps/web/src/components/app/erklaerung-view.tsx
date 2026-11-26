@@ -12,7 +12,7 @@ import { FreigrenzeMark } from "@/components/data-marks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getBrowserApi } from "@/lib/api-client";
-import { formatEuro } from "@/lib/format";
+import { filingTypeLabel, formatDate, formatEuro } from "@/lib/format";
 
 type YearApi = ReturnType<ReturnType<typeof getBrowserApi>["api"]["v1"]["years"]>;
 type Validation = NonNullable<Awaited<ReturnType<YearApi["validation"]["get"]>>["data"]>;
@@ -166,6 +166,7 @@ export function ErklaerungView({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const { status, submission, serverMeldungen, vorschau, hasProfile } = data;
+  const { sa, vor, lohnersatzCent, veranlagung } = vorschau;
   const ericMeldungen = submission?.stale ? [] : (submission?.meldungen ?? []);
   const messages = [
     ...serverMeldungen.fehler.map((message) => ({ ...message, art: "fehler" })),
@@ -283,6 +284,59 @@ export function ErklaerungView({
             Angaben im Hauptvordruck <ArrowUpRight className="size-3.5" aria-hidden="true" />
           </Link>
         </Surface>
+      </div>
+
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <Surface aria-labelledby="est1a-heading">
+          <SurfaceTitle id="est1a-heading">Hauptvordruck ESt 1 A</SurfaceTitle>
+          <dl className="mt-3 divide-y text-sm">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 py-2">
+              <dt>Veranlagungsart</dt>
+              <dd>{filingTypeLabel[veranlagung.art]}</dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-4 py-2">
+              <dt>{veranlagung.art === "pflicht" ? "Reguläre Abgabefrist" : "Antragsfrist"}</dt>
+              <dd className="font-mono tabular-nums">
+                <time dateTime={veranlagung.frist}>{formatDate(veranlagung.frist)}</time>
+              </dd>
+            </div>
+            {veranlagung.art === "pflicht" ? (
+              <div className="flex items-baseline justify-between gap-4 py-2">
+                <dt>Festsetzungsfrist (Abgabe nachholen bis)</dt>
+                <dd className="font-mono tabular-nums">
+                  <time dateTime={veranlagung.festsetzungBis}>{formatDate(veranlagung.festsetzungBis)}</time>
+                </dd>
+              </div>
+            ) : null}
+            {lohnersatzCent ? <AmountRow label="Einkommensersatzleistungen" cent={lohnersatzCent} /> : null}
+          </dl>
+        </Surface>
+        {sa.kistGezahltCent || sa.kistErstattetCent || sa.spendenGemeinnuetzigCent || sa.spendenParteiCent ? (
+          <Surface aria-labelledby="sa-heading">
+            <SurfaceTitle id="sa-heading">Sonderausgaben</SurfaceTitle>
+            <dl className="mt-3 divide-y text-sm">
+              {sa.kistGezahltCent ? <AmountRow label="Gezahlte Kirchensteuer" cent={sa.kistGezahltCent} /> : null}
+              {sa.kistErstattetCent ? <AmountRow label="Erstattete Kirchensteuer" cent={sa.kistErstattetCent} /> : null}
+              {sa.spendenGemeinnuetzigCent ? (
+                <AmountRow label="Gemeinnützige Spenden" cent={sa.spendenGemeinnuetzigCent} />
+              ) : null}
+              {sa.spendenParteiCent ? <AmountRow label="Parteispenden" cent={sa.spendenParteiCent} /> : null}
+            </dl>
+          </Surface>
+        ) : null}
+        {vor.basisKvPvCent || vor.sonstigeVorsorgeCent ? (
+          <Surface aria-labelledby="vor-heading">
+            <SurfaceTitle id="vor-heading">Vorsorgeaufwand</SurfaceTitle>
+            <dl className="mt-3 divide-y text-sm">
+              <AmountRow label="Basis-Kranken- und Pflegeversicherung" cent={vor.basisKvPvCent} />
+              <AmountRow label="Sonstige Vorsorgeaufwendungen" cent={vor.sonstigeVorsorgeCent} />
+              <AmountRow
+                label={`Sonstiger Abzug bei ${formatEuro(vor.hoechstbetragCent / 100)} Höchstbetrag`}
+                cent={vor.abziehbarSonstigeCent}
+              />
+            </dl>
+          </Surface>
+        ) : null}
       </div>
 
       {vorschau.kap.eintraege || vorschau.so.eintraege ? (

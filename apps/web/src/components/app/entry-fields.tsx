@@ -22,6 +22,11 @@ export const ENTRY_LABELS = {
   "kap.ohne_abzug": "Kapitalerträge ohne Steuerabzug",
   "so.veraeusserung": "Krypto-Verkauf oder -Tausch",
   "so.leistung": "Krypto-Leistung (Staking, Lending, Airdrop)",
+  "sa.kirchensteuer": "Kirchensteuer außerhalb der Lohnsteuerbescheinigung",
+  "sa.spende": "Spenden und Mitgliedsbeiträge",
+  "vor.kv_meldung": "Kranken- und Pflegeversicherung (Kassenmeldung)",
+  "vor.versicherung": "Sonstige Versicherungsbeiträge",
+  "est1a.lohnersatz": "Einkommensersatzleistungen",
 } satisfies Record<Entry["kind"], string>;
 
 export type EntryFieldSpec = {
@@ -207,10 +212,59 @@ export const ENTRY_FIELDS = {
     euro("payload.betrag_cent", "Wert bei Zufluss"),
     euro("payload.wk_cent", "Werbungskosten", true),
   ],
+  "sa.kirchensteuer": [
+    euro("payload.betrag_cent", "Kirchensteuer"),
+    {
+      name: "payload.richtung",
+      label: "Zahlung oder Erstattung",
+      type: "select",
+      options: [
+        ["gezahlt", "Gezahlt"],
+        ["erstattet", "Erstattet"],
+      ],
+    },
+  ],
+  "sa.spende": [
+    euro("payload.betrag_cent", "Spende oder Mitgliedsbeitrag"),
+    {
+      name: "payload.empfaenger_art",
+      label: "Empfänger",
+      type: "select",
+      options: [
+        ["gemeinnuetzig", "Steuerbegünstigte Organisation im Inland"],
+        ["partei", "Politische Partei"],
+      ],
+    },
+  ],
+  "vor.kv_meldung": [
+    euro("payload.kv_basis_cent", "Basisbeitrag zur gesetzlichen Krankenversicherung"),
+    euro("payload.ohne_krankengeld_cent", "Davon ohne Anspruch auf Krankengeld", true),
+    euro("payload.pv_cent", "Pflegeversicherungsbeitrag"),
+    euro("payload.erstattet_cent", "Erstattete Basisbeiträge", true),
+    euro("payload.zuschuss_cent", "Steuerfreie Zuschüsse", true),
+    euro("payload.wahl_cent", "Wahlleistungen und Zusatzversicherungen nach Erstattungen", true),
+  ],
+  "vor.versicherung": [
+    euro("payload.betrag_cent", "Versicherungsbeitrag"),
+    {
+      name: "payload.art",
+      label: "Versicherungsart",
+      type: "select",
+      options: [
+        ["bu", "Berufs- oder Erwerbsunfähigkeit"],
+        ["unfall_haftpflicht_risiko", "Unfall, Haftpflicht oder Risikoleben"],
+      ],
+    },
+  ],
+  "est1a.lohnersatz": [
+    euro("payload.betrag_cent", "Einkommensersatzleistung außerhalb der Lohnsteuerbescheinigung"),
+    { name: "payload.ausland", label: "Vergleichbare Leistung aus EU, EWR oder der Schweiz", type: "checkbox" },
+  ],
   offen: [euro("payload.betrag_cent", "Betrag", true)],
 } satisfies Record<Entry["kind"], readonly EntryFieldSpec[]>;
 
 const CUSTOM_ERRORS: Partial<Record<FieldPath<Entry>, string>> = {
+  "payload.ohne_krankengeld_cent": "Der Anteil ohne Krankengeld darf den Basis-KV-Beitrag nicht übersteigen.",
   "payload.km": "Die Teilstrecken müssen zusammen die einfache Entfernung ergeben.",
   "payload.bis": "Das Enddatum darf nicht vor dem Startdatum liegen.",
   "payload.nutzungsdauer_jahre": "Über 800 € netto braucht dieses Arbeitsmittel eine Nutzungsdauer in Jahren.",

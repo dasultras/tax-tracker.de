@@ -26,3 +26,9 @@ test("accepts year details", () => {
 test("rejects ergaenzend_text without ergaenzend", () => {
   expect(YearAngabenSchema.safeParse({ ...angaben, ergaenzend_text: "Siehe Anlage" }).success).toBe(false);
 });
+
+test("requires explanatory text when a reason is selected", () => {
+  expect(YearAngabenSchema.safeParse({ ...angaben, ergaenzend: "vertieft" }).error?.issues[0]?.path).toEqual([
+    "ergaenzend_text",
+  ]);
+});
