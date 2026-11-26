@@ -55,7 +55,7 @@ Gemessen mit `bun run --cwd packages/eric behaviour`:
 | RSS nach 50 Validierungen | 106 MB, stabil                          | keine Leaks erkennbar         |
 
 Daraus folgt der Zuschnitt fürs Backend: ERiC läuft **nicht** inline im
-Hono-Prozess, sondern als eigener Service mit serialisierter Queue oder einem
+Elysia-Prozess, sondern als eigener Service mit serialisierter Queue oder einem
 Pool aus mehreren Prozessen. Ein einzelner blockierender Aufruf würde sonst
 jeden parallelen Request ausbremsen.
 
