@@ -3,6 +3,7 @@ import { Elysia } from "elysia";
 import { auth } from "./auth";
 import { logEvent } from "./logger";
 import { mcp } from "./mcp";
+import { createDocumentRoutes } from "./routes/documents";
 import { entryRoutes } from "./routes/entries";
 import { healthRoutes } from "./routes/health";
 import { meRoutes } from "./routes/me";
@@ -55,6 +56,7 @@ export const app = new Elysia()
   .use(taxYearRoutes)
   .use(taxValidationRoutes)
   .use(entryRoutes)
+  .use(createDocumentRoutes())
   .use(mcp);
 
 export type App = typeof app;

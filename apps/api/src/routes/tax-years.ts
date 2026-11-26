@@ -3,9 +3,9 @@ import { Elysia, status, t } from "elysia";
 import { authMacro } from "../auth";
 import { deleteTaxYear, getTaxYear, listTaxYears, TaxYearError, upsertTaxYear } from "../services/tax-years";
 
-export function yearResponse<T>(action: () => T) {
+export async function yearResponse<T>(action: () => T | Promise<T>) {
   try {
-    return action();
+    return await action();
   } catch (error) {
     if (error instanceof TaxYearError) return status(error.status, { message: error.message });
     throw error;

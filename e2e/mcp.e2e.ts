@@ -56,6 +56,11 @@ for (const accept of [true, false]) {
     await expect(page.getByText("Playwright MCP")).toBeVisible();
     await expect(page.getByText("https://mcp-client.example")).toBeVisible();
     await expect(page.getByText("Serverstatus abrufen")).toBeVisible();
+    await expect(
+      page.getByText(
+        "Steuerjahre, Profilstatus und Beleg-Metadaten lesen, Einträge bearbeiten und Erklärungen mit ELSTER prüfen",
+      ),
+    ).toBeVisible();
     await page.getByRole("button", { name: accept ? "Zugriff erlauben" : "Ablehnen" }).click();
 
     await expect(page).toHaveURL(new RegExp(`^${redirectUri}\\?`));
@@ -83,21 +88,91 @@ for (const accept of [true, false]) {
     expect(token.ok()).toBeTruthy();
     const { access_token, token_type } = await token.json();
     expect(token_type.toLowerCase()).toBe("bearer");
-    const result = await request.post(resource, {
-      headers: {
-        authorization: `Bearer ${access_token}`,
-        accept: "application/json, text/event-stream",
-        "mcp-protocol-version": "2025-11-25",
-      },
-      data: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_system_status", arguments: {} } },
-    });
-    expect(result.ok()).toBeTruthy();
-    const body = await result.text();
-    const data =
-      body
-        .split("\n")
-        .find((line) => line.startsWith("data: "))
-        ?.slice(6) ?? body;
-    expect(JSON.parse(data)).toMatchObject({ result: { structuredContent: { status: "ok" } } });
+    async function callTool(name: string, args: object = {}) {
+      const result = await request.post(resource, {
+        headers: {
+          authorization: `Bearer ${access_token}`,
+          accept: "application/json, text/event-stream",
+          "mcp-protocol-version": "2025-11-25",
+        },
+        data: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
+      });
+      expect(result.ok()).toBeTruthy();
+      const body = await result.text();
+      const data =
+        body
+          .split("\n")
+          .find((line) => line.startsWith("data: "))
+          ?.slice(6) ?? body;
+      const rpc = JSON.parse(data);
+      expect(rpc.error).toBeUndefined();
+      expect(rpc.result?.isError).not.toBe(true);
+      return rpc.result.structuredContent;
+    }
+
+    expect(await callTool("get_system_status")).toEqual({ status: "ok" });
+    const savedProfile = await page.request.get("/api/v1/profile");
+    expect(savedProfile.ok()).toBe(true);
+    if (!(await savedProfile.json()).profile) {
+      const response = await page.request.put("/api/v1/profile", {
+        data: {
+          person: { name: "Muster", vorname: "Alex", geburtsdatum: "1990-01-01" },
+          adresse: { strasse: "Musterstraße", hausnr: "1", plz: "46535", ort: "Dinslaken" },
+          bufa: "5201",
+          bank: { keine: true },
+          religion: [],
+          staetten: [],
+        },
+      });
+      expect(response.ok()).toBe(true);
+    }
+
+    const jahr = 2023;
+    const lstb = "MCP-Lohnsteuerbescheinigung";
+    const arbeitsmittel = "MCP-Arbeitsmonitor";
+    expect(
+      await callTool("add_entry", {
+        jahr,
+        kind: "lstb",
+        titel: lstb,
+        herkunft: "beleg",
+        idempotency_key: "mcp-e2e-lstb",
+        payload: {
+          arbeitgeber_label: "Playwright GmbH",
+          steuerklasse: 1,
+          brutto_cent: 4_213_725,
+          lohnsteuer_cent: 600_000,
+          soli_cent: 0,
+          kist_cent: 0,
+          rv_an_cent: 0,
+          rv_ag_cent: 0,
+          kv_an_cent: 0,
+          pv_an_cent: 0,
+          av_an_cent: 0,
+        },
+      }),
+    ).toMatchObject({ kind: "lstb", titel: lstb, via: client_id });
+    expect(
+      await callTool("add_entry", {
+        jahr,
+        kind: "n.arbeitsmittel",
+        titel: arbeitsmittel,
+        datum: "2023-06-05",
+        payload: { betrag_cent: 32_940, ust_pct: 19, beruflicher_anteil_pct: 100 },
+        herkunft: "nutzer",
+        idempotency_key: "mcp-e2e-arbeitsmittel",
+      }),
+    ).toMatchObject({ kind: "n.arbeitsmittel", titel: arbeitsmittel, via: client_id });
+    expect(await callTool("validate_year", { jahr })).toMatchObject({ valid: true, status: "geprueft" });
+
+    await page.goto(`/app/belege?jahr=${jahr}`);
+    await expect(page.getByRole("row").filter({ hasText: lstb })).toBeVisible();
+    await expect(page.getByRole("row").filter({ hasText: arbeitsmittel })).toBeVisible();
+
+    await page.goto(`/app/erklaerung?jahr=${jahr}`);
+    await expect(page.getByRole("heading", { name: "Anlage N" })).toBeVisible();
+    await expect(page.getByText("Geprüft", { exact: true })).toBeVisible();
+    await expect(page.getByText("42.137,25 €", { exact: true })).toBeVisible();
+    await expect(page.getByText("Arbeitsmittel", { exact: true }).locator("..")).toContainText("329,40 €");
   });
 }

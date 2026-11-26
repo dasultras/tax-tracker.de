@@ -14,7 +14,7 @@ import { getProfile } from "./profile";
 
 export class TaxYearError extends Error {
   constructor(
-    readonly status: 403 | 404 | 409 | 422 | 500 | 502,
+    readonly status: 403 | 404 | 409 | 422 | 500 | 502 | 503,
     message: string,
   ) {
     super(message);
