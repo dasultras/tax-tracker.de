@@ -84,3 +84,42 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   await expect(page).toHaveURL("/app/belege?jahr=2024");
   await expect(page.getByText("Für dieses Steuerjahr sind noch keine Belege erfasst.")).toBeVisible();
 });
+
+test("zeigt nach der Erfassung von Lohnersatz die Pflichtveranlagung mit Frist", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
+  await page.getByRole("button", { name: /^Alice/ }).click();
+  await expect(page).toHaveURL("/app");
+  await page.goto("/app/belege?jahr=2022");
+  const filter = page.getByRole("link", { name: "ESt 1 A", exact: true });
+  await filter.click();
+  await expect(filter).toHaveAttribute("aria-current", "page");
+  await page.getByRole("button", { name: "Eintrag erfassen" }).click();
+  const entry = page.getByRole("dialog");
+  await expect(entry.getByLabel("Eintragsart")).toHaveValue("est1a.lohnersatz");
+  await entry.getByLabel("Titel", { exact: true }).fill("Arbeitslosengeld");
+  await entry.getByLabel("Einkommensersatzleistung außerhalb der Lohnsteuerbescheinigung").fill("411,00");
+  await entry.getByRole("button", { name: "Eintrag speichern" }).click();
+  await expect(page.getByRole("row").filter({ hasText: "Arbeitslosengeld" })).toBeVisible();
+
+  await page.goto("/app?jahr=2022");
+  const status = page.getByRole("region", { name: "Veranlagung" });
+  await expect(status.getByText("Pflichtveranlagung")).toBeVisible();
+  await expect(status.getByText("02.10.2023")).toBeVisible();
+  await expect(status.getByText("Lohnersatzleistungen über 410 €", { exact: false })).toBeVisible();
+  await page.getByLabel("Ergänzende Angaben").selectOption("vertieft");
+  await page.getByLabel("Erläuterung", { exact: true }).fill("Bitte prüfen.");
+  await page.getByLabel("Arbeitnehmer-Sparzulage beantragen").check();
+  await page.getByLabel("Verlustvortrag aus dem Vorjahr wurde festgestellt").check();
+  await page.getByRole("button", { name: "Jahresangaben speichern" }).click();
+  await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Erläuterung", { exact: true })).toHaveValue("Bitte prüfen.");
+  await expect(page.getByLabel("Arbeitnehmer-Sparzulage beantragen")).toBeChecked();
+  await expect(page.getByLabel("Verlustvortrag aus dem Vorjahr wurde festgestellt")).toBeChecked();
+
+  await page.goto("/app/erklaerung?jahr=2022");
+  const main = page.getByRole("region", { name: "Hauptvordruck ESt 1 A" });
+  await expect(main.getByText("411,00 €")).toBeVisible();
+  await expect(main.getByText("02.10.2023")).toBeVisible();
+});

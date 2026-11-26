@@ -1,4 +1,4 @@
-import { JAHRESWERTE } from "@tax-tracker/shared/steuer/jahreswerte";
+import { daysUntilTaxDeadline, JAHRESWERTE } from "@tax-tracker/shared/steuer/jahreswerte";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ScreenHeader, Surface, SurfaceTitle } from "@/components/app/screen";
@@ -6,8 +6,9 @@ import { YearAngabenForm } from "@/components/app/year-angaben-form";
 import { loadTaxYear } from "@/components/app/tax-year-data";
 import { selectedTaxYear, TransmittedNotice, YearSwitcher } from "@/components/app/year-switcher";
 import { Amount, FreigrenzeMark } from "@/components/data-marks";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { plural } from "@/lib/format";
+import { filingTypeLabel, formatDate, plural } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Übersicht" };
 
@@ -20,6 +21,8 @@ export default async function UebersichtPage({
   const year = await loadTaxYear(jahr);
 
   const summary = year?.summary;
+  const veranlagung = summary?.veranlagung;
+  const daysLeft = veranlagung ? daysUntilTaxDeadline(veranlagung.frist, new Date()) : 0;
   const locked = year?.status === "uebermittelt";
   const werbungskosten = summary?.werbungskostenCent ?? 0;
   const pauschbetrag = JAHRESWERTE[jahr].an_pauschbetrag_cent;
@@ -39,6 +42,46 @@ export default async function UebersichtPage({
       </ScreenHeader>
 
       {locked ? <TransmittedNotice /> : null}
+
+      {veranlagung ? (
+        <Surface aria-labelledby="veranlagung-titel">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <SurfaceTitle id="veranlagung-titel">Veranlagung</SurfaceTitle>
+            <Badge variant={veranlagung.art === "pflicht" ? "default" : "outline"}>
+              {filingTypeLabel[veranlagung.art]}
+            </Badge>
+          </div>
+          <p className="mt-2 text-sm">
+            {veranlagung.art === "pflicht" ? "Reguläre Abgabefrist" : "Antragsfrist"}{" "}
+            <time dateTime={veranlagung.frist} className="font-mono tabular-nums">
+              {formatDate(veranlagung.frist)}
+            </time>
+            {locked ? null : (
+              <span className="text-muted-foreground">
+                {" · "}
+                {daysLeft < 0
+                  ? `Seit ${plural(-daysLeft, "Tag", "Tagen")} abgelaufen`
+                  : daysLeft === 0
+                    ? "Endet heute"
+                    : `Noch ${plural(daysLeft, "Tag", "Tage")}`}
+              </span>
+            )}
+          </p>
+          {veranlagung.gruende.length ? (
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+              {veranlagung.gruende.map(({ code, text, norm }) => (
+                <li key={code}>
+                  {text} ({norm})
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-2 text-sm text-muted-foreground">
+              Aus deinen erfassten Angaben ergibt sich keine Abgabepflicht.
+            </p>
+          )}
+        </Surface>
+      ) : null}
 
       <div className="grid items-start gap-6 lg:grid-cols-[3fr_2fr]">
         <Surface aria-labelledby="anlage-n-titel">
