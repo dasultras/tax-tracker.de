@@ -79,7 +79,7 @@ function yearStatus(db: YearReader, yearId: string): TaxYearStatus {
     .findFirst({
       columns: { id: true },
       where: (row, { and, eq, inArray }) =>
-        and(eq(row.taxYearId, yearId), eq(row.mode, "sende"), inArray(row.ericCode, [0, 610001007])),
+        and(eq(row.taxYearId, yearId), eq(row.mode, "sende"), inArray(row.ericCode, [0, 610001003])),
     })
     .sync();
   return sent ? "uebermittelt" : "entwurf";
