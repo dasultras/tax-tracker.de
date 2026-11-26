@@ -180,14 +180,14 @@ export function deleteTaxYear(userId: string, jahr: number): void {
     (tx) => {
       const year = requireTaxYear(tx, userId, jahr);
       assertTaxYearWritable(tx, year.id);
-      const submission = tx.query.submissions
+      const sent = tx.query.submissions
         .findFirst({
           columns: { id: true },
-          where: (row, { eq }) => eq(row.taxYearId, year.id),
+          where: (row, { and, eq }) => and(eq(row.taxYearId, year.id), eq(row.mode, "sende")),
         })
         .sync();
-      if (submission)
-        throw new ConflictError("Für dieses Steuerjahr liegen bereits Prüfungen oder Übermittlungen vor.");
+      if (sent) throw new ConflictError("Für dieses Steuerjahr liegt bereits eine Übermittlung vor.");
+      database.$client.run("delete from submissions where tax_year_id = ? and mode != 'sende'", [year.id]);
       database.$client.run("delete from tax_years where id = ?", [year.id]);
     },
     { behavior: "immediate" },
@@ -212,16 +212,8 @@ function entryAmountCent(entry: Entry, rates: Jahreswerte): number | null {
     case "offen":
       return entry.payload.betrag_cent ?? null;
     case "n.wege": {
-      const { car, shared, transit } = commuteAmounts(entry.payload, rates);
-      const cappedShared = Math.min(shared, rates.entfernung_hoechstbetrag_cent);
-      return (
-        car +
-        cappedShared +
-        Math.max(
-          Math.min(transit, rates.entfernung_hoechstbetrag_cent - cappedShared),
-          entry.payload.oepnv_kosten_cent ?? 0,
-        )
-      );
+      const { car, other } = commuteAmounts(entry.payload, rates);
+      return Math.max(car + Math.min(other, rates.entfernung_hoechstbetrag_cent), entry.payload.oepnv_kosten_cent ?? 0);
     }
     case "n.homeoffice":
       return Math.min(entry.payload.tage, rates.homeoffice_max_tage) * rates.homeoffice_tag_cent;

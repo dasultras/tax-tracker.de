@@ -89,10 +89,10 @@ function fixture(jahr: SupportedTaxYear, taxProfile = profile) {
 }
 
 const hashes: Record<SupportedTaxYear, string> = {
-  2022: "d1789e129c0a22e651143623d2a4a916b821191647a203af1a2904539abd34c1",
-  2023: "fa85d1fc178a0ba0aa14430fee707ea9abb37780a6651bae808fcc1acb7a75f8",
-  2024: "b410645c648fdc6b5e7b35493df9b01a0f0adaf01e3cf32be885c4a0cf715e31",
-  2025: "2fba43a1c55ba3baa523e5ef759a96e26fee61a3c27fc0e1cb63f163a4fb8f76",
+  2022: "cc6b49c91d3b5d7fb492135ef0fa3bb9f7fa33deba13c9e4975359acd17005c4",
+  2023: "2ba3907ededc630179b9d64ff531932b53c8df296f40ec7b94cb90f6fb73d6c8",
+  2024: "37693f0e1e849d9ee9f7944edbe5325e3c412894cd4d97f83dab11333e12e383",
+  2025: "8c1f380ca4976a17069505640aa0658463b057ab6157407b6ad6573a9555b8a8",
 };
 
 for (const jahr of [2022, 2023, 2024, 2025] as const) {
@@ -111,12 +111,14 @@ for (const jahr of [2022, 2023, 2024, 2025] as const) {
     expect(xml).not.toContain("<StNr>");
     expect(xml).not.toContain("<Testmerker>");
     expect(xml).toContain("<E0200204>25000,01</E0200204>");
+    expect(xml).toContain("<E0200201>25000</E0200201>");
     expect(xml).toContain("<E0200301>2510,23</E0200301>");
     expect(xml).toContain("<E0108004>201,04</E0108004>");
-    expect(xml).toContain("<E0204803>2</E0204803>");
+    expect(xml).toContain("<E0107601>202</E0107601>");
+    expect(xml).toContain("<E0204803>4</E0204803>");
     expect(xml).toContain("Fahrt &lt;A&gt; &amp; &quot;B&quot; &apos;C&apos;");
     expect(xml).toContain("<E0420501>1</E0420501><E0420601>2</E0420601>");
-    expect(xml).toContain("<E0205108>4</E0205108>");
+    expect(xml).toContain("<E0205108>3</E0205108>");
     expect(xml).not.toContain("<E0206303>");
     expect(xml.includes("<Sammelp>")).toBe(jahr === 2022);
     expect(xml.includes("<E0203003>2</E0203003>")).toBe(jahr !== 2022);
@@ -148,4 +150,38 @@ test("sets the test marker only in test send mode and supports a known tax numbe
   expect(xml).toContain("<StNr>9181081508155</StNr>");
   expect(trace.StNr).toEqual({ klasse: "B", ref: { profile: "stnr13" } });
   expect(buildEst(2025, eingaben, ticket, "sende").xml).not.toContain("<Testmerker>");
+});
+
+test("preserves sub-euro expenses and cent-to-euro sums without dropping Einz or Sum elements", () => {
+  const smallExpenses = Array.from({ length: 10 }, (_, index) => ({
+    ...meta,
+    id: `small-${index}`,
+    kind: "n.sonstige" as const,
+    payload: { betrag_cent: 49, art: "sonstige" as const },
+  }));
+  const smallWage: TaxEntry<"lstb"> = {
+    ...meta,
+    id: "small-wage",
+    kind: "lstb",
+    payload: {
+      arbeitgeber_label: "Mini",
+      steuerklasse: 1,
+      brutto_cent: 49,
+      lohnsteuer_cent: 0,
+      soli_cent: 0,
+      kist_cent: 49,
+      rv_an_cent: 0,
+      rv_ag_cent: 0,
+      kv_an_cent: 0,
+      pv_an_cent: 0,
+      av_an_cent: 0,
+    },
+  };
+  const { eingaben } = berechne(2025, profile, { angaben }, [smallWage, ...smallExpenses], []);
+  const { xml } = buildEst(2025, eingaben, ticket, "validiere");
+  expect(xml).toContain("<E0204803>10</E0204803>");
+  expect(xml).toContain("<E0108004>0,49</E0108004>");
+  expect(xml).toContain("<E0107601>1</E0107601>");
+  expect(xml).toContain("<E0200204>0,49</E0200204>");
+  expect(xml).toContain("<E0200201>0</E0200201>");
 });

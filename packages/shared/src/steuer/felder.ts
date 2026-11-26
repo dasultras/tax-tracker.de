@@ -1,6 +1,7 @@
 import type { SupportedTaxYear } from "./jahreswerte";
 
 type Format = "int" | "cent" | "datum" | "zr" | "enum" | "flagX" | "flag1" | "jn12" | "text";
+export type RoundingMode = "up" | "down";
 
 function feld<const Path extends string>(
   xmlPfad: Path,
@@ -8,6 +9,7 @@ function feld<const Path extends string>(
   format: Format = "text",
   klasse: "B" | "C" = "C",
   jahre?: { ab?: SupportedTaxYear; bis?: SupportedTaxYear },
+  round?: RoundingMode,
 ) {
   return {
     xmlPfad,
@@ -15,6 +17,7 @@ function feld<const Path extends string>(
     format,
     klasse,
     jahre,
+    round,
     anlage: xmlPfad.split("/")[0]!,
     kennung: xmlPfad.split("/").at(-1)!,
   };
@@ -84,9 +87,23 @@ export const FELDER = {
   kvAn: feld("VOR/Beitr_g_KV_PV_Inl/AN/E2001203", "Gesetzliche Krankenversicherung", "int"),
   pvAn: feld("VOR/Beitr_g_KV_PV_Inl/AN/E2001505", "Pflegeversicherung", "int"),
   avAn: feld("VOR/Weit_Sons_VorAW/Pers/E2004403", "Arbeitslosenversicherung", "int"),
-  kvZuschuss: feld("VOR/Stfr_AG_Zusch/E2003705", "Zuschuss zur gesetzlichen Krankenversicherung", "int"),
-  kvPrivZuschuss: feld("VOR/Stfr_AG_Zusch/E2003807", "Zuschuss zur privaten Krankenversicherung", "int"),
-  pvZuschuss: feld("VOR/Stfr_AG_Zusch/E2003907", "Zuschuss zur Pflegeversicherung", "int"),
+  kvZuschuss: feld(
+    "VOR/Stfr_AG_Zusch/E2003705",
+    "Zuschuss zur gesetzlichen Krankenversicherung",
+    "int",
+    "C",
+    undefined,
+    "down",
+  ),
+  kvPrivZuschuss: feld(
+    "VOR/Stfr_AG_Zusch/E2003807",
+    "Zuschuss zur privaten Krankenversicherung",
+    "int",
+    "C",
+    undefined,
+    "down",
+  ),
+  pvZuschuss: feld("VOR/Stfr_AG_Zusch/E2003907", "Zuschuss zur Pflegeversicherung", "int", "C", undefined, "down"),
 
   nPerson: feld("N/Person", "Person"),
   steuerklasse: feld("N/ArbL/LStB_1_5_Sum/E0200002", "Steuerklasse", "enum"),
@@ -94,7 +111,14 @@ export const FELDER = {
   lohnsteuer: feld("N/ArbL/LStB_1_5_Einz[]/E0200304", "Lohnsteuer", "cent"),
   soli: feld("N/ArbL/LStB_1_5_Einz[]/E0200404", "Solidaritätszuschlag", "cent"),
   kist: feld("N/ArbL/LStB_1_5_Einz[]/E0200504", "Kirchensteuer", "cent"),
-  bruttoSum: feld("N/ArbL/LStB_1_5_Sum/E0200201", "Bruttoarbeitslohn Steuerklasse 1 bis 5", "int"),
+  bruttoSum: feld(
+    "N/ArbL/LStB_1_5_Sum/E0200201",
+    "Bruttoarbeitslohn Steuerklasse 1 bis 5",
+    "int",
+    "C",
+    undefined,
+    "down",
+  ),
   lohnsteuerSum: feld("N/ArbL/LStB_1_5_Sum/E0200301", "Lohnsteuer Steuerklasse 1 bis 5", "cent"),
   soliSum: feld("N/ArbL/LStB_1_5_Sum/E0200401", "Solidaritätszuschlag Steuerklasse 1 bis 5", "cent"),
   kistSum: feld("N/ArbL/LStB_1_5_Sum/E0200501", "Kirchensteuer Steuerklasse 1 bis 5", "cent"),
@@ -102,7 +126,7 @@ export const FELDER = {
   lohnsteuer6: feld("N/ArbL/LStB_6_Einz[]/E0200302", "Lohnsteuer", "cent"),
   soli6: feld("N/ArbL/LStB_6_Einz[]/E0200402", "Solidaritätszuschlag", "cent"),
   kist6: feld("N/ArbL/LStB_6_Einz[]/E0200502", "Kirchensteuer", "cent"),
-  bruttoSum6: feld("N/ArbL/LStB_6_Sum/E0200203", "Bruttoarbeitslohn Steuerklasse 6", "int"),
+  bruttoSum6: feld("N/ArbL/LStB_6_Sum/E0200203", "Bruttoarbeitslohn Steuerklasse 6", "int", "C", undefined, "down"),
   lohnsteuerSum6: feld("N/ArbL/LStB_6_Sum/E0200303", "Lohnsteuer Steuerklasse 6", "cent"),
   soliSum6: feld("N/ArbL/LStB_6_Sum/E0200403", "Solidaritätszuschlag Steuerklasse 6", "cent"),
   kistSum6: feld("N/ArbL/LStB_6_Sum/E0200503", "Kirchensteuer Steuerklasse 6", "cent"),
@@ -126,8 +150,15 @@ export const FELDER = {
   sammelOepnvKosten: feld("N/Wk/EP/Sammelp[]/E0203516", "Kosten für öffentliche Verkehrsmittel", "int", "C", {
     bis: 2022,
   }),
-  fahrtStfrei: feld("N/Wk/EP/Fahrtk_Ersatz/E0204103", "Steuerfreier Fahrtkostenersatz", "int"),
-  fahrtPausch: feld("N/Wk/EP/Fahrtk_Ersatz/E0203901", "Pauschal besteuerter Fahrtkostenersatz", "int"),
+  fahrtStfrei: feld("N/Wk/EP/Fahrtk_Ersatz/E0204103", "Steuerfreier Fahrtkostenersatz", "int", "C", undefined, "down"),
+  fahrtPausch: feld(
+    "N/Wk/EP/Fahrtk_Ersatz/E0203901",
+    "Pauschal besteuerter Fahrtkostenersatz",
+    "int",
+    "C",
+    undefined,
+    "down",
+  ),
   homeoffice: feld("N/Wk/Homeoffice/E0204507", "Homeoffice-Tage", "enum"),
   homeofficeOhne: feld("N/Wk/Homeoffice/E0206206", "Homeoffice-Tage ohne anderen Arbeitsplatz", "enum", "C", {
     ab: 2023,
@@ -149,12 +180,19 @@ export const FELDER = {
   nebenText: feld("N/Wk/AWT/Reisenebenk[]/E0206402", "Reisenebenkosten"),
   nebenBetrag: feld("N/Wk/AWT/Reisenebenk[]/E0206406", "Reisenebenkostenbetrag", "int"),
   reiseSum: feld("N/Wk/AWT/Sum/E0205518", "Summe der Reisekosten", "int"),
-  reiseErsatz: feld("N/Wk/AWT/Rk_Ersatz/E0205608", "Erstattete Reisekosten", "int"),
+  reiseErsatz: feld("N/Wk/AWT/Rk_Ersatz/E0205608", "Erstattete Reisekosten", "int", "C", undefined, "down"),
   tage8h: feld("N/Wk/VMA/Inl/E0205201", "Tage mit mehr als 8 Stunden Abwesenheit", "enum"),
   tageAnAb: feld("N/Wk/VMA/Inl/E0205302", "An- und Abreisetage", "enum"),
   tage24h: feld("N/Wk/VMA/Inl/E0205409", "Tage mit 24 Stunden Abwesenheit", "enum"),
-  mahlzeiten: feld("N/Wk/VMA/Inl/E0205508", "Kürzung für Mahlzeiten", "int"),
-  verpflegungErsatz: feld("N/Wk/VMA/VMA_Ersatz/E0205108", "Erstattete Verpflegungskosten", "int"),
+  mahlzeiten: feld("N/Wk/VMA/Inl/E0205508", "Kürzung für Mahlzeiten", "int", "C", undefined, "down"),
+  verpflegungErsatz: feld(
+    "N/Wk/VMA/VMA_Ersatz/E0205108",
+    "Erstattete Verpflegungskosten",
+    "int",
+    "C",
+    undefined,
+    "down",
+  ),
   sonstigeText: feld("N/Wk/Weitere_Wk/Sonst[]/E0205405", "Weitere Werbungskosten"),
   sonstigeBetrag: feld("N/Wk/Weitere_Wk/Sonst[]/E0205406", "Betrag der weiteren Werbungskosten", "int"),
   sonstigeSum: feld("N/Wk/Weitere_Wk/Sum/E0204803", "Summe der weiteren Werbungskosten", "int"),

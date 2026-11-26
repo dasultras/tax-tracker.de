@@ -1,8 +1,10 @@
 import { z } from "zod";
+import { JAHRESWERTE } from "../steuer/jahreswerte";
 import { xmlText } from "./xml-text";
 
 export const HERKUNFT = ["beleg", "nutzer", "geschaetzt"] as const;
 
+const GWG_NETTO_CENT = JAHRESWERTE[2025].gwg_netto_cent;
 const cent = z.int().nonnegative();
 const count = z.int().nonnegative();
 const days = z.int().positive().max(366);
@@ -25,7 +27,6 @@ const reiseBase = {
   uebernachtung_cent: cent.optional(),
   reisenebenkosten_cent: cent.optional(),
   erstattung_cent: cent.optional(),
-  firmenwagen: z.boolean().optional(),
 };
 
 export const EntrySchema = z.discriminatedUnion("kind", [
@@ -68,26 +69,51 @@ export const EntrySchema = z.discriminatedUnion("kind", [
       .refine((wege) => wege.km_pkw + wege.km_sammel + wege.km_oepnv === wege.km, {
         message: "km_pkw + km_sammel + km_oepnv must equal km",
         path: ["km"],
+      })
+      .refine((wege) => wege.von <= wege.bis, {
+        message: "von must not be after bis",
+        path: ["bis"],
       }),
   ),
   entry("n.homeoffice", z.strictObject({ tage: days, kein_anderer_arbeitsplatz: z.boolean().optional() })),
   entry(
     "n.arbeitsmittel",
-    z.strictObject({
-      betrag_cent: cent,
-      ust_pct: z.literal([19, 7, 0]),
-      beruflicher_anteil_pct: z.literal(100),
-      ist_computer: z.boolean().optional(),
-      nutzungsdauer_jahre: z.int().positive().optional(),
-    }),
+    z
+      .strictObject({
+        betrag_cent: cent,
+        ust_pct: z.literal([19, 7, 0]),
+        beruflicher_anteil_pct: z.literal(100),
+        ist_computer: z.boolean().optional(),
+        nutzungsdauer_jahre: z.int().positive().optional(),
+      })
+      .refine(
+        (item) =>
+          item.ist_computer === true ||
+          Math.round(item.betrag_cent / (1 + item.ust_pct / 100)) <= GWG_NETTO_CENT ||
+          item.nutzungsdauer_jahre !== undefined,
+        {
+          message: "nutzungsdauer_jahre is required above GWG limit",
+          path: ["nutzungsdauer_jahre"],
+        },
+      ),
   ).extend({ datum: z.iso.date() }),
   entry("n.berufsverband", z.strictObject({ betrag_cent: cent, gewerkschaft: z.boolean() })),
   entry("n.fortbildung", z.strictObject({ betrag_cent: cent, zuschuss_cent: cent.optional() })),
   entry(
     "n.reise",
     z.union([
-      z.strictObject({ ...reiseBase, km_gefahren: z.int().positive(), fahrzeug: z.enum(["pkw", "sonst_motor"]) }),
-      z.strictObject({ ...reiseBase, fahrtkosten_cent: cent }),
+      z.strictObject({ ...reiseBase, firmenwagen: z.literal(true) }),
+      z.strictObject({
+        ...reiseBase,
+        firmenwagen: z.literal(false).optional(),
+        km_gefahren: z.int().positive(),
+        fahrzeug: z.enum(["pkw", "sonst_motor"]),
+      }),
+      z.strictObject({
+        ...reiseBase,
+        firmenwagen: z.literal(false).optional(),
+        fahrtkosten_cent: cent,
+      }),
     ]),
   ),
   entry(

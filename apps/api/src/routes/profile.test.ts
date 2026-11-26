@@ -152,6 +152,7 @@ describe("profile", () => {
     const saved = await putProfile(profile);
     expect(saved.status).toBe(200);
     const reloaded = await request("/api/v1/profile", { headers: { cookie } });
+    expect(reloaded.headers.get("cache-control")).toBe("no-store");
     expect(await reloaded.json()).toEqual({ profile });
 
     const row = database.$client

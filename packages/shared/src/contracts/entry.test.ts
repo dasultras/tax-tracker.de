@@ -19,21 +19,42 @@ test("accepts n.wege when the km split adds up", () => {
   expect(EntrySchema.parse({ ...meta, kind: "n.wege", payload: wege }).payload).toEqual(wege);
 });
 
-test("rejects n.wege when the km split does not add up", () => {
+test("rejects n.wege when the km split does not add up or von > bis", () => {
   const result = EntrySchema.safeParse({ ...meta, kind: "n.wege", payload: { ...wege, km_oepnv: 3 } });
   expect(result.error?.issues[0]?.path).toEqual(["payload", "km"]);
+  const reversed = EntrySchema.safeParse({
+    ...meta,
+    kind: "n.wege",
+    payload: { ...wege, von: "2024-06-01", bis: "2024-05-01" },
+  });
+  expect(reversed.error?.issues[0]?.path).toEqual(["payload", "bis"]);
 });
 
-test("requires datum for n.arbeitsmittel", () => {
+test("requires datum and nutzungsdauer_jahre above GWG for non-computer n.arbeitsmittel", () => {
   expect(EntrySchema.safeParse({ ...meta, kind: "n.arbeitsmittel", payload: arbeitsmittel }).success).toBe(false);
   expect(
     EntrySchema.safeParse({ ...meta, kind: "n.arbeitsmittel", datum: "2024-03-15", payload: arbeitsmittel }).success,
+  ).toBe(true);
+  const desk = { betrag_cent: 130_000, ust_pct: 19 as const, beruflicher_anteil_pct: 100 as const };
+  expect(EntrySchema.safeParse({ ...meta, kind: "n.arbeitsmittel", datum: "2024-01-15", payload: desk }).success).toBe(
+    false,
+  );
+  expect(
+    EntrySchema.safeParse({
+      ...meta,
+      kind: "n.arbeitsmittel",
+      datum: "2024-01-15",
+      payload: { ...desk, nutzungsdauer_jahre: 13 },
+    }).success,
   ).toBe(true);
 });
 
 test.each([
   ["km_gefahren + fahrzeug", { ...reise, km_gefahren: 440, fahrzeug: "pkw" }, true],
   ["fahrtkosten_cent", { ...reise, fahrtkosten_cent: 4_990 }, true],
+  ["firmenwagen without fare", { ...reise, firmenwagen: true }, true],
+  ["firmenwagen with fahrtkosten_cent", { ...reise, firmenwagen: true, fahrtkosten_cent: 10_000 }, false],
+  ["firmenwagen with km_gefahren", { ...reise, firmenwagen: true, km_gefahren: 100, fahrzeug: "pkw" }, false],
   ["both variants", { ...reise, km_gefahren: 440, fahrzeug: "pkw", fahrtkosten_cent: 4_990 }, false],
   ["neither variant", reise, false],
   ["km_gefahren without fahrzeug", { ...reise, km_gefahren: 440 }, false],
