@@ -9,7 +9,6 @@ import { getHealth } from "./services/health";
 
 const { API_URL, WEB_ORIGIN } = parseEnv(process.env);
 const allowedOrigins = new Set([API_URL, WEB_ORIGIN, oauthIssuer].map((url) => new URL(url).origin));
-const allowedHosts = new Set([...allowedOrigins].map((url) => new URL(url).host));
 
 const handler = createMcpHandler(
   () => {
@@ -54,9 +53,8 @@ const protectedRequest = requireMcpAuth(
 export const mcp = new Elysia().all(
   "/mcp",
   ({ request }) => {
-    const host = request.headers.get("host") ?? new URL(request.url).host;
     const origin = request.headers.get("origin");
-    if (!allowedHosts.has(host) || (origin !== null && !allowedOrigins.has(origin))) {
+    if (origin !== null && !allowedOrigins.has(origin)) {
       return new Response(null, { status: 403 });
     }
     return protectedRequest(request);

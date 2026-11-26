@@ -84,8 +84,8 @@ flowchart LR
   für ältere Connectoren. Der Live-Test mit Claude und ChatGPT über einen öffentlichen
   HTTPS-Tunnel steht noch aus.
 - Quality-Gates und SDK-unabhängige Unit-Tests laufen vor dem Build in CI,
-  Playwright-E2E gegen `mock-oauth2-server` in einem eigenen Job;
-  Docker-Deployment folgt mit dem entsprechenden Feature
+  Playwright-E2E gegen `mock-oauth2-server` und der Docker-Build in eigenen Jobs;
+  `compose.yml` startet `web`, `api` und den isolierten `eric`-Container
 - `packages/eric` — ERiC per `bun:ffi` angebunden, validiert ESt-Datensätze
   feldgenau. Details und Messwerte: [ERiC-Dokumentation](docs/Elster/ERiC.md)
 
