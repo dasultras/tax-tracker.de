@@ -43,9 +43,19 @@ export const HOVER_CLAMP_START = 0.54;
 export const CLEAR_DURATION = 0.78;
 export const RETURN_DURATION = 0.72;
 export const REARM_UP_SCROLL_PX = 24;
+export const MIN_SHRED_DISTANCE_PX = 120;
+export const MAX_SHRED_DISTANCE_PX = 430;
 
 const SHRED_COMPLETE_EPS = 0.992;
 const TOP_REARM_SCROLL_Y = 16;
+
+export function clampScrollY(rawScrollY: number, maxScrollY: number): number {
+  return Math.min(Math.max(0, maxScrollY), Math.max(0, rawScrollY));
+}
+
+export function computeShredDistance(stageHeight: number): number {
+  return Math.min(MAX_SHRED_DISTANCE_PX, Math.max(MIN_SHRED_DISTANCE_PX, stageHeight * 1.18));
+}
 
 export const REST_HOVER_POSE: HoverPose = {
   active: false,

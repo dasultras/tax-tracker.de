@@ -6,6 +6,8 @@ import { useEffect, useRef, type PointerEvent, type ReactNode } from "react";
 import { STAMMFELDER, STEUERJAHR } from "@/lib/mock/tax-year";
 import {
   applyScrollDelta,
+  clampScrollY,
+  computeShredDistance,
   computeUpperHover,
   createShredderState,
   REST_HOVER_POSE,
@@ -440,23 +442,48 @@ export function HeroPaperSlot({ className }: { className?: string }) {
     const formTexture = buildFormTexture();
     const state = stateRef.current;
 
+    const readScrollY = () => {
+      const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      return clampScrollY(window.scrollY, maxScroll);
+    };
+
     let canvasCssWidth = 0;
     let canvasCssHeight = 0;
     let swayPos = 0;
     let swayVel = 0;
-    let lastScrollY = window.scrollY;
+    let lastScrollY = readScrollY();
     let wasInActiveZone = false;
+    let touchActive = false;
+    let momentumUntil = 0;
     let frame = 0;
     let lastTime = 0;
 
     const measureZone = () => {
       const rect = scene.getBoundingClientRect();
+      const stageHeight = stage.getBoundingClientRect().height;
       const vh = window.innerHeight;
       return {
         inActiveZone: rect.bottom > vh * 0.12 && rect.top < vh * 0.92,
         isVisible: rect.bottom > 0 && rect.top < vh,
-        shredDistance: Math.min(430, Math.max(240, stage.getBoundingClientRect().height * 1.18)),
+        stageHeight,
+        shredDistance: computeShredDistance(stageHeight),
       };
+    };
+
+    const syncScroll = (zone: ReturnType<typeof measureZone>) => {
+      const currentY = readScrollY();
+      const deltaY = currentY - lastScrollY;
+      lastScrollY = currentY;
+      if (deltaY === 0) return false;
+
+      applyScrollDelta(state, {
+        deltaY,
+        scrollY: currentY,
+        shredDistance: zone.shredDistance,
+        inActiveZone: zone.inActiveZone,
+        wasInActiveZone,
+      });
+      return true;
     };
 
     wasInActiveZone = measureZone().inActiveZone;
@@ -481,7 +508,10 @@ export function HeroPaperSlot({ className }: { className?: string }) {
       lastTime = now;
 
       const zone = measureZone();
+      // WHY: iOS Safari can throttle scroll events during touch drag/momentum; polling in rAF keeps feed in sync
+      const scrolled = syncScroll(zone);
       wasInActiveZone = zone.inActiveZone;
+      if (scrolled && !touchActive) momentumUntil = Math.max(momentumUntil, now + 220);
 
       const shredMoving = stepShredder(state, dt, zone.isVisible);
 
@@ -517,24 +547,25 @@ export function HeroPaperSlot({ className }: { className?: string }) {
       const cutterJitterDeg = cuttingActive ? Math.sin(state.displayShred * 95) * 0.11 : 0;
       hinge.style.transform = `rotateX(${cur.tiltX.toFixed(2)}deg) skewX(${(cur.skewX + cutterJitterDeg).toFixed(2)}deg)`;
 
+      // WHY: pure pixel translate3d avoids WebKit dropping mixed calc(% + px) inside 3D transforms
       let shadowOpacity = 1;
       if (state.phase === "returning") {
         const eased = easeOutQuart(state.returnProgress);
-        const dropEm = (1 - eased) * -2.2;
+        const dropPx = (1 - eased) * -(zone.stageHeight * (2.2 / PAPER_STAGE_EM));
         const scale = 0.986 + eased * 0.014;
         const fadeIn = Math.min(1, state.returnProgress * 1.65);
         feed.style.opacity = fadeIn.toFixed(3);
-        feed.style.transform = `translate3d(0, ${dropEm.toFixed(3)}em, 0) scale(${scale.toFixed(4)})`;
+        feed.style.transform = `translate3d(0, ${dropPx.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
         shadowOpacity = eased;
       } else if (state.phase === "clearing") {
         feed.style.opacity = "0";
-        feed.style.transform = "translate3d(0, 102%, 0)";
+        feed.style.transform = `translate3d(0, ${(zone.stageHeight * 1.02).toFixed(2)}px, 0)`;
         shadowOpacity = 0;
       } else {
         const bitePx = cuttingActive ? Math.sin(state.displayShred * 135) * 0.45 : 0;
-        const feedPercent = state.displayShred * 102;
+        const feedPx = state.displayShred * zone.stageHeight * 1.02 + bitePx;
         feed.style.opacity = "1";
-        feed.style.transform = `translate3d(0, calc(${feedPercent.toFixed(3)}% + ${bitePx.toFixed(2)}px), 0)`;
+        feed.style.transform = `translate3d(0, ${feedPx.toFixed(2)}px, 0)`;
         shadowOpacity = Math.min(1, Math.max(0, (1 - state.displayShred) / 0.08));
       }
 
@@ -558,7 +589,15 @@ export function HeroPaperSlot({ className }: { className?: string }) {
         );
       }
 
-      if (shredMoving || hoverMoving || !swaySettled || state.phase === "clearing" || state.phase === "returning") {
+      const trackingTouch = (touchActive || now < momentumUntil) && (zone.isVisible || wasInActiveZone);
+      if (
+        shredMoving ||
+        hoverMoving ||
+        !swaySettled ||
+        trackingTouch ||
+        state.phase === "clearing" ||
+        state.phase === "returning"
+      ) {
         frame = requestAnimationFrame(render);
       } else {
         lastTime = 0;
@@ -571,21 +610,27 @@ export function HeroPaperSlot({ className }: { className?: string }) {
     wakeLoopRef.current = wake;
 
     const onScroll = () => {
-      const currentY = window.scrollY;
-      const deltaY = currentY - lastScrollY;
-      lastScrollY = currentY;
-      if (deltaY === 0) return;
-
       const zone = measureZone();
-      applyScrollDelta(state, {
-        deltaY,
-        scrollY: currentY,
-        shredDistance: zone.shredDistance,
-        inActiveZone: zone.inActiveZone,
-        wasInActiveZone,
-      });
+      if (!syncScroll(zone)) return;
       wasInActiveZone = zone.inActiveZone;
       wake();
+    };
+
+    const onTouchStart = () => {
+      touchActive = true;
+      if (measureZone().isVisible) wake();
+    };
+
+    const onTouchMove = () => {
+      if (measureZone().isVisible || wasInActiveZone) wake();
+    };
+
+    const onTouchEnd = () => {
+      touchActive = false;
+      if (measureZone().isVisible || wasInActiveZone) {
+        momentumUntil = performance.now() + 650;
+        wake();
+      }
     };
 
     const resizeObserver = new ResizeObserver(() => {
@@ -598,11 +643,19 @@ export function HeroPaperSlot({ className }: { className?: string }) {
 
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", wake, { passive: true });
+    window.addEventListener("touchstart", onTouchStart, { passive: true });
+    window.addEventListener("touchmove", onTouchMove, { passive: true });
+    window.addEventListener("touchend", onTouchEnd, { passive: true });
+    window.addEventListener("touchcancel", onTouchEnd, { passive: true });
 
     return () => {
       wakeLoopRef.current = () => {};
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", wake);
+      window.removeEventListener("touchstart", onTouchStart);
+      window.removeEventListener("touchmove", onTouchMove);
+      window.removeEventListener("touchend", onTouchEnd);
+      window.removeEventListener("touchcancel", onTouchEnd);
       resizeObserver.disconnect();
       cancelAnimationFrame(frame);
     };
@@ -647,122 +700,124 @@ export function HeroPaperSlot({ className }: { className?: string }) {
             <span className="absolute inset-x-[1.6%] bottom-[0.18em] h-[0.42em] bg-[repeating-linear-gradient(90deg,transparent_0,transparent_calc(6.25%-1px),rgb(255_255_255/0.09)_calc(6.25%-1px),rgb(255_255_255/0.09)_6.25%)]" />
           </div>
 
-          <div
-            ref={stageRef}
-            onPointerMove={handlePointerMove}
-            onPointerLeave={handlePointerLeave}
-            style={{ clipPath: "inset(-5em -3.5em 0 -3.5em)" }}
-            className="relative z-[10] mx-auto h-[33em] w-[86%]"
-          >
-            <div className="h-full [perspective:115em]">
-              <div ref={hingeRef} className="h-full origin-bottom [transform:rotateX(2.5deg)] will-change-transform">
-                <div ref={feedRef} className="h-full will-change-transform">
-                  <div className="relative min-h-[38em] bg-[linear-gradient(180deg,#FFFFFF_0%,#FCFAFB_84%,#F3ECEF_100%)] pt-[1.4em] pr-[2em] pb-[4em] pl-[3.6em] shadow-[0_-0.4em_1.8em_-0.7em_rgb(34_11_30/0.12),0_1.6em_3.4em_-1.2em_rgb(34_11_30/0.22),0_0_0_1px_rgb(34_11_30/0.12)]">
-                    <span
-                      ref={sheenRef}
-                      aria-hidden="true"
-                      style={{
-                        opacity: 0,
-                        backgroundSize: "200% 100%",
-                        maskImage: "linear-gradient(to bottom, black 0%, black 48%, transparent 78%)",
-                        WebkitMaskImage: "linear-gradient(to bottom, black 0%, black 48%, transparent 78%)",
-                      }}
-                      className="pointer-events-none absolute inset-0 z-[8] bg-[linear-gradient(112deg,transparent_28%,rgb(255_255_255/0.62)_50%,transparent_72%)]"
-                    />
-                    <span className="absolute top-[0.9em] left-[0.9em] size-[1.4em] border-t-2 border-l-2 border-foreground" />
-                    <span className="absolute top-[0.9em] right-[0.9em] size-[1.4em] border-t-2 border-r-2 border-foreground" />
+          {/* WHY: overflow-hidden mask avoids WebKit compositing bugs with negative clip-path inset around 3D transforms */}
+          <div className="pointer-events-none relative isolate z-[10] -mt-[5em] overflow-hidden pt-[5em]">
+            <div
+              ref={stageRef}
+              onPointerMove={handlePointerMove}
+              onPointerLeave={handlePointerLeave}
+              className="pointer-events-auto relative mx-auto h-[33em] w-[86%]"
+            >
+              <div className="h-full [perspective:115em]">
+                <div ref={hingeRef} className="h-full origin-bottom [transform:rotateX(2.5deg)] will-change-transform">
+                  <div ref={feedRef} className="h-full will-change-transform">
+                    <div className="relative min-h-[38em] bg-[linear-gradient(180deg,#FFFFFF_0%,#FCFAFB_84%,#F3ECEF_100%)] pt-[1.4em] pr-[2em] pb-[4em] pl-[3.6em] shadow-[0_-0.4em_1.8em_-0.7em_rgb(34_11_30/0.12),0_1.6em_3.4em_-1.2em_rgb(34_11_30/0.22),0_0_0_1px_rgb(34_11_30/0.12)]">
+                      <span
+                        ref={sheenRef}
+                        aria-hidden="true"
+                        style={{
+                          opacity: 0,
+                          backgroundSize: "200% 100%",
+                          maskImage: "linear-gradient(to bottom, black 0%, black 48%, transparent 78%)",
+                          WebkitMaskImage: "linear-gradient(to bottom, black 0%, black 48%, transparent 78%)",
+                        }}
+                        className="pointer-events-none absolute inset-0 z-[8] bg-[linear-gradient(112deg,transparent_28%,rgb(255_255_255/0.62)_50%,transparent_72%)]"
+                      />
+                      <span className="absolute top-[0.9em] left-[0.9em] size-[1.4em] border-t-2 border-l-2 border-foreground" />
+                      <span className="absolute top-[0.9em] right-[0.9em] size-[1.4em] border-t-2 border-r-2 border-foreground" />
 
-                    <div className="absolute top-[4.4em] left-[1em] flex items-center gap-[0.3em]">
-                      <svg viewBox="0 0 12 100" className="h-[11.5em] w-[1.25em] fill-foreground">
-                        {BARCODE.map(([y, height]) => (
-                          <rect key={y} y={y} width="12" height={height} />
-                        ))}
-                      </svg>
-                      <span className="rotate-180 font-mono text-[0.75em] tracking-[0.05em] text-muted-foreground [writing-mode:vertical-rl]">
-                        202500315201
-                      </span>
-                    </div>
-
-                    <p className="text-center font-mono text-[0.9em] font-semibold tracking-[0.18em] text-muted-foreground uppercase">
-                      Hauptvordruck ESt 1 A · {STEUERJAHR}
-                    </p>
-                    <div className="mt-[0.8em] flex items-end justify-between gap-[1em] border-b-[1.5px] border-foreground pb-[0.9em] pl-[1.6em]">
-                      <div className="min-w-0">
-                        <p className="text-[1.75em] leading-[1.15] font-extrabold tracking-[-0.02em]">
-                          Einkommensteuererklärung {STEUERJAHR}
-                        </p>
-                        <p className="mt-[0.35em] truncate text-[0.95em] text-muted-foreground">
-                          Zur Vorlage beim zuständigen Finanzamt · Vereinfachte Vorschau mit Beispieldaten
-                        </p>
-                      </div>
-                      <span className="font-mono text-[3.2em] leading-none font-extrabold">{STEUERJAHR}</span>
-                    </div>
-
-                    <div className="relative mt-[1.1em] grid grid-cols-[1.6em_minmax(0,1fr)_14em]">
-                      <span className="absolute inset-y-0 right-0 left-[1.6em] border-[1.5px] border-foreground bg-[#E8DCE4]" />
-
-                      <div className="relative col-start-3 row-span-4 row-start-1 my-[0.8em] mr-[0.8em] flex flex-col items-center justify-center gap-[0.7em] border border-foreground bg-white p-[0.6em]">
-                        <span className="font-mono text-[0.75em] tracking-[0.14em] text-muted-foreground uppercase">
-                          Eingangsstempel
+                      <div className="absolute top-[4.4em] left-[1em] flex items-center gap-[0.3em]">
+                        <svg viewBox="0 0 12 100" className="h-[11.5em] w-[1.25em] fill-foreground">
+                          {BARCODE.map(([y, height]) => (
+                            <rect key={y} y={y} width="12" height={height} />
+                          ))}
+                        </svg>
+                        <span className="rotate-180 font-mono text-[0.75em] tracking-[0.05em] text-muted-foreground [writing-mode:vertical-rl]">
+                          202500315201
                         </span>
-                        <span className="-rotate-6 rounded-full border-2 border-accent/80 bg-accent-subtle/50 px-[1em] py-[0.35em] text-center font-mono text-accent">
-                          <span className="block text-[1.05em] font-extrabold tracking-[0.08em]">
-                            BEISPIEL {STEUERJAHR}
+                      </div>
+
+                      <p className="text-center font-mono text-[0.9em] font-semibold tracking-[0.18em] text-muted-foreground uppercase">
+                        Hauptvordruck ESt 1 A · {STEUERJAHR}
+                      </p>
+                      <div className="mt-[0.8em] flex items-end justify-between gap-[1em] border-b-[1.5px] border-foreground pb-[0.9em] pl-[1.6em]">
+                        <div className="min-w-0">
+                          <p className="text-[1.75em] leading-[1.15] font-extrabold tracking-[-0.02em]">
+                            Einkommensteuererklärung {STEUERJAHR}
+                          </p>
+                          <p className="mt-[0.35em] truncate text-[0.95em] text-muted-foreground">
+                            Zur Vorlage beim zuständigen Finanzamt · Vereinfachte Vorschau mit Beispieldaten
+                          </p>
+                        </div>
+                        <span className="font-mono text-[3.2em] leading-none font-extrabold">{STEUERJAHR}</span>
+                      </div>
+
+                      <div className="relative mt-[1.1em] grid grid-cols-[1.6em_minmax(0,1fr)_14em]">
+                        <span className="absolute inset-y-0 right-0 left-[1.6em] border-[1.5px] border-foreground bg-[#E8DCE4]" />
+
+                        <div className="relative col-start-3 row-span-4 row-start-1 my-[0.8em] mr-[0.8em] flex flex-col items-center justify-center gap-[0.7em] border border-foreground bg-white p-[0.6em]">
+                          <span className="font-mono text-[0.75em] tracking-[0.14em] text-muted-foreground uppercase">
+                            Eingangsstempel
                           </span>
-                          <span className="block text-[0.8em]">ELSTER geplant</span>
-                        </span>
+                          <span className="-rotate-6 rounded-full border-2 border-accent/80 bg-accent-subtle/50 px-[1em] py-[0.35em] text-center font-mono text-accent">
+                            <span className="block text-[1.05em] font-extrabold tracking-[0.08em]">
+                              BEISPIEL {STEUERJAHR}
+                            </span>
+                            <span className="block text-[0.8em]">ELSTER geplant</span>
+                          </span>
+                        </div>
+
+                        <Zeile nr={1} className="flex items-center gap-[0.6em] px-[1em] pt-[1em] pb-[0.35em]">
+                          <Kreuz />
+                          <span className="text-[1.05em] font-semibold">Einkommensteuererklärung</span>
+                        </Zeile>
+                        <Zeile nr={2} className="flex items-center gap-[0.6em] px-[1em] py-[0.35em]">
+                          <Kreuz />
+                          <span className="text-[1.05em] font-semibold">Anlagen N, KAP, SO</span>
+                        </Zeile>
+                        <Zeile nr={3} className="flex items-center gap-[0.6em] px-[1em] py-[0.4em]">
+                          <span className="text-[1.05em] font-semibold whitespace-nowrap">Steuernummer:</span>
+                          <Wert>•••/••••/•••3</Wert>
+                        </Zeile>
+                        <Zeile nr={4} className="flex items-center gap-[0.6em] px-[1em] pt-[0.4em] pb-[1em]">
+                          <span className="text-[1.05em] font-semibold whitespace-nowrap">An das Finanzamt:</span>
+                          <Wert>Beispiel-Finanzamt</Wert>
+                        </Zeile>
+
+                        <Zeile className="col-span-2 mx-[1em] mb-[0.5em] flex items-center justify-between gap-[1em] bg-foreground px-[0.9em] py-[0.45em] text-primary-foreground">
+                          <span className="text-[1.05em] font-bold">Allgemeine Angaben</span>
+                          <span className="truncate font-mono text-[0.9em]">Bleibt auf deinem Server</span>
+                        </Zeile>
+
+                        <Zeile nr={6} className="col-span-2 flex gap-[0.8em] px-[1em] py-[0.3em]">
+                          <Feld label="Identifikationsnummer" wert={stammwert("E0100081")} />
+                          <Feld label="Geburtsdatum" wert={stammwert("E0100401")} />
+                        </Zeile>
+                        <Zeile nr={7} className="col-span-2 flex px-[1em] py-[0.3em]">
+                          <Feld label="Name" wert={stammwert("E0100201")} />
+                        </Zeile>
+                        <Zeile nr={8} className="col-span-2 flex px-[1em] py-[0.3em]">
+                          <Feld label="Vorname" wert={stammwert("E0100301")} />
+                        </Zeile>
+                        <Zeile nr={9} className="col-span-2 flex px-[1em] py-[0.3em]">
+                          <Feld label="Straße (derzeitige Adresse)" wert="Beispielstraße ••" />
+                        </Zeile>
+                        <Zeile nr={10} className="col-span-2 flex gap-[0.8em] px-[1em] pt-[0.3em] pb-[1em]">
+                          <Feld label="Postleitzahl" wert="•••••" />
+                          <Feld label="Wohnort" wert="Beispielstadt" />
+                        </Zeile>
                       </div>
-
-                      <Zeile nr={1} className="flex items-center gap-[0.6em] px-[1em] pt-[1em] pb-[0.35em]">
-                        <Kreuz />
-                        <span className="text-[1.05em] font-semibold">Einkommensteuererklärung</span>
-                      </Zeile>
-                      <Zeile nr={2} className="flex items-center gap-[0.6em] px-[1em] py-[0.35em]">
-                        <Kreuz />
-                        <span className="text-[1.05em] font-semibold">Anlagen N, KAP, SO</span>
-                      </Zeile>
-                      <Zeile nr={3} className="flex items-center gap-[0.6em] px-[1em] py-[0.4em]">
-                        <span className="text-[1.05em] font-semibold whitespace-nowrap">Steuernummer:</span>
-                        <Wert>•••/••••/•••3</Wert>
-                      </Zeile>
-                      <Zeile nr={4} className="flex items-center gap-[0.6em] px-[1em] pt-[0.4em] pb-[1em]">
-                        <span className="text-[1.05em] font-semibold whitespace-nowrap">An das Finanzamt:</span>
-                        <Wert>Beispiel-Finanzamt</Wert>
-                      </Zeile>
-
-                      <Zeile className="col-span-2 mx-[1em] mb-[0.5em] flex items-center justify-between gap-[1em] bg-foreground px-[0.9em] py-[0.45em] text-primary-foreground">
-                        <span className="text-[1.05em] font-bold">Allgemeine Angaben</span>
-                        <span className="truncate font-mono text-[0.9em]">Bleibt auf deinem Server</span>
-                      </Zeile>
-
-                      <Zeile nr={6} className="col-span-2 flex gap-[0.8em] px-[1em] py-[0.3em]">
-                        <Feld label="Identifikationsnummer" wert={stammwert("E0100081")} />
-                        <Feld label="Geburtsdatum" wert={stammwert("E0100401")} />
-                      </Zeile>
-                      <Zeile nr={7} className="col-span-2 flex px-[1em] py-[0.3em]">
-                        <Feld label="Name" wert={stammwert("E0100201")} />
-                      </Zeile>
-                      <Zeile nr={8} className="col-span-2 flex px-[1em] py-[0.3em]">
-                        <Feld label="Vorname" wert={stammwert("E0100301")} />
-                      </Zeile>
-                      <Zeile nr={9} className="col-span-2 flex px-[1em] py-[0.3em]">
-                        <Feld label="Straße (derzeitige Adresse)" wert="Beispielstraße ••" />
-                      </Zeile>
-                      <Zeile nr={10} className="col-span-2 flex gap-[0.8em] px-[1em] pt-[0.3em] pb-[1em]">
-                        <Feld label="Postleitzahl" wert="•••••" />
-                        <Feld label="Wohnort" wert="Beispielstadt" />
-                      </Zeile>
                     </div>
                   </div>
                 </div>
               </div>
-            </div>
 
-            <span
-              ref={contactShadowRef}
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 bottom-0 z-[15] h-[2.5em] bg-[linear-gradient(to_top,rgb(14_3_12/0.5)_0%,rgb(34_11_30/0.14)_45%,transparent_100%)]"
-            />
+              <span
+                ref={contactShadowRef}
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 z-[15] h-[2.5em] bg-[linear-gradient(to_top,rgb(14_3_12/0.5)_0%,rgb(34_11_30/0.14)_45%,transparent_100%)]"
+              />
+            </div>
           </div>
         </div>
 
