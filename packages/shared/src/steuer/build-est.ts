@@ -404,9 +404,15 @@ export function buildEst(jahr: SupportedTaxYear, input: EstEingaben, ticket: str
     write("kapAktien", bescheinigt("aktien_gewinn_cent"), certRefs);
     write("kapVerlustSonst", bescheinigt("verlustbescheinigung_sonst_cent"), certRefs);
     write("kapVerlustAktien", bescheinigt("verlustbescheinigung_aktien_cent"), certRefs);
-    // WHY: ERiC requires both Sparer-Pauschbetrag lines per Antrag (192036, 192051); line 17 > 0 contradicts the Günstigerprüfung (192052)
+    // WHY: ERiC requires both Sparer-Pauschbetrag lines (192036, 192051); line 17 carries allowance used on undeclared accounts
     write("kapSparerPb", bescheinigt("sparer_pb_cent"), certRefs, 1, true);
-    write("kapSparerPbNicht", 0, null, 1, true);
+    write(
+      "kapSparerPbNicht",
+      angaben.kap.sparer_pb_nicht_erklaert_cent ?? 0,
+      angaben.kap.sparer_pb_nicht_erklaert_cent ? { angabe: "kap.sparer_pb_nicht_erklaert_cent" } : null,
+      1,
+      true,
+    );
     // WHY: rounding per origin keeps net lines plus contained losses at or above contained share gains (ERiC 101900007)
     const origins = (["kapInland", "kapAusland"] as const).map((key) => {
       const rows = kapOhneAbzug.filter(({ payload }) => payload.inland === (key === "kapInland"));
@@ -433,7 +439,14 @@ export function buildEst(jahr: SupportedTaxYear, input: EstEingaben, ticket: str
     write("kapOhneAktien", sumBy(origins, ({ aktien }) => aktien) * 100, ohneRefs);
     write("kapOhneVerlustSonst", sumBy(origins, ({ verlustSonst }) => verlustSonst) * 100, ohneRefs);
     write("kapOhneVerlustAktien", sumBy(origins, ({ verlustAktien }) => verlustAktien) * 100, ohneRefs);
-    write("kapKapest", bescheinigt("kapest_cent"), certRefs);
+    // WHY: ERiC 192031 requires an explicit E1904701=0,00 when Steuereinbehalt review is requested on a certificate with zero tax
+    write(
+      "kapKapest",
+      bescheinigt("kapest_cent"),
+      certRefs,
+      1,
+      angaben.kap.ueberpruefung && kapBescheinigungen.length > 0,
+    );
     write("kapSoli", bescheinigt("soli_cent"), certRefs);
     write("kapKist", bescheinigt("kist_cent"), certRefs);
     write("kapAuslAngerechnet", bescheinigt("ausl_st_angerechnet_cent"), certRefs);
@@ -452,9 +465,9 @@ export function buildEst(jahr: SupportedTaxYear, input: EstEingaben, ticket: str
     write("soLeistKrypto", true, ref);
     soLeistungen.forEach(({ rows, text, euro }, index) => {
       write(jahr === 2022 ? "soLeistText2022" : "soLeistText", text, refs(rows), index + 1);
-      write(jahr === 2022 ? "soLeistBetrag2022" : "soLeistBetrag", euro * 100, refs(rows), index + 1);
+      write(jahr === 2022 ? "soLeistBetrag2022" : "soLeistBetrag", euro * 100, refs(rows), index + 1, true);
     });
-    write("soLeistSum", einnahmen * 100, ref);
+    write("soLeistSum", einnahmen * 100, ref, 1, true);
     write("soLeistWk", soLeistungWk * 100, refs(soZufluesse.filter(({ payload }) => payload.wk_cent)));
     write("soLeistEinkuenfte", (einnahmen - soLeistungWk) * 100, ref, 1, true);
   }

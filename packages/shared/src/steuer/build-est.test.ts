@@ -345,8 +345,8 @@ test("writes Anlage SO with 2022 And_WG and Leist/Einz and 2023+ crypto blocks i
   expect(old).toContain(
     "<Sum><E0305101>340</E0305101><E0305201>10</E0305201><E0305301>330</E0305301></Sum></Leist><Priv_VA_G><And_WG>" +
       "<Person>PersonA</Person><Einz><E0307101>BTC (Binance)</E0307101><E0307201>28.02.2021</E0307201>" +
-      "<E0307202>28.02.2022</E0307202><E0307401>5000</E0307401><E0307501>3001</E0307501><E0307601>13</E0307601>" +
-      "<E0307701>1986</E0307701></Einz><Einz><E0307101>ETH (Trade Republic)</E0307101>",
+      "<E0307202>28.02.2022</E0307202><E0307401>5000</E0307401><E0307501>3000</E0307501><E0307601>12</E0307601>" +
+      "<E0307701>1988</E0307701></Einz><Einz><E0307101>ETH (Trade Republic)</E0307101>",
   );
   expect(old).toContain("<E0307401>800</E0307401><E0307501>1200</E0307501><E0307701>-400</E0307701>");
   expect(old).not.toContain("Virt_Waehr");
@@ -394,4 +394,51 @@ test("omits dates on merged sale lines and zero Werbungskosten but keeps zero Ei
   expect(xml).toContain("<Sum><E0305101>10</E0305101><E0305301>10</E0305301></Sum>");
   const even = buildEst(2025, { ...eingaben, soLeistungWk: 10 }, ticket, "validiere").xml;
   expect(even).toContain("<Sum><E0305101>10</E0305101><E0305201>10</E0305201><E0305301>0</E0305301></Sum>");
+
+  const zeroIncome = berechne(
+    2025,
+    profile,
+    { angaben },
+    [{ ...meta, id: "zero-reward", kind: "so.leistung", payload: { betrag_cent: 0, art: "staking", wk_cent: 500 } }],
+    [],
+  );
+  const zeroXml = buildEst(2025, zeroIncome.eingaben, ticket, "validiere").xml;
+  expect(zeroXml).toContain(
+    "<E0301121>0</E0301121></Einz_virt_Waehr></Leist_virt_Waehr><Sum><E0305101>0</E0305101><E0305201>5</E0305201><E0305301>-5</E0305301></Sum>",
+  );
+
+  const reviewZeroTax = berechne(
+    2025,
+    profile,
+    {
+      angaben: {
+        ...angaben,
+        kap: { guenstiger: false, ueberpruefung: true, sparer_pb_nicht_erklaert_cent: 50_000 },
+      },
+    },
+    [
+      {
+        ...meta,
+        id: "zero-tax",
+        kind: "kap.bescheinigung",
+        payload: {
+          institut_label: "Bank",
+          ertraege_cent: 10_000,
+          aktien_gewinn_cent: 0,
+          verlustbescheinigung_aktien_cent: 0,
+          verlustbescheinigung_sonst_cent: 0,
+          sparer_pb_cent: 10_000,
+          kapest_cent: 0,
+          soli_cent: 0,
+          kist_cent: 0,
+          ausl_st_offen_cent: -1,
+        },
+      },
+    ],
+    [],
+  );
+  const reviewXml = buildEst(2025, reviewZeroTax.eingaben, ticket, "validiere").xml;
+  expect(reviewXml).toContain("<Sp_PB><E1901401>100</E1901401><E1901402>500</E1901402></Sp_PB>");
+  expect(reviewXml).toContain("<E1904701>0,00</E1904701>");
+  expect(reviewXml).toContain("<E1905101>-0,01</E1905101>");
 });
