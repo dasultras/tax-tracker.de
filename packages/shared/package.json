@@ -6,7 +6,9 @@
   "exports": {
     "./env": "./src/env.ts",
     "./contracts/health": "./src/contracts/health.ts",
+    "./contracts/me": "./src/contracts/me.ts",
     "./db": "./src/db/index.ts",
+    "./db/paths": "./src/db/paths.ts",
     "./db/schema": "./src/db/schema.ts"
   },
   "scripts": {

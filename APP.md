@@ -73,10 +73,13 @@ flowchart LR
 
 - Bun-Workspace mit `apps/web` (Next.js), `apps/api` (Elysia + MCP), `apps/eric`
   (separater Prozess) und `packages/shared` (Zod, Drizzle/SQLite)
-- HTTP- und MCP-Healthcheck nutzen dieselbe Backend-Funktion; Auth und Steuerdaten
-  sind noch nicht angebunden
-- Quality-Gates und SDK-unabhängige Unit-Tests laufen vor dem Build in CI;
-  Playwright und Docker-Deployment folgen mit den entsprechenden Features
+- HTTP- und MCP-Healthcheck nutzen dieselbe Backend-Funktion; Steuerdaten sind
+  noch nicht angebunden
+- Web-App-Login per OIDC über better-auth mit E-Mail-Allowlist; `/app` und
+  `/api/v1/*` (außer Health) verlangen eine Session. MCP-OAuth fehlt noch
+- Quality-Gates und SDK-unabhängige Unit-Tests laufen vor dem Build in CI,
+  Playwright-E2E gegen `mock-oauth2-server` in einem eigenen Job;
+  Docker-Deployment folgt mit dem entsprechenden Feature
 - `packages/eric` — ERiC per `bun:ffi` angebunden, validiert ESt-Datensätze
   feldgenau. Details und Messwerte: [ERiC-Dokumentation](docs/Elster/ERiC.md)
 
