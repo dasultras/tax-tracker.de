@@ -1,0 +1,230 @@
+import { randomUUID } from "node:crypto";
+import type { Profile } from "@tax-tracker/shared/contracts/profile";
+import { submissions } from "@tax-tracker/shared/db/schema";
+import { berechne, eingabenSha256, type TaxRef } from "@tax-tracker/shared/steuer/berechne";
+import { buildEst, type EstTrace } from "@tax-tracker/shared/steuer/build-est";
+import { DATENART, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
+import { database } from "../db";
+import { logEvent } from "../logger";
+import { validateXml, type EricMeldung } from "./eric";
+import { getProfile } from "./profile";
+import {
+  allArbeitsmittel,
+  defaultAngaben,
+  ensureTaxYear,
+  findTaxYear,
+  isValidEricCode,
+  readYearEntries,
+  TaxYearError,
+  validationSubmissions,
+  yearStatus,
+} from "./tax-years";
+
+type Meldung = Pick<EricMeldung, "art" | "fehlerId" | "feldkennung" | "vordruckZeilennummer" | "text"> & {
+  ref: TaxRef | null;
+};
+
+function profileStrings(value: unknown): string[] {
+  if (typeof value === "string") return value ? [value] : [];
+  if (value && typeof value === "object") return Object.values(value).flatMap(profileStrings);
+  return [];
+}
+
+export function redactMeldungen(meldungen: readonly EricMeldung[], trace: EstTrace, profile: Profile): Meldung[] {
+  const values = [
+    ...new Set([
+      ...profileStrings(profile).map((value) => value.replace(/\s+/g, " ")),
+      profile.person.geburtsdatum.split("-").toReversed().join("."),
+      profile.adresse.ort.slice(0, 20),
+    ]),
+  ]
+    .filter(Boolean)
+    .toSorted((a, b) => b.length - a.length);
+  const scrub = (text: string) =>
+    values.reduce((safe, value) => safe.replaceAll(value, "…"), text.replace(/\s+/g, " "));
+  const metadata = (value: string | undefined, format: RegExp) =>
+    value &&
+    format.test(value) &&
+    !values.some((secret) => secret === value || (secret.length >= 4 && value.includes(secret)))
+      ? value
+      : undefined;
+
+  return meldungen.map((meldung) => {
+    const path = meldung.feldidentifikator;
+    const field = path?.match(/\/(E\d{7}|StNr|ID)\[\d+\]$/)?.[1] ?? meldung.feldkennung;
+    const target =
+      (path ? trace[path] : undefined) ??
+      (field ? trace[field] : undefined) ??
+      (/steuernummer|stnr|^10010$/i.test(meldung.fehlerId ?? "")
+        ? { klasse: "B", ref: { profile: "stnr13" } }
+        : undefined);
+    const fehlerId = metadata(meldung.fehlerId, /^(?:\d{1,9}|[a-zA-Z][a-zA-Z0-9]{0,59})$/);
+    const feldkennung = metadata(field, /^E\d{7}$/);
+    const vordruckZeilennummer = metadata(meldung.vordruckZeilennummer, /^\d{1,15}[a-z]?$/);
+    const text =
+      target?.klasse === "C" && target.ref
+        ? meldung.text
+        : `ELSTER meldet ${meldung.art === "fehler" ? "einen Fehler" : "einen Hinweis"}${fehlerId ? ` (${fehlerId})` : ""}${vordruckZeilennummer ? ` in Zeile ${vordruckZeilennummer}` : ""}.`;
+    return {
+      art: meldung.art,
+      fehlerId,
+      feldkennung,
+      vordruckZeilennummer,
+      text: scrub(text),
+      ref: target?.ref ?? null,
+    };
+  });
+}
+
+function readValidation<P extends Profile | null>(userId: string, jahr: SupportedTaxYear, profile: P) {
+  return database.transaction((tx) => {
+    const year = findTaxYear(tx, userId, jahr);
+    const entries = year ? readYearEntries(tx, year) : [];
+    const equipment = allArbeitsmittel(tx, userId);
+    const angaben = year?.angaben ?? defaultAngaben;
+    const { eingaben, vorschau, fehler, hinweise } = berechne(jahr, profile, { angaben }, entries, equipment);
+    const hash = eingabenSha256(jahr, profile, angaben, entries, equipment);
+    const validations = year ? validationSubmissions(tx, year.id) : [];
+    const latest = validations[0];
+    const status = year ? yearStatus(tx, year.id, validations, profile && !fehler.length ? hash : null) : "entwurf";
+    const submission = latest ? serializeSubmission(latest, hash) : null;
+    const refs = [...fehler, ...hinweise, ...(submission?.stale === false ? submission.meldungen : [])];
+    const referenced = new Set(refs.flatMap(({ ref }) => (ref && "entryIds" in ref ? ref.entryIds : [])));
+    const otherEntries = equipment.filter(({ id, taxYearId }) => referenced.has(id) && taxYearId !== year?.id);
+    const otherYears = otherEntries.length
+      ? tx.query.taxYears
+          .findMany({
+            where: (row, { eq }) => eq(row.userId, userId),
+            columns: { id: true, jahr: true },
+          })
+          .sync()
+      : [];
+    const entryLinks = Object.fromEntries([
+      ...entries.filter(({ id }) => referenced.has(id)).map(({ id, kind }) => [id, { kind, jahr }] as const),
+      ...otherEntries.map(
+        ({ id, kind, taxYearId }) =>
+          [id, { kind, jahr: otherYears.find((item) => item.id === taxYearId)?.jahr ?? jahr }] as const,
+      ),
+    ]);
+    return {
+      eingaben,
+      hash,
+      view: {
+        status,
+        hasProfile: profile !== null,
+        submission,
+        vorschau,
+        serverMeldungen: { fehler, hinweise },
+        entryLinks,
+      },
+    };
+  });
+}
+
+function serializeSubmission(row: typeof submissions.$inferSelect, currentHash: string) {
+  const { id, mode, datenart, ticket, ericCode, createdAt, meldungen, eingabenSha256: savedHash } = row;
+  return {
+    id,
+    mode,
+    datenart,
+    ticket,
+    ericCode,
+    createdAt: createdAt.toISOString(),
+    meldungen: (meldungen as (Meldung | { source: "server" })[]).filter(
+      (meldung): meldung is Meldung => !("source" in meldung),
+    ),
+    stale: savedHash !== currentHash,
+  };
+}
+
+export async function getValidation(userId: string, jahr: SupportedTaxYear) {
+  return readValidation(userId, jahr, await getProfile(userId)).view;
+}
+
+async function runEric(jahr: SupportedTaxYear, xml: string, preview: boolean) {
+  try {
+    const result = await validateXml({ xml, datenartVersion: DATENART[jahr], preview, pruefeHinweise: !preview });
+    if (isValidEricCode(result.code) || result.code === 610001002) return result;
+    logEvent("error", "tax_validation_failed", { code: String(result.code) });
+  } catch {
+    logEvent("error", "tax_validation_unavailable");
+    throw new TaxYearError(502, "ELSTER ist gerade nicht erreichbar. Versuch es später erneut.");
+  }
+  throw new TaxYearError(500, "Die Erklärung konnte nicht verarbeitet werden.");
+}
+
+export async function validateTaxYear(userId: string, jahr: SupportedTaxYear) {
+  const profile = await getProfile(userId);
+  if (!profile) throw new TaxYearError(422, "Speichere zuerst dein Steuerprofil.");
+  const year = ensureTaxYear(userId, jahr);
+  const { eingaben, hash, view } = readValidation(userId, jahr, profile);
+  const ticket = randomUUID().replaceAll("-", "");
+  const { xml, trace } = buildEst(jahr, eingaben, ticket, "validiere");
+  const result = await runEric(jahr, xml, false);
+  const meldungen = redactMeldungen(
+    [
+      ...result.fehler.map((meldung): EricMeldung => ({ ...meldung, art: "fehler" })),
+      ...result.hinweise.map((meldung): EricMeldung => ({ ...meldung, art: "hinweis" })),
+    ],
+    trace,
+    profile,
+  );
+
+  const currentProfile = await getProfile(userId);
+  const row = database.transaction(
+    (tx) => {
+      if (findTaxYear(tx, userId, jahr)?.id !== year.id) {
+        throw new TaxYearError(409, "Das Steuerjahr wurde während der Prüfung geändert.");
+      }
+      return tx
+        .insert(submissions)
+        .values({
+          taxYearId: year.id,
+          mode: "validiere",
+          datenart: DATENART[jahr],
+          eingabenSha256: hash,
+          ticket,
+          ericCode: result.code,
+          meldungen: [
+            ...meldungen,
+            ...view.serverMeldungen.fehler.map(({ code }) => ({ code, art: "fehler", source: "server" })),
+          ],
+        })
+        .returning()
+        .get();
+    },
+    { behavior: "immediate" },
+  );
+  const current = readValidation(userId, jahr, currentProfile);
+  return {
+    status: current.view.status,
+    vorschau: current.view.vorschau,
+    serverMeldungen: current.view.serverMeldungen,
+    submission: serializeSubmission(row, current.hash),
+    valid: isValidEricCode(result.code) && result.fehler.length === 0 && view.serverMeldungen.fehler.length === 0,
+  };
+}
+
+export async function previewTaxYear(userId: string, jahr: SupportedTaxYear) {
+  const profile = await getProfile(userId);
+  if (!profile) throw new TaxYearError(422, "Speichere zuerst dein Steuerprofil.");
+  const { eingaben, view } = readValidation(userId, jahr, profile);
+  if (view.serverMeldungen.fehler.length) throw new TaxYearError(422, "Korrigiere zuerst die offenen Fehler.");
+  const ticket = randomUUID().replaceAll("-", "");
+  const { xml } = buildEst(jahr, eingaben, ticket, "validiere");
+  const result = await runEric(jahr, xml, true);
+  if (!isValidEricCode(result.code) || result.fehler.length) {
+    throw new TaxYearError(422, "Prüfe die Erklärung mit ELSTER und korrigiere die gemeldeten Fehler.");
+  }
+  const pdf = Buffer.from(result.pdfBase64 ?? "", "base64");
+  if (pdf.subarray(0, 5).toString() !== "%PDF-")
+    throw new TaxYearError(502, "ELSTER hat keine PDF-Vorschau geliefert.");
+  return new Response(pdf, {
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `inline; filename="tax-tracker-vorschau-${jahr}.pdf"`,
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}

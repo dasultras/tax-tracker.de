@@ -16,6 +16,9 @@
     "./db": "./src/db/index.ts",
     "./db/paths": "./src/db/paths.ts",
     "./db/schema": "./src/db/schema.ts",
+    "./steuer/berechne": "./src/steuer/berechne.ts",
+    "./steuer/build-est": "./src/steuer/build-est.ts",
+    "./steuer/felder": "./src/steuer/felder.ts",
     "./steuer/jahreswerte": "./src/steuer/jahreswerte.ts"
   },
   "scripts": {

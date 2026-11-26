@@ -1,6 +1,10 @@
-const LANDNUMMERN = [{ landNr: "51", name: "Nordrhein-Westfalen (51)" }];
+const LANDNUMMERN = [
+  { landNr: "51", name: "Nordrhein-Westfalen (51)" },
+  { landNr: "52", name: "Nordrhein-Westfalen (52)" },
+];
 const FINANZAEMTER: Record<string, Array<{ bufaNr: string; name: string }>> = {
   "51": [{ bufaNr: "5101", name: "Finanzamt Dinslaken" }],
+  "52": [{ bufaNr: "5201", name: "Finanzamt der Vorschau-Fixture" }],
 };
 const BUFAS = new Set(Object.values(FINANZAEMTER).flatMap((aemter) => aemter.map(({ bufaNr }) => bufaNr)));
 
@@ -35,6 +39,20 @@ function toStnr13(bescheid: string, landesNr: string, bufaNr: string): string | 
   return `${bufaNr}0${match[2]}${match[3]}`;
 }
 
+const pdfObjects = [
+  "<< /Type /Catalog /Pages 2 0 R >>",
+  "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+  "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>",
+];
+let pdf = "%PDF-1.4\n";
+const offsets = pdfObjects.map((content, index) => {
+  const offset = pdf.length;
+  pdf += `${index + 1} 0 obj\n${content}\nendobj\n`;
+  return `${String(offset).padStart(10, "0")} 00000 n \n`;
+});
+pdf += `xref\n0 4\n0000000000 65535 f \n${offsets.join("")}trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`;
+const pdfBase64 = Buffer.from(pdf).toString("base64");
+
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: Number(process.env.ERIC_PORT ?? 3002),
@@ -47,6 +65,23 @@ const server = Bun.serve({
       return finanzaemter
         ? Response.json({ finanzaemter })
         : Response.json({ error: "Unknown Finanzamt land number" }, { status: 404 });
+    },
+    "/validate": {
+      POST: async (request) => {
+        const body: unknown = await request.json();
+        if (
+          !body ||
+          typeof body !== "object" ||
+          !("xml" in body) ||
+          typeof body.xml !== "string" ||
+          !("datenartVersion" in body) ||
+          typeof body.datenartVersion !== "string"
+        ) {
+          return Response.json({ error: "Invalid request" }, { status: 422 });
+        }
+        const preview = "preview" in body && body.preview === true;
+        return Response.json({ code: 0, valid: true, fehler: [], hinweise: [], ...(preview ? { pdfBase64 } : {}) });
+      },
     },
     "/checks": {
       POST: async (request) => {
