@@ -129,6 +129,79 @@ try {
       },
       { ...metadata, id: "union", kind: "n.berufsverband", payload: { betrag_cent: 12_400, gewerkschaft: true } },
       { ...metadata, id: "other", kind: "n.sonstige", payload: { betrag_cent: 1600, art: "kontofuehrung" } },
+      {
+        ...metadata,
+        id: "broker",
+        kind: "kap.bescheinigung",
+        payload: {
+          institut_label: "Trade Republic",
+          ertraege_cent: 123_456,
+          aktien_gewinn_cent: 40_050,
+          verlustbescheinigung_aktien_cent: 12_345,
+          verlustbescheinigung_sonst_cent: 2_050,
+          sparer_pb_cent: 80_000,
+          kapest_cent: 10_864,
+          soli_cent: 597,
+          kist_cent: 977,
+          ausl_st_angerechnet_cent: 1_234,
+          ausl_st_offen_cent: 567,
+        },
+      },
+      {
+        ...metadata,
+        id: "neobank",
+        kind: "kap.ohne_abzug",
+        payload: {
+          quelle_label: "Revolut",
+          inland: false,
+          ertraege_cent: 30_075,
+          aktien_gewinn_cent: 10_050,
+          verlust_sonst_cent: 5_025,
+          verlust_aktien_cent: 2_010,
+          ausl_st_offen_cent: 4_500,
+        },
+      },
+      {
+        ...metadata,
+        id: "refund-interest",
+        kind: "kap.ohne_abzug",
+        payload: { quelle_label: "Finanzamt", inland: true, ertraege_cent: 1_299 },
+      },
+      {
+        ...metadata,
+        id: "btc",
+        kind: "so.veraeusserung",
+        payload: {
+          asset: "BTC",
+          plattform: "Binance",
+          angeschafft_am: `${jahr - 1}-02-28`,
+          veraeussert_am: `${jahr}-02-28`,
+          erloes_cent: 500_099,
+          anschaffung_cent: 300_001,
+          wk_cent: 1_250,
+        },
+      },
+      {
+        ...metadata,
+        id: "eth",
+        kind: "so.veraeusserung",
+        payload: {
+          asset: "ETH",
+          plattform: "Trade Republic",
+          angeschafft_am: `${jahr}-03-01`,
+          veraeussert_am: `${jahr}-06-30`,
+          erloes_cent: 80_000,
+          anschaffung_cent: 120_000,
+          wk_cent: 0,
+        },
+      },
+      {
+        ...metadata,
+        id: "staking",
+        kind: "so.leistung",
+        payload: { betrag_cent: 30_050, art: "staking", wk_cent: 1_000 },
+      },
+      { ...metadata, id: "airdrop", kind: "so.leistung", payload: { betrag_cent: 4_000, art: "airdrop" } },
     ] satisfies TaxEntry[];
     const profile = {
       person: { idnr: "86095742719", name: "Muster", vorname: "Alex", geburtsdatum: "1990-01-01", titel: "Dr." },
@@ -153,29 +226,22 @@ try {
       ],
       staetten: [{ id: "office", label: "Büro", strasse: "Beispielweg 2", plz: "46535", ort: "Dinslaken" }],
     };
-    const { eingaben, fehler } = berechne(
-      jahr,
-      profile,
-      {
-        angaben: {
-          beruf: "Ingenieur",
-          antraege: { spar_zulage: true, kist_kap: true },
-          elstam_freibetrag: false,
-          ergaenzend: "vertieft",
-          ergaenzend_text: "Ergänzender Text",
-          belege_nachgereicht: true,
-          kap: { guenstiger: false, ueberpruefung: false },
-          verlust: {
-            vortrag_festgestellt: false,
-            verzicht_ruecktrag_gesamt: false,
-            verzicht_ruecktrag_so22: false,
-            verzicht_ruecktrag_so23: false,
-          },
-        },
+    const angaben = {
+      beruf: "Ingenieur",
+      antraege: { spar_zulage: true, kist_kap: true },
+      elstam_freibetrag: false,
+      ergaenzend: "vertieft",
+      ergaenzend_text: "Ergänzender Text",
+      belege_nachgereicht: true,
+      kap: { guenstiger: true, ueberpruefung: true },
+      verlust: {
+        vortrag_festgestellt: false,
+        verzicht_ruecktrag_gesamt: false,
+        verzicht_ruecktrag_so22: false,
+        verzicht_ruecktrag_so23: false,
       },
-      entries,
-      [device],
-    );
+    } as const;
+    const { eingaben, fehler } = berechne(jahr, profile, { angaben }, entries, [device]);
     assert.deepEqual(fehler, []);
     const { xml } = buildEst(jahr, eingaben, "00000000000000000000000000000001", "validiere");
     const datenart = DATENART[jahr];
@@ -190,8 +256,79 @@ try {
         .toString(),
       "%PDF-",
     );
+    assert.match(xml, /<E1905101>50,67<\/E1905101>/);
+    assert.match(xml, /<E030(?:4703|7701)>-400<\/E030(?:4703|7701)>/);
+
+    const losses = [
+      {
+        ...metadata,
+        id: "loss-certificate",
+        kind: "kap.bescheinigung",
+        payload: {
+          institut_label: "Broker",
+          ertraege_cent: 0,
+          aktien_gewinn_cent: 0,
+          verlustbescheinigung_aktien_cent: 50_000,
+          verlustbescheinigung_sonst_cent: 10_000,
+          sparer_pb_cent: 0,
+          kapest_cent: 0,
+          soli_cent: 0,
+          kist_cent: 0,
+        },
+      },
+      {
+        ...metadata,
+        id: "foreign-loss",
+        kind: "kap.ohne_abzug",
+        payload: {
+          quelle_label: "IBKR",
+          inland: false,
+          ertraege_cent: 10_000,
+          verlust_aktien_cent: 25_000,
+          ausl_st_offen_cent: 1_500,
+        },
+      },
+      ...Array.from({ length: 120 }, (_, index) => ({
+        ...metadata,
+        id: `sale-${String(index).padStart(3, "0")}`,
+        kind: "so.veraeusserung" as const,
+        payload: {
+          asset: ["SOL", "ADA"][index % 2]!,
+          plattform: "Kraken",
+          angeschafft_am: `${jahr}-01-02`,
+          veraeussert_am: `${jahr}-11-30`,
+          erloes_cent: 10_000,
+          anschaffung_cent: 19_550,
+          wk_cent: 25,
+        },
+      })),
+      ...Array.from({ length: 20 }, (_, index) => ({
+        ...metadata,
+        id: `reward-${String(index).padStart(2, "0")}`,
+        kind: "so.leistung" as const,
+        payload: { betrag_cent: 150, art: (["lending", "staking"] as const)[index % 2]!, wk_cent: 400 },
+      })),
+    ] satisfies TaxEntry[];
+    const lossCase = berechne(
+      jahr,
+      profile,
+      { angaben: { ...angaben, kap: { guenstiger: true, ueberpruefung: false } } },
+      losses,
+      [],
+    );
+    assert.deepEqual(lossCase.fehler, []);
+    assert.ok(
+      lossCase.vorschau.so.veraeusserungen.gewinnCent < 0 && lossCase.vorschau.so.leistungen.einkuenfteCent < 0,
+    );
+    const lossResult = eric.bearbeiteVorgang(
+      buildEst(jahr, lossCase.eingaben, "00000000000000000000000000000002", "validiere").xml,
+      datenart,
+      Flag.VALIDIERE,
+    );
+    assert.equal(lossResult.code, ERIC.ERIC_OK, `${datenart} losses: ${lossResult.codeName} ${lossResult.rueckgabe}`);
+    assert.deepEqual(lossResult.fehler, []);
     assert.deepEqual(readdirSync(sandbox), filesBefore);
-    console.log(`${datenart}: ERIC_OK, 0 Fehler, PDF im RAM`);
+    console.log(`${datenart}: ERIC_OK, 0 Fehler, PDF im RAM, KAP/SO Gewinne und Verluste`);
   }
 } finally {
   process.chdir(cwd);

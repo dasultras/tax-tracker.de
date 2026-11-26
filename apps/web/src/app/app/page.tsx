@@ -5,7 +5,7 @@ import { ScreenHeader, Surface, SurfaceTitle } from "@/components/app/screen";
 import { YearAngabenForm } from "@/components/app/year-angaben-form";
 import { loadTaxYear } from "@/components/app/tax-year-data";
 import { selectedTaxYear, TransmittedNotice, YearSwitcher } from "@/components/app/year-switcher";
-import { Amount } from "@/components/data-marks";
+import { Amount, FreigrenzeMark } from "@/components/data-marks";
 import { Button } from "@/components/ui/button";
 import { plural } from "@/lib/format";
 
@@ -97,6 +97,57 @@ export default async function UebersichtPage({
           )}
         </Surface>
       </div>
+
+      {summary && (summary.kap.eintraege > 0 || summary.so.eintraege > 0) ? (
+        <Surface aria-labelledby="kap-so-titel">
+          <SurfaceTitle id="kap-so-titel">Kapitalerträge und Krypto</SurfaceTitle>
+          <dl className="mt-2 divide-y">
+            {summary.kap.eintraege > 0 ? (
+              <div className="flex items-baseline justify-between gap-4 py-3">
+                <dt>
+                  <p className="font-semibold">Kapitalerträge</p>
+                  <p className="mt-0.5 text-sm text-muted-foreground">
+                    Anlage KAP · {plural(summary.kap.eintraege, "Eintrag", "Einträge")}
+                  </p>
+                </dt>
+                <dd>
+                  <Amount value={summary.kap.ertraegeCent / 100} />
+                </dd>
+              </div>
+            ) : null}
+            {summary.so.eintraege > 0 ? (
+              <>
+                <div className="flex items-baseline justify-between gap-4 py-3">
+                  <dt>
+                    <p className="font-semibold">Krypto-Verkäufe</p>
+                    <FreigrenzeMark
+                      cent={summary.so.veraeusserungen.gewinnCent}
+                      freigrenzeCent={summary.so.veraeusserungen.freigrenzeCent}
+                      steuerpflichtigCent={summary.so.veraeusserungen.steuerpflichtigCent}
+                    />
+                  </dt>
+                  <dd>
+                    <Amount value={summary.so.veraeusserungen.gewinnCent / 100} />
+                  </dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-4 py-3">
+                  <dt>
+                    <p className="font-semibold">Staking, Lending, Airdrops</p>
+                    <FreigrenzeMark
+                      cent={summary.so.leistungen.einkuenfteCent}
+                      freigrenzeCent={summary.so.leistungen.freigrenzeCent}
+                      steuerpflichtigCent={summary.so.leistungen.steuerpflichtigCent}
+                    />
+                  </dt>
+                  <dd>
+                    <Amount value={summary.so.leistungen.einkuenfteCent / 100} />
+                  </dd>
+                </div>
+              </>
+            ) : null}
+          </dl>
+        </Surface>
+      ) : null}
 
       <Surface aria-labelledby="offene-eintraege">
         <div className="flex flex-wrap items-center justify-between gap-4">
