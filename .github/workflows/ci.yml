@@ -31,3 +31,12 @@ jobs:
         run: bun run test
       - name: Build
         run: bun run build
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Docker build
+        run: docker build --check . && docker build -t tax-tracker:ci .
+      - name: Check image for ERiC libraries
+        run: docker run --rm --user 0 --entrypoint sh tax-tracker:ci -c '! find / -name "libericapi*" -o -name "libcheck*" 2>/dev/null | grep -q .'
