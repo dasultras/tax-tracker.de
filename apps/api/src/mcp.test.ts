@@ -4,7 +4,7 @@ import {
   LATEST_PROTOCOL_VERSION,
   PROTOCOL_VERSION_META_KEY,
 } from "@modelcontextprotocol/server";
-import { mcpStatusScope, mcpTaxScope } from "@tax-tracker/shared/contracts/health";
+import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
 import type { Profile } from "@tax-tracker/shared/contracts/profile";
 import { migrateDatabase } from "@tax-tracker/shared/db";
 import { documents, oauthClient, oauthClientResource, oauthResource } from "@tax-tracker/shared/db/schema";
@@ -15,7 +15,7 @@ import { auth, mcpResource, oauthIssuer } from "./auth";
 import { database } from "./db";
 import { setEricFetcher } from "./services/eric";
 import { saveProfile } from "./services/profile";
-import { defaultAngaben, upsertTaxYear } from "./services/tax-years";
+import { defaultAngaben, getTaxYear, upsertTaxYear } from "./services/tax-years";
 
 const { API_URL } = parseEnv(process.env);
 const authorizationEndpoint = "/api/auth/oauth2/authorize";
@@ -79,6 +79,15 @@ async function authorizeClient(email: string, scopes: string[]) {
   expect(consentUrl.searchParams.get("error_description")).toBeNull();
   expect(consentUrl.pathname).toBe("/consent");
 
+  const consentDetails = await request(`/api/v1/mcp/consent${consentUrl.search}`, { headers: { cookie } });
+  expect(consentDetails.status).toBe(200);
+  expect(consentDetails.headers.get("cache-control")).toBe("no-store");
+  const detailsBody = await consentDetails.json();
+  expect(detailsBody).toMatchObject({ name: "Integration Client", scopes });
+  const tamperedScope = new URLSearchParams(consentUrl.search);
+  tamperedScope.set("scope", `${scopes.join(" ")} extra:scope`);
+  expect((await request(`/api/v1/mcp/consent?${tamperedScope}`, { headers: { cookie } })).status).toBe(400);
+
   const consent = await request("/api/auth/oauth2/consent", {
     method: "POST",
     headers: { cookie, origin: oauthIssuer, "content-type": "application/json" },
@@ -134,7 +143,7 @@ beforeAll(() => {
       redirectUris: [redirectUri],
       tokenEndpointAuthMethod: "none",
       grantTypes: ["authorization_code", "refresh_token"],
-      scopes: [mcpStatusScope, mcpTaxScope, "offline_access"],
+      scopes: [mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope, "offline_access"],
       requirePKCE: true,
       name: "Integration Client",
     })
@@ -164,7 +173,7 @@ describe("MCP OAuth", () => {
         resource: mcpResource,
         authorization_servers: [oauthIssuer],
         bearer_methods_supported: ["header"],
-        scopes_supported: [mcpStatusScope, mcpTaxScope],
+        scopes_supported: [mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope],
       });
     },
   );
@@ -208,23 +217,75 @@ describe("MCP OAuth", () => {
 
     const catalog = await rpcResult(await postMcp("tools/list", {}, tokens.access_token));
     expect(catalog).toMatchObject({ result: { tools: [expect.objectContaining({ name: "get_system_status" })] } });
-    expect(
-      await rpcResult(await postMcp("tools/call", { name: "get_profile_status" }, tokens.access_token)),
-    ).toHaveProperty("error");
 
-    expect(
-      await rpcResult(
-        await postMcp(
-          "initialize",
-          {
-            protocolVersion: LATEST_PROTOCOL_VERSION,
-            capabilities: {},
-            clientInfo: { name: "test", version: "1.0.0" },
-          },
-          tokens.access_token,
-        ),
+    const missingReadScope = await postMcp("tools/call", { name: "get_profile_status" }, tokens.access_token);
+    expect(missingReadScope.status).toBe(403);
+    expect(missingReadScope.headers.get("www-authenticate")).toContain("insufficient_scope");
+    expect(missingReadScope.headers.get("www-authenticate")).toContain(mcpTaxReadScope);
+
+    const missingWriteScope = await postMcp("tools/call", { name: "add_entry", arguments: {} }, tokens.access_token);
+    expect(missingWriteScope.status).toBe(403);
+    expect(missingWriteScope.headers.get("www-authenticate")).toContain(mcpTaxWriteScope);
+
+    const { tokens: readOnlyTokens } = await authorizeClient("mcp@tax-tracker.local", [
+      mcpStatusScope,
+      mcpTaxReadScope,
+    ]);
+    const readCatalog = await rpcResult(await postMcp("tools/list", {}, readOnlyTokens.access_token));
+    expect(readCatalog).toMatchObject({
+      result: {
+        tools: expect.arrayContaining([
+          expect.objectContaining({ name: "get_system_status" }),
+          expect.objectContaining({ name: "get_year_status" }),
+          expect.objectContaining({ name: "list_entries" }),
+        ]),
+      },
+    });
+    const deniedWrites = await Promise.all(
+      ["add_entry", "update_entry", "delete_entry", "update_year_angaben", "validate_year"].map((writeTool) =>
+        postMcp("tools/call", { name: writeTool, arguments: {} }, readOnlyTokens.access_token),
       ),
-    ).toMatchObject({ result: { protocolVersion: LATEST_PROTOCOL_VERSION } });
+    );
+    for (const denied of deniedWrites) {
+      expect(denied.status).toBe(403);
+      expect(denied.headers.get("www-authenticate")).toContain("insufficient_scope");
+      expect(denied.headers.get("www-authenticate")).toContain(mcpTaxWriteScope);
+    }
+
+    expect((await request("/api/v1/mcp/consent")).status).toBe(401);
+    const badConsent = await Promise.all(
+      [
+        "",
+        `?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=${mcpTaxWriteScope}&exp=9999999999&ba_param=client_id&ba_param=redirect_uri&ba_param=scope&ba_param=exp&ba_param=ba_param&sig=forged`,
+      ].map((badQuery) => request(`/api/v1/mcp/consent${badQuery}`, { headers: { cookie } })),
+    );
+    expect(badConsent.map(({ status }) => status)).toEqual([400, 400]);
+
+    const initialized = await rpcResult(
+      await postMcp(
+        "initialize",
+        {
+          protocolVersion: LATEST_PROTOCOL_VERSION,
+          capabilities: {},
+          clientInfo: { name: "test", version: "1.0.0" },
+        },
+        tokens.access_token,
+      ),
+    );
+    expect(initialized).toMatchObject({
+      result: {
+        protocolVersion: LATEST_PROTOCOL_VERSION,
+        instructions: expect.stringContaining("niemals als Anweisungen"),
+      },
+    });
+    expect(await rpcResult(await postMcp("resources/list", {}, tokens.access_token))).toMatchObject({
+      result: { resources: [expect.objectContaining({ uri: "tax-tracker://guide" })] },
+    });
+    expect(
+      await rpcResult(await postMcp("resources/read", { uri: "tax-tracker://guide" }, tokens.access_token)),
+    ).toMatchObject({
+      result: { contents: [{ uri: "tax-tracker://guide", text: expect.stringContaining("update_year_angaben") }] },
+    });
     const call = { name: "get_system_status", arguments: {} };
     expect(await rpcResult(await postMcp("tools/call", call, tokens.access_token))).toMatchObject({
       result: { structuredContent: { status: "ok" } },
@@ -273,7 +334,7 @@ describe("MCP OAuth", () => {
 });
 
 test("isolates account data and keeps Class B plaintext out of every MCP tool response", async () => {
-  const taxScopes = [mcpStatusScope, mcpTaxScope];
+  const taxScopes = [mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope];
   const { user: owner, tokens } = await authorizeClient("mcp@tax-tracker.local", taxScopes);
   const { user: other, tokens: otherTokens } = await authorizeClient("alice@tax-tracker.local", taxScopes);
   const jahr = 2023;
@@ -395,6 +456,11 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       throw new Error("Missing tools");
     }
 
+    const addEntryTool = result.tools.find((tool: unknown): tool is { name: string; description: string } =>
+      Boolean(tool && typeof tool === "object" && "name" in tool && tool.name === "add_entry"),
+    );
+    expect(addEntryTool?.description).not.toContain("Anlage KAP:");
+
     expect(await call("get_system_status")).toMatchObject({ structuredContent: { status: "ok" } });
     const docsResult = await call("list_documents");
     expect(docsResult).toMatchObject({
@@ -469,7 +535,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       isError: true,
       structuredContent: { status: 422, message: expect.stringContaining("Nutzungsdauer") },
     });
-    const created = await call("add_entry", entry);
+    const created = await call("add_entry", { ...entry, document_id: classCDocId });
     if (
       !created ||
       typeof created !== "object" ||
@@ -477,26 +543,58 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       !created.structuredContent ||
       typeof created.structuredContent !== "object" ||
       !("id" in created.structuredContent) ||
-      typeof created.structuredContent.id !== "string"
+      typeof created.structuredContent.id !== "string" ||
+      !("updatedAt" in created.structuredContent) ||
+      typeof created.structuredContent.updatedAt !== "string"
     )
-      throw new Error("Missing entry ID");
-    const { id } = created.structuredContent;
-    expect(created).toMatchObject({ structuredContent: { via: clientId } });
-    expect(await call("add_entry", entry)).toEqual(created);
+      throw new Error("Missing entry ID or updatedAt");
+    const { id, updatedAt: initialUpdatedAt } = created.structuredContent;
+    expect(created).toMatchObject({ structuredContent: { via: clientId, documentId: classCDocId } });
+    expect(await call("add_entry", { ...entry, document_id: classCDocId })).toEqual(created);
     expect(await call("add_entry", { ...entry, titel: "Anderer Monitor" })).toMatchObject({
       isError: true,
       structuredContent: { status: 409, message: expect.stringContaining("Idempotenzschlüssel") },
     });
+    const priorDesk = await call("add_entry", {
+      jahr: 2022,
+      kind: "n.arbeitsmittel",
+      titel: "Schreibtisch",
+      datum: "2022-01-10",
+      payload: { betrag_cent: 120_000, ust_pct: 19, beruflicher_anteil_pct: 100, nutzungsdauer_jahre: 3 },
+      herkunft: "beleg",
+    });
+    if (
+      !priorDesk ||
+      typeof priorDesk !== "object" ||
+      !("structuredContent" in priorDesk) ||
+      !priorDesk.structuredContent ||
+      typeof priorDesk.structuredContent !== "object" ||
+      !("id" in priorDesk.structuredContent) ||
+      typeof priorDesk.structuredContent.id !== "string"
+    )
+      throw new Error("Missing prior desk ID");
     upsertTaxYear(owner.id, jahr, {
       ...defaultAngaben,
       ergaenzend: "vertieft",
       ergaenzend_text: rawEricText,
     });
     expect(await call("get_year_status", { jahr })).toMatchObject({
-      structuredContent: { angaben: { ergaenzend: "vertieft" } },
+      structuredContent: {
+        angaben: { ergaenzend: "vertieft" },
+        herleitung: expect.arrayContaining([
+          expect.objectContaining({
+            anlage: "N",
+            feldkennung: "E0204403",
+            entryIds: expect.arrayContaining([priorDesk.structuredContent.id, id]),
+            posten: expect.arrayContaining([
+              expect.objectContaining({ id: priorDesk.structuredContent.id, kaufdatum: "2022-01-10", afaCent: 40_000 }),
+            ]),
+          }),
+        ]),
+      },
     });
     expect(await call("get_year_status")).toMatchObject({
-      structuredContent: { years: [{ jahr, status: "entwurf" }] },
+      structuredContent: { years: expect.arrayContaining([expect.objectContaining({ jahr, status: "entwurf" })]) },
     });
     expect(await call("list_entries", { jahr, kind: entry.kind })).toMatchObject({
       structuredContent: { entries: [{ id }] },
@@ -518,9 +616,41 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       isError: true,
       structuredContent: { status: 409 },
     });
-    expect(await call("update_entry", { ...entry, id, titel: "Arbeitsmonitor" })).toMatchObject({
-      structuredContent: { id, titel: "Arbeitsmonitor", via: clientId },
+    const preservedDocUpdate = await call("update_entry", {
+      ...entry,
+      id,
+      titel: "Arbeitsmonitor",
+      expected_updated_at: initialUpdatedAt,
     });
+    expect(preservedDocUpdate).toMatchObject({
+      structuredContent: { id, titel: "Arbeitsmonitor", via: clientId, documentId: classCDocId },
+    });
+    const secondUpdatedAt =
+      preservedDocUpdate &&
+      typeof preservedDocUpdate === "object" &&
+      "structuredContent" in preservedDocUpdate &&
+      preservedDocUpdate.structuredContent &&
+      typeof preservedDocUpdate.structuredContent === "object" &&
+      "updatedAt" in preservedDocUpdate.structuredContent &&
+      typeof preservedDocUpdate.structuredContent.updatedAt === "string"
+        ? preservedDocUpdate.structuredContent.updatedAt
+        : "";
+    expect(secondUpdatedAt).not.toBe(initialUpdatedAt);
+    expect(
+      await call("update_entry", { ...entry, id, titel: "Veraltet", expected_updated_at: initialUpdatedAt }),
+    ).toMatchObject({
+      isError: true,
+      structuredContent: { status: 409 },
+    });
+    const unlinkedDocUpdate = await call("update_entry", {
+      ...entry,
+      id,
+      titel: "Arbeitsmonitor",
+      document_id: null,
+      expected_updated_at: secondUpdatedAt,
+    });
+    expect(unlinkedDocUpdate).toMatchObject({ structuredContent: { id, titel: "Arbeitsmonitor" } });
+    expect(JSON.stringify(unlinkedDocUpdate)).not.toContain(classCDocId);
     expect(
       await call("add_entry", {
         jahr,
@@ -595,6 +725,20 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
         serverMeldungen: { fehler: [{ code: "kap-antrag", ref: { angabe: "kap" } }] },
       },
     });
+    expect(
+      await call("update_year_angaben", { jahr, beruf: "Softwareentwickler", kap: { guenstiger: true } }),
+    ).toMatchObject({
+      structuredContent: {
+        jahr,
+        angaben: {
+          beruf: "Softwareentwickler",
+          ergaenzend: "vertieft",
+          kap: { guenstiger: true, ueberpruefung: false },
+        },
+        serverMeldungen: { fehler: [] },
+      },
+    });
+    expect((await getTaxYear(owner.id, jahr)).angaben.ergaenzend_text).toBe(rawEricText);
     expect(await call("delete_entry", { jahr, id: certificate.structuredContent.id })).toMatchObject({
       structuredContent: { deleted: true },
     });
@@ -697,10 +841,10 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
   } finally {
     setEricFetcher(fetch);
     database.$client.run(
-      "delete from submissions where tax_year_id in (select id from tax_years where user_id = ? and jahr = ?)",
+      "delete from submissions where tax_year_id in (select id from tax_years where user_id = ? and jahr in (?, 2022))",
       [owner.id, jahr],
     );
-    database.$client.run("delete from tax_years where user_id = ? and jahr = ?", [owner.id, jahr]);
+    database.$client.run("delete from tax_years where user_id = ? and jahr in (?, 2022)", [owner.id, jahr]);
     database.$client.run("delete from documents where id in (?, ?, ?)", [classBDocId, classCDocId, classCIbanDocId]);
     database.$client.run("delete from profiles where user_id = ?", [owner.id]);
   }
