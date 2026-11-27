@@ -6,6 +6,8 @@ import { useEffect, useRef, type PointerEvent, type ReactNode } from "react";
 import { STAMMFELDER, STEUERJAHR } from "@/lib/mock/tax-year";
 import {
   applyScrollDelta,
+  clampScrollY,
+  computeShredDistance,
   computeUpperHover,
   createShredderState,
   REST_HOVER_POSE,
@@ -82,157 +84,322 @@ function easeOutQuart(t: number): number {
   return 1 - inv * inv * inv * inv;
 }
 
-// WHY: offscreen texture mirrors ESt 1 A layout zones so shredded strips carry real ink and stamp slices
-function buildFormTexture(): HTMLCanvasElement {
-  const width = 320;
-  const height = 468;
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return canvas;
+// WHY: 16px per em matches the upper 66em × 35.25em ESt 1 A sheet 1:1 (exact multiple of 16 strips)
+const TEX_EM = 16;
+const TEX_WIDTH = 66 * TEX_EM;
+const TEX_HEIGHT = Math.round((PAPER_STAGE_EM + BEZEL_EM) * TEX_EM);
 
-  const paperGrad = ctx.createLinearGradient(0, 0, 0, height);
+function texEm(v: number): number {
+  return v * TEX_EM;
+}
+
+function texFont(weight: number, sizeEm: number, family: string): string {
+  return `${weight} ${texEm(sizeEm)}px ${family}`;
+}
+
+function resolveFormFonts(): { sans: string; mono: string } {
+  const styles = getComputedStyle(document.documentElement);
+  const sansVar = styles.getPropertyValue("--font-plus-jakarta-sans").trim();
+  const monoVar = styles.getPropertyValue("--font-jetbrains-mono").trim();
+  return {
+    sans: sansVar ? `${sansVar}, system-ui, -apple-system, sans-serif` : "system-ui, -apple-system, sans-serif",
+    mono: monoVar ? `${monoVar}, ui-monospace, Menlo, monospace` : "ui-monospace, Menlo, monospace",
+  };
+}
+
+function paintFormTexture(canvas: HTMLCanvasElement): void {
+  canvas.width = TEX_WIDTH;
+  canvas.height = TEX_HEIGHT;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  const { sans, mono } = resolveFormFonts();
+
+  const W = TEX_WIDTH;
+  const H = TEX_HEIGHT;
+  const FG = "#220B1E";
+  const MUTED = "#70536A";
+  const LABEL = "#5E4258";
+  const ACCENT = "#6B143C";
+
+  // Paper gradient
+  const paperGrad = ctx.createLinearGradient(0, 0, 0, H);
   paperGrad.addColorStop(0, "#FFFFFF");
   paperGrad.addColorStop(0.84, "#FCFAFB");
   paperGrad.addColorStop(1, "#F3ECEF");
   ctx.fillStyle = paperGrad;
-  ctx.fillRect(0, 0, width, height);
+  ctx.fillRect(0, 0, W, H);
 
-  ctx.strokeStyle = "#220B1E";
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(10, 10, 10, 10);
-  ctx.strokeRect(width - 20, 10, 10, 10);
-  ctx.fillStyle = "#FFFFFF";
-  ctx.fillRect(12, 12, 10, 10);
-  ctx.fillRect(width - 22, 12, 10, 10);
-
-  ctx.fillStyle = "#70536A";
-  ctx.fillRect(width * 0.28, height * 0.044, width * 0.44, 3);
-
-  ctx.fillStyle = "#220B1E";
-  ctx.fillRect(width * 0.14, height * 0.11, width * 0.56, 9);
-  ctx.fillStyle = "#70536A";
-  ctx.fillRect(width * 0.14, height * 0.155, width * 0.52, 3.5);
-  ctx.fillStyle = "#220B1E";
-  ctx.fillRect(width * 0.77, height * 0.1, width * 0.18, 22);
-  ctx.fillRect(width * 0.11, height * 0.238, width * 0.85, 2);
-
-  ctx.fillStyle = "#220B1E";
-  for (const [y, h] of BARCODE) {
-    ctx.fillRect(
-      width * 0.028,
-      height * (0.14 + (y / 100) * 0.34),
-      width * 0.032,
-      Math.max(1.2, (h / 100) * height * 0.34),
-    );
-  }
-
-  const tableX = width * 0.11;
-  const tableY = height * 0.275;
-  const tableW = width * 0.85;
-  const tableH = height * 0.705;
-  ctx.fillStyle = "#E8DCE4";
-  ctx.fillRect(tableX, tableY, tableW, tableH);
-  ctx.strokeStyle = "#220B1E";
-  ctx.lineWidth = 1.6;
-  ctx.strokeRect(tableX, tableY, tableW, tableH);
-
-  ctx.fillStyle = "#6B143C";
-  ctx.fillRect(width * 0.15, height * 0.31, 8, 8);
-  ctx.fillRect(width * 0.15, height * 0.37, 8, 8);
-
-  ctx.fillStyle = "#220B1E";
-  ctx.fillRect(width * 0.19, height * 0.317, width * 0.38, 4.5);
-  ctx.fillRect(width * 0.19, height * 0.377, width * 0.32, 4.5);
-
-  for (const rowY of [0.435, 0.5]) {
-    ctx.fillStyle = "#220B1E";
-    ctx.fillRect(width * 0.15, height * (rowY + 0.012), width * 0.19, 4);
-    ctx.fillStyle = "#FFFFFF";
-    ctx.fillRect(width * 0.36, height * rowY, width * 0.29, 15);
-    ctx.strokeStyle = "#220B1E";
-    ctx.lineWidth = 1;
-    ctx.strokeRect(width * 0.36, height * rowY, width * 0.29, 15);
-    ctx.fillStyle = "#220B1E";
-    ctx.fillRect(width * 0.385, height * (rowY + 0.014), width * 0.22, 3.5);
-  }
-
-  const stampX = width * 0.695;
-  const stampY = height * 0.305;
-  const stampW = width * 0.24;
-  const stampH = height * 0.245;
-  ctx.fillStyle = "#FFFFFF";
-  ctx.fillRect(stampX, stampY, stampW, stampH);
-  ctx.strokeStyle = "#220B1E";
-  ctx.lineWidth = 1;
-  ctx.strokeRect(stampX, stampY, stampW, stampH);
-
-  ctx.save();
-  ctx.translate(stampX + stampW * 0.5, stampY + stampH * 0.56);
-  ctx.rotate(-0.11);
+  // Top registration corners
+  ctx.strokeStyle = FG;
+  ctx.lineWidth = texEm(0.18);
   ctx.beginPath();
-  ctx.ellipse(0, 0, stampW * 0.39, stampH * 0.22, 0, 0, Math.PI * 2);
-  ctx.fillStyle = "#F7E8EF";
-  ctx.fill();
-  ctx.strokeStyle = "#6B143C";
-  ctx.lineWidth = 2.4;
+  ctx.moveTo(texEm(0.9), texEm(2.3));
+  ctx.lineTo(texEm(0.9), texEm(0.9));
+  ctx.lineTo(texEm(2.3), texEm(0.9));
+  ctx.moveTo(W - texEm(2.3), texEm(0.9));
+  ctx.lineTo(W - texEm(0.9), texEm(0.9));
+  ctx.lineTo(W - texEm(0.9), texEm(2.3));
   ctx.stroke();
-  ctx.fillStyle = "#6B143C";
-  ctx.fillRect(-stampW * 0.24, -4, stampW * 0.48, 3.5);
-  ctx.fillRect(-stampW * 0.18, 2.5, stampW * 0.36, 2.5);
+
+  // Left vertical barcode + rotated serial
+  ctx.fillStyle = FG;
+  for (const [y, h] of BARCODE) {
+    ctx.fillRect(texEm(1), texEm(4.4 + (y / 100) * 11.5), texEm(1.25), Math.max(1.5, texEm((h / 100) * 11.5)));
+  }
+  ctx.save();
+  ctx.translate(texEm(2.85), texEm(10.15));
+  ctx.rotate(-Math.PI / 2);
+  ctx.font = texFont(500, 0.75, mono);
+  ctx.fillStyle = MUTED;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("202500315201", 0, 0);
   ctx.restore();
 
-  ctx.fillStyle = "#220B1E";
-  ctx.fillRect(width * 0.14, height * 0.58, width * 0.795, height * 0.058);
+  // Content area: pl=3.6em, pr=2em
+  const contentLeft = texEm(3.6);
+  const contentRight = W - texEm(2);
+  const contentCenter = (contentLeft + contentRight) * 0.5;
+
+  // Eyebrow
+  ctx.font = texFont(600, 0.9, mono);
+  ctx.fillStyle = MUTED;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  ctx.fillText(`HAUPTVORDRUCK EST 1 A · ${STEUERJAHR}`, contentCenter, texEm(1.45));
+
+  // Header title + subtitle + big year
+  const headerLeft = texEm(5.2);
+  ctx.textAlign = "left";
+  ctx.font = texFont(800, 1.75, sans);
+  ctx.fillStyle = FG;
+  ctx.fillText(`Einkommensteuererklärung ${STEUERJAHR}`, headerLeft, texEm(3.15));
+
+  ctx.font = texFont(400, 0.95, sans);
+  ctx.fillStyle = MUTED;
+  ctx.fillText(
+    "Zur Vorlage beim zuständigen Finanzamt · Vereinfachte Vorschau mit Beispieldaten",
+    headerLeft,
+    texEm(5.4),
+    contentRight - headerLeft - texEm(10.5),
+  );
+
+  ctx.textAlign = "right";
+  ctx.textBaseline = "alphabetic";
+  ctx.font = texFont(800, 3.2, mono);
+  ctx.fillStyle = FG;
+  ctx.fillText(String(STEUERJAHR), contentRight, texEm(6.35));
+
+  // Header divider
+  ctx.strokeStyle = FG;
+  ctx.lineWidth = texEm(0.14);
+  ctx.beginPath();
+  ctx.moveTo(contentLeft, texEm(7.25));
+  ctx.lineTo(contentRight, texEm(7.25));
+  ctx.stroke();
+
+  // Main form grid frame
+  const tableLeft = texEm(5.2);
+  const tableTop = texEm(8.35);
+  const tableWidth = contentRight - tableLeft;
+  const tableHeight = texEm(25.3);
+  ctx.fillStyle = "#E8DCE4";
+  ctx.fillRect(tableLeft, tableTop, tableWidth, tableHeight);
+  ctx.strokeStyle = FG;
+  ctx.lineWidth = texEm(0.14);
+  ctx.strokeRect(tableLeft, tableTop, tableWidth, tableHeight);
+
+  // Stamp box (right column of rows 1-4)
+  const stampW = texEm(13.2);
+  const stampX = contentRight - texEm(0.8) - stampW;
+  const stampY = tableTop + texEm(0.8);
+  const stampH = texEm(8.75);
   ctx.fillStyle = "#FFFFFF";
-  ctx.fillRect(width * 0.165, height * 0.602, width * 0.28, 4);
-  ctx.fillStyle = "#CDB8C8";
-  ctx.fillRect(width * 0.68, height * 0.604, width * 0.22, 3);
+  ctx.fillRect(stampX, stampY, stampW, stampH);
+  ctx.strokeStyle = FG;
+  ctx.lineWidth = texEm(0.09);
+  ctx.strokeRect(stampX, stampY, stampW, stampH);
 
-  const rows: readonly { y: number; split?: boolean }[] = [
-    { y: 0.665, split: true },
-    { y: 0.728 },
-    { y: 0.791 },
-    { y: 0.854 },
-    { y: 0.917, split: true },
+  ctx.font = texFont(500, 0.72, mono);
+  ctx.fillStyle = MUTED;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  ctx.fillText("EINGANGSSTEMPEL", stampX + stampW * 0.5, stampY + texEm(1.45));
+
+  // Rotated pill stamp
+  ctx.save();
+  ctx.translate(stampX + stampW * 0.5, stampY + texEm(5.35));
+  ctx.rotate((-6 * Math.PI) / 180);
+  const pillW = texEm(10.6);
+  const pillH = texEm(3.15);
+  const pillR = pillH * 0.5;
+  ctx.beginPath();
+  ctx.arc(-pillW * 0.5 + pillR, 0, pillR, Math.PI * 0.5, Math.PI * 1.5);
+  ctx.arc(pillW * 0.5 - pillR, 0, pillR, -Math.PI * 0.5, Math.PI * 0.5);
+  ctx.closePath();
+  ctx.fillStyle = "rgba(247, 232, 239, 0.55)";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(107, 20, 60, 0.8)";
+  ctx.lineWidth = texEm(0.18);
+  ctx.stroke();
+
+  ctx.fillStyle = ACCENT;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = texFont(800, 1.0, mono);
+  ctx.fillText(`BEISPIEL ${STEUERJAHR}`, 0, -texEm(0.45));
+  ctx.font = texFont(500, 0.78, mono);
+  ctx.fillText("ELSTER geplant", 0, texEm(0.65));
+  ctx.restore();
+
+  const drawRowNumber = (nr: number, centerY: number) => {
+    ctx.font = texFont(700, 0.95, mono);
+    ctx.fillStyle = FG;
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    ctx.fillText(String(nr), tableLeft - texEm(0.5), centerY);
+  };
+
+  const drawCheckboxRow = (nr: number, centerY: number, text: string) => {
+    drawRowNumber(nr, centerY);
+    const boxX = tableLeft + texEm(1);
+    const boxSize = texEm(1.4);
+    const boxY = centerY - boxSize * 0.5;
+    ctx.fillStyle = ACCENT;
+    ctx.fillRect(boxX, boxY, boxSize, boxSize);
+
+    ctx.strokeStyle = "#FFFFFF";
+    ctx.lineWidth = texEm(0.2);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(boxX + boxSize * 0.24, boxY + boxSize * 0.53);
+    ctx.lineTo(boxX + boxSize * 0.43, boxY + boxSize * 0.73);
+    ctx.lineTo(boxX + boxSize * 0.78, boxY + boxSize * 0.3);
+    ctx.stroke();
+
+    ctx.font = texFont(600, 1.05, sans);
+    ctx.fillStyle = FG;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, boxX + boxSize + texEm(0.6), centerY);
+  };
+
+  const drawInlineValueRow = (nr: number, centerY: number, label: string, value: string) => {
+    drawRowNumber(nr, centerY);
+    const startX = tableLeft + texEm(1);
+    ctx.font = texFont(600, 1.05, sans);
+    ctx.fillStyle = FG;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, startX, centerY);
+    const labelW = ctx.measureText(label).width;
+
+    ctx.font = texFont(600, 1.05, mono);
+    const valW = ctx.measureText(value).width;
+    const boxX = startX + labelW + texEm(0.6);
+    const boxW = Math.min(stampX - texEm(0.9) - boxX, valW + texEm(1.2));
+    const boxH = texEm(1.85);
+    const boxY = centerY - boxH * 0.5;
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(boxX, boxY, boxW, boxH);
+    ctx.strokeStyle = FG;
+    ctx.lineWidth = texEm(0.09);
+    ctx.strokeRect(boxX, boxY, boxW, boxH);
+
+    ctx.fillStyle = FG;
+    ctx.fillText(value, boxX + texEm(0.6), centerY, Math.max(1, boxW - texEm(1.2)));
+  };
+
+  // Rows 1-4
+  drawCheckboxRow(1, tableTop + texEm(1.75), "Einkommensteuererklärung");
+  drawCheckboxRow(2, tableTop + texEm(3.85), "Anlagen N, KAP, SO");
+  drawInlineValueRow(3, tableTop + texEm(6.15), "Steuernummer:", "•••/••••/•••3");
+  drawInlineValueRow(4, tableTop + texEm(8.55), "An das Finanzamt:", "Beispiel-Finanzamt");
+
+  // Dark section bar ("Allgemeine Angaben")
+  const barX = tableLeft + texEm(1);
+  const barY = tableTop + texEm(10.35);
+  const barW = tableWidth - texEm(2);
+  const barH = texEm(2.1);
+  ctx.fillStyle = FG;
+  ctx.fillRect(barX, barY, barW, barH);
+
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#FFFFFF";
+  ctx.textAlign = "left";
+  ctx.font = texFont(700, 1.05, sans);
+  ctx.fillText("Allgemeine Angaben", barX + texEm(0.9), barY + barH * 0.5);
+  ctx.textAlign = "right";
+  ctx.font = texFont(400, 0.9, mono);
+  ctx.fillText("Bleibt auf deinem Server", barX + barW - texEm(0.9), barY + barH * 0.5);
+
+  const drawFieldBox = (x: number, y: number, w: number, h: number, label: string, value: string) => {
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = FG;
+    ctx.lineWidth = texEm(0.09);
+    ctx.strokeRect(x, y, w, h);
+
+    const cy = y + h * 0.5;
+    ctx.textBaseline = "middle";
+    ctx.font = texFont(600, 1.05, mono);
+    const valW = ctx.measureText(value).width;
+    ctx.fillStyle = FG;
+    ctx.textAlign = "right";
+    ctx.fillText(value, x + w - texEm(0.8), cy);
+
+    const maxLabelW = Math.max(1, w - texEm(2.2) - valW);
+    ctx.font = texFont(400, 0.95, sans);
+    ctx.fillStyle = LABEL;
+    ctx.textAlign = "left";
+    ctx.fillText(label, x + texEm(0.8), cy, maxLabelW);
+  };
+
+  // Rows 6-10
+  const fieldRows: readonly { nr: number; fields: readonly [string, string][] }[] = [
+    {
+      nr: 6,
+      fields: [
+        ["Identifikationsnummer", stammwert("E0100081")],
+        ["Geburtsdatum", stammwert("E0100401")],
+      ],
+    },
+    { nr: 7, fields: [["Name", stammwert("E0100201")]] },
+    { nr: 8, fields: [["Vorname", stammwert("E0100301")]] },
+    { nr: 9, fields: [["Straße (derzeitige Adresse)", "Beispielstraße ••"]] },
+    {
+      nr: 10,
+      fields: [
+        ["Postleitzahl", "•••••"],
+        ["Wohnort", "Beispielstadt"],
+      ],
+    },
   ];
-  for (const row of rows) {
-    const ry = height * row.y;
-    const rh = height * 0.047;
-    if (row.split) {
-      const leftW = width * 0.43;
-      const rightX = width * 0.595;
-      const rightW = width * 0.34;
-      for (const [bx, bw] of [
-        [width * 0.14, leftW],
-        [rightX, rightW],
-      ] as const) {
-        ctx.fillStyle = "#FFFFFF";
-        ctx.fillRect(bx, ry, bw, rh);
-        ctx.strokeStyle = "#220B1E";
-        ctx.lineWidth = 1;
-        ctx.strokeRect(bx, ry, bw, rh);
-        ctx.fillStyle = "#70536A";
-        ctx.fillRect(bx + 6, ry + rh * 0.38, bw * 0.34, 3);
-        ctx.fillStyle = "#220B1E";
-        ctx.fillRect(bx + bw * 0.56, ry + rh * 0.36, bw * 0.36, 3.8);
-      }
-    } else {
-      const bx = width * 0.14;
-      const bw = width * 0.795;
-      ctx.fillStyle = "#FFFFFF";
-      ctx.fillRect(bx, ry, bw, rh);
-      ctx.strokeStyle = "#220B1E";
-      ctx.lineWidth = 1;
-      ctx.strokeRect(bx, ry, bw, rh);
-      ctx.fillStyle = "#70536A";
-      ctx.fillRect(bx + 7, ry + rh * 0.38, bw * 0.26, 3);
-      ctx.fillStyle = "#220B1E";
-      ctx.fillRect(bx + bw * 0.68, ry + rh * 0.36, bw * 0.27, 3.8);
-    }
-  }
 
+  const fieldH = texEm(2.05);
+  const rowStep = texEm(2.5);
+  const gap = texEm(0.8);
+  let rowY = barY + barH + texEm(0.65);
+
+  for (const row of fieldRows) {
+    drawRowNumber(row.nr, rowY + fieldH * 0.5);
+    const count = row.fields.length;
+    const cellW = (barW - gap * (count - 1)) / count;
+    for (let i = 0; i < count; i++) {
+      const entry = row.fields[i];
+      if (!entry) continue;
+      drawFieldBox(barX + i * (cellW + gap), rowY, cellW, fieldH, entry[0], entry[1]);
+    }
+    rowY += rowStep;
+  }
+}
+
+// WHY: offscreen texture mirrors the full ESt 1 A sheet so shredded strips carry real text, values and stamp slices
+function buildFormTexture(): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  paintFormTexture(canvas);
   return canvas;
 }
 
@@ -439,24 +606,50 @@ export function HeroPaperSlot({ className }: { className?: string }) {
 
     const formTexture = buildFormTexture();
     const state = stateRef.current;
+    let disposed = false;
+
+    const readScrollY = () => {
+      const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      return clampScrollY(window.scrollY, maxScroll);
+    };
 
     let canvasCssWidth = 0;
     let canvasCssHeight = 0;
     let swayPos = 0;
     let swayVel = 0;
-    let lastScrollY = window.scrollY;
+    let lastScrollY = readScrollY();
     let wasInActiveZone = false;
+    let touchActive = false;
+    let momentumUntil = 0;
     let frame = 0;
     let lastTime = 0;
 
     const measureZone = () => {
       const rect = scene.getBoundingClientRect();
+      const stageHeight = stage.getBoundingClientRect().height;
       const vh = window.innerHeight;
       return {
         inActiveZone: rect.bottom > vh * 0.12 && rect.top < vh * 0.92,
         isVisible: rect.bottom > 0 && rect.top < vh,
-        shredDistance: Math.min(430, Math.max(240, stage.getBoundingClientRect().height * 1.18)),
+        stageHeight,
+        shredDistance: computeShredDistance(stageHeight),
       };
+    };
+
+    const syncScroll = (zone: ReturnType<typeof measureZone>) => {
+      const currentY = readScrollY();
+      const deltaY = currentY - lastScrollY;
+      lastScrollY = currentY;
+      if (deltaY === 0) return false;
+
+      applyScrollDelta(state, {
+        deltaY,
+        scrollY: currentY,
+        shredDistance: zone.shredDistance,
+        inActiveZone: zone.inActiveZone,
+        wasInActiveZone,
+      });
+      return true;
     };
 
     wasInActiveZone = measureZone().inActiveZone;
@@ -481,7 +674,10 @@ export function HeroPaperSlot({ className }: { className?: string }) {
       lastTime = now;
 
       const zone = measureZone();
+      // WHY: iOS Safari can throttle scroll events during touch drag/momentum; polling in rAF keeps feed in sync
+      const scrolled = syncScroll(zone);
       wasInActiveZone = zone.inActiveZone;
+      if (scrolled && !touchActive) momentumUntil = Math.max(momentumUntil, now + 220);
 
       const shredMoving = stepShredder(state, dt, zone.isVisible);
 
@@ -517,24 +713,25 @@ export function HeroPaperSlot({ className }: { className?: string }) {
       const cutterJitterDeg = cuttingActive ? Math.sin(state.displayShred * 95) * 0.11 : 0;
       hinge.style.transform = `rotateX(${cur.tiltX.toFixed(2)}deg) skewX(${(cur.skewX + cutterJitterDeg).toFixed(2)}deg)`;
 
+      // WHY: pure pixel translate3d avoids WebKit dropping mixed calc(% + px) inside 3D transforms
       let shadowOpacity = 1;
       if (state.phase === "returning") {
         const eased = easeOutQuart(state.returnProgress);
-        const dropEm = (1 - eased) * -2.2;
+        const dropPx = (1 - eased) * -(zone.stageHeight * (2.2 / PAPER_STAGE_EM));
         const scale = 0.986 + eased * 0.014;
         const fadeIn = Math.min(1, state.returnProgress * 1.65);
         feed.style.opacity = fadeIn.toFixed(3);
-        feed.style.transform = `translate3d(0, ${dropEm.toFixed(3)}em, 0) scale(${scale.toFixed(4)})`;
+        feed.style.transform = `translate3d(0, ${dropPx.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
         shadowOpacity = eased;
       } else if (state.phase === "clearing") {
         feed.style.opacity = "0";
-        feed.style.transform = "translate3d(0, 102%, 0)";
+        feed.style.transform = `translate3d(0, ${(zone.stageHeight * 1.02).toFixed(2)}px, 0)`;
         shadowOpacity = 0;
       } else {
         const bitePx = cuttingActive ? Math.sin(state.displayShred * 135) * 0.45 : 0;
-        const feedPercent = state.displayShred * 102;
+        const feedPx = state.displayShred * zone.stageHeight * 1.02 + bitePx;
         feed.style.opacity = "1";
-        feed.style.transform = `translate3d(0, calc(${feedPercent.toFixed(3)}% + ${bitePx.toFixed(2)}px), 0)`;
+        feed.style.transform = `translate3d(0, ${feedPx.toFixed(2)}px, 0)`;
         shadowOpacity = Math.min(1, Math.max(0, (1 - state.displayShred) / 0.08));
       }
 
@@ -558,7 +755,15 @@ export function HeroPaperSlot({ className }: { className?: string }) {
         );
       }
 
-      if (shredMoving || hoverMoving || !swaySettled || state.phase === "clearing" || state.phase === "returning") {
+      const trackingTouch = (touchActive || now < momentumUntil) && (zone.isVisible || wasInActiveZone);
+      if (
+        shredMoving ||
+        hoverMoving ||
+        !swaySettled ||
+        trackingTouch ||
+        state.phase === "clearing" ||
+        state.phase === "returning"
+      ) {
         frame = requestAnimationFrame(render);
       } else {
         lastTime = 0;
@@ -571,21 +776,27 @@ export function HeroPaperSlot({ className }: { className?: string }) {
     wakeLoopRef.current = wake;
 
     const onScroll = () => {
-      const currentY = window.scrollY;
-      const deltaY = currentY - lastScrollY;
-      lastScrollY = currentY;
-      if (deltaY === 0) return;
-
       const zone = measureZone();
-      applyScrollDelta(state, {
-        deltaY,
-        scrollY: currentY,
-        shredDistance: zone.shredDistance,
-        inActiveZone: zone.inActiveZone,
-        wasInActiveZone,
-      });
+      if (!syncScroll(zone)) return;
       wasInActiveZone = zone.inActiveZone;
       wake();
+    };
+
+    const onTouchStart = () => {
+      touchActive = true;
+      if (measureZone().isVisible) wake();
+    };
+
+    const onTouchMove = () => {
+      if (measureZone().isVisible || wasInActiveZone) wake();
+    };
+
+    const onTouchEnd = () => {
+      touchActive = false;
+      if (measureZone().isVisible || wasInActiveZone) {
+        momentumUntil = performance.now() + 650;
+        wake();
+      }
     };
 
     const resizeObserver = new ResizeObserver(() => {
@@ -596,13 +807,29 @@ export function HeroPaperSlot({ className }: { className?: string }) {
     syncCanvasSize();
     wake();
 
+    // Repaint offscreen texture once Plus Jakarta Sans / JetBrains Mono finish loading
+    void document.fonts?.ready.then(() => {
+      if (disposed) return;
+      paintFormTexture(formTexture);
+      wake();
+    });
+
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", wake, { passive: true });
+    window.addEventListener("touchstart", onTouchStart, { passive: true });
+    window.addEventListener("touchmove", onTouchMove, { passive: true });
+    window.addEventListener("touchend", onTouchEnd, { passive: true });
+    window.addEventListener("touchcancel", onTouchEnd, { passive: true });
 
     return () => {
+      disposed = true;
       wakeLoopRef.current = () => {};
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", wake);
+      window.removeEventListener("touchstart", onTouchStart);
+      window.removeEventListener("touchmove", onTouchMove);
+      window.removeEventListener("touchend", onTouchEnd);
+      window.removeEventListener("touchcancel", onTouchEnd);
       resizeObserver.disconnect();
       cancelAnimationFrame(frame);
     };
@@ -647,122 +874,124 @@ export function HeroPaperSlot({ className }: { className?: string }) {
             <span className="absolute inset-x-[1.6%] bottom-[0.18em] h-[0.42em] bg-[repeating-linear-gradient(90deg,transparent_0,transparent_calc(6.25%-1px),rgb(255_255_255/0.09)_calc(6.25%-1px),rgb(255_255_255/0.09)_6.25%)]" />
           </div>
 
-          <div
-            ref={stageRef}
-            onPointerMove={handlePointerMove}
-            onPointerLeave={handlePointerLeave}
-            style={{ clipPath: "inset(-5em -3.5em 0 -3.5em)" }}
-            className="relative z-[10] mx-auto h-[33em] w-[86%]"
-          >
-            <div className="h-full [perspective:115em]">
-              <div ref={hingeRef} className="h-full origin-bottom [transform:rotateX(2.5deg)] will-change-transform">
-                <div ref={feedRef} className="h-full will-change-transform">
-                  <div className="relative min-h-[38em] bg-[linear-gradient(180deg,#FFFFFF_0%,#FCFAFB_84%,#F3ECEF_100%)] pt-[1.4em] pr-[2em] pb-[4em] pl-[3.6em] shadow-[0_-0.4em_1.8em_-0.7em_rgb(34_11_30/0.12),0_1.6em_3.4em_-1.2em_rgb(34_11_30/0.22),0_0_0_1px_rgb(34_11_30/0.12)]">
-                    <span
-                      ref={sheenRef}
-                      aria-hidden="true"
-                      style={{
-                        opacity: 0,
-                        backgroundSize: "200% 100%",
-                        maskImage: "linear-gradient(to bottom, black 0%, black 48%, transparent 78%)",
-                        WebkitMaskImage: "linear-gradient(to bottom, black 0%, black 48%, transparent 78%)",
-                      }}
-                      className="pointer-events-none absolute inset-0 z-[8] bg-[linear-gradient(112deg,transparent_28%,rgb(255_255_255/0.62)_50%,transparent_72%)]"
-                    />
-                    <span className="absolute top-[0.9em] left-[0.9em] size-[1.4em] border-t-2 border-l-2 border-foreground" />
-                    <span className="absolute top-[0.9em] right-[0.9em] size-[1.4em] border-t-2 border-r-2 border-foreground" />
+          {/* WHY: overflow-hidden mask avoids WebKit compositing bugs with negative clip-path inset around 3D transforms */}
+          <div className="pointer-events-none relative isolate z-[10] -mt-[5em] overflow-hidden pt-[5em]">
+            <div
+              ref={stageRef}
+              onPointerMove={handlePointerMove}
+              onPointerLeave={handlePointerLeave}
+              className="pointer-events-auto relative mx-auto h-[33em] w-[86%]"
+            >
+              <div className="h-full [perspective:115em]">
+                <div ref={hingeRef} className="h-full origin-bottom [transform:rotateX(2.5deg)] will-change-transform">
+                  <div ref={feedRef} className="h-full will-change-transform">
+                    <div className="relative min-h-[38em] bg-[linear-gradient(180deg,#FFFFFF_0%,#FCFAFB_84%,#F3ECEF_100%)] pt-[1.4em] pr-[2em] pb-[4em] pl-[3.6em] shadow-[0_-0.4em_1.8em_-0.7em_rgb(34_11_30/0.12),0_1.6em_3.4em_-1.2em_rgb(34_11_30/0.22),0_0_0_1px_rgb(34_11_30/0.12)]">
+                      <span
+                        ref={sheenRef}
+                        aria-hidden="true"
+                        style={{
+                          opacity: 0,
+                          backgroundSize: "200% 100%",
+                          maskImage: "linear-gradient(to bottom, black 0%, black 48%, transparent 78%)",
+                          WebkitMaskImage: "linear-gradient(to bottom, black 0%, black 48%, transparent 78%)",
+                        }}
+                        className="pointer-events-none absolute inset-0 z-[8] bg-[linear-gradient(112deg,transparent_28%,rgb(255_255_255/0.62)_50%,transparent_72%)]"
+                      />
+                      <span className="absolute top-[0.9em] left-[0.9em] size-[1.4em] border-t-2 border-l-2 border-foreground" />
+                      <span className="absolute top-[0.9em] right-[0.9em] size-[1.4em] border-t-2 border-r-2 border-foreground" />
 
-                    <div className="absolute top-[4.4em] left-[1em] flex items-center gap-[0.3em]">
-                      <svg viewBox="0 0 12 100" className="h-[11.5em] w-[1.25em] fill-foreground">
-                        {BARCODE.map(([y, height]) => (
-                          <rect key={y} y={y} width="12" height={height} />
-                        ))}
-                      </svg>
-                      <span className="rotate-180 font-mono text-[0.75em] tracking-[0.05em] text-muted-foreground [writing-mode:vertical-rl]">
-                        202500315201
-                      </span>
-                    </div>
-
-                    <p className="text-center font-mono text-[0.9em] font-semibold tracking-[0.18em] text-muted-foreground uppercase">
-                      Hauptvordruck ESt 1 A · {STEUERJAHR}
-                    </p>
-                    <div className="mt-[0.8em] flex items-end justify-between gap-[1em] border-b-[1.5px] border-foreground pb-[0.9em] pl-[1.6em]">
-                      <div className="min-w-0">
-                        <p className="text-[1.75em] leading-[1.15] font-extrabold tracking-[-0.02em]">
-                          Einkommensteuererklärung {STEUERJAHR}
-                        </p>
-                        <p className="mt-[0.35em] truncate text-[0.95em] text-muted-foreground">
-                          Zur Vorlage beim zuständigen Finanzamt · Vereinfachte Vorschau mit Beispieldaten
-                        </p>
-                      </div>
-                      <span className="font-mono text-[3.2em] leading-none font-extrabold">{STEUERJAHR}</span>
-                    </div>
-
-                    <div className="relative mt-[1.1em] grid grid-cols-[1.6em_minmax(0,1fr)_14em]">
-                      <span className="absolute inset-y-0 right-0 left-[1.6em] border-[1.5px] border-foreground bg-[#E8DCE4]" />
-
-                      <div className="relative col-start-3 row-span-4 row-start-1 my-[0.8em] mr-[0.8em] flex flex-col items-center justify-center gap-[0.7em] border border-foreground bg-white p-[0.6em]">
-                        <span className="font-mono text-[0.75em] tracking-[0.14em] text-muted-foreground uppercase">
-                          Eingangsstempel
+                      <div className="absolute top-[4.4em] left-[1em] flex items-center gap-[0.3em]">
+                        <svg viewBox="0 0 12 100" className="h-[11.5em] w-[1.25em] fill-foreground">
+                          {BARCODE.map(([y, height]) => (
+                            <rect key={y} y={y} width="12" height={height} />
+                          ))}
+                        </svg>
+                        <span className="rotate-180 font-mono text-[0.75em] tracking-[0.05em] text-muted-foreground [writing-mode:vertical-rl]">
+                          202500315201
                         </span>
-                        <span className="-rotate-6 rounded-full border-2 border-accent/80 bg-accent-subtle/50 px-[1em] py-[0.35em] text-center font-mono text-accent">
-                          <span className="block text-[1.05em] font-extrabold tracking-[0.08em]">
-                            BEISPIEL {STEUERJAHR}
+                      </div>
+
+                      <p className="text-center font-mono text-[0.9em] font-semibold tracking-[0.18em] text-muted-foreground uppercase">
+                        Hauptvordruck ESt 1 A · {STEUERJAHR}
+                      </p>
+                      <div className="mt-[0.8em] flex items-end justify-between gap-[1em] border-b-[1.5px] border-foreground pb-[0.9em] pl-[1.6em]">
+                        <div className="min-w-0">
+                          <p className="text-[1.75em] leading-[1.15] font-extrabold tracking-[-0.02em]">
+                            Einkommensteuererklärung {STEUERJAHR}
+                          </p>
+                          <p className="mt-[0.35em] truncate text-[0.95em] text-muted-foreground">
+                            Zur Vorlage beim zuständigen Finanzamt · Vereinfachte Vorschau mit Beispieldaten
+                          </p>
+                        </div>
+                        <span className="font-mono text-[3.2em] leading-none font-extrabold">{STEUERJAHR}</span>
+                      </div>
+
+                      <div className="relative mt-[1.1em] grid grid-cols-[1.6em_minmax(0,1fr)_14em]">
+                        <span className="absolute inset-y-0 right-0 left-[1.6em] border-[1.5px] border-foreground bg-[#E8DCE4]" />
+
+                        <div className="relative col-start-3 row-span-4 row-start-1 my-[0.8em] mr-[0.8em] flex flex-col items-center justify-center gap-[0.7em] border border-foreground bg-white p-[0.6em]">
+                          <span className="font-mono text-[0.75em] tracking-[0.14em] text-muted-foreground uppercase">
+                            Eingangsstempel
                           </span>
-                          <span className="block text-[0.8em]">ELSTER geplant</span>
-                        </span>
+                          <span className="-rotate-6 rounded-full border-2 border-accent/80 bg-accent-subtle/50 px-[1em] py-[0.35em] text-center font-mono text-accent">
+                            <span className="block text-[1.05em] font-extrabold tracking-[0.08em]">
+                              BEISPIEL {STEUERJAHR}
+                            </span>
+                            <span className="block text-[0.8em]">ELSTER geplant</span>
+                          </span>
+                        </div>
+
+                        <Zeile nr={1} className="flex items-center gap-[0.6em] px-[1em] pt-[1em] pb-[0.35em]">
+                          <Kreuz />
+                          <span className="text-[1.05em] font-semibold">Einkommensteuererklärung</span>
+                        </Zeile>
+                        <Zeile nr={2} className="flex items-center gap-[0.6em] px-[1em] py-[0.35em]">
+                          <Kreuz />
+                          <span className="text-[1.05em] font-semibold">Anlagen N, KAP, SO</span>
+                        </Zeile>
+                        <Zeile nr={3} className="flex items-center gap-[0.6em] px-[1em] py-[0.4em]">
+                          <span className="text-[1.05em] font-semibold whitespace-nowrap">Steuernummer:</span>
+                          <Wert>•••/••••/•••3</Wert>
+                        </Zeile>
+                        <Zeile nr={4} className="flex items-center gap-[0.6em] px-[1em] pt-[0.4em] pb-[1em]">
+                          <span className="text-[1.05em] font-semibold whitespace-nowrap">An das Finanzamt:</span>
+                          <Wert>Beispiel-Finanzamt</Wert>
+                        </Zeile>
+
+                        <Zeile className="col-span-2 mx-[1em] mb-[0.5em] flex items-center justify-between gap-[1em] bg-foreground px-[0.9em] py-[0.45em] text-primary-foreground">
+                          <span className="text-[1.05em] font-bold">Allgemeine Angaben</span>
+                          <span className="truncate font-mono text-[0.9em]">Bleibt auf deinem Server</span>
+                        </Zeile>
+
+                        <Zeile nr={6} className="col-span-2 flex gap-[0.8em] px-[1em] py-[0.3em]">
+                          <Feld label="Identifikationsnummer" wert={stammwert("E0100081")} />
+                          <Feld label="Geburtsdatum" wert={stammwert("E0100401")} />
+                        </Zeile>
+                        <Zeile nr={7} className="col-span-2 flex px-[1em] py-[0.3em]">
+                          <Feld label="Name" wert={stammwert("E0100201")} />
+                        </Zeile>
+                        <Zeile nr={8} className="col-span-2 flex px-[1em] py-[0.3em]">
+                          <Feld label="Vorname" wert={stammwert("E0100301")} />
+                        </Zeile>
+                        <Zeile nr={9} className="col-span-2 flex px-[1em] py-[0.3em]">
+                          <Feld label="Straße (derzeitige Adresse)" wert="Beispielstraße ••" />
+                        </Zeile>
+                        <Zeile nr={10} className="col-span-2 flex gap-[0.8em] px-[1em] pt-[0.3em] pb-[1em]">
+                          <Feld label="Postleitzahl" wert="•••••" />
+                          <Feld label="Wohnort" wert="Beispielstadt" />
+                        </Zeile>
                       </div>
-
-                      <Zeile nr={1} className="flex items-center gap-[0.6em] px-[1em] pt-[1em] pb-[0.35em]">
-                        <Kreuz />
-                        <span className="text-[1.05em] font-semibold">Einkommensteuererklärung</span>
-                      </Zeile>
-                      <Zeile nr={2} className="flex items-center gap-[0.6em] px-[1em] py-[0.35em]">
-                        <Kreuz />
-                        <span className="text-[1.05em] font-semibold">Anlagen N, KAP, SO</span>
-                      </Zeile>
-                      <Zeile nr={3} className="flex items-center gap-[0.6em] px-[1em] py-[0.4em]">
-                        <span className="text-[1.05em] font-semibold whitespace-nowrap">Steuernummer:</span>
-                        <Wert>•••/••••/•••3</Wert>
-                      </Zeile>
-                      <Zeile nr={4} className="flex items-center gap-[0.6em] px-[1em] pt-[0.4em] pb-[1em]">
-                        <span className="text-[1.05em] font-semibold whitespace-nowrap">An das Finanzamt:</span>
-                        <Wert>Beispiel-Finanzamt</Wert>
-                      </Zeile>
-
-                      <Zeile className="col-span-2 mx-[1em] mb-[0.5em] flex items-center justify-between gap-[1em] bg-foreground px-[0.9em] py-[0.45em] text-primary-foreground">
-                        <span className="text-[1.05em] font-bold">Allgemeine Angaben</span>
-                        <span className="truncate font-mono text-[0.9em]">Bleibt auf deinem Server</span>
-                      </Zeile>
-
-                      <Zeile nr={6} className="col-span-2 flex gap-[0.8em] px-[1em] py-[0.3em]">
-                        <Feld label="Identifikationsnummer" wert={stammwert("E0100081")} />
-                        <Feld label="Geburtsdatum" wert={stammwert("E0100401")} />
-                      </Zeile>
-                      <Zeile nr={7} className="col-span-2 flex px-[1em] py-[0.3em]">
-                        <Feld label="Name" wert={stammwert("E0100201")} />
-                      </Zeile>
-                      <Zeile nr={8} className="col-span-2 flex px-[1em] py-[0.3em]">
-                        <Feld label="Vorname" wert={stammwert("E0100301")} />
-                      </Zeile>
-                      <Zeile nr={9} className="col-span-2 flex px-[1em] py-[0.3em]">
-                        <Feld label="Straße (derzeitige Adresse)" wert="Beispielstraße ••" />
-                      </Zeile>
-                      <Zeile nr={10} className="col-span-2 flex gap-[0.8em] px-[1em] pt-[0.3em] pb-[1em]">
-                        <Feld label="Postleitzahl" wert="•••••" />
-                        <Feld label="Wohnort" wert="Beispielstadt" />
-                      </Zeile>
                     </div>
                   </div>
                 </div>
               </div>
-            </div>
 
-            <span
-              ref={contactShadowRef}
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 bottom-0 z-[15] h-[2.5em] bg-[linear-gradient(to_top,rgb(14_3_12/0.5)_0%,rgb(34_11_30/0.14)_45%,transparent_100%)]"
-            />
+              <span
+                ref={contactShadowRef}
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 z-[15] h-[2.5em] bg-[linear-gradient(to_top,rgb(14_3_12/0.5)_0%,rgb(34_11_30/0.14)_45%,transparent_100%)]"
+              />
+            </div>
           </div>
         </div>
 
