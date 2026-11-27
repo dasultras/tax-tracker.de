@@ -86,8 +86,12 @@ flowchart LR
   Eintrag-CRUD mit `idempotency_key`/`herkunft`/`expected_updated_at`, Klasse-C-Jahresangaben, ELSTER-Prüfung) sowie
   Server-`instructions` und die Resource `tax-tracker://guide`; ein automatischer Klasse-B-Leak-Test prüft jedes
   registrierte Tool. Nach `/login` prüfst du den Client und seine serverseitig signaturgeprüften Berechtigungen unter
-  `/consent`. CIMD ist standardmäßig aktiv; `MCP_ALLOW_DCR=true` öffnet die Client-Registrierung für ältere
-  Connectoren. Der Live-Test mit Claude und ChatGPT über einen öffentlichen HTTPS-Tunnel steht noch aus.
+  `/consent`. CIMD ist standardmäßig aktiv. `MCP_ALLOW_DCR=false` hält den öffentlichen Registrierungsendpunkt
+  deaktiviert. `MCP_ALLOW_DCR=true` ist ein Opt-in für ältere Clients, die DCR voraussetzen. Über einen öffentlichen
+  HTTPS-Tunnel haben sich Claude und OpenAI Codex per CIMD mit S256 PKCE verbunden. Claude hat Status, Lesen,
+  Schreiben und Validierung erfolgreich getestet. Der Live-Test lief vor der Scope-Aufteilung. API- und
+  Playwright-Tests decken die getrennten Scopes, die Consent-Signaturprüfung, `instructions` und
+  `tax-tracker://guide` ab. Für die ChatGPT Web Custom App gab es keinen separaten Live-Nachtest.
 - Verschlüsselter Belegspeicher in self-hosted Garage-S3 via `Bun.S3Client` mit
   `sha256`-Deduplizierung, `seal()`/`open()` (AAD `documents:<user_id>`),
   serverseitig entschlüsseltem Download über `/api/v1/documents/:id/content` (Web-Session only) und
