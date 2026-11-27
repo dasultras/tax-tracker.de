@@ -18,7 +18,7 @@ Script anschliessend das Quarantaeneflag - ohne das verweigert Gatekeeper das
 Laden der ad-hoc signierten Dylibs (`library load disallowed by system policy`).
 
 Extrahiert wird nur ein Plugin-Subset (ESt, EUER, KapESt). Weitere Steuerarten
-in `scripts/extract-eric.sh` ergaenzen.
+in `scripts/extract-eric.ts` ergaenzen.
 
 ## Nutzung
 
