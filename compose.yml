@@ -1,7 +1,6 @@
 services:
   web:
     image: ghcr.io/dasultras/tax-tracker.de:latest
-    platform: linux/amd64
     init: true
     restart: unless-stopped
     command: ["node", "apps/web/server.js"]
@@ -18,7 +17,6 @@ services:
 
   api:
     image: ghcr.io/dasultras/tax-tracker.de:latest
-    platform: linux/amd64
     init: true
     restart: unless-stopped
     command: ["bun", "run", "apps/api/dist/index.js"]
@@ -50,6 +48,7 @@ services:
 
   eric:
     image: ghcr.io/dasultras/tax-tracker.de:latest
+    # WHY: ERiC ships Linux binaries for x86_64 only
     platform: linux/amd64
     init: true
     restart: unless-stopped
