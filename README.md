@@ -40,7 +40,7 @@ For local development, `dev/oidc` configures [mock-oauth2-server](https://github
 allowed account (`alice@tax-tracker.local`) and a rejected one (`mallory@tax-tracker.local`):
 
 ```sh
-sh dev/oidc/start.sh
+bun run dev/oidc/start.ts
 ```
 
 The script starts the `oidc` service from `compose.dev.yml` on port `9090` (override with `DEV_OIDC_PORT`), allows
