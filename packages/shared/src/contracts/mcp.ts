@@ -37,5 +37,46 @@ export const mcpYearInput = z.strictObject({ jahr });
 export const mcpOptionalYearInput = z.strictObject({ jahr: jahr.optional() });
 export const mcpListEntriesInput = z.strictObject({ jahr, kind: kind.optional() });
 export const mcpAddEntryInput = z.strictObject(entryFields);
-export const mcpUpdateEntryInput = z.strictObject({ ...entryFields, id });
+export const mcpUpdateEntryInput = z.strictObject({
+  ...entryFields,
+  id,
+  document_id: z
+    .string()
+    .min(1)
+    .nullable()
+    .optional()
+    .describe("Beleg-ID aus list_documents; weglassen behält den bestehenden Beleg, null entfernt die Verknüpfung"),
+  expected_updated_at: z.iso
+    .datetime()
+    .optional()
+    .describe("updatedAt aus list_entries zur Erkennung paralleler Änderungen"),
+});
 export const mcpDeleteEntryInput = z.strictObject({ jahr, id });
+export const mcpUpdateYearAngabenInput = z.strictObject({
+  jahr,
+  beruf: xmlText(25).optional().describe("Ausgeübter Beruf (max. 25 Zeichen)"),
+  antraege: z
+    .strictObject({
+      spar_zulage: z.boolean().optional(),
+      kist_kap: z.boolean().optional(),
+      verlustfeststellung: z.boolean().optional(),
+    })
+    .optional(),
+  elstam_freibetrag: z.boolean().optional(),
+  belege_nachgereicht: z.boolean().optional(),
+  kap: z
+    .strictObject({
+      guenstiger: z.boolean().optional(),
+      ueberpruefung: z.boolean().optional(),
+      sparer_pb_nicht_erklaert_cent: z.int().nonnegative().nullable().optional(),
+    })
+    .optional(),
+  verlust: z
+    .strictObject({
+      vortrag_festgestellt: z.boolean().optional(),
+      verzicht_ruecktrag_gesamt: z.boolean().optional(),
+      verzicht_ruecktrag_so22: z.boolean().optional(),
+      verzicht_ruecktrag_so23: z.boolean().optional(),
+    })
+    .optional(),
+});

@@ -25,7 +25,112 @@ type Meldung = Pick<EricMeldung, "art" | "fehlerId" | "feldkennung" | "vordruckZ
   ref: TaxRef | null;
 };
 
+type HerleitungPosten = {
+  anlage: string;
+  feldkennung: string;
+  label: string;
+  betragCent: number;
+  entryIds: string[];
+  posten?: Array<{ id: string; titel: string; kaufdatum: string; afaCent: number }>;
+};
+
 const FIELD_LABELS = new Map<string, string>(Object.values(FELDER).map(({ kennung, label }) => [kennung, label]));
+
+function uniqueIds(rows: readonly { id: string }[]): string[] {
+  return [...new Set(rows.map(({ id }) => id))];
+}
+
+function herleitungItem(
+  feld: { anlage: string; kennung: string; label: string },
+  betragCent: number,
+  entryIds: string[],
+  posten?: HerleitungPosten["posten"],
+): HerleitungPosten[] {
+  return entryIds.length || betragCent !== 0
+    ? [
+        {
+          anlage: feld.anlage,
+          feldkennung: feld.kennung,
+          label: feld.label,
+          betragCent,
+          entryIds,
+          ...(posten ? { posten } : {}),
+        },
+      ]
+    : [];
+}
+
+function buildHerleitung(
+  jahr: SupportedTaxYear,
+  eingaben: ReturnType<typeof berechne>["eingaben"],
+  vorschau: ReturnType<typeof berechne>["vorschau"],
+): HerleitungPosten[] {
+  return [
+    ...herleitungItem(FELDER.bruttoSum, vorschau.lohn.bruttoCent, uniqueIds(eingaben.lstb)),
+    ...herleitungItem(FELDER.km, vorschau.werbungskosten.wegeCent, uniqueIds(eingaben.wege)),
+    ...herleitungItem(
+      FELDER.homeoffice,
+      vorschau.werbungskosten.homeofficeCent,
+      uniqueIds([...eingaben.hoRegulaer, ...eingaben.hoOhne]),
+    ),
+    ...herleitungItem(
+      FELDER.arbeitsmittelSum,
+      vorschau.werbungskosten.arbeitsmittelCent,
+      uniqueIds(eingaben.arbeitsmittel),
+      eingaben.arbeitsmittel.map(({ id, titel, datum, cent }) => ({ id, titel, kaufdatum: datum, afaCent: cent })),
+    ),
+    ...herleitungItem(
+      FELDER.berufsverbandSum,
+      vorschau.werbungskosten.berufsverbandCent,
+      uniqueIds(eingaben.berufsverband),
+    ),
+    ...herleitungItem(FELDER.fortbildungSum, vorschau.werbungskosten.fortbildungCent, uniqueIds(eingaben.fortbildung)),
+    ...herleitungItem(FELDER.reiseSum, vorschau.werbungskosten.reisenCent, uniqueIds(eingaben.reisen)),
+    ...herleitungItem(FELDER.tage8h, vorschau.werbungskosten.verpflegungCent, uniqueIds(eingaben.verpflegung)),
+    ...herleitungItem(FELDER.sonstigeSum, vorschau.werbungskosten.sonstigeCent, uniqueIds(eingaben.sonstige)),
+    ...herleitungItem(
+      FELDER.kapErtraege,
+      vorschau.kap.ertraegeCent,
+      uniqueIds([...eingaben.kapBescheinigungen, ...eingaben.kapOhneAbzug]),
+    ),
+    ...herleitungItem(
+      jahr === 2022 ? FELDER.soWgGewinn : FELDER.soKryptoGewinn,
+      vorschau.so.veraeusserungen.gewinnCent,
+      uniqueIds(eingaben.soVeraeusserungen.flatMap(({ rows }) => rows)),
+    ),
+    ...herleitungItem(FELDER.soLeistEinkuenfte, vorschau.so.leistungen.einkuenfteCent, uniqueIds(eingaben.soZufluesse)),
+    ...herleitungItem(FELDER.kistSumme, vorschau.sa.kistGezahltCent, uniqueIds(eingaben.kistPaidRows)),
+    ...herleitungItem(FELDER.kistErstattet, vorschau.sa.kistErstattetCent, uniqueIds(eingaben.kistRefunds)),
+    ...herleitungItem(
+      jahr === 2022 ? FELDER.spendeSum2022 : FELDER.spendeSum,
+      vorschau.sa.spendenGemeinnuetzigCent,
+      uniqueIds(eingaben.spenden.filter(({ payload }) => payload.empfaenger_art === "gemeinnuetzig")),
+    ),
+    ...herleitungItem(
+      jahr === 2022 ? FELDER.parteiSum2022 : FELDER.parteiSum,
+      vorschau.sa.spendenParteiCent,
+      uniqueIds(eingaben.spenden.filter(({ payload }) => payload.empfaenger_art === "partei")),
+    ),
+    ...herleitungItem(
+      FELDER.kvAn,
+      vorschau.vor.basisKvPvCent,
+      uniqueIds([
+        ...eingaben.lstb.filter(({ payload }) => payload.kv_an_cent > 0 || payload.pv_an_cent > 0),
+        ...eingaben.kvMeldungen,
+      ]),
+    ),
+    ...herleitungItem(
+      FELDER.avAn,
+      vorschau.vor.sonstigeVorsorgeCent,
+      uniqueIds([
+        ...eingaben.lstb.filter(({ payload }) => payload.av_an_cent > 0),
+        ...eingaben.versicherungen,
+        ...eingaben.kvMeldungen.filter(({ payload }) => (payload.wahl_cent ?? 0) > 0),
+      ]),
+    ),
+    ...herleitungItem(FELDER.lohnersatzInlSum, vorschau.lohnersatzCent, uniqueIds(eingaben.lohnersatz)),
+  ];
+}
 
 function profileStrings(value: unknown): string[] {
   if (typeof value === "string") return value ? [value] : [];
@@ -126,6 +231,7 @@ function readValidation<P extends Profile | null>(userId: string, jahr: Supporte
         hasProfile: profile !== null,
         submission,
         vorschau,
+        herleitung: buildHerleitung(jahr, eingaben, vorschau),
         serverMeldungen: { fehler, hinweise },
         entryLinks,
       },
