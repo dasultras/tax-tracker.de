@@ -1,7 +1,7 @@
 import { cimd } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
-import { mcpStatusScope, mcpTaxScope } from "@tax-tracker/shared/contracts/health";
+import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
 import { parseEnv } from "@tax-tracker/shared/env";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
@@ -61,7 +61,7 @@ export const auth = betterAuth({
     jwt({ jwt: { issuer: oauthIssuer }, disableSettingJwtHeader: true }),
     mcp({
       resource: mcpResource,
-      scopes: [mcpStatusScope, mcpTaxScope, "offline_access"],
+      scopes: [mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope, "offline_access"],
       grantTypes: ["authorization_code", "refresh_token"],
       loginPage: "/login",
       consentPage: "/consent",
@@ -69,6 +69,7 @@ export const auth = betterAuth({
       allowDynamicClientRegistration: env.MCP_ALLOW_DCR,
       allowUnauthenticatedClientRegistration: env.MCP_ALLOW_DCR,
       clientRegistrationDefaultApplicationType: "infer",
+      clientRegistrationDefaultScopes: [mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope, "offline_access"],
       customTokenResponseFields({ user }) {
         if (!isAllowedUserRecord(user)) {
           throw new APIError("BAD_REQUEST", { error: "invalid_grant" });

@@ -81,13 +81,13 @@ flowchart LR
   PDF-Vorschau unter `/app/erklaerung`
 - Web-App-Login per OIDC über better-auth mit verifizierter E-Mail-Allowlist; `/app` und
   `/api/v1/*` (außer Health) verlangen eine Web-Session
-- `/mcp` nutzt SDK v2 und OAuth 2.1 mit PKCE (`mcp:status` und `mcp:tax`). Über
-  `/mcp` stehen die Klasse-C-Steuer-Tools bereit (Status, Jahreswerte, Beleg-Metadaten,
-  Eintrag-CRUD mit `idempotency_key`/`herkunft`, ELSTER-Prüfung); ein automatischer
-  Klasse-B-Leak-Test prüft jedes registrierte Tool. Nach `/login` prüfst du den Client
-  und seine Berechtigungen unter `/consent`. CIMD ist standardmäßig aktiv;
-  `MCP_ALLOW_DCR=true` öffnet die Client-Registrierung für ältere Connectoren. Der
-  Live-Test mit Claude und ChatGPT über einen öffentlichen HTTPS-Tunnel steht noch aus.
+- `/mcp` nutzt SDK v2 und OAuth 2.1 mit PKCE (`mcp:status`, `mcp:tax:read` und `mcp:tax:write` inkl. `403 insufficient_scope`). Über
+  `/mcp` stehen die Klasse-C-Steuer-Tools bereit (Status mit Herleitung, Jahreswerte, Beleg-Metadaten,
+  Eintrag-CRUD mit `idempotency_key`/`herkunft`/`expected_updated_at`, Klasse-C-Jahresangaben, ELSTER-Prüfung) sowie
+  Server-`instructions` und die Resource `tax-tracker://guide`; ein automatischer Klasse-B-Leak-Test prüft jedes
+  registrierte Tool. Nach `/login` prüfst du den Client und seine serverseitig signaturgeprüften Berechtigungen unter
+  `/consent`. CIMD ist standardmäßig aktiv; `MCP_ALLOW_DCR=true` öffnet die Client-Registrierung für ältere
+  Connectoren. Der Live-Test mit Claude und ChatGPT über einen öffentlichen HTTPS-Tunnel steht noch aus.
 - Verschlüsselter Belegspeicher in self-hosted Garage-S3 via `Bun.S3Client` mit
   `sha256`-Deduplizierung, `seal()`/`open()` (AAD `documents:<user_id>`),
   serverseitig entschlüsseltem Download über `/api/v1/documents/:id/content` (Web-Session only) und

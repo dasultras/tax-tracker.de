@@ -21,7 +21,7 @@ This starts Next.js, the Elysia API, and the isolated ERiC service. The API appl
 | --- | --- | --- |
 | Web | `http://localhost:3000` | Homepage; `/login` & `/consent`; session-gated web app (`/app`, `/app/profil`, `/app/belege`, `/app/erklaerung`; `/app/zertifikate` remains a UI mock until M5) |
 | API | `http://localhost:3001/api/v1/health` | Versioned HTTP API (`/profile`, `/documents`, `/years`, `/entries`, `/validate`, `/preview.pdf`); Better Auth under `/api/auth/*` |
-| MCP | `http://localhost:3000/mcp` | OAuth-protected, stateless Streamable HTTP (`mcp:status` for status; `mcp:tax` for Class C tax tools: year/profile status, rates, documents metadata, entry CRUD, ERiC validation) |
+| MCP | `http://localhost:3000/mcp` | OAuth-protected, stateless Streamable HTTP (`mcp:status` for status; `mcp:tax:read` for Class C reads, rates, documents metadata & derivation; `mcp:tax:write` for entry CRUD, year settings & ERiC validation; `tax-tracker://guide` resource) |
 | ERiC service | `http://localhost:3002/health` | Internal serialized ERiC 44.3.6.0 service (`/validate`, `/checks`, `/finanzaemter`); lazy SDK initialization |
 
 API and ERiC listen on loopback by default. MCP exposes only Class C tax data and never Class B profile values or file contents.

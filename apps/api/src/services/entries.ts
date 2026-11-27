@@ -88,19 +88,30 @@ export function createEntry(userId: string, jahr: number, input: unknown) {
   );
 }
 
-export function updateEntry(userId: string, jahr: number, id: string, input: unknown) {
+export function updateEntry(
+  userId: string,
+  jahr: number,
+  id: string,
+  input: unknown,
+  options?: { expectedUpdatedAt?: string; preserveDocumentId?: boolean },
+) {
   const entry = parseEntry(input);
   return database.transaction(
     (tx) => {
       const year = requireTaxYear(tx, userId, jahr);
       const existing = requireEntry(tx, year.id, id);
       assertTaxYearWritable(tx, year.id);
-      assertDocumentOwner(tx, userId, entry.documentId);
+      if (options?.expectedUpdatedAt !== undefined && existing.updatedAt.toISOString() !== options.expectedUpdatedAt) {
+        throw new ConflictError("Der Eintrag wurde zwischenzeitlich geändert. Lies ihn mit list_entries erneut ein.");
+      }
+      const resolvedDocumentId = options?.preserveDocumentId ? (existing.documentId ?? undefined) : entry.documentId;
+      assertDocumentOwner(tx, userId, resolvedDocumentId);
       if (entry.idempotencyKey !== undefined && entry.idempotencyKey !== existing.idempotencyKey) {
         throw new ConflictError("Der Idempotenzschlüssel eines Eintrags kann nicht geändert werden.");
       }
-      const content = entryContent(entry);
-      const updatedAt = new Date();
+      const content = entryContent({ ...entry, documentId: resolvedDocumentId });
+      const now = Date.now();
+      const updatedAt = new Date(now > existing.updatedAt.getTime() ? now : existing.updatedAt.getTime() + 1);
       database.$client.run(
         "update entries set kind = ?, titel = ?, datum = ?, payload = ?, herkunft = ?, via = ?, document_id = ?, updated_at = ? where id = ?",
         [
