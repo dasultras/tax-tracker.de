@@ -1,403 +1,270 @@
 "use client";
 
+import type { DocumentList } from "@tax-tracker/shared/contracts/document";
+import type { Entry } from "@tax-tracker/shared/contracts/entry";
+import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { cn } from "cn";
-import { ArrowDown, ArrowUp, ArrowUpDown, Search, Upload } from "lucide-react";
-import { useDeferredValue, useId, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Download, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { type ReactNode, useDeferredValue, useRef, useState, useTransition } from "react";
+import { toast } from "sonner";
+import { documentDownloadHref, DocumentUpload } from "@/components/app/document-upload";
+import { ENTRY_LABELS, SELECT_CLASS, type StaettenOptions } from "@/components/app/entry-fields";
+import { EntryForm } from "@/components/app/entry-form";
 import { ScreenHeader } from "@/components/app/screen";
-import { Amount, FieldCode, HerkunftMark } from "@/components/data-marks";
+import { Amount, HerkunftMark } from "@/components/data-marks";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatAmount, formatDate, plural } from "@/lib/format";
-import { ANLAGEN, HERKUNFT, KATEGORIEN, ZUORDNUNG, type Anlage, type Beleg, type Kategorie } from "@/lib/mock/tax-year";
+import { getBrowserApi } from "@/lib/api-client";
+import { formatDate, plural } from "@/lib/format";
+import { entryGroupDefaults, isEntryGroup, type BelegFilter } from "./entry-filter";
 
-export type BelegFilter = "alle" | "offen" | Anlage;
-type SortKey = "datum" | "betrag";
-interface Sort {
-  key: SortKey;
-  dir: "asc" | "desc";
-}
+type EntryRow = Entry & { id: string; amountCent: number | null };
+type SortKey = "datum" | "amountCent";
 
-const FILTERS: readonly { value: BelegFilter; label: string }[] = [
+const filters = [
   { value: "alle", label: "Alle" },
   { value: "offen", label: "Ohne Zuordnung" },
-  { value: "N", label: "Anlage N" },
-  { value: "KAP", label: "Anlage KAP" },
-  { value: "SO", label: "Anlage SO" },
-];
+  { value: "lstb", label: "Lohnsteuerbescheinigungen" },
+  { value: "n", label: "Werbungskosten" },
+  { value: "kap", label: "Kapitalerträge" },
+  { value: "so", label: "Krypto" },
+  { value: "sa", label: "Sonderausgaben" },
+  { value: "vor", label: "Vorsorgeaufwand" },
+  { value: "est1a", label: "ESt 1 A" },
+] as const;
 
-function matchesFilter(beleg: Beleg, filter: BelegFilter): boolean {
+function matchesFilter(entry: Pick<Entry, "kind">, filter: BelegFilter): boolean {
   if (filter === "alle") return true;
-  if (filter === "offen") return beleg.anlage === null;
-  return beleg.anlage === filter;
-}
-
-/** `329,00`, `329.5` oder `1.482,50` werden zu einer Zahl, alles andere zu `null`. */
-function parseAmount(input: string): number | null {
-  const trimmed = input.trim();
-  if (!/^\d{1,3}(\.\d{3})*(,\d{1,2})?$|^\d+([.,]\d{1,2})?$/.test(trimmed)) return null;
-  const normalized = trimmed.includes(",") ? trimmed.replaceAll(".", "").replace(",", ".") : trimmed;
-  const value = Number(normalized);
-  return Number.isFinite(value) && value > 0 ? value : null;
-}
-
-function AnlageBadge({ anlage }: { anlage: Anlage | null }) {
-  return anlage === null ? (
-    <span className="inline-flex rounded-full border border-dashed border-input px-2 py-0.5 text-xs font-semibold whitespace-nowrap text-muted-foreground">
-      Ohne Zuordnung
-    </span>
-  ) : (
-    <span className="inline-flex rounded-full bg-accent-subtle px-2 py-0.5 text-xs font-semibold whitespace-nowrap text-accent-subtle-foreground">
-      {ANLAGEN[anlage].titel}
-    </span>
-  );
-}
-
-function SortHeader({
-  label,
-  sortKey,
-  sort,
-  onSort,
-  className,
-}: {
-  label: string;
-  sortKey: SortKey;
-  sort: Sort;
-  onSort: (key: SortKey) => void;
-  className?: string;
-}) {
-  const active = sort.key === sortKey;
-  const Icon = active ? (sort.dir === "asc" ? ArrowUp : ArrowDown) : ArrowUpDown;
-  return (
-    <TableHead aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"} className={className}>
-      <button
-        type="button"
-        onClick={() => onSort(sortKey)}
-        className={cn(
-          "-mx-1.5 inline-flex h-9 items-center gap-1.5 rounded-md px-1.5 font-semibold transition-colors hover:bg-muted",
-          active ? "text-foreground" : "text-muted-foreground",
-        )}
-      >
-        {label}
-        <Icon aria-hidden="true" className="size-3.5" />
-      </button>
-    </TableHead>
-  );
-}
-
-function BelegEditor({
-  beleg,
-  onSave,
-  onCancel,
-}: {
-  beleg: Beleg;
-  onSave: (next: Beleg) => void;
-  onCancel: () => void;
-}) {
-  const [betrag, setBetrag] = useState(() => formatAmount(beleg.betrag));
-  const [kategorie, setKategorie] = useState<Kategorie>(beleg.kategorie);
-  const [error, setError] = useState<string | null>(null);
-  const id = useId();
-  const zuordnung = ZUORDNUNG[kategorie];
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const value = parseAmount(betrag);
-    if (value === null) {
-      setError("Gib einen Betrag über null ein, zum Beispiel 329,00.");
-      return;
-    }
-    onSave({
-      ...beleg,
-      betrag: value,
-      kategorie,
-      anlage: zuordnung.anlage,
-      feld: zuordnung.feld,
-      // Wer den Betrag von Hand ändert, ist ab jetzt die Quelle des Werts.
-      herkunft: value === beleg.betrag ? beleg.herkunft : "nutzer",
-    });
-  }
-
-  return (
-    <form onSubmit={submit} noValidate className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-1 flex-col gap-6 overflow-y-auto px-4 pb-4">
-        <div className="flex flex-col gap-2">
-          <Label htmlFor={`${id}-betrag`}>Betrag in Euro</Label>
-          <Input
-            id={`${id}-betrag`}
-            value={betrag}
-            onChange={(event) => {
-              setBetrag(event.target.value);
-              setError(null);
-            }}
-            inputMode="decimal"
-            autoComplete="off"
-            aria-invalid={error !== null}
-            aria-describedby={error ? `${id}-betrag-fehler` : undefined}
-            className="h-11 font-mono text-base tabular-nums md:text-base"
-          />
-          {error ? (
-            <p id={`${id}-betrag-fehler`} role="alert" className="text-sm font-medium text-destructive-strong">
-              {error}
-            </p>
-          ) : null}
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <Label htmlFor={`${id}-kategorie`}>Kategorie</Label>
-          <Select value={kategorie} onValueChange={(value) => setKategorie(value as Kategorie)}>
-            <SelectTrigger id={`${id}-kategorie`} className="h-11 w-full text-base">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {KATEGORIEN.map((value) => (
-                <SelectItem key={value} value={value}>
-                  {value}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <p className="text-sm text-muted-foreground">Die Kategorie legt Anlage und ELSTER-Feld fest.</p>
-        </div>
-
-        <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-6 gap-y-3 border-t pt-5 text-sm">
-          <dt className="text-muted-foreground">Anlage</dt>
-          <dd>
-            <AnlageBadge anlage={zuordnung.anlage} />
-          </dd>
-          <dt className="text-muted-foreground">ELSTER-Feld</dt>
-          <dd>
-            {zuordnung.feld ? <FieldCode code={zuordnung.feld} /> : "Wird nicht übermittelt"}
-            {zuordnung.hinweis ? <span className="mt-0.5 block text-muted-foreground">{zuordnung.hinweis}</span> : null}
-          </dd>
-          <dt className="text-muted-foreground">Herkunft</dt>
-          <dd>
-            <HerkunftMark herkunft={beleg.herkunft} />
-            <span className="mt-0.5 block text-muted-foreground">{HERKUNFT[beleg.herkunft].beschreibung}</span>
-          </dd>
-          <dt className="text-muted-foreground">Datei</dt>
-          <dd className="font-mono text-xs font-medium break-all">{beleg.datei ?? "Keine, reine Angabe"}</dd>
-        </dl>
-      </div>
-
-      <SheetFooter className="border-t">
-        <Button type="submit" variant="accent" size="xl">
-          Änderungen speichern
-        </Button>
-        <Button type="button" variant="outline" size="xl" onClick={onCancel}>
-          Abbrechen
-        </Button>
-      </SheetFooter>
-    </form>
-  );
+  if (isEntryGroup(filter)) return entry.kind.startsWith(`${filter}.`);
+  return entry.kind === filter;
 }
 
 export function BelegeView({
-  belege: initial,
-  initialFilter,
+  entries,
+  documents,
+  staetten,
+  jahr,
+  filter,
+  locked,
+  yearSwitcher,
+  notice,
 }: {
-  belege: readonly Beleg[];
-  initialFilter: BelegFilter;
+  entries: readonly EntryRow[];
+  documents: DocumentList["documents"] | null;
+  staetten: StaettenOptions;
+  jahr: SupportedTaxYear;
+  filter: BelegFilter;
+  locked: boolean;
+  yearSwitcher: ReactNode;
+  notice: ReactNode;
 }) {
-  const [belege, setBelege] = useState(initial);
+  const router = useRouter();
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<BelegFilter>(initialFilter);
-  const [sort, setSort] = useState<Sort>({ key: "datum", dir: "desc" });
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
-  const deferredQuery = useDeferredValue(query);
+  const needle = useDeferredValue(query).trim().toLowerCase();
+  const [sort, setSort] = useState<{ key: SortKey; descending: boolean }>({ key: "datum", descending: true });
+  const [editor, setEditor] = useState<{ entry?: EntryRow } | null>(null);
+  const [deleting, startDelete] = useTransition();
+  const editorTrigger = useRef<HTMLButtonElement>(null);
+  const documentsById = new Map(documents?.map((document) => [document.id, document]));
 
-  const rows = useMemo(() => {
-    const needle = deferredQuery.trim().toLowerCase();
-    const direction = sort.dir === "asc" ? 1 : -1;
-    return belege
-      .filter(
-        (beleg) =>
-          matchesFilter(beleg, filter) &&
-          (needle === "" ||
-            beleg.titel.toLowerCase().includes(needle) ||
-            beleg.kategorie.toLowerCase().includes(needle) ||
-            (beleg.datei?.toLowerCase().includes(needle) ?? false)),
-      )
-      .toSorted((a, b) =>
-        sort.key === "betrag" ? (a.betrag - b.betrag) * direction : a.datum.localeCompare(b.datum) * direction,
-      );
-  }, [belege, deferredQuery, filter, sort]);
+  const rows = entries
+    .filter(
+      (entry) =>
+        matchesFilter(entry, filter) &&
+        (entry.titel.toLowerCase().includes(needle) || ENTRY_LABELS[entry.kind].toLowerCase().includes(needle)),
+    )
+    .toSorted((a, b) => {
+      const order =
+        sort.key === "datum"
+          ? (a.datum ?? "").localeCompare(b.datum ?? "")
+          : (a.amountCent ?? -1) - (b.amountCent ?? -1);
+      return sort.descending ? -order : order;
+    });
 
-  const selected = selectedId === null ? null : (belege.find((beleg) => beleg.id === selectedId) ?? null);
-  const offen = belege.filter((beleg) => beleg.anlage === null).length;
+  const filterHref = (value: BelegFilter) => ({
+    pathname: "/app/belege",
+    query: { jahr, ...(value === "alle" ? {} : { filter: value }) },
+  });
 
-  function toggleSort(key: SortKey) {
-    setSort((current) =>
-      current.key === key ? { key, dir: current.dir === "asc" ? "desc" : "asc" } : { key, dir: "desc" },
+  function deleteEntry(entry: EntryRow) {
+    if (!window.confirm(`„${entry.titel}“ endgültig löschen?`)) return;
+    startDelete(async () => {
+      const { error } = await getBrowserApi().api.v1.years({ jahr }).entries({ id: entry.id }).delete();
+      if (error) {
+        toast.error(error.status === 409 ? "Das Steuerjahr wurde inzwischen übermittelt." : "Löschen fehlgeschlagen.");
+      } else {
+        toast.success("Eintrag gelöscht.");
+      }
+      router.refresh();
+    });
+  }
+
+  function sortHeader(key: SortKey, label: string, className: string) {
+    const active = sort.key === key;
+    const Icon = active ? (sort.descending ? ArrowDown : ArrowUp) : ArrowUpDown;
+    return (
+      <TableHead className={className} aria-sort={active ? (sort.descending ? "descending" : "ascending") : undefined}>
+        <Button variant="ghost" size="sm" onClick={() => setSort({ key, descending: !active || !sort.descending })}>
+          {label}
+          <Icon aria-hidden="true" />
+        </Button>
+      </TableHead>
     );
   }
 
-  function save(next: Beleg) {
-    setBelege((current) => current.map((beleg) => (beleg.id === next.id ? next : beleg)));
-    setSelectedId(null);
-    setNotice(`Gespeichert: ${next.titel}.`);
-  }
-
-  function pickFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (file) setNotice(`„${file.name}“ wurde nicht hochgeladen. In der Demo bleiben Dateien auf deinem Gerät.`);
-    event.target.value = "";
-  }
-
-  function reset() {
-    setQuery("");
-    setFilter("alle");
-  }
-
+  const initialKind = isEntryGroup(filter) ? entryGroupDefaults[filter] : filter === "alle" ? "offen" : filter;
   return (
     <div className="flex flex-col gap-6">
-      <ScreenHeader
-        title="Belege"
-        subtitle={`${plural(belege.length, "Eintrag", "Einträge")} im Steuerjahr, ${offen === 0 ? "alle zugeordnet" : `${offen} ohne Zuordnung`}. Wähle einen Eintrag, um ihn zu korrigieren.`}
-      >
-        <input
-          ref={fileInput}
-          type="file"
-          accept=".pdf,.jpg,.jpeg,.png,.csv"
-          onChange={pickFile}
-          className="sr-only"
-          tabIndex={-1}
-          aria-hidden="true"
-        />
-        <Button variant="accent" size="xl" onClick={() => fileInput.current?.click()}>
-          <Upload aria-hidden="true" data-icon="inline-start" />
-          Beleg hochladen
-        </Button>
-      </ScreenHeader>
-
-      <p
-        aria-live="polite"
-        className={cn("rounded-lg bg-accent-subtle px-4 py-3 text-sm font-medium", notice ? null : "hidden")}
-      >
-        {notice}
-      </p>
-
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div
-          role="group"
-          aria-label="Belege filtern"
-          className="-mx-1 flex [scrollbar-width:none] gap-1.5 overflow-x-auto px-1 py-1"
-        >
-          {FILTERS.map((option) => {
-            const count = belege.filter((beleg) => matchesFilter(beleg, option.value)).length;
-            const active = filter === option.value;
-            return (
-              <button
-                key={option.value}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setFilter(option.value)}
-                className={cn(
-                  "inline-flex h-10 shrink-0 items-center gap-2 rounded-full px-3.5 text-sm font-semibold transition-colors",
-                  active ? "bg-primary text-primary-foreground" : "bg-card text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {option.label}
-                <span className={cn("font-mono text-xs tabular-nums", active ? "text-primary-muted-foreground" : null)}>
-                  {count}
-                </span>
-              </button>
-            );
-          })}
+      <ScreenHeader title="Belege" subtitle={`${plural(entries.length, "Eintrag", "Einträge")} für ${jahr}`}>
+        <div className="flex flex-wrap items-center gap-3">
+          {yearSwitcher}
+          <Button
+            variant="accent"
+            size="lg"
+            disabled={locked}
+            onClick={(event) => {
+              editorTrigger.current = event.currentTarget;
+              setEditor({});
+            }}
+          >
+            <Plus aria-hidden="true" />
+            Eintrag erfassen
+          </Button>
         </div>
-        <div className="relative lg:w-72">
-          <Label htmlFor="belege-suche" className="sr-only">
-            Belege durchsuchen
-          </Label>
+      </ScreenHeader>
+      {notice}
+      <DocumentUpload documents={documents} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <nav aria-label="Belege filtern" className="flex flex-wrap items-center gap-1.5">
+          {filters.map(({ value, label }) => (
+            <Link
+              key={value}
+              href={filterHref(value)}
+              aria-current={filter === value ? "page" : undefined}
+              className={cn(
+                "rounded-full px-3 py-2 text-sm font-medium",
+                filter === value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
+              )}
+            >
+              {label}
+            </Link>
+          ))}
+          <select
+            aria-label="Werbungskosten nach Art filtern"
+            className={cn(SELECT_CLASS, "w-auto max-w-full")}
+            value={filter.startsWith("n.") ? filter : "n"}
+            onChange={(event) =>
+              router.push(`/app/belege?${new URLSearchParams({ jahr: String(jahr), filter: event.target.value })}`)
+            }
+          >
+            <option value="n">Art der Werbungskosten</option>
+            {Object.entries(ENTRY_LABELS)
+              .filter(([kind]) => kind.startsWith("n."))
+              .map(([kind, label]) => (
+                <option key={kind} value={kind}>
+                  {label}
+                </option>
+              ))}
+          </select>
+        </nav>
+        <div className="relative w-full sm:w-60">
           <Search
             aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
+            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
           />
           <Input
-            id="belege-suche"
+            aria-label="Belege durchsuchen"
+            placeholder="Titel oder Eintragsart"
             type="search"
+            className="h-9 bg-card pl-9"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Titel, Kategorie oder Datei"
-            className="h-11 bg-card pl-10 text-base md:text-base"
           />
         </div>
       </div>
 
       <div className="rounded-lg border bg-card">
         {rows.length === 0 ? (
-          <div className="flex flex-col items-start gap-4 p-6 sm:p-10">
-            <div>
-              <p className="text-lg font-semibold">Kein Eintrag passt zu deiner Auswahl.</p>
-              <p className="mt-1 text-muted-foreground">Ändere den Suchbegriff oder zeig wieder alle Belege an.</p>
-            </div>
-            <Button variant="outline" size="xl" onClick={reset}>
-              Filter zurücksetzen
-            </Button>
-          </div>
+          <p className="p-6 text-sm text-muted-foreground">
+            {entries.length === 0
+              ? "Für dieses Steuerjahr sind noch keine Belege erfasst."
+              : "Kein Eintrag passt zu deiner Auswahl."}
+          </p>
         ) : (
-          <Table className="text-base">
+          <Table aria-label={`Belege ${jahr}`}>
             <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <SortHeader
-                  label="Datum"
-                  sortKey="datum"
-                  sort={sort}
-                  onSort={toggleSort}
-                  className="hidden pl-4 sm:table-cell sm:pl-5"
-                />
-                <TableHead className="w-full pl-4 font-semibold text-muted-foreground sm:pl-2">Beleg</TableHead>
-                <TableHead className="hidden font-semibold text-muted-foreground lg:table-cell">Kategorie</TableHead>
-                <TableHead className="hidden font-semibold text-muted-foreground md:table-cell">Anlage</TableHead>
-                <TableHead className="hidden font-semibold text-muted-foreground lg:table-cell">Herkunft</TableHead>
-                <SortHeader
-                  label="Betrag"
-                  sortKey="betrag"
-                  sort={sort}
-                  onSort={toggleSort}
-                  className="pr-4 text-right sm:pr-5"
-                />
+              <TableRow>
+                <TableHead className="w-full pl-4">Eintrag</TableHead>
+                {sortHeader("datum", "Datum", "hidden sm:table-cell")}
+                <TableHead className="hidden md:table-cell">Herkunft</TableHead>
+                {sortHeader("amountCent", "Betrag", "text-right")}
+                <TableHead className="pr-4 text-right">
+                  <span className="sr-only">Aktionen</span>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map((beleg) => (
-                <TableRow key={beleg.id} onClick={() => setSelectedId(beleg.id)} className="cursor-pointer">
-                  <TableCell className="hidden py-3.5 pl-4 font-mono text-sm tabular-nums sm:table-cell sm:pl-5">
-                    {formatDate(beleg.datum)}
+              {rows.map((entry) => (
+                <TableRow key={entry.id} id={`entry-${entry.id}`} className="scroll-mt-24 target:bg-accent-subtle/40">
+                  <TableCell className="py-3 pl-4 whitespace-normal">
+                    <span className="block font-semibold break-words">{entry.titel}</span>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <Badge variant="outline" className="h-auto whitespace-normal">
+                        {ENTRY_LABELS[entry.kind]}
+                      </Badge>
+                      {entry.documentId ? (
+                        <Badge asChild variant="outline" className="h-auto max-w-full whitespace-normal">
+                          <a href={documentDownloadHref(entry.documentId)} download className="font-mono wrap-anywhere">
+                            <Download aria-hidden="true" />
+                            {documentsById.get(entry.documentId)?.filename ?? "Belegdatei"}
+                            <span className="sr-only"> herunterladen</span>
+                          </a>
+                        </Badge>
+                      ) : null}
+                      {entry.datum ? (
+                        <span className="text-xs text-muted-foreground sm:hidden">{formatDate(entry.datum)}</span>
+                      ) : null}
+                      <HerkunftMark herkunft={entry.herkunft} className="text-xs md:hidden" />
+                    </div>
                   </TableCell>
-                  <TableCell className="w-full max-w-0 py-3.5 pl-4 whitespace-normal sm:pl-2">
-                    <button
-                      type="button"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        setSelectedId(beleg.id);
-                      }}
-                      className="block max-w-full truncate rounded-sm text-left font-semibold hover:underline"
-                    >
-                      {beleg.titel}
-                    </button>
-                    <span className="mt-0.5 block truncate font-mono text-xs text-muted-foreground">
-                      <span className="sm:hidden">{formatDate(beleg.datum)} </span>
-                      {beleg.datei ?? "Angabe ohne Datei"}
-                    </span>
-                    <span className="mt-1.5 block md:hidden">
-                      <AnlageBadge anlage={beleg.anlage} />
-                    </span>
+                  <TableCell className="hidden tabular-nums sm:table-cell">
+                    {entry.datum ? formatDate(entry.datum) : "–"}
                   </TableCell>
-                  <TableCell className="hidden lg:table-cell">{beleg.kategorie}</TableCell>
                   <TableCell className="hidden md:table-cell">
-                    <AnlageBadge anlage={beleg.anlage} />
+                    <HerkunftMark herkunft={entry.herkunft} />
                   </TableCell>
-                  <TableCell className="hidden lg:table-cell">
-                    <HerkunftMark herkunft={beleg.herkunft} />
+                  <TableCell className="text-right">
+                    {entry.amountCent === null ? "–" : <Amount value={entry.amountCent / 100} />}
                   </TableCell>
-                  <TableCell className="pr-4 text-right align-top sm:pr-5 sm:align-middle">
-                    <Amount value={beleg.betrag} />
+                  <TableCell className="pr-3">
+                    <div className="flex justify-end">
+                      <Button
+                        aria-label={`${entry.titel} bearbeiten`}
+                        variant="ghost"
+                        size="icon"
+                        disabled={locked || deleting}
+                        onClick={(event) => {
+                          editorTrigger.current = event.currentTarget;
+                          setEditor({ entry });
+                        }}
+                      >
+                        <Pencil aria-hidden="true" />
+                      </Button>
+                      <Button
+                        aria-label={`${entry.titel} löschen`}
+                        variant="ghost"
+                        size="icon"
+                        disabled={locked || deleting}
+                        onClick={() => deleteEntry(entry)}
+                      >
+                        <Trash2 aria-hidden="true" />
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}
@@ -406,18 +273,36 @@ export function BelegeView({
         )}
       </div>
 
-      <Sheet open={selected !== null} onOpenChange={(open) => (open ? undefined : setSelectedId(null))}>
-        <SheetContent className="w-full gap-0 sm:max-w-md">
-          {selected ? (
-            <>
-              <SheetHeader className="pr-12">
-                <SheetTitle className="text-xl leading-snug font-bold tracking-[-0.02em]">{selected.titel}</SheetTitle>
-                <SheetDescription>
-                  Erfasst am {formatDate(selected.datum)} über {selected.erfasstUeber}
-                </SheetDescription>
-              </SheetHeader>
-              <BelegEditor key={selected.id} beleg={selected} onSave={save} onCancel={() => setSelectedId(null)} />
-            </>
+      <Sheet
+        open={editor !== null && !locked}
+        onOpenChange={(open) => {
+          if (!open) setEditor(null);
+        }}
+      >
+        <SheetContent
+          className="w-full gap-0 sm:max-w-lg"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            editorTrigger.current?.focus();
+          }}
+        >
+          <SheetHeader className="px-5 py-4 pr-12">
+            <SheetTitle>{editor?.entry ? "Eintrag bearbeiten" : "Eintrag erfassen"}</SheetTitle>
+            <SheetDescription>Steuerjahr {jahr}</SheetDescription>
+          </SheetHeader>
+          {editor ? (
+            <EntryForm
+              jahr={jahr}
+              entry={editor.entry}
+              documents={documents}
+              staetten={staetten}
+              initialKind={initialKind}
+              onSaved={(kind) => {
+                setEditor(null);
+                if (!matchesFilter({ kind }, filter)) router.push(`/app/belege?jahr=${jahr}`);
+                router.refresh();
+              }}
+            />
           ) : null}
         </SheetContent>
       </Sheet>

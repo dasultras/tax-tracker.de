@@ -1,0 +1,145 @@
+import { isDeepStrictEqual } from "node:util";
+import { EntrySchema, type Entry } from "@tax-tracker/shared/contracts/entry";
+import { entries } from "@tax-tracker/shared/db/schema";
+import { database } from "../db";
+import {
+  assertTaxYearWritable,
+  ConflictError,
+  findTaxYear,
+  insertTaxYear,
+  readYearEntries,
+  requireTaxYear,
+  serializeEntry,
+  TaxYearError,
+} from "./tax-years";
+
+function assertDocumentOwner(db: Pick<typeof database, "query">, userId: string, documentId?: string): void {
+  if (documentId === undefined) return;
+  const document = db.query.documents
+    .findFirst({
+      columns: { userId: true },
+      where: (row, { eq }) => eq(row.id, documentId),
+    })
+    .sync();
+  if (!document) throw new TaxYearError(404, "Der verknüpfte Beleg wurde nicht gefunden.");
+  if (document.userId !== userId) throw new TaxYearError(403, "Dieser Beleg gehört zu einem anderen Konto.");
+}
+
+function requireEntry(db: Pick<typeof database, "query">, yearId: string, id: string) {
+  const entry = db.query.entries
+    .findFirst({
+      where: (row, { and, eq }) => and(eq(row.taxYearId, yearId), eq(row.id, id)),
+    })
+    .sync();
+  if (!entry) throw new TaxYearError(404, "Der Eintrag wurde nicht gefunden.");
+  return entry;
+}
+
+function entryContent(entry: Entry) {
+  const { kind, titel, payload, herkunft, via } = entry;
+  return { kind, titel, datum: entry.datum ?? null, payload, herkunft, via, documentId: entry.documentId ?? null };
+}
+
+export function listEntries(userId: string, jahr: number, filter?: { kind?: string }) {
+  const kind = filter?.kind;
+  const validated = EntrySchema.options.find((schema) => schema.shape.kind.value === kind)?.shape.kind.value;
+  if (kind !== undefined && !validated) throw new TaxYearError(422, "Unbekannte Eintragsart.");
+  return database.transaction((tx) => readYearEntries(tx, requireTaxYear(tx, userId, jahr), validated));
+}
+
+function parseEntry(input: unknown): Entry {
+  const result = EntrySchema.safeParse(input);
+  if (!result.success) throw new TaxYearError(422, "Ungültige Angaben für den Eintrag.");
+  return result.data;
+}
+
+export function createEntry(userId: string, jahr: number, input: unknown) {
+  const entry = parseEntry(input);
+  return database.transaction(
+    (tx) => {
+      const year = findTaxYear(tx, userId, jahr) ?? insertTaxYear(tx, userId, jahr);
+      assertTaxYearWritable(tx, year.id);
+      assertDocumentOwner(tx, userId, entry.documentId);
+      const content = entryContent(entry);
+      const { idempotencyKey } = entry;
+      if (idempotencyKey !== undefined) {
+        const existing = tx.query.entries
+          .findFirst({
+            where: (row, { and, eq }) => and(eq(row.taxYearId, year.id), eq(row.idempotencyKey, idempotencyKey)),
+          })
+          .sync();
+        if (existing) {
+          const normalized = serializeEntry(existing);
+          if (!isDeepStrictEqual(entryContent(normalized), content)) {
+            throw new ConflictError("Dieser Idempotenzschlüssel wurde bereits für andere Angaben verwendet.");
+          }
+          return normalized;
+        }
+      }
+      return serializeEntry(
+        tx
+          .insert(entries)
+          .values({ ...content, taxYearId: year.id, idempotencyKey: entry.idempotencyKey })
+          .returning()
+          .get(),
+      );
+    },
+    { behavior: "immediate" },
+  );
+}
+
+export function updateEntry(
+  userId: string,
+  jahr: number,
+  id: string,
+  input: unknown,
+  options?: { expectedUpdatedAt?: string; preserveDocumentId?: boolean },
+) {
+  const entry = parseEntry(input);
+  return database.transaction(
+    (tx) => {
+      const year = requireTaxYear(tx, userId, jahr);
+      const existing = requireEntry(tx, year.id, id);
+      assertTaxYearWritable(tx, year.id);
+      if (options?.expectedUpdatedAt !== undefined && existing.updatedAt.toISOString() !== options.expectedUpdatedAt) {
+        throw new ConflictError("Der Eintrag wurde zwischenzeitlich geändert. Lies ihn mit list_entries erneut ein.");
+      }
+      const resolvedDocumentId = options?.preserveDocumentId ? (existing.documentId ?? undefined) : entry.documentId;
+      assertDocumentOwner(tx, userId, resolvedDocumentId);
+      if (entry.idempotencyKey !== undefined && entry.idempotencyKey !== existing.idempotencyKey) {
+        throw new ConflictError("Der Idempotenzschlüssel eines Eintrags kann nicht geändert werden.");
+      }
+      const content = entryContent({ ...entry, documentId: resolvedDocumentId });
+      const now = Date.now();
+      const updatedAt = new Date(now > existing.updatedAt.getTime() ? now : existing.updatedAt.getTime() + 1);
+      database.$client.run(
+        "update entries set kind = ?, titel = ?, datum = ?, payload = ?, herkunft = ?, via = ?, document_id = ?, updated_at = ? where id = ?",
+        [
+          content.kind,
+          content.titel,
+          content.datum,
+          JSON.stringify(content.payload),
+          content.herkunft,
+          content.via,
+          content.documentId,
+          updatedAt.getTime(),
+          existing.id,
+        ],
+      );
+      return serializeEntry({ ...existing, ...content, updatedAt });
+    },
+    { behavior: "immediate" },
+  );
+}
+
+export function deleteEntry(userId: string, jahr: number, id: string): void {
+  database.transaction(
+    (tx) => {
+      const year = requireTaxYear(tx, userId, jahr);
+      const entry = requireEntry(tx, year.id, id);
+      assertTaxYearWritable(tx, year.id);
+      database.$client.run("delete from entries where id = ?", [entry.id]);
+    },
+    { behavior: "immediate" },
+  );
+}

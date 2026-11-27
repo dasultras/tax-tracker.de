@@ -1,0 +1,67 @@
+import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
+import { parseEnv } from "@tax-tracker/shared/env";
+import type { Metadata } from "next";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { AuthScreen } from "@/components/auth/auth-screen";
+import { ConsentActions } from "@/components/auth/consent-actions";
+
+export const metadata: Metadata = { title: "MCP-Zugriff freigeben", robots: { index: false }, referrer: "no-referrer" };
+
+const scopeLabels = new Map([
+  [mcpStatusScope, "Serverstatus abrufen"],
+  [mcpTaxReadScope, "Steuerjahre, Profilstatus, Jahreswerte, Einträge und Beleg-Metadaten lesen"],
+  [mcpTaxWriteScope, "Einträge und Jahresangaben bearbeiten sowie Erklärungen mit ELSTER prüfen"],
+  ["offline_access", "Die Verbindung ohne erneute Anmeldung verlängern"],
+]);
+
+type ConsentDetails = { name: string; origin: string; scopes: string[]; oauthQuery: string };
+
+export default async function ConsentPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(await searchParams)) {
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (item !== undefined) query.append(key, item);
+    }
+  }
+
+  const { API_URL } = parseEnv(process.env);
+  const endpoint = new URL("/api/v1/mcp/consent", API_URL);
+  endpoint.search = query.toString();
+  const response = query.has("sig")
+    ? await fetch(endpoint, { headers: { cookie: (await cookies()).toString() }, cache: "no-store" }).catch(() => null)
+    : null;
+  if (response?.status === 401) redirect(`/login?${query}`);
+  const details: ConsentDetails | null = response?.ok ? await response.json() : null;
+
+  return (
+    <AuthScreen title="MCP-Zugriff freigeben">
+      {details ? (
+        <>
+          <p className="mt-2 text-muted-foreground">Diese Anwendung möchte sich mit deinem Tax-Tracker verbinden.</p>
+          <div className="mt-6 border-y py-4">
+            <p className="font-semibold break-all">{details.name}</p>
+            <p className="mt-1 text-sm break-all text-muted-foreground">{details.origin}</p>
+          </div>
+          <h2 className="mt-6 text-sm font-semibold">Angefragte Berechtigungen</h2>
+          <ul className="mt-2 mb-6 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+            {details.scopes.map((entry) => (
+              <li className="break-all" key={entry}>
+                {scopeLabels.get(entry) ?? entry}
+              </li>
+            ))}
+          </ul>
+          <ConsentActions oauthQuery={details.oauthQuery} scope={details.scopes.join(" ")} />
+        </>
+      ) : (
+        <p className="mt-2 text-muted-foreground">
+          Die Anfrage ist ungültig oder nicht mehr verfügbar. Starte die Verbindung in deiner Anwendung erneut.
+        </p>
+      )}
+    </AuthScreen>
+  );
+}

@@ -18,22 +18,21 @@ Script anschliessend das Quarantaeneflag - ohne das verweigert Gatekeeper das
 Laden der ad-hoc signierten Dylibs (`library load disallowed by system policy`).
 
 Extrahiert wird nur ein Plugin-Subset (ESt, EUER, KapESt). Weitere Steuerarten
-in `scripts/extract-eric.sh` ergaenzen.
+in `scripts/extract-eric.ts` ergaenzen.
 
 ## Nutzung
 
 ```ts
-import { getEric, Flag } from "@tax-tracker/eric";
+import { ERIC, Flag, getEric } from "@tax-tracker/eric";
 
 using eric = getEric();
-const r = eric.bearbeiteVorgang(xml, "ESt_2020", Flag.VALIDIERE | Flag.PRUEFE_HINWEISE);
-
-if (!r.ok) {
-  for (const f of r.fehler) {
-    console.log(f.feldkennung, "Zeile", f.vordruckZeilennummer, f.text);
-  }
-}
+const result = eric.bearbeiteVorgang(xml, "ESt_2025", Flag.VALIDIERE | Flag.PRUEFE_HINWEISE);
+const valid =
+  result.fehler.length === 0 && (result.code === ERIC.ERIC_OK || result.code === ERIC.ERIC_GLOBAL_HINWEISE);
 ```
+
+Add `Flag.DRUCKE` and pass `{ druck: { vorschau: true } }` to receive the preview as
+`result.pdf` in memory.
 
 ## Logging and input safety
 
@@ -44,9 +43,9 @@ shared instance clears the cache, so the next `getEric()` initializes a new inst
 Use `using` or `try`/`finally` to close instances. A forced process termination can
 leave temporary logs behind.
 
-ERiC logs tax numbers in plain text. If you pass a log directory explicitly, its
-permissions, retention and cleanup are your responsibility; the wrapper never
-deletes caller-owned directories. Do not put persistent logs in the checkout.
+The log callback discards messages that can contain plaintext tax numbers and
+disables file logging after initialization. The caller owns cleanup of any
+explicit log directory.
 
 Strings containing embedded null characters throw `TypeError` before their content
 reaches ERiC. This also applies to the boolean identifier checks.
@@ -60,10 +59,9 @@ bun run --cwd packages/eric behaviour   # Lebenszyklus, Durchsatz, Nebenlaeufigk
 bun run --cwd packages/eric stnr        # echte Steuernummer interaktiv pruefen (temporaeres Log, maskierte Ausgabe)
 ```
 
-`bun run test:native` also checks all C-string boundaries, private log cleanup,
-failed initialization and shared-instance reuse. Validation tests assert native
-error/hint content and field mappings, not only return codes. `bun run test` runs
-the SDK-independent string-encoding and parser tests.
+`bun run test:native` checks C-string boundaries, private log cleanup, failed
+initialization, shared-instance reuse, native validation messages and in-memory
+PDF previews for ESt 2022–2025. `bun run test` runs SDK-independent tests.
 
 ## Gemessenes Verhalten
 
@@ -88,10 +86,8 @@ eine eigene, im Entwicklerbereich beantragte Hersteller-ID noetig.
 
 ## Test-IdNr
 
-Test-Identifikationsnummern mit fuehrender Null (z.B. `07792563183` aus
-`ESt_2020.xml`) sind absichtlich pruefziffern-ungueltig.
-`EricPruefeIdentifikationsMerkmal` lehnt sie korrekt ab - sie funktionieren nur
-im Testmerker-Kontext eines vollstaendigen Datensatzes.
+Set `ERIC_TEST_ID_ERLAUBT=true` to accept test identification numbers in the
+formal `pruefeIdNr` check. Full declaration validation uses the XML `Testmerker`.
 
 ## Umgebungsvariablen
 
@@ -101,3 +97,4 @@ im Testmerker-Kontext eines vollstaendigen Datensatzes.
 | `ERIC_VERSION` | `44.3.6.0` |
 | `ERIC_LOG_DIR` | Private temporary directory, removed on close (native tests only) |
 | `ERIC_HERSTELLER_ID` | `99999` (nur Tests) |
+| `ERIC_TEST_ID_ERLAUBT` | `false` |

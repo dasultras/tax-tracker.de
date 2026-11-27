@@ -1,7 +1,29 @@
+import { closeEric } from "@tax-tracker/eric";
 import { parseEnv } from "@tax-tracker/shared/env";
-import { app } from "./app";
+import { createApp } from "./app";
+import { enqueue } from "./queue";
 
 const env = parseEnv(process.env);
+const app = createApp();
 
 app.listen({ hostname: env.HOST, port: env.ERIC_PORT });
 console.log(`ERiC service listening on ${app.server?.url}`);
+
+let stopping = false;
+async function shutdown() {
+  if (stopping) return;
+  stopping = true;
+  try {
+    await app.stop(true);
+  } finally {
+    await enqueue(closeEric);
+  }
+}
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => {
+    void shutdown().catch(() => {
+      process.exitCode = 1;
+    });
+  });
+}

@@ -1,0 +1,104 @@
+import { cimd } from "@better-auth/cimd";
+import { fetchClientMetadataResource } from "@better-auth/cimd/node";
+import { mcp } from "@better-auth/mcp";
+import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
+import { parseEnv } from "@tax-tracker/shared/env";
+import { betterAuth } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
+import { genericOAuth, jwt } from "better-auth/plugins";
+import { Elysia } from "elysia";
+import { database } from "./db";
+
+const env = parseEnv(process.env);
+const allowedEmails = new Set(env.AUTH_ALLOWED_EMAILS);
+export const oauthIssuer = new URL(env.BETTER_AUTH_URL).origin;
+export const mcpResource = new URL("/mcp", oauthIssuer).href;
+
+function isAllowedEmail(email: string): boolean {
+  return allowedEmails.has(email.toLowerCase());
+}
+
+function isAllowedUserRecord(record: { email: string; emailVerified?: boolean | null } | null | undefined): boolean {
+  return record != null && record.emailVerified === true && isAllowedEmail(record.email);
+}
+
+export async function isAllowedUser(userId: string): Promise<boolean> {
+  const owner = await database.query.user.findFirst({
+    columns: { email: true, emailVerified: true },
+    where: (user, { eq }) => eq(user.id, userId),
+  });
+  return isAllowedUserRecord(owner);
+}
+
+export const auth = betterAuth({
+  secret: env.BETTER_AUTH_SECRET,
+  baseURL: env.BETTER_AUTH_URL,
+  trustedOrigins: [env.WEB_ORIGIN],
+  disabledPaths: ["/token"],
+  database: drizzleAdapter(database, { provider: "sqlite" }),
+  hooks: {
+    before: createAuthMiddleware(async (ctx) => {
+      if (ctx.path !== "/oauth2/authorize" && ctx.path !== "/oauth2/consent" && ctx.path !== "/oauth2/public-client")
+        return;
+      const activeSession = await getSessionFromCtx(ctx);
+      if (activeSession && !isAllowedUserRecord(activeSession.user)) throw new APIError("UNAUTHORIZED");
+    }),
+  },
+  databaseHooks: {
+    user: {
+      create: {
+        before: async (newUser) => isAllowedUserRecord(newUser),
+      },
+    },
+    session: {
+      create: {
+        before: (newSession) => isAllowedUser(newSession.userId),
+      },
+    },
+  },
+  plugins: [
+    jwt({ jwt: { issuer: oauthIssuer }, disableSettingJwtHeader: true }),
+    mcp({
+      resource: mcpResource,
+      scopes: [mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope, "offline_access"],
+      grantTypes: ["authorization_code", "refresh_token"],
+      loginPage: "/login",
+      consentPage: "/consent",
+      refreshTokenReuseInterval: 0,
+      allowDynamicClientRegistration: env.MCP_ALLOW_DCR,
+      allowUnauthenticatedClientRegistration: env.MCP_ALLOW_DCR,
+      clientRegistrationDefaultApplicationType: "infer",
+      clientRegistrationDefaultScopes: [mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope, "offline_access"],
+      customTokenResponseFields({ user }) {
+        if (!isAllowedUserRecord(user)) {
+          throw new APIError("BAD_REQUEST", { error: "invalid_grant" });
+        }
+        return {};
+      },
+    }),
+    cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
+    genericOAuth({
+      config: [
+        {
+          providerId: "oidc",
+          discoveryUrl: env.OIDC_DISCOVERY_URL,
+          clientId: env.OIDC_CLIENT_ID,
+          clientSecret: env.OIDC_CLIENT_SECRET,
+          scopes: ["openid", "profile", "email"],
+        },
+      ],
+    }),
+  ],
+});
+
+export const authMacro = new Elysia({ name: "auth" }).macro({
+  auth: {
+    async resolve({ request: { headers }, status }) {
+      const session = await auth.api.getSession({ headers });
+      if (!session || !isAllowedUserRecord(session.user)) return status(401);
+
+      return { user: session.user, session: session.session };
+    },
+  },
+});
