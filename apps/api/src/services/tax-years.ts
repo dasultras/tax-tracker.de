@@ -175,6 +175,52 @@ export function upsertTaxYear(userId: string, jahr: number, input: unknown): Tax
   );
 }
 
+export type TaxYearAngabenPatch = {
+  beruf?: string;
+  antraege?: Partial<YearAngaben["antraege"]>;
+  elstam_freibetrag?: boolean;
+  belege_nachgereicht?: boolean;
+  kap?: {
+    guenstiger?: boolean;
+    ueberpruefung?: boolean;
+    sparer_pb_nicht_erklaert_cent?: number | null;
+  };
+  verlust?: Partial<YearAngaben["verlust"]>;
+};
+
+export function patchTaxYearAngaben(userId: string, jahr: number, patch: TaxYearAngabenPatch): TaxYear {
+  return database.transaction(
+    (tx) => {
+      const existing = findTaxYear(tx, userId, jahr);
+      if (existing) assertTaxYearWritable(tx, existing.id);
+      const current = existing?.angaben ?? defaultAngaben;
+      const sparerPbNicht =
+        patch.kap && "sparer_pb_nicht_erklaert_cent" in patch.kap
+          ? (patch.kap.sparer_pb_nicht_erklaert_cent ?? undefined)
+          : current.kap.sparer_pb_nicht_erklaert_cent;
+      const merged: YearAngaben = {
+        ...current,
+        ...(patch.beruf !== undefined ? { beruf: patch.beruf } : {}),
+        ...(patch.elstam_freibetrag !== undefined ? { elstam_freibetrag: patch.elstam_freibetrag } : {}),
+        ...(patch.belege_nachgereicht !== undefined ? { belege_nachgereicht: patch.belege_nachgereicht } : {}),
+        antraege: { ...current.antraege, ...patch.antraege },
+        kap: {
+          guenstiger: patch.kap?.guenstiger ?? current.kap.guenstiger,
+          ueberpruefung: patch.kap?.ueberpruefung ?? current.kap.ueberpruefung,
+          ...(sparerPbNicht !== undefined ? { sparer_pb_nicht_erklaert_cent: sparerPbNicht } : {}),
+        },
+        verlust: { ...current.verlust, ...patch.verlust },
+      };
+      const parsed = YearAngabenSchema.safeParse(merged);
+      if (!parsed.success) throw new TaxYearError(422, "Ungültige Jahresangaben.");
+      if (!existing) return insertTaxYear(tx, userId, jahr, parsed.data);
+      database.$client.run("update tax_years set angaben = ? where id = ?", [JSON.stringify(parsed.data), existing.id]);
+      return { ...existing, angaben: parsed.data };
+    },
+    { behavior: "immediate" },
+  );
+}
+
 export function deleteTaxYear(userId: string, jahr: number): void {
   database.transaction(
     (tx) => {

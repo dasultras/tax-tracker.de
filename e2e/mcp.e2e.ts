@@ -57,9 +57,10 @@ for (const accept of [true, false]) {
     await expect(page.getByText("https://mcp-client.example")).toBeVisible();
     await expect(page.getByText("Serverstatus abrufen")).toBeVisible();
     await expect(
-      page.getByText(
-        "Steuerjahre, Profilstatus und Beleg-Metadaten lesen, Einträge bearbeiten und Erklärungen mit ELSTER prüfen",
-      ),
+      page.getByText("Steuerjahre, Profilstatus, Jahreswerte, Einträge und Beleg-Metadaten lesen"),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Einträge und Jahresangaben bearbeiten sowie Erklärungen mit ELSTER prüfen"),
     ).toBeVisible();
     await page.getByRole("button", { name: accept ? "Zugriff erlauben" : "Ablehnen" }).click();
 
@@ -163,6 +164,10 @@ for (const accept of [true, false]) {
         idempotency_key: "mcp-e2e-arbeitsmittel",
       }),
     ).toMatchObject({ kind: "n.arbeitsmittel", titel: arbeitsmittel, via: client_id });
+    expect(await callTool("update_year_angaben", { jahr, beruf: "Softwareentwickler" })).toMatchObject({
+      jahr,
+      angaben: { beruf: "Softwareentwickler" },
+    });
     expect(await callTool("validate_year", { jahr })).toMatchObject({ valid: true, status: "geprueft" });
 
     await page.goto(`/app/belege?jahr=${jahr}`);

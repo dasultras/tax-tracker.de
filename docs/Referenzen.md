@@ -41,3 +41,12 @@ Sammlung ähnlicher Produkte und Open-Source-Projekte als Nachschlagewerk: wie a
 - **Datenklassen A/B/C & Schwärzung:** Da Cloud-LLMs direkt gegen unseren MCP-Server sprechen, trennen wir Klasse A (Zertifikat/PIN) und B (Stammdaten, IdNr, StNr, IBAN) hart und verschlüsselt (AES-256-GCM) vom MCP-Kontext und schwärzen ERiC-Fehlermeldungen gegen Profilwerte.
 - **Isolierter ERiC-Prozess & RAM-only-Zertifikat:** `apps/eric` kapselt blockierende `bun:ffi`-Calls in einem eigenen Prozess mit serieller Queue; Zertifikate werden per `EricZertifikatOeffnenAusBytes` direkt aus dem RAM geöffnet und Protokoll-PDFs über `pdfCallback` direkt verschlüsselt abgelegt (statt Keystore-Dateipfad + `libsecret`).
 - **Arbeitnehmer-Fokus (N, KAP, SO):** Unser Datenmodell ([Datenmodell.md](Datenmodell.md)) ist von Anfang an auf Arbeitnehmer mit Depot (Anlage KAP, Günstigerprüfung, Verlusttöpfe) und Krypto (Anlage SO § 23 / § 22 Nr. 3) ausgelegt.
+
+---
+
+## Weitere MCP-Referenzen (Stack & Agent-Design)
+
+| Repo | Fokus | Übernommene / relevante Muster |
+| --- | --- | --- |
+| **alex289/marp-collab** (`backend/src/mcp/`) | Gleicher Stack (`@modelcontextprotocol/server` v2 + `@better-auth/mcp` + CIMD) | Getrennte Read-/Write-Scopes mit `403 insufficient_scope` vor dem SDK, serverseitige Consent-Signaturprüfung, `instructions` + Guide-Resource, Optimistic Locking (`expectedRevision`), Prompt-Injection-Hinweis |
+| **TimOverkamp/polycure** (`tools/src/polycure/`) | Python MCP 2.x Server für Beschaffungs-/Compliance-Tools | Skill-Guide-Resource, strukturierte HITL-Eskalationssignale (`escalation_signal`), explizite `TransportSecuritySettings` gegen DNS-Rebinding |
