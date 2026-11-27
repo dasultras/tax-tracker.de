@@ -37,7 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Docker build
-        run: docker build --check . && docker build -t tax-tracker:ci .
+        run: docker build --check . && docker build -t tax-tracker:ci . && docker build --platform linux/arm64 -t tax-tracker:ci-arm64 .
       - name: Check image for ERiC libraries
         run: docker run --rm --user 0 --entrypoint sh tax-tracker:ci -c '! find / -name "libericapi*" -o -name "libcheck*" 2>/dev/null | grep -q .'
 
