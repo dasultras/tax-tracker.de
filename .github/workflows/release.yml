@@ -13,6 +13,8 @@ permissions: {}
 
 jobs:
   release-please:
+    # WHY: without the release GitHub App there is no token; skip instead of failing every push
+    if: vars.RELEASE_APP_CLIENT_ID != ''
     runs-on: ubuntu-latest
     outputs:
       release-created: ${{ steps.release.outputs.release_created }}
@@ -34,7 +36,10 @@ jobs:
 
   publish:
     needs: release-please
-    if: needs.release-please.outputs.release-created == 'true' || github.event_name == 'workflow_dispatch'
+    # WHY: a manual run publishes dev images even while release-please is skipped
+    if: >-
+      !cancelled() && needs.release-please.result != 'failure' &&
+      (needs.release-please.outputs.release-created == 'true' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -49,10 +54,15 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image name
+        id: image
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: echo "name=ghcr.io/${REPOSITORY,,}" >> "$GITHUB_OUTPUT"
       - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         id: meta
         with:
-          images: ghcr.io/dasultras/tax-tracker.de
+          images: ${{ steps.image.outputs.name }}
           tags: |
             type=semver,pattern={{version}},value=${{ needs.release-please.outputs.tag-name }}
             type=semver,pattern={{major}}.{{minor}},value=${{ needs.release-please.outputs.tag-name }}
