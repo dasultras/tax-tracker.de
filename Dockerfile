@@ -1,8 +1,8 @@
-FROM oven/bun:1.4.5-debian AS bun
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.5-debian AS build-bun
 
-FROM node:24-bookworm-slim AS base
+FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS build-base
 WORKDIR /app
-COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=build-bun /usr/local/bin/bun /usr/local/bin/bun
 COPY package.json bun.lock ./
 COPY apps/api/package.json ./apps/api/
 COPY apps/eric/package.json ./apps/eric/
@@ -10,26 +10,40 @@ COPY apps/web/package.json ./apps/web/
 COPY packages/eric/package.json ./packages/eric/
 COPY packages/shared/package.json ./packages/shared/
 
-FROM base AS build
+FROM build-base AS build
 RUN bun install --frozen-lockfile
 COPY tsconfig.base.json ./
 COPY apps ./apps
 COPY packages ./packages
 RUN bun run build
 
-FROM base AS runtime
-ENV NODE_ENV=production \
-    HOSTNAME=0.0.0.0 \
-    PORT=3000
-RUN bun install --frozen-lockfile --production
+FROM build-base AS prod
+ARG TARGETARCH
+# WHY: install natively on $BUILDPLATFORM so linux/arm64 builds need no QEMU for Bun
+RUN case "$TARGETARCH" in \
+      amd64) cpu=x64 ;; \
+      arm64) cpu=arm64 ;; \
+      *) echo "Unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;; \
+    esac && \
+    bun install --frozen-lockfile --production --os=linux --cpu="$cpu"
 COPY packages/eric/src ./packages/eric/src
 COPY packages/shared ./packages/shared
 COPY --from=build /app/apps/api/dist ./apps/api/dist
 COPY --from=build /app/apps/eric/dist ./apps/eric/dist
 COPY --from=build /app/apps/web/.next/standalone ./
 COPY --from=build /app/apps/web/.next/static ./apps/web/.next/static
+RUN mkdir -p /empty
 
-RUN mkdir -p /app/data && chown node:node /app/data
+FROM oven/bun:1.4.5-debian AS bun
+
+FROM node:24-bookworm-slim AS runtime
+WORKDIR /app
+ENV NODE_ENV=production \
+    HOSTNAME=0.0.0.0 \
+    PORT=3000
+COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=prod /app ./
+COPY --from=prod --chown=node:node /empty ./data
 USER node
 EXPOSE 3000
 CMD ["node", "apps/web/server.js"]
