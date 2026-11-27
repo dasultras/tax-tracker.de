@@ -139,7 +139,7 @@ Datensatzes. Nicht als Bug missverstehen.
 
 Die Dylibs sind nur ad-hoc signiert und tragen nach jedem Entpacken erneut das
 Quarantäne-Flag. `dlopen` scheitert dann mit _library load disallowed by system
-policy_. `scripts/extract-eric.sh` räumt das auf macOS selbst weg — sonst
+policy_. `scripts/extract-eric.ts` räumt das auf macOS selbst weg — sonst
 tappt man nach jedem Re-Extract wieder hinein:
 
 ```bash
@@ -155,7 +155,7 @@ Unter Linux (Docker, CI) entfällt das.
   x86_64. Das Linux-Jar liefert nur x86_64.
 - Plugins werden bei Bedarf rekursiv unter `lib/plugins/` geladen und bleiben
   bis `EricEntladePlugins` im Speicher; wir extrahieren nur das benötigte Subset
-  (siehe `scripts/extract-eric.sh`)
+  (siehe `scripts/extract-eric.ts`)
 
 ## Testzertifikate
 
