@@ -55,11 +55,18 @@ client's permissions. Send the resulting access token as `Authorization: Bearer 
 `Accept: application/json, text/event-stream` for JSON requests. MCP access follows the email allowlist. The API
 checks any `Origin` header against the configured API and public web addresses.
 
-Client ID Metadata Documents (CIMD) are enabled by default. ChatGPT documents support for both CIMD and DCR.
-For older clients that require Dynamic Client Registration (DCR), set `MCP_ALLOW_DCR=true` on the API service.
-That setting publishes a public registration endpoint. Registered clients still need an allowlisted user to grant
-access. The live Claude and ChatGPT connector checks over a public HTTPS tunnel are pending. Use the tunnel origin
-for both `BETTER_AUTH_URL` and `WEB_ORIGIN`, and register the matching OIDC callback with your identity provider.
+Client ID Metadata Documents (CIMD) are enabled by default, with `MCP_ALLOW_DCR=false` keeping the public registration
+endpoint disabled. Set `MCP_ALLOW_DCR=true` only for older clients that require Dynamic Client Registration (DCR).
+Registered clients still need an allowlisted user to grant access.
+
+The live HTTPS tunnel test confirmed OAuth discovery, the unauthenticated `401` challenge, and CIMD sign-in with
+S256 PKCE for Claude and OpenAI Codex. Claude also ran status, tax read/write, and validation tools successfully.
+The run used `mcp:status` and `mcp:tax` before the scope split. API and Playwright tests cover the split scopes,
+server-side consent signature verification, `instructions`, and `tax-tracker://guide`. The ChatGPT Web custom app
+was not separately retested live.
+
+For an HTTPS tunnel test, use the tunnel origin for both `BETTER_AUTH_URL` and `WEB_ORIGIN`, and register the
+matching OIDC callback with your identity provider.
 See [ChatGPT authentication](https://developers.openai.com/plugins/build/auth) and
 [Claude custom connectors](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp).
 
