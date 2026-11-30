@@ -36,6 +36,7 @@ const envSchema = z
     OIDC_DISCOVERY_URL: httpUrlSchema.optional(),
     OIDC_CLIENT_ID: z.string().min(1).default("tax-tracker-dev"),
     OIDC_CLIENT_SECRET: z.string().min(1).optional(),
+    AUTH_ACCESS_MODE: z.enum(["allowlist", "oidc"]).default("allowlist"),
     AUTH_ALLOWED_EMAILS: emailListSchema.default([]),
     MCP_ALLOW_DCR: z
       .enum(["true", "false"])
