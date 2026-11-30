@@ -97,8 +97,11 @@ church-tax changes are supported for NRW. Certificate uploads and ELSTER transmi
 
 `compose.yml` runs `web`, `api`, the read-only `eric` service, and self-hosted `garage` (S3) on internal networks using
 the published GHCR image (ERiC native libraries are never baked into the image and are mounted read-only via
-`ERIC_HOST_DIR`). See [dev/garage/README.md](dev/garage/README.md) for Garage bootstrap details. Put your instance
-settings in `.env`:
+`ERIC_HOST_DIR`). See [dev/garage/README.md](dev/garage/README.md) for Garage bootstrap details. Create `.env` from
+[`.env.example`](.env.example) with `bun run init-env`: it generates random secrets and keys, asks for
+`OIDC_CLIENT_SECRET` (or reads it from the environment when not run in a terminal), and writes the file with mode `600`
+(`-- --output PATH` writes elsewhere, `-- --force` overwrites an existing file). Then review your instance settings in
+`.env`:
 
 - `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` (`https://` except `localhost`/loopback), `WEB_ORIGIN`
 - `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `AUTH_ALLOWED_EMAILS` (allowlist mode)
@@ -128,6 +131,7 @@ docker compose -f compose.yml -f compose.dev.yml up --build -d
 | `bun run build` | API, ERiC service, Next.js production builds |
 | `bun run db:generate` | Generate migrations after editing the Drizzle schema |
 | `bun run db:migrate` | Apply generated migrations; the API also applies them on start |
+| `bun run init-env` | Create `.env` from `.env.example` with generated secrets |
 | `bun run eric:extract` | Extract the separately supplied native SDK |
 | `bun run test:native` | Native ERiC integration tests; requires SDK and sample files |
 

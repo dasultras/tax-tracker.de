@@ -21,12 +21,13 @@
     "fix": "bun run fix:lint && bun run fix:format",
     "fix:lint": "oxlint --fix .",
     "fix:format": "oxfmt .",
-    "test": "bun run --filter '*' test && bun test scripts",
+    "test": "bun run --filter '*' test && bun test scripts dev",
     "test:e2e": "playwright test -c e2e",
     "test:native": "bun run --filter @tax-tracker/eric test:native",
     "db:generate": "bun run --filter @tax-tracker/shared db:generate",
     "db:migrate": "bun run --filter @tax-tracker/shared db:migrate",
-    "eric:extract": "bun run scripts/extract-eric.ts"
+    "eric:extract": "bun run scripts/extract-eric.ts",
+    "init-env": "bun dev/init-env.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
