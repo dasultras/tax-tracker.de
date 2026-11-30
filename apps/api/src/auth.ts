@@ -16,7 +16,7 @@ export const oauthIssuer = new URL(env.BETTER_AUTH_URL).origin;
 export const mcpResource = new URL("/mcp", oauthIssuer).href;
 
 function isAllowedEmail(email: string): boolean {
-  return allowedEmails.has(email.toLowerCase());
+  return env.AUTH_ACCESS_MODE === "oidc" || allowedEmails.has(email.toLowerCase());
 }
 
 function isAllowedUserRecord(record: { email: string; emailVerified?: boolean | null } | null | undefined): boolean {

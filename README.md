@@ -31,8 +31,10 @@ Do not expose these development services publicly.
 
 The web app signs in through an OpenID Connect provider via Better Auth. `apps/web/src/proxy.ts` forwards `/api/*`,
 `/mcp`, and `/.well-known/*` to `API_URL` at runtime, so session cookies stay first-party on the web origin. Only
-verified email addresses (`email_verified: true`) listed in `AUTH_ALLOWED_EMAILS` can create an account or a session;
-an empty list rejects every sign-in. Identity providers that omit `email_verified` require a custom
+verified email addresses (`email_verified: true`) can create an account or a session. The default `allowlist` mode
+requires an address in `AUTH_ALLOWED_EMAILS` and rejects every sign-in if the list is empty. Set `AUTH_ACCESS_MODE=oidc`
+only when the identity provider restricts access to this OAuth client to the intended users.
+Identity providers that omit `email_verified` require a custom
 `mapProfileToUser` mapping in `apps/api/src/auth.ts`. Every `/api/v1/*` route except `/api/v1/health` requires a
 session.
 
@@ -99,7 +101,7 @@ the published GHCR image (ERiC native libraries are never baked into the image a
 settings in `.env`:
 
 - `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` (`https://` except `localhost`/loopback), `WEB_ORIGIN`
-- `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `AUTH_ALLOWED_EMAILS`
+- `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `AUTH_ALLOWED_EMAILS` (allowlist mode)
 - `DATA_KEY` (32-byte key as 64-char hex or base64, required by `api` for encrypted Class B profiles and receipts)
 - `GARAGE_RPC_SECRET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (required by `garage` and `api` for encrypted receipt storage)
 - `ERIC_HOST_DIR` (optional, defaults to `./vendor/eric/ERiC-44.3.6.0/Linux-x86_64`)
@@ -153,7 +155,8 @@ Environment variables are validated in `packages/shared/src/env.ts`. Defaults re
 | `OIDC_DISCOVERY_URL` | `<OIDC_ISSUER>/.well-known/openid-configuration` | Provider discovery document |
 | `OIDC_CLIENT_ID` | `tax-tracker-dev` | OAuth client ID |
 | `OIDC_CLIENT_SECRET` | none | OAuth client secret |
-| `AUTH_ALLOWED_EMAILS` | empty | Comma-separated verified email addresses allowed to sign in and use MCP, case-insensitive |
+| `AUTH_ACCESS_MODE` | `allowlist` | Set to `oidc` to delegate user access to the identity provider's client policy |
+| `AUTH_ALLOWED_EMAILS` | empty | Comma-separated verified email addresses allowed to sign in and use MCP in allowlist mode, case-insensitive |
 | `MCP_ALLOW_DCR` | `false` | Enable public OAuth dynamic client registration |
 | `DATA_KEY` | none | 32-byte AES-256-GCM key (64-char hex or base64) in `api` for Class B data (`profiles.data_enc`) and encrypted receipts |
 | `CERT_KEY` | none | 32-byte AES-256-GCM key (64-char hex or base64) reserved for `eric` Class A certificate storage |
