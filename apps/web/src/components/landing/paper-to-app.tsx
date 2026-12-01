@@ -156,9 +156,6 @@ export function PaperToApp() {
               <ArrowDown className="size-5 lg:hidden" strokeWidth={2.5} />
               <ArrowRight className="hidden size-5 lg:block" strokeWidth={2.5} />
             </span>
-            <span className="rounded-full border border-accent/20 bg-accent-subtle px-3 py-1 font-mono text-[0.6875rem] font-bold whitespace-nowrap text-accent">
-              ERiC 44.3.6.0
-            </span>
             <span className="hidden h-16 w-0.5 bg-linear-to-b from-accent to-transparent lg:block" />
           </div>
 
