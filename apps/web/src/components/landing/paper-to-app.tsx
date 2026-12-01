@@ -107,10 +107,9 @@ export function PaperToApp() {
     <section id="ablauf" aria-labelledby="ablauf-titel" className="border-y bg-card py-20 lg:py-24">
       <div className="mx-auto max-w-[80rem] px-5 sm:px-8">
         <div className="mx-auto max-w-[48rem] text-center">
-          <p className="text-sm font-semibold text-accent">Vom Vordruck zur Web-App</p>
           <h2
             id="ablauf-titel"
-            className="mt-3 text-[clamp(2rem,2.6vw+1rem,2.75rem)] leading-[1.1] font-extrabold tracking-[-0.03em]"
+            className="text-[clamp(2rem,2.6vw+1rem,2.75rem)] leading-[1.1] font-extrabold tracking-[-0.03em]"
           >
             Aus Papier wird Klarheit<span className="text-accent">.</span>
           </h2>

@@ -24,7 +24,7 @@ export const ASSISTANT_LINKS = [
     label: "Zu Claude hinzufügen",
     href: "https://claude.ai",
     icon: ClaudeIcon,
-    buttonClassName: "rounded-full bg-[#D97757] px-7 text-white shadow-sm hover:bg-[#C66647]",
+    buttonClassName: "rounded-full bg-[#D97757] pr-5 pl-4 text-white shadow-sm hover:bg-[#C66647]",
     iconButtonClassName:
       "inline-flex size-8 items-center justify-center rounded-full border border-[#D97757]/30 bg-card text-[#D97757] transition-colors hover:border-[#D97757] hover:bg-[#D97757] hover:text-white",
   },
@@ -34,7 +34,7 @@ export const ASSISTANT_LINKS = [
     label: "Zu ChatGPT hinzufügen",
     href: "https://chatgpt.com",
     icon: ChatGptIcon,
-    buttonClassName: "rounded-full bg-[#0D0D0D] px-7 text-white shadow-sm hover:bg-[#242424]",
+    buttonClassName: "rounded-full bg-[#0D0D0D] pr-5 pl-4 text-white shadow-sm hover:bg-[#242424]",
     iconButtonClassName:
       "inline-flex size-8 items-center justify-center rounded-full border border-[#0D0D0D]/20 bg-card text-[#0D0D0D] transition-colors hover:border-[#0D0D0D] hover:bg-[#0D0D0D] hover:text-white",
   },
