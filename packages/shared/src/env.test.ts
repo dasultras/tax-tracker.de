@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseEnv } from "./env";
+import { LEGAL_ENV_KEYS, parseEnv, parseLegalEnv } from "./env";
 
 describe("environment", () => {
   test("provides local development defaults", () => {
@@ -73,5 +73,127 @@ describe("environment", () => {
     { CERT_KEY: "not base64!" },
   ])("rejects invalid configuration: %j", (source) => {
     expect(() => parseEnv(source)).toThrow();
+  });
+});
+
+describe("legal environment", () => {
+  const required = {
+    LEGAL_NAME: "Erika Muster",
+    LEGAL_STREET: "Musterstraße 1",
+    LEGAL_POSTAL_CODE: "48143",
+    LEGAL_CITY: "Münster",
+    LEGAL_EMAIL: "kontakt@tax-tracker.example",
+  };
+
+  test.each([
+    {},
+    { OTHER_KEY: "value" },
+    Object.fromEntries(LEGAL_ENV_KEYS.map((key) => [key, " \t\r\n "])),
+    { LEGAL_CLOUDFLARE: " false ", LEGAL_NAME: " " },
+  ])("recognizes an unconfigured environment: %j", (source) => {
+    expect(parseLegalEnv(source)).toEqual({ status: "unconfigured" });
+  });
+
+  test("accepts required fields with defaults", () => {
+    expect(parseLegalEnv({ ...required, LEGAL_COUNTRY: " ", LEGAL_PHONE: "", LEGAL_CLOUDFLARE: " " })).toEqual({
+      status: "configured",
+      config: {
+        name: "Erika Muster",
+        street: "Musterstraße 1",
+        postalCode: "48143",
+        city: "Münster",
+        country: "Deutschland",
+        email: "kontakt@tax-tracker.example",
+        cloudflare: false,
+      },
+    });
+  });
+
+  test("trims configured values and normalizes a formatted phone number", () => {
+    expect(
+      parseLegalEnv({
+        ...required,
+        LEGAL_NAME: "  Erika Muster  ",
+        LEGAL_COUNTRY: " Österreich ",
+        LEGAL_EMAIL: " kontakt@tax-tracker.example ",
+        LEGAL_PHONE: " +43 (1) / 234-56.78 ",
+        LEGAL_HOSTER: " Beispiel-Hoster ",
+        LEGAL_CLOUDFLARE: " true ",
+        LEGAL_OIDC_PROVIDER: " Dev OIDC ",
+      }),
+    ).toEqual({
+      status: "configured",
+      config: {
+        name: "Erika Muster",
+        street: "Musterstraße 1",
+        postalCode: "48143",
+        city: "Münster",
+        country: "Österreich",
+        email: "kontakt@tax-tracker.example",
+        phone: { display: "+43 (1) / 234-56.78", href: "+4312345678" },
+        hoster: "Beispiel-Hoster",
+        cloudflare: true,
+        oidcProvider: "Dev OIDC",
+      },
+    });
+  });
+
+  test("strips the German trunk prefix (0) from tel: hrefs", () => {
+    expect(parseLegalEnv({ ...required, LEGAL_PHONE: "+49 (0) 251 1234567" })).toMatchObject({
+      status: "configured",
+      config: { phone: { display: "+49 (0) 251 1234567", href: "+492511234567" } },
+    });
+  });
+
+  test("reports the missing required fields when only an optional field is set", () => {
+    expect(parseLegalEnv({ LEGAL_CLOUDFLARE: "true" })).toEqual({
+      status: "invalid",
+      invalidFields: ["LEGAL_CITY", "LEGAL_EMAIL", "LEGAL_NAME", "LEGAL_POSTAL_CODE", "LEGAL_STREET"],
+    });
+  });
+
+  test("reports invalid field names once in sorted order", () => {
+    expect(
+      parseLegalEnv({
+        ...required,
+        LEGAL_EMAIL: "not-an-email",
+        LEGAL_NAME: "Erika\nMuster",
+        LEGAL_STREET: "Musterstraße 1\r",
+        LEGAL_CITY: "Müns\t ter",
+        LEGAL_PHONE: "+01 234-567",
+        LEGAL_HOSTER: "Host\x00er",
+        LEGAL_CLOUDFLARE: "yes",
+        LEGAL_OIDC_PROVIDER: "Dev\x7fOIDC",
+      }),
+    ).toEqual({
+      status: "invalid",
+      invalidFields: [
+        "LEGAL_CITY",
+        "LEGAL_CLOUDFLARE",
+        "LEGAL_EMAIL",
+        "LEGAL_HOSTER",
+        "LEGAL_NAME",
+        "LEGAL_OIDC_PROVIDER",
+        "LEGAL_PHONE",
+        "LEGAL_STREET",
+      ],
+    });
+  });
+
+  test.each([
+    ["LEGAL_NAME", "a".repeat(201)],
+    ["LEGAL_STREET", "a".repeat(201)],
+    ["LEGAL_POSTAL_CODE", "1".repeat(21)],
+    ["LEGAL_CITY", "a".repeat(201)],
+    ["LEGAL_COUNTRY", "a".repeat(101)],
+    ["LEGAL_EMAIL", "\nkontakt@tax-tracker.example"],
+    ["LEGAL_PHONE", "+49".padEnd(41, "-")],
+    ["LEGAL_PHONE", "0251 1234567"],
+    ["LEGAL_PHONE", "+123456"],
+    ["LEGAL_PHONE", "+1234567890123456"],
+    ["LEGAL_HOSTER", "a".repeat(201)],
+    ["LEGAL_OIDC_PROVIDER", "a".repeat(201)],
+  ])("rejects out-of-range or malformed %s values", (key, value) => {
+    expect(parseLegalEnv({ ...required, [key]: value })).toEqual({ status: "invalid", invalidFields: [key] });
   });
 });
