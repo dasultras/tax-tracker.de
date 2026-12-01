@@ -56,10 +56,6 @@ export function FeatureBento() {
           >
             Alles für deine Erklärung<span className="text-accent">.</span>
           </h2>
-          <p className="mt-4 text-lg leading-relaxed text-muted-foreground">
-            Vom Beleg im Chat bis zum fertigen Datensatz für ELSTER. Jeder Schritt ist nachvollziehbar und bleibt auf
-            deinem Server.
-          </p>
         </div>
 
         <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-3">

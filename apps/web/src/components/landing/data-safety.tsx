@@ -93,7 +93,8 @@ export function DataSafety() {
             id="daten-titel"
             className="text-[clamp(1.875rem,2vw+1rem,2.75rem)] leading-[1.1] font-bold tracking-[-0.03em] lg:col-span-6"
           >
-            Was die KI sieht – und was nie<span className="text-accent">.</span>
+            Was die KI sieht
+            <span className="block text-accent">und was nicht.</span>
           </h2>
           <p className="max-w-[36rem] text-lg leading-relaxed text-muted-foreground lg:col-span-6">
             Jede Angabe gehört zu einer von drei Datenklassen. Das Modell bekommt nur, was es zum Zuordnen braucht.
