@@ -61,7 +61,7 @@ export function FeatureBento() {
         <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
           <Tile
             title="Belege im Chat"
-            text="Rechnung als PDF, Foto vom Kassenbon oder CSV-Export: Du gibst ihn im Chat ab, der Server ordnet ihn einer Anlage zu."
+            text="Foto, PDF oder CSV schicken. Wir ordnen den Beleg direkt zu."
             className="bg-[#EDE4F0] lg:row-span-2"
           >
             <ul className="relative my-auto h-36">
@@ -90,14 +90,14 @@ export function FeatureBento() {
                 </li>
               ))}
               <li className="rounded-full bg-accent px-3.5 py-1.5 text-sm font-semibold text-accent-foreground shadow-sm">
-                Chat MCP
+                Im Chat
               </li>
             </ul>
           </Tile>
 
           <Tile
             title="Pauschalen & Grenzen"
-            text={`Die Homeoffice-Pauschale zählt ${formatEuro(HOMEOFFICE.satz)} je Tag, höchstens für ${JAHRESWERTE.homeofficeHoechsttage} Tage. Der Server rechnet die Grenze mit, du siehst sofort, was noch geht.`}
+            text="Alle Höchstbeträge im Blick, du siehst sofort, was noch geht."
             className="bg-[#F6DFE8] lg:col-span-2"
           >
             <div className="rounded-2xl bg-card p-5 shadow-sm">
@@ -130,7 +130,7 @@ export function FeatureBento() {
 
           <Tile
             title="Fester Rechenkern"
-            text="Sprachmodelle verrechnen sich. Summen, Pauschalen und Grenzwerte sind fester TypeScript-Code auf deinem Server, geprüft mit ERiC."
+            text="Die KI fragt, feste Regeln rechnen. Es wird gegen ELSTER geprüft."
             className="bg-[#E3EFE8]"
           >
             <div className="mt-auto rounded-2xl bg-primary p-5 text-primary-foreground">
@@ -138,14 +138,14 @@ export function FeatureBento() {
               <Amount value={SUMMEN.N} className="mt-1 block text-2xl font-semibold" />
               <p className="mt-3 inline-flex items-center gap-1.5 font-mono text-xs text-primary-muted-foreground">
                 <Check aria-hidden="true" className="size-3.5 text-[#8FD3B0]" />
-                ERiC 44.3.6.0
+                Gegen ELSTER geprüft
               </p>
             </div>
           </Tile>
 
           <Tile
-            title="Anlagen N, KAP & SO"
-            text="Arbeit, Depot und Krypto: Jeder Wert landet in der Anlage, in die er gehört."
+            title="Arbeit, Depot & Krypto"
+            text="Jeder Betrag landet automatisch in der passenden Anlage."
             className="bg-[#F4ECE2]"
           >
             <ul className="mt-auto flex flex-col gap-2">
@@ -165,8 +165,8 @@ export function FeatureBento() {
           </Tile>
 
           <Tile
-            title="Jede Zahl bis ins ELSTER-Feld"
-            text="Jeder Betrag trägt seine ERiC-Feldkennung. Du siehst, aus welchem Beleg er stammt und wo er in der Erklärung steht."
+            title="Jede Zahl nachvollziehbar"
+            text="Zu jedem Betrag siehst du den Beleg und das genaue ELSTER-Feld."
             className="bg-[#F3E4DF] lg:col-span-2"
           >
             <ul className="flex flex-wrap gap-3 pb-2">
@@ -191,7 +191,7 @@ export function FeatureBento() {
 
           <Tile
             title="Abgabe nur nach Freigabe"
-            text="Nichts geht automatisch ans Finanzamt. Die Übermittlung startest du selbst."
+            text="Nichts geht ohne dein Okay ans Finanzamt."
             className="bg-[#E6ECF2] pb-0 sm:pb-0"
           >
             <div
@@ -214,9 +214,9 @@ export function FeatureBento() {
                     <span className="font-semibold text-foreground">Tax-Tracker</span>
                     <span className="ml-auto">jetzt</span>
                   </div>
-                  <p className="mt-1.5 text-sm font-semibold">ERiC-Prüfung · Freigabe nötig</p>
+                  <p className="mt-1.5 text-sm font-semibold">Bereit zur Freigabe</p>
                   <p className="mt-0.5 text-xs leading-snug text-muted-foreground">
-                    Prüf offene Punkte in der Web-App und gib erst dann für ELSTER frei.
+                    Prüf deine Erklärung in der Web-App und gib sie erst dann für ELSTER frei.
                   </p>
                 </div>
               </div>
