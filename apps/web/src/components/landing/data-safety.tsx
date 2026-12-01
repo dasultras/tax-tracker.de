@@ -1,46 +1,4 @@
-import { Check, EyeOff, LockKeyhole, MessageSquareText, Minus } from "lucide-react";
-import type { ReactNode } from "react";
-
-interface Row {
-  angabe: string;
-  detail: string;
-  beiDir: string;
-  modell: "wert" | "gefuellt" | "nie";
-}
-
-const ROWS: readonly Row[] = [
-  { angabe: "Betrag und Kategorie", detail: "Monitor, Arbeitsmittel", beiDir: "329,00 €", modell: "wert" },
-  { angabe: "Beleg", detail: "Rechnung als PDF oder Foto", beiDir: "monitor_rechnung.pdf", modell: "wert" },
-  { angabe: "Steuernummer", detail: "Trägst du selbst ein", beiDir: "5•• / •••• / •••3", modell: "gefuellt" },
-  { angabe: "IBAN", detail: "Trägst du selbst ein", beiDir: "DE•• •••• •••• •••• •••• 48", modell: "gefuellt" },
-  {
-    angabe: "ELSTER-Zertifikat und PIN",
-    detail: "Nur in der Web-App",
-    beiDir: "elster_zertifikat_2025.pfx",
-    modell: "nie",
-  },
-];
-
-const MODELL: Record<Row["modell"], ReactNode> = {
-  wert: (
-    <span className="inline-flex items-center gap-1.5 font-medium">
-      <Check aria-hidden="true" className="size-4 text-success" />
-      Den Wert
-    </span>
-  ),
-  gefuellt: (
-    <span className="inline-flex items-center gap-1.5 font-medium">
-      <EyeOff aria-hidden="true" className="size-4 text-accent" />
-      Nur „gefüllt“
-    </span>
-  ),
-  nie: (
-    <span className="inline-flex items-center gap-1.5 font-medium">
-      <Minus aria-hidden="true" className="size-4 text-accent" />
-      Nichts
-    </span>
-  ),
-};
+import { EyeOff, LockKeyhole, MessageSquareText } from "lucide-react";
 
 const KLASSEN = [
   {
@@ -66,21 +24,6 @@ const KLASSEN = [
     angaben: ["Beträge", "Belege", "Kategorien"],
     beispiel: "monitor_rechnung.pdf · 148 Tage",
     verbleib: "Nötig, damit die KI deine Angaben der richtigen Anlage zuordnen kann.",
-  },
-] as const;
-
-const FACTS = [
-  {
-    titel: "Selbst gehostet oder Public Server",
-    text: "Mit Docker Compose betreibst du Tax-Tracker selbst, dann liegt die Datenbank bei dir. Der Public Server ist geplant.",
-  },
-  {
-    titel: "Datensparsam nach Architektur",
-    text: "Die Klassen sind Teil der Architektur, keine Einstellung. Was die KI nicht braucht, gibt der Server nicht heraus.",
-  },
-  {
-    titel: "Abgabe nur durch dich",
-    text: "An ELSTER geht nichts, bevor du es ausdrücklich bestätigt hast.",
   },
 ] as const;
 
@@ -125,51 +68,6 @@ export function DataSafety() {
             </li>
           ))}
         </ul>
-
-        <div className="mt-12 overflow-hidden rounded-2xl bg-card">
-          <table className="w-full text-left">
-            <caption className="sr-only">Welche Angaben das Modell sieht</caption>
-            <thead>
-              <tr className="border-b text-sm text-muted-foreground">
-                <th scope="col" className="px-4 py-3.5 font-semibold sm:px-6">
-                  Angabe
-                </th>
-                <th scope="col" className="hidden px-4 py-3.5 font-semibold sm:table-cell sm:px-6">
-                  Bei dir in der Web-App
-                </th>
-                <th scope="col" className="px-4 py-3.5 font-semibold sm:px-6">
-                  Das sieht das Modell
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {ROWS.map((row) => (
-                <tr key={row.angabe} className="border-b last:border-b-0">
-                  <th scope="row" className="px-4 py-4 align-top font-semibold sm:px-6">
-                    {row.angabe}
-                    <span className="mt-0.5 block text-sm font-normal text-muted-foreground">{row.detail}</span>
-                    <span className="mt-1.5 block font-mono text-xs font-medium break-all text-muted-foreground sm:hidden">
-                      {row.beiDir}
-                    </span>
-                  </th>
-                  <td className="hidden px-4 py-4 align-top font-mono text-sm font-medium sm:table-cell sm:px-6">
-                    {row.beiDir}
-                  </td>
-                  <td className="px-4 py-4 align-top sm:px-6">{MODELL[row.modell]}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        <dl className="mt-12 grid gap-x-12 gap-y-8 md:grid-cols-3">
-          {FACTS.map((fact) => (
-            <div key={fact.titel} className="border-t border-accent/25 pt-5">
-              <dt className="text-lg font-semibold">{fact.titel}</dt>
-              <dd className="mt-2 leading-relaxed text-muted-foreground">{fact.text}</dd>
-            </div>
-          ))}
-        </dl>
       </div>
     </section>
   );
