@@ -53,7 +53,9 @@ export const auth = betterAuth({
     },
     session: {
       create: {
-        before: (newSession) => isAllowedUser(newSession.userId),
+        // WHY: keep Better Auth's in-memory rate limiter active without persisting client IPs in SQLite
+        before: async (newSession) =>
+          (await isAllowedUser(newSession.userId)) ? { data: { ipAddress: null } } : false,
       },
     },
   },

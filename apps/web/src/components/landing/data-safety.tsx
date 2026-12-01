@@ -5,12 +5,12 @@ interface Row {
   angabe: string;
   detail: string;
   beiDir: string;
-  modell: "wert" | "gefuellt" | "nie";
+  modell: "wert" | "metadaten" | "gefuellt" | "nie";
 }
 
 const ROWS: readonly Row[] = [
   { angabe: "Betrag und Kategorie", detail: "Monitor, Arbeitsmittel", beiDir: "329,00 €", modell: "wert" },
-  { angabe: "Beleg", detail: "Rechnung als PDF oder Foto", beiDir: "monitor_rechnung.pdf", modell: "wert" },
+  { angabe: "Beleg", detail: "In der Web-App hochgeladen", beiDir: "monitor_rechnung.pdf", modell: "metadaten" },
   { angabe: "Steuernummer", detail: "Trägst du selbst ein", beiDir: "5•• / •••• / •••3", modell: "gefuellt" },
   { angabe: "IBAN", detail: "Trägst du selbst ein", beiDir: "DE•• •••• •••• •••• •••• 48", modell: "gefuellt" },
   {
@@ -26,6 +26,12 @@ const MODELL: Record<Row["modell"], ReactNode> = {
     <span className="inline-flex items-center gap-1.5 font-medium">
       <Check aria-hidden="true" className="size-4 text-success" />
       Den Wert
+    </span>
+  ),
+  metadaten: (
+    <span className="inline-flex items-center gap-1.5 font-medium">
+      <EyeOff aria-hidden="true" className="size-4 text-accent" />
+      Nur Metadaten
     </span>
   ),
   gefuellt: (
@@ -63,9 +69,10 @@ const KLASSEN = [
     klasse: "C",
     titel: "Im Chat verarbeitet",
     icon: MessageSquareText,
-    angaben: ["Beträge", "Belege", "Kategorien"],
+    angaben: ["Beträge", "Beleg-Metadaten", "Kategorien"],
     beispiel: "monitor_rechnung.pdf · 148 Tage",
-    verbleib: "Nötig, damit die KI deine Angaben der richtigen Anlage zuordnen kann.",
+    verbleib:
+      "Nötig, damit die KI deine Angaben zuordnen kann. Belegdateien gibt der Server nie heraus, Chat-Anhänge gehen an deinen Chat-Anbieter.",
   },
 ] as const;
 

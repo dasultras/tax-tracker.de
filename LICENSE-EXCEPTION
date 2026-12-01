@@ -1,0 +1,14 @@
+ERiC Linking Exception
+
+Under section 7 of the GNU Affero General Public License, version 3, the
+copyright holders of Tax-Tracker grant you permission to link Tax-Tracker with,
+or call through a foreign function interface, the separately supplied
+proprietary ELSTER Rich Client (ERiC) libraries from the Bayerisches Landesamt
+für Steuern, including libericapi and the libcheck libraries. You may run and
+convey the resulting combined work without applying the GNU Affero General
+Public License to those ERiC libraries or supplying their source code under
+that license. The license continues to apply to Tax-Tracker and its modifications.
+
+ERiC binaries and documentation are supplied separately and are absent from this
+repository. They remain subject to ELSTER's own license terms. This exception
+grants no rights to ERiC itself.

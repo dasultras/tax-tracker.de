@@ -57,7 +57,7 @@ export function FeatureBento() {
             Alles für deine Erklärung<span className="text-accent">.</span>
           </h2>
           <p className="mt-4 text-lg leading-relaxed text-muted-foreground">
-            Vom Beleg im Chat bis zum fertigen Datensatz für ELSTER. Jeder Schritt ist nachvollziehbar und bleibt auf
+            Vom Beleg im Chat bis zum fertigen Datensatz für ELSTER. Was gespeichert wird, liegt nachvollziehbar auf
             deinem Server.
           </p>
         </div>
@@ -65,7 +65,7 @@ export function FeatureBento() {
         <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
           <Tile
             title="Belege im Chat"
-            text="Rechnung als PDF, Foto vom Kassenbon oder CSV-Export: Du gibst ihn im Chat ab, der Server ordnet ihn einer Anlage zu."
+            text="Rechnung als PDF, Foto vom Kassenbon oder CSV-Export: Das Modell liest ihn im Chat aus, der Server prüft die Einträge und speichert sie in der richtigen Anlage."
             className="bg-[#EDE4F0] lg:row-span-2"
           >
             <ul className="relative my-auto h-36">
