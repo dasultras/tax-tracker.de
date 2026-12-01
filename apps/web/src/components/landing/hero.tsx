@@ -27,7 +27,7 @@ export function Hero() {
 
         <HeroPaperSlot className="mt-8 sm:mt-10" />
 
-        <p className="text-center text-xs text-muted-foreground">
+        <p className="mt-6 text-center text-xs text-muted-foreground sm:mt-8">
           <a href="#fn-1" className="underline decoration-border hover:text-foreground">
             Keine Steuerberatung nach StBerG
           </a>
