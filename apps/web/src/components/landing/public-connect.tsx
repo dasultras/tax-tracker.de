@@ -15,7 +15,7 @@ export function PublicConnect() {
             id="public-server-titel"
             className="text-[clamp(1.875rem,2vw+1rem,2.75rem)] leading-[1.1] font-bold tracking-[-0.03em]"
           >
-            In 3 Schritten verbinden<span className="text-accent">.</span>
+            In 3 Schritten verbunden<span className="text-accent">.</span>
           </h2>
         </div>
 

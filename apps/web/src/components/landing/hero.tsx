@@ -11,14 +11,14 @@ export function Hero() {
             Tax-Tracker<span className="text-accent">.</span>
           </h1>
           <p className="mx-auto mt-4 max-w-[41rem] text-base leading-[1.5] text-muted-foreground sm:mt-5 sm:text-lg">
-            Deine Steuererklärung per KI-Chat. Deterministisch gerechnet und gegen ELSTER validiert.
+            Deine Steuererklärung per Chat. Deterministisch gerechnet und gegen ELSTER validiert.
           </p>
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3 sm:mt-7 sm:gap-4">
-            {ASSISTANT_LINKS.map(({ id, label, href, icon: Icon, buttonClassName }) => (
+            {ASSISTANT_LINKS.map(({ id, name, href, icon: Icon, buttonClassName }) => (
               <Button key={id} asChild size="xl" className={buttonClassName}>
                 <a href={href} target="_blank" rel="noopener noreferrer">
-                  <Icon data-icon="inline-start" className="size-4" />
-                  {label}
+                  <Icon className="size-4" />
+                  {name}
                 </a>
               </Button>
             ))}
