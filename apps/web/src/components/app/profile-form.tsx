@@ -515,6 +515,9 @@ export function ProfileForm({
 
           <Surface className="grid gap-4">
             <SurfaceTitle>Religionszugehörigkeit</SurfaceTitle>
+            <p className="text-sm text-muted-foreground">
+              Freiwillige Angabe für die Kirchensteuer-Berechnung. Durch Entfernen widerrufst du sie jederzeit.
+            </p>
             {religion.fields.map(({ id }, index) => (
               <fieldset key={id} className="min-w-0 border-t pt-4">
                 <legend className="sr-only">Religionszugehörigkeit {index + 1}</legend>

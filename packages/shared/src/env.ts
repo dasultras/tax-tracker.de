@@ -64,3 +64,70 @@ export type Environment = z.infer<typeof envSchema>;
 export function parseEnv(source: Record<string, string | undefined>): Environment {
   return envSchema.parse(source);
 }
+
+const singleLine = z
+  .string()
+  .refine((value) => !/[\p{ASCII}&&\p{Control}]/v.test(value))
+  .trim()
+  .min(1);
+const legalLabel = singleLine.max(200);
+const legalEnvFields = z.object({
+  LEGAL_NAME: legalLabel,
+  LEGAL_STREET: legalLabel,
+  LEGAL_POSTAL_CODE: singleLine.max(20),
+  LEGAL_CITY: legalLabel,
+  LEGAL_COUNTRY: singleLine.max(100).default("Deutschland"),
+  LEGAL_EMAIL: singleLine.pipe(z.email()),
+  LEGAL_PHONE: singleLine
+    .max(40)
+    .transform((display) => ({ display, href: display.replace(/\(0\)|[ ()./-]/g, "") }))
+    .refine(({ href }) => /^\+[1-9]\d{6,14}$/.test(href))
+    .optional(),
+  LEGAL_HOSTER: legalLabel.optional(),
+  LEGAL_CLOUDFLARE: z
+    .string()
+    .trim()
+    .pipe(z.enum(["true", "false"]))
+    .transform((value) => value === "true")
+    .default(false),
+  LEGAL_OIDC_PROVIDER: legalLabel.optional(),
+});
+
+const legalEnvSchema = legalEnvFields.transform((env) => ({
+  name: env.LEGAL_NAME,
+  street: env.LEGAL_STREET,
+  postalCode: env.LEGAL_POSTAL_CODE,
+  city: env.LEGAL_CITY,
+  country: env.LEGAL_COUNTRY,
+  email: env.LEGAL_EMAIL,
+  ...(env.LEGAL_PHONE && { phone: env.LEGAL_PHONE }),
+  ...(env.LEGAL_HOSTER && { hoster: env.LEGAL_HOSTER }),
+  cloudflare: env.LEGAL_CLOUDFLARE,
+  ...(env.LEGAL_OIDC_PROVIDER && { oidcProvider: env.LEGAL_OIDC_PROVIDER }),
+}));
+
+export const LEGAL_ENV_KEYS = legalEnvFields.keyof().options;
+
+export type LegalConfig = z.output<typeof legalEnvSchema>;
+
+export type LegalEnvResult =
+  | { status: "unconfigured" }
+  | { status: "configured"; config: LegalConfig }
+  | { status: "invalid"; invalidFields: readonly string[] };
+
+export function parseLegalEnv(source: Record<string, string | undefined>): LegalEnvResult {
+  const entries = LEGAL_ENV_KEYS.map((key) => [key, source[key]] as const).filter(([, value]) => value?.trim());
+  if (entries.every(([key, value]) => key === "LEGAL_CLOUDFLARE" && value?.trim() === "false")) {
+    return { status: "unconfigured" };
+  }
+
+  const result = legalEnvSchema.safeParse(Object.fromEntries(entries));
+  if (!result.success) {
+    return {
+      status: "invalid",
+      invalidFields: [...new Set(result.error.issues.map(({ path }) => String(path[0])))].toSorted(),
+    };
+  }
+
+  return { status: "configured", config: result.data };
+}
