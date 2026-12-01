@@ -26,6 +26,7 @@ RUN case "$TARGETARCH" in \
       *) echo "Unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;; \
     esac && \
     bun install --frozen-lockfile --production --os=linux --cpu="$cpu"
+COPY LICENSE LICENSE-EXCEPTION ./
 COPY packages/eric/src ./packages/eric/src
 COPY packages/shared ./packages/shared
 COPY --from=build /app/apps/api/dist ./apps/api/dist
