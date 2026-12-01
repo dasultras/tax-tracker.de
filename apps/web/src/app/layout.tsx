@@ -21,7 +21,7 @@ const jetBrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: { default: "Tax-Tracker", template: "%s – Tax-Tracker" },
   description:
-    "Du erzählst es Claude oder ChatGPT, Tax-Tracker macht daraus deine Einkommensteuererklärung und übermittelt sie an ELSTER.",
+    "Du erzählst es Claude oder ChatGPT, Tax-Tracker macht daraus deine Einkommensteuererklärung – geplant bis zur direkten Übermittlung an ELSTER.",
 };
 
 export const viewport: Viewport = {

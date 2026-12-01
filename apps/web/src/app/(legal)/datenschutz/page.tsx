@@ -1,0 +1,174 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { loadLegalConfig } from "@/lib/legal";
+
+export const metadata: Metadata = {
+  title: "Datenschutzerklärung",
+  description: "Informationen zur Verarbeitung personenbezogener Daten bei Tax-Tracker.",
+  robots: { index: false, follow: true },
+};
+
+export default async function DatenschutzPage() {
+  const legal = await loadLegalConfig();
+  if (legal.status === "unconfigured") notFound();
+
+  if (legal.status === "invalid") {
+    return (
+      <>
+        <h1>Datenschutzerklärung</h1>
+        <p className="legal-callout">Die Anbieterangaben dieser Instanz sind noch nicht vollständig eingerichtet.</p>
+      </>
+    );
+  }
+
+  const { config } = legal;
+
+  return (
+    <>
+      <h1>Datenschutzerklärung</h1>
+
+      <h2>1. Verantwortlicher</h2>
+      <address>
+        {config.name}
+        <br />
+        {config.street}
+        <br />
+        {config.postalCode} {config.city}
+        <br />
+        {config.country}
+        <br />
+        E-Mail: <a href={`mailto:${config.email}`}>{config.email}</a>
+        {config.phone && (
+          <>
+            <br />
+            Telefon: <a href={`tel:${config.phone.href}`}>{config.phone.display}</a>
+          </>
+        )}
+      </address>
+
+      <h2>2. Bereitstellung der Website und Hosting</h2>
+      <p>
+        Beim Aufruf der Website verarbeitet der Server technisch notwendige Verbindungsdaten (IP-Adresse, Zeitpunkt,
+        aufgerufene Adresse, Browserkennung), um die Seite auszuliefern und den Betrieb abzusichern (Art. 6 Abs. 1 lit.
+        f DSGVO). Tax-Tracker speichert die IP-Adresse nicht; die strukturierten API-Protokolle enthalten nur Methode,
+        Pfad, Statuscode und Dauer einer Anfrage, keine IP-Adressen, Anfrageinhalte oder Steuerdaten.
+      </p>
+      {config.hoster && (
+        <p>
+          Website und Daten liegen auf Servern von {config.hoster}. Der Hoster verarbeitet sie in meinem Auftrag
+          (Auftragsverarbeitung nach Art. 28 DSGVO).
+        </p>
+      )}
+      {config.cloudflare && (
+        <>
+          <h3>Cloudflare</h3>
+          <p>
+            Alle Anfragen laufen über Cloudflare, Inc. (USA). Cloudflare beendet die TLS-Verschlüsselung, leitet
+            Anfragen als Reverse Proxy weiter und wehrt Angriffe wie DDoS ab. Dabei verarbeitet Cloudflare die
+            Verbindungsdaten und technisch auch die übertragenen Inhalte in meinem Auftrag (Art. 6 Abs. 1 lit. f, Art.
+            28 DSGVO). Die Übermittlung in die USA stützt sich auf das EU-US Data Privacy Framework, unter dem
+            Cloudflare zertifiziert ist (Art. 45 DSGVO), und ergänzend auf Standardvertragsklauseln (Art. 46 DSGVO).
+            Details stehen in der{" "}
+            <a href="https://www.cloudflare.com/privacypolicy/">Datenschutzerklärung von Cloudflare</a>.
+          </p>
+        </>
+      )}
+      <p>
+        Schriften liefert der Server selbst aus; Font-Dienste Dritter, Analyse- oder Tracking-Werkzeuge gibt es nicht.
+      </p>
+
+      <h2>3. Cookies</h2>
+      <p>
+        Die öffentliche Startseite setzt keine Cookies. Erst bei der Anmeldung und im geschützten Bereich setzt
+        Tax-Tracker technisch notwendige Session- und OAuth-Cookies (§ 25 Abs. 2 Nr. 2 TDDDG, Art. 6 Abs. 1 lit. b
+        DSGVO), für die keine Einwilligung nötig ist.
+        {config.cloudflare &&
+          " Cloudflare kann zur Abwehr automatisierter Angriffe ein ebenfalls notwendiges Sicherheits-Cookie setzen."}
+      </p>
+
+      <h2>4. Geschützter Bereich, Anmeldung und MCP (nur freigegebene Konten)</h2>
+      <p>
+        Web-App (<code>/app</code>) und MCP-Schnittstelle (<code>/mcp</code>) stehen nur freigegebenen Konten offen,
+        festgelegt über eine Allowlist oder die Zugriffsregeln des Identity Providers.
+      </p>
+
+      <h3>Anmeldung</h3>
+      <p>
+        Die Anmeldung läuft über OpenID Connect bei {config.oidcProvider ?? "dem Identity Provider dieser Instanz"}. Von
+        dort erhält Tax-Tracker deinen Namen, deine bestätigte E-Mail-Adresse, ein Profilbild, falls hinterlegt, und die
+        Tokens der Anmeldung (Art. 6 Abs. 1 lit. b DSGVO). Zu jeder Sitzung speichert Tax-Tracker ein Session-Token, den
+        Ablaufzeitpunkt und die Browserkennung, aber keine IP-Adresse. Eine Sitzung endet mit der Abmeldung oder 7 Tage
+        nach der letzten Nutzung.
+      </p>
+
+      <h3>Deine Steuerdaten</h3>
+      <p>Für deine Steuererklärung speichert Tax-Tracker, was du erfasst (Art. 6 Abs. 1 lit. b DSGVO):</p>
+      <ul>
+        <li>
+          Profil mit Identität, Adresse, Steuer- und Identifikationsnummer, Bankverbindung und Religionszugehörigkeit:
+          mit AES-256-GCM verschlüsselt in der Datenbank.
+        </li>
+        <li>Belege: mit AES-256-GCM verschlüsselt in einem S3-Speicher (Garage) auf demselben Server.</li>
+        <li>
+          Steuerjahre, Einträge mit Beträgen und Kategorien, Beleg-Metadaten und um Profilwerte bereinigte
+          Prüfergebnisse: in der Datenbank (SQLite).
+        </li>
+        <li>
+          ELSTER-Prüfung: ERiC prüft die Erklärung in einem isolierten Dienst ohne Internetzugang. Die PDF-Vorschau
+          entsteht nur im Arbeitsspeicher, ein ERiC-Protokoll (<code>eric.log</code>) wird nicht dauerhaft gespeichert.
+          An ELSTER übermittelt Tax-Tracker derzeit nichts.
+        </li>
+      </ul>
+      <p>
+        Religionszugehörigkeit, Kirchensteuer, Gewerkschaftsbeiträge und Parteispenden können besondere Kategorien
+        personenbezogener Daten offenbaren (Art. 9 Abs. 1 DSGVO). Diese Angaben sind freiwillig und werden im
+        geschützten Bereich nur verarbeitet, wenn du sie selbst erfasst oder über die MCP-Freigabe ausdrücklich
+        freigibst (Art. 9 Abs. 2 lit. a DSGVO); du kannst sie jederzeit wieder löschen.
+      </p>
+      <p>Deine Daten bleiben gespeichert, bis du sie löschst oder die Löschung deines Kontos verlangst.</p>
+
+      <h3>MCP und KI-Clients</h3>
+      <p>
+        Über MCP (OAuth 2.1) verbindest du einen KI-Client wie Claude oder ChatGPT. Tax-Tracker speichert dazu die
+        Registrierung des Clients, deine Freigabe und die ausgegebenen Tokens. Auf deine Anweisung gibt der Server an
+        den Client nur Steuerdaten wie Beträge, Kategorien und Beleg-Metadaten heraus, auch Kirchensteuer,
+        Gewerkschaftsbeiträge und Spenden (Art. 6 Abs. 1 lit. b, Art. 9 Abs. 2 lit. a DSGVO). Vom Profil erfährt der
+        Client nur, ob ein Feld gefüllt ist, sowie ID und Bezeichnung deiner Tätigkeitsstätten; Zertifikat, PIN und
+        weitere Profilwerte im Klartext gibt der Server nie heraus.
+      </p>
+      <p>
+        Was der Client abruft und was du im Chat schreibst oder als Datei anhängst, verarbeitet der Anbieter des
+        KI-Clients in eigener Verantwortung nach seiner Datenschutzerklärung, nicht Tax-Tracker.
+      </p>
+
+      <h2>5. Kontaktaufnahme</h2>
+      <p>
+        Schreibst du mir eine E-Mail{config.phone && " oder rufst du an"}, verarbeite ich deine Angaben, um dein
+        Anliegen zu bearbeiten (Art. 6 Abs. 1 lit. f DSGVO). Danach lösche ich sie, sofern keine gesetzliche
+        Aufbewahrungspflicht besteht.
+      </p>
+
+      <h2>6. Deine Rechte</h2>
+      <p>
+        Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung und Datenübertragbarkeit
+        (Art. 15–20 DSGVO). Erteilte Einwilligungen kannst du jederzeit mit Wirkung für die Zukunft widerrufen (Art. 7
+        Abs. 3 DSGVO), etwa indem du die Angaben löschst. Die Löschung deines Kontos samt aller Daten verlangst du per
+        E-Mail. Außerdem kannst du dich bei einer Datenschutzaufsichtsbehörde beschweren (Art. 77 DSGVO).
+      </p>
+
+      <section aria-labelledby="widerspruch-titel" className="legal-callout">
+        <h2 id="widerspruch-titel">Widerspruchsrecht nach Art. 21 DSGVO</h2>
+        <p>
+          Verarbeite ich Daten auf Grundlage berechtigter Interessen (Art. 6 Abs. 1 lit. f DSGVO), kannst du dem aus
+          Gründen, die sich aus deiner besonderen Situation ergeben, jederzeit widersprechen. Ich verarbeite die Daten
+          dann nicht mehr, es sei denn, ich weise zwingende schutzwürdige Gründe nach, die deine Interessen, Rechte und
+          Freiheiten überwiegen, oder die Verarbeitung dient der Geltendmachung, Ausübung oder Verteidigung von
+          Rechtsansprüchen.
+        </p>
+      </section>
+
+      <hr />
+      <p className="legal-note">Stand: Dezember 2026</p>
+    </>
+  );
+}

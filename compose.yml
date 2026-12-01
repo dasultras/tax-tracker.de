@@ -6,6 +6,16 @@ services:
     command: ["node", "apps/web/server.js"]
     environment:
       API_URL: http://api:3001
+      LEGAL_NAME: ${LEGAL_NAME:-}
+      LEGAL_STREET: ${LEGAL_STREET:-}
+      LEGAL_POSTAL_CODE: ${LEGAL_POSTAL_CODE:-}
+      LEGAL_CITY: ${LEGAL_CITY:-}
+      LEGAL_COUNTRY: ${LEGAL_COUNTRY:-}
+      LEGAL_EMAIL: ${LEGAL_EMAIL:-}
+      LEGAL_PHONE: ${LEGAL_PHONE:-}
+      LEGAL_HOSTER: ${LEGAL_HOSTER:-}
+      LEGAL_CLOUDFLARE: ${LEGAL_CLOUDFLARE:-}
+      LEGAL_OIDC_PROVIDER: ${LEGAL_OIDC_PROVIDER:-}
     ports:
       - "${PORT:-3000}:3000"
     healthcheck:

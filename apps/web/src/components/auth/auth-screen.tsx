@@ -1,6 +1,7 @@
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { LegalLinks } from "@/components/legal-links";
 import { TaxTrackerLogo } from "@/components/tax-tracker-logo";
 
 export function AuthScreen({ title, children }: { title: string; children: ReactNode }) {
@@ -19,7 +20,7 @@ export function AuthScreen({ title, children }: { title: string; children: React
         </div>
       </main>
 
-      <footer className="mx-auto w-full max-w-[76rem] pb-8">
+      <footer className="mx-auto flex w-full max-w-[76rem] flex-wrap items-center justify-between gap-x-6 gap-y-3 pb-8">
         <Link
           href="/"
           className="inline-flex items-center gap-1.5 rounded-md text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
@@ -27,6 +28,7 @@ export function AuthScreen({ title, children }: { title: string; children: React
           <ArrowLeft aria-hidden="true" className="size-4" />
           Zur Startseite
         </Link>
+        <LegalLinks />
       </footer>
     </div>
   );
