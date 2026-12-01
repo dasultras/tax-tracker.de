@@ -64,13 +64,20 @@ const REITER: readonly { anlage: Anlage; grenze: number; grenzTitel: string; pos
     anlage: "N",
     grenze: JAHRESWERTE.arbeitnehmerPauschbetrag,
     grenzTitel: "Pauschbetrag",
-    posten: [...WERBUNGSKOSTEN].map(([kategorie, eintrag]) => ({
-      feld: eintrag.feld,
-      titel: kategorie,
-      detail: eintrag.titel.length > 1 ? plural(eintrag.titel.length, "Beleg", "Belege") : (eintrag.titel[0] ?? null),
-      herkunft: eintrag.herkunft,
-      wert: formatAmount(eintrag.betrag),
-    })),
+    posten: PAPIERZEILEN.flatMap(({ kategorie }) => {
+      const eintrag = WERBUNGSKOSTEN.get(kategorie);
+      if (!eintrag) return [];
+      return [
+        {
+          feld: eintrag.feld,
+          titel: kategorie,
+          detail:
+            eintrag.titel.length > 1 ? plural(eintrag.titel.length, "Beleg", "Belege") : (eintrag.titel[0] ?? null),
+          herkunft: eintrag.herkunft,
+          wert: formatAmount(eintrag.betrag),
+        },
+      ];
+    }),
   },
   {
     anlage: "KAP",
@@ -108,8 +115,7 @@ export function PaperToApp() {
             Aus Papier wird Klarheit<span className="text-accent">.</span>
           </h2>
           <p className="mt-4 text-base leading-relaxed text-muted-foreground sm:text-lg">
-            Statt Zeilennummern im Vordruck siehst du deine Erklärung nach Anlagen sortiert. Jeder Betrag zeigt sein
-            ELSTER-Feld und woher er stammt.
+            Nach Anlagen sortiert, mit ELSTER-Feld und Herkunft zu jedem Betrag.
           </p>
         </div>
 
