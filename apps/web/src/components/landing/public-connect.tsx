@@ -19,14 +19,18 @@ export function PublicConnect() {
           </h2>
         </div>
 
-        <ol className="mt-7 grid gap-5 md:grid-cols-3">
-          <li className="flex min-w-0 flex-col justify-between gap-6 rounded-2xl border bg-background p-6">
+        <ol className="mt-10 grid md:grid-cols-3">
+          <li className="flex min-w-0 flex-col gap-5 pb-8 md:pr-8 md:pb-0">
+            <span
+              aria-hidden="true"
+              className="font-mono text-2xl leading-none font-bold tracking-[-0.04em] text-accent"
+            >
+              01
+            </span>
             <div>
-              <div className="flex items-center justify-between gap-3">
-                <span aria-hidden="true" className="font-mono text-sm font-semibold text-accent">
-                  01
-                </span>
-                <div className="flex items-center gap-1.5">
+              <div className="flex min-h-8 items-center justify-between gap-3">
+                <h3 className="text-lg font-semibold tracking-[-0.01em]">Connector eintragen</h3>
+                <div className="flex shrink-0 items-center gap-1.5">
                   {ASSISTANT_LINKS.map(({ id, label, href, icon: Icon, iconButtonClassName }) => (
                     <a
                       key={id}
@@ -42,42 +46,53 @@ export function PublicConnect() {
                   ))}
                 </div>
               </div>
-              <h3 className="mt-3 text-lg font-semibold tracking-[-0.01em]">Connector eintragen</h3>
               <p className="mt-2 leading-relaxed text-muted-foreground">
                 Füge die Adresse in Claude oder ChatGPT als eigenen Connector hinzu.
               </p>
             </div>
-            <div className="flex min-w-0 items-center justify-between gap-2 rounded-xl bg-primary py-1.5 pr-1.5 pl-3.5 text-primary-foreground">
-              <code className="min-w-0 truncate font-mono text-sm">{CONNECTOR}</code>
-              <CopyButton text={CONNECTOR} label="Connector-Adresse kopieren" />
+            <div className="mt-auto">
+              <div className="flex min-h-12 min-w-0 items-center justify-between gap-2 rounded-xl bg-primary py-1.5 pr-1.5 pl-3.5 text-primary-foreground">
+                <code className="min-w-0 truncate font-mono text-sm">{CONNECTOR}</code>
+                <CopyButton text={CONNECTOR} label="Connector-Adresse kopieren" />
+              </div>
             </div>
           </li>
 
-          <li className="flex min-w-0 flex-col justify-between gap-6 rounded-2xl border bg-background p-6">
+          <li className="flex min-w-0 flex-col gap-5 border-t border-border py-8 md:border-t-0 md:border-l md:px-8 md:py-0">
+            <span
+              aria-hidden="true"
+              className="font-mono text-2xl leading-none font-bold tracking-[-0.04em] text-accent/30"
+            >
+              02
+            </span>
             <div>
-              <span aria-hidden="true" className="font-mono text-sm font-semibold text-accent">
-                02
-              </span>
-              <h3 className="mt-3 text-lg font-semibold tracking-[-0.01em]">Ohne Passwort anmelden</h3>
+              <h3 className="flex min-h-8 items-center text-lg font-semibold tracking-[-0.01em]">
+                Ohne Passwort anmelden
+              </h3>
               <p className="mt-2 leading-relaxed text-muted-foreground">
                 Ein Passwort gibt es nicht. Du meldest dich über einen dieser Wege an.
               </p>
             </div>
-            <ul className="flex flex-wrap gap-2">
+            <ul className="mt-auto flex min-h-12 flex-wrap items-center gap-2">
               {ANMELDUNG.map((weg) => (
-                <li key={weg} className="rounded-full border bg-card px-3 py-1 text-sm font-semibold">
+                <li key={weg} className="rounded-full border bg-background px-3.5 py-1.5 text-sm font-semibold">
                   {weg}
                 </li>
               ))}
             </ul>
           </li>
 
-          <li className="flex min-w-0 flex-col justify-between gap-6 rounded-2xl border bg-background p-6">
+          <li className="flex min-w-0 flex-col gap-5 border-t border-border pt-8 md:border-t-0 md:border-l md:pt-0 md:pl-8">
+            <span
+              aria-hidden="true"
+              className="font-mono text-2xl leading-none font-bold tracking-[-0.04em] text-accent/30"
+            >
+              03
+            </span>
             <div>
-              <span aria-hidden="true" className="font-mono text-sm font-semibold text-accent">
-                03
-              </span>
-              <h3 className="mt-3 text-lg font-semibold tracking-[-0.01em]">Zertifikat nur in der Web-App</h3>
+              <h3 className="flex min-h-8 items-center text-lg font-semibold tracking-[-0.01em]">
+                Zertifikat nur in der Web-App
+              </h3>
               <p className="mt-2 leading-relaxed text-muted-foreground">
                 Dein ELSTER-Zertifikat lädst du direkt in der Web-App hoch, nie im Chat.{" "}
                 <Link href="/app/zertifikate" className="font-semibold text-accent underline hover:no-underline">
@@ -85,12 +100,14 @@ export function PublicConnect() {
                 </Link>
               </p>
             </div>
-            <p className="flex items-center gap-2 rounded-xl border bg-card px-3.5 py-2.5">
-              <LockKeyhole aria-hidden="true" className="size-4 shrink-0 text-accent" />
-              <span className="min-w-0 truncate font-mono text-sm text-muted-foreground">
-                elster_zertifikat_2025.pfx
-              </span>
-            </p>
+            <div className="mt-auto">
+              <p className="flex min-h-12 items-center gap-2 rounded-xl border bg-background px-3.5 py-2.5">
+                <LockKeyhole aria-hidden="true" className="size-4 shrink-0 text-accent" />
+                <span className="min-w-0 truncate font-mono text-sm text-muted-foreground">
+                  elster_zertifikat_2025.pfx
+                </span>
+              </p>
+            </div>
           </li>
         </ol>
       </div>
