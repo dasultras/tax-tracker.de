@@ -39,6 +39,18 @@ export default defineConfig({
       cwd: "../apps/web",
       url: "http://localhost:3000/login",
       timeout: 120_000,
+      env: {
+        LEGAL_NAME: "Erika Muster",
+        LEGAL_STREET: "Musterstraße 1",
+        LEGAL_POSTAL_CODE: "48143",
+        LEGAL_CITY: "Münster",
+        LEGAL_COUNTRY: "",
+        LEGAL_EMAIL: "kontakt@tax-tracker.example",
+        LEGAL_PHONE: "+49 251 1234567",
+        LEGAL_HOSTER: "Beispiel-Hoster GmbH (Deutschland)",
+        LEGAL_CLOUDFLARE: "true",
+        LEGAL_OIDC_PROVIDER: "Dev OIDC",
+      },
     },
   ],
 });

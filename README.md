@@ -169,9 +169,32 @@ Environment variables are validated in `packages/shared/src/env.ts`. Defaults re
 | `S3_REGION` | `garage` | Garage S3 region |
 | `S3_ACCESS_KEY_ID` | none | Garage S3 access key ID |
 | `S3_SECRET_ACCESS_KEY` | none | Garage S3 secret access key |
+| `LEGAL_NAME` | none | Operator's full name, required to enable the legal pages |
+| `LEGAL_STREET` | none | Street and house number, required |
+| `LEGAL_POSTAL_CODE` | none | Postal code, required |
+| `LEGAL_CITY` | none | City, required |
+| `LEGAL_COUNTRY` | `Deutschland` | Operator's country |
+| `LEGAL_EMAIL` | none | Operator's contact email, required |
+| `LEGAL_PHONE` | none | Contact phone number in international format, e.g. `+49 251 1234567` |
+| `LEGAL_HOSTER` | none | Hosting provider named in the privacy notice |
+| `LEGAL_CLOUDFLARE` | `false` | Set to `true` if Cloudflare is used |
+| `LEGAL_OIDC_PROVIDER` | none | OpenID Connect provider named in the privacy notice |
+
+The `web` service reads these legal settings at request time. Legal links are hidden when the
+settings are unset. After changing any `LEGAL_*` variable, apply the update with `docker compose up -d`.
+The built-in `/impressum` and `/datenschutz` pages assume a private, non-commercial natural person
+operator with allowlisted accounts; commercial operators, legal entities, public multi-user deployments,
+or setups with additional third-party services (e.g. external OIDC providers or reverse proxy logs) must
+adapt the legal notices accordingly.
 
 Native SDK configuration remains documented in [packages/eric/README.md](packages/eric/README.md).
 
 ## Devcontainer
 
 Use VS Code's **Dev Containers: Reopen in Container**. The container provides Node.js and Bun; then run `bun install`.
+
+## License
+
+Tax-Tracker is licensed under the [GNU Affero General Public License, version 3 or later](LICENSE)
+(`AGPL-3.0-or-later`), with an [additional permission for linking to ERiC](LICENSE-EXCEPTION).
+Contributions are accepted under the same terms (`AGPL-3.0-or-later` including `LICENSE-EXCEPTION`).

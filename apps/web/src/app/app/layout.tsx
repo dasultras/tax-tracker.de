@@ -5,6 +5,7 @@ import { Suspense, type ReactNode } from "react";
 import { AppNav } from "@/components/app/app-nav";
 import { ServerStatus, ServerStatusFallback } from "@/components/app/server-status";
 import { SignOutButton } from "@/components/app/sign-out-button";
+import { LegalLinks } from "@/components/legal-links";
 import { TaxTrackerLogo, TaxTrackerMark } from "@/components/tax-tracker-logo";
 import { api } from "@/lib/api";
 
@@ -41,10 +42,13 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           <Suspense fallback={<ServerStatusFallback />}>
             <ServerStatus />
           </Suspense>
-          <p className="max-w-[62ch] md:text-right">
-            Tax-Tracker berechnet, sortiert und validiert deine Angaben. Das ist keine Steuerberatung im Sinne des
-            StBerG.
-          </p>
+          <div className="flex flex-col gap-2 md:items-end">
+            <p className="max-w-[62ch] md:text-right">
+              Tax-Tracker berechnet, sortiert und validiert deine Angaben. Das ist keine Steuerberatung im Sinne des
+              StBerG.
+            </p>
+            <LegalLinks />
+          </div>
         </div>
       </footer>
     </div>
