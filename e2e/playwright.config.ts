@@ -14,7 +14,11 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   workers: 1,
   reporter: [["list"], ["html", { open: "never" }]],
-  use: { baseURL: "http://localhost:3000", trace: "retain-on-failure" },
+  use: {
+    baseURL: "http://localhost:3000",
+    trace: "retain-on-failure",
+    video: process.env.CAPTURE_PR_MEDIA === "1" ? "on" : "off",
+  },
   projects: [{ name: "chromium", use: devices["Desktop Chrome"] }],
   webServer: [
     {
