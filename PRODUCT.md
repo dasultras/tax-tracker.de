@@ -9,66 +9,47 @@ web
 ## Users
 
 - Menschen, die ihre deutsche Einkommensteuererklärung selbst machen und dafür ohnehin mit Claude oder ChatGPT arbeiten.
-  Etwas tech-affiner als der Durchschnitt, das Produkt soll aber für jeden verständlich bleiben (Quelle: DESIGN.md).
+  Etwas tech-affine, das Produkt soll aber für jeden verständlich bleiben (Quelle: DESIGN.md).
 - Erster konkreter Fall ist ein Arbeitnehmer mit Depot und Krypto (Anlagen N, KAP, SO). _Abgeleitet aus dem
   `steuerberater`-Skill, nicht ausdrücklich als Zielgruppe bestätigt._
-- Betrieb ist self-hosted (Docker Compose). Wer die Instanz betreibt und wer sie nutzt, ist zum Start dieselbe Person.
-  _Abgeleitet aus APP.md._
+- Für den Einstieg gehen wir von Self-Hosting aus. Wer die Instanz betreibt und wer sie nutzt, ist dieselbe Person.
 
 ## Product Purpose
 
-Tax-Tracker hilft beim Erstellen der Einkommensteuererklärung: Belege und Daten werden strukturiert erfasst, einer Anlage
-zugeordnet, geprüft und am Ende direkt an ELSTER übermittelt. Erfolg heißt, dass niemand mehr eine Übersicht in ein
-Formular abtippen muss.
+Tax-Tracker soll von Belegen und Angaben bis zur ELSTER-Abgabe führen. Erfolg heißt, dass niemand mehr eine Übersicht
+in ein Formular abtippen muss.
 
 ## Positioning
 
-- Das Modell ist das Interface. Erfasst, ergänzt, abgefragt und kategorisiert wird im Chat über einen MCP-Server, die
-  Web-App ist die visuelle Kontrolle dahinter.
-- Gerechnet wird auf dem Server. Steuerberechnung, Pauschalen und Grenzwerte sind deterministischer Code, das Modell
-  schätzt nichts.
-- Direkte ELSTER-Übermittlung über ERiC statt einer Liste zum Abtippen.
+Der Chat ist der Einstieg für Erfassung und Zuordnung. In der Web-App bleiben die Ergebnisse für den Nutzer
+einsehbar und korrigierbar.
 
 ## Operating Context
 
-- Primär: Chat in Claude oder ChatGPT, verbunden über einen Connector (OAuth) mit dem MCP-Server unter `/mcp`.
-- Öffentlich: Homepage und Guides als Anlaufstelle und Vertrauensbasis.
-- Sekundär: Web-App zum Ansehen, Prüfen und manuellen Korrigieren. Zertifikate werden nur hier hochgeladen und
-  verwaltet.
+- Die Projekt-Homepage dient als Einstieg für Interessierte.
+- Die [MCP-Anleitung](docs/KI%20Interface.md#verbinden-und-autorisierung) beschreibt die Verbindung mit dem Chat.
 - Fachlicher Anker sind die ERiC-Feldkennungen (z. B. `E0102102`) aus der Plausibilitätsprüfung.
-- Daten sind in Klassen geteilt: A geht nie an die KI (Zugangsdaten, Schlüssel), B trägt der Nutzer selbst ein und die KI
-  sieht nur „gefüllt oder nicht“ (Steuernummer, Identität, Adresse, IBAN), C darf die KI sehen (Beträge, Belege,
-  Kategorien).
+- Die [Datenklassen](docs/Datenmodell.md#1-datenklassen--sicherheitsgrenzen) legen fest, welche Angaben der Chat
+  verarbeiten darf.
 
 ## Capabilities and Constraints
 
-- Stand heute (M4): Erfassen, prüfen und PDF-Vorschau für ESt 1 A sowie Anlagen N, KAP, SO, SA, VOR, Sonstiges und Mob
-  (VZ 2022–2025). In der Web-App lassen sich Belege aus dem verschlüsselten Garage-S3-Speicher mit Einträgen verknüpfen.
-  OIDC schützt die Web-App, OAuth 2.1 die Klasse-C-Steuer-Tools unter `/mcp`. Jahresübersicht und MCP zeigen die
-  Veranlagungsart samt Gründen und regulärer Frist anhand der erfassten Angaben. Unterjährige Kirchensteuer-Änderungen
-  unterstützt die App für NRW. Die Live-ERiC-Prüfung erzeugt die PDF-Vorschau im RAM.
-- Geplant: Zertifikats-Upload und ELSTER-Übermittlung, später Anlagen G und EÜR.
-- Keine Steuerberatung im Sinne des StBerG. Das Produkt erfasst, sortiert, rechnet und validiert, es berät nicht.
-- Zertifikatsdateien und Passwörter werden nie über den KI-Chat erfasst.
-- Die Abgabe ist ein eigener, ausdrücklicher Schritt mit Bestätigung durch den Nutzer.
-- Jeder Wert trägt seine Herkunft: vom Beleg, vom Nutzer oder geschätzt.
-- Offen: Eigene Hersteller-ID (bis dahin Test-ID), VaSt-Belegabruf, Hosting und AVV mit dem Modellanbieter.
+- [Aktuelle Funktionen](README.md#features); offene Vorhaben stehen in den GitHub-Issues.
+- Anlagen G und EÜR sind für später vorgesehen.
+- Die steuerliche Beratung bleibt außerhalb des Funktionsumfangs (StBerG).
+- Jeder erfasste Wert trägt seine Herkunft.
 
 ## Brand Commitments
 
 - Name: Tax-Tracker. Oberfläche auf Deutsch, Ansprache per Du.
-- Ton: klar geführt, modern, funktional. Spielerisch, aber professionell.
-- Kein Dark Mode.
-- Der Hinweis „keine Steuerberatung“ erscheint als Fuß- oder Randnotiz, nie als greller Warnbanner.
-- Visuelle Festlegungen stehen in DESIGN.md.
+- Ton, Darstellung und Platzierung des StBerG-Hinweises stehen im [Designsystem](DESIGN.md#overview).
 
 ## Evidence on Hand
 
-- ERiC-Messwerte und Verhalten: `docs/Elster/ERiC.md`. Feldlisten und Datenklassen: `docs/Elster/Steuererklärung.md`.
+- [ERiC-Messwerte](docs/Elster/ERiC.md) und [ELSTER-Feldlisten](docs/Elster/Steuererklärung.md).
 - Es gibt keine Kundenstimmen, Nutzerzahlen, Preise, Zertifizierungen oder Presse. Nichts davon erfinden.
-- Aussagen zu DSGVO und Hosting sind noch nicht abschließend geklärt (siehe Offene Punkte in `docs/KI Interface.md`).
-  Formulierungen müssen sich auf das beschränken, was die Architektur hergibt: self-hosted, Datenklassen, Zertifikate
-  außerhalb des Chats.
+- Hosting und AVV mit dem Modellanbieter sind offen. Aussagen zum Datenschutz auf die belegbaren Eigenschaften der
+  [Architektur](README.md#architecture) und [Datenklassen](docs/Datenmodell.md#1-datenklassen--sicherheitsgrenzen) stützen.
 
 ## Product Principles
 

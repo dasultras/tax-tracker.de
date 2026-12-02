@@ -236,9 +236,7 @@ export const ERIC = {
 
 export type EricCode = (typeof ERIC)[keyof typeof ERIC];
 
-const NAMES: Record<number, string> = Object.fromEntries(
-  Object.entries(ERIC).map(([name, value]) => [value, name]),
-);
+const NAMES: Record<number, string> = Object.fromEntries(Object.entries(ERIC).map(([name, value]) => [value, name]));
 
 /** Symbolischer Name zu einem Fehlercode, z.B. 610001002 -> ERIC_GLOBAL_PRUEF_FEHLER. */
 export function codeName(code: number): string {

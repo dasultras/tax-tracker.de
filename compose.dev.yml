@@ -5,13 +5,6 @@ services:
   api:
     build:
       context: .
-    env_file: ./dev/garage/credentials
-    environment:
-      S3_ACCESS_KEY_ID: !reset null
-      S3_SECRET_ACCESS_KEY: !reset null
-    depends_on:
-      garage-init:
-        condition: service_completed_successfully
   eric:
     build:
       context: .
@@ -28,32 +21,28 @@ services:
       interval: 1s
       timeout: 2s
       retries: 20
-  garage:
-    extends:
-      file: compose.yml
-      service: garage
+  s3:
+    image: versity/versitygw:v1.11.0
+    profiles: [s3]
+    env_file: ./dev/s3.env
+    # WHY: the posix backend serves top-level directories as buckets
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        mkdir -p "/data/$$S3_BUCKET" &&
+        export ROOT_ACCESS_KEY_ID="$$S3_ACCESS_KEY_ID" ROOT_SECRET_ACCESS_KEY="$$S3_SECRET_ACCESS_KEY" VGW_REGION="$$S3_REGION" &&
+        exec docker-entrypoint.sh
     environment:
-      GARAGE_RPC_SECRET: &garage-dev-secret ${GARAGE_RPC_SECRET:-0000000000000000000000000000000000000000000000000000000000000000}
+      VGW_BACKEND: posix
+      VGW_BACKEND_ARG: /data
+      VGW_HEALTH: /health
+    tmpfs:
+      - /data
     ports:
-      - "127.0.0.1:${DEV_GARAGE_PORT:-3900}:3900"
-  garage-init:
-    build: ./dev/garage
-    depends_on:
-      garage:
-        condition: service_healthy
-    network_mode: service:garage
-    env_file: ./dev/garage/credentials
-    environment:
-      GARAGE_RPC_SECRET: *garage-dev-secret
-      S3_BUCKET: ${S3_BUCKET:-tax-tracker}
-    volumes:
-      - ./dev/garage/garage.toml:/etc/garage.toml:ro
-      - garage-meta:/var/lib/garage/meta:ro
-
-networks:
-  garage:
-    internal: false
-
-volumes:
-  garage-meta:
-  garage-data:
+      - "127.0.0.1:7070:7070"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7070/health"]
+      interval: 1s
+      timeout: 2s
+      retries: 20

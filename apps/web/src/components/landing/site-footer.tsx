@@ -34,7 +34,7 @@ export function SiteFooter({ compact = false }: { compact?: boolean }) {
               size="xl"
               className="rounded-full border-primary-border bg-transparent hover:bg-primary-raised focus-visible:border-accent-subtle"
             >
-              <Link href="/app">Demo ansehen</Link>
+              <Link href="/app">Zur Web-App</Link>
             </Button>
           </div>
         </div>

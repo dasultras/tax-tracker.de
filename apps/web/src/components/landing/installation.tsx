@@ -10,11 +10,11 @@ import {
   Monitor,
   Server,
 } from "lucide-react";
-import Link from "next/link";
 import { CopyButton } from "@/components/copy-button";
 
 const CLONE = `git clone https://github.com/dasultras/tax-tracker.de.git
 cd tax-tracker.de
+bun run init-env
 docker compose up -d`;
 
 const DIENSTE = [
@@ -110,9 +110,12 @@ export function Installation() {
             </div>
             <p className="text-sm leading-relaxed text-muted-foreground">
               Dein ELSTER-Zertifikat lädst du danach in der Web-App hoch, nie im Chat.{" "}
-              <Link href="/app/zertifikate" className="font-semibold text-accent underline hover:no-underline">
-                Zertifikate in der Demo ansehen
-              </Link>
+              <a
+                href="https://github.com/dasultras/tax-tracker.de/blob/main/docs/Self-Hosting.md"
+                className="font-semibold text-accent underline hover:no-underline"
+              >
+                Anleitung zum Self-Hosting
+              </a>
             </p>
           </div>
         </div>
