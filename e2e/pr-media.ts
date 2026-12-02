@@ -10,5 +10,5 @@ export async function capturePrScreenshot(page: Page, name: string) {
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)) throw new Error("PR screenshot names must use kebab-case");
 
   await mkdir(prMediaOutputDir, { recursive: true });
-  await page.screenshot({ path: join(prMediaOutputDir, `${name}.png`), animations: "disabled" });
+  await page.screenshot({ path: join(prMediaOutputDir, `${name}.png`), animations: "disabled", fullPage: true });
 }

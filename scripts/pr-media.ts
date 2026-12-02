@@ -124,14 +124,43 @@ export function pushMedia(
   }
 }
 
-export async function updateComment(repo: string, prNumber: number, token: string, filenames: string[]) {
-  const endpoint = `https://api.github.com/repos/${repo}/issues`;
-  const commentsUrl = `${endpoint}/${prNumber}/comments`;
-  const headers = {
+function githubHeaders(token: string) {
+  return {
     accept: "application/vnd.github+json",
     authorization: `Bearer ${token}`,
     "content-type": "application/json",
   };
+}
+
+export async function isCurrentPrHead(
+  repo: string,
+  prNumber: number,
+  expectedHeadSha: string,
+  token: string,
+): Promise<boolean> {
+  const response = await fetch(`https://api.github.com/repos/${repo}/pulls/${prNumber}`, {
+    headers: githubHeaders(token),
+  });
+  if (!response.ok) throw new Error(`Could not read PR head: HTTP ${response.status}`);
+  const pull: unknown = await response.json();
+  if (
+    !pull ||
+    typeof pull !== "object" ||
+    !("head" in pull) ||
+    !pull.head ||
+    typeof pull.head !== "object" ||
+    !("sha" in pull.head) ||
+    typeof pull.head.sha !== "string"
+  ) {
+    throw new Error("Invalid PR response");
+  }
+  return pull.head.sha === expectedHeadSha;
+}
+
+export async function updateComment(repo: string, prNumber: number, token: string, filenames: string[]) {
+  const endpoint = `https://api.github.com/repos/${repo}/issues`;
+  const commentsUrl = `${endpoint}/${prNumber}/comments`;
+  const headers = githubHeaders(token);
 
   async function findComment(page: number): Promise<number | undefined> {
     const response = await fetch(`${commentsUrl}?per_page=100&page=${page}`, { headers });
@@ -172,10 +201,23 @@ export async function updateComment(repo: string, prNumber: number, token: strin
 }
 
 if (import.meta.main) {
-  const { GITHUB_REPOSITORY: repo, PR_NUMBER, GITHUB_TOKEN: token } = process.env;
+  const { GITHUB_REPOSITORY: repo, PR_NUMBER, PR_HEAD_SHA: headSha, GITHUB_TOKEN: token } = process.env;
   const prNumber = Number(PR_NUMBER);
-  if (!repo || !/^[a-z\d_.-]+\/[a-z\d_.-]+$/i.test(repo) || !Number.isSafeInteger(prNumber) || prNumber < 1 || !token) {
-    throw new Error("GITHUB_REPOSITORY, PR_NUMBER, and GITHUB_TOKEN are required");
+  if (
+    !repo ||
+    !/^[a-z\d_.-]+\/[a-z\d_.-]+$/i.test(repo) ||
+    !Number.isSafeInteger(prNumber) ||
+    prNumber < 1 ||
+    !headSha ||
+    !/^[a-f0-9]{40}$/i.test(headSha) ||
+    !token
+  ) {
+    throw new Error("GITHUB_REPOSITORY, PR_NUMBER, PR_HEAD_SHA, and GITHUB_TOKEN are required");
+  }
+
+  if (!(await isCurrentPrHead(repo, prNumber, headSha, token))) {
+    console.log(`Skipping PR #${prNumber} media publish: ${headSha} is no longer the current PR head`);
+    process.exit(0);
   }
 
   const media = collectMedia(prMediaOutputDir);

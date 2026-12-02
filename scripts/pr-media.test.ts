@@ -1,7 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { collectMedia, formatComment, pushMedia, updateComment } from "./pr-media";
+import { collectMedia, formatComment, isCurrentPrHead, pushMedia, updateComment } from "./pr-media";
 
 const testDirs: string[] = [];
 afterEach(() => {
@@ -95,6 +95,24 @@ test("creates a bot comment and updates that same comment on the next run", asyn
         body: JSON.stringify({ body: formatComment("owner/private-repo", 42, ["second.png"]) }),
       },
     ]);
+  } finally {
+    github.mockRestore();
+  }
+});
+
+test("checks whether the tested commit is still the current PR head", async () => {
+  const currentSha = "a".repeat(40);
+  const staleSha = "b".repeat(40);
+  const github = spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(Response.json({ head: { sha: currentSha } }))
+    .mockResolvedValueOnce(Response.json({ head: { sha: currentSha } }))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }));
+
+  try {
+    expect(await isCurrentPrHead("owner/private-repo", 42, currentSha, "fixture-token")).toBe(true);
+    expect(await isCurrentPrHead("owner/private-repo", 42, staleSha, "fixture-token")).toBe(false);
+    await expect(isCurrentPrHead("owner/private-repo", 42, currentSha, "fixture-token")).rejects.toThrow("HTTP 503");
+    expect(github.mock.calls[0]?.[0]).toBe("https://api.github.com/repos/owner/private-repo/pulls/42");
   } finally {
     github.mockRestore();
   }
