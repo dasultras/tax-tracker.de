@@ -58,7 +58,7 @@ const envSchema = z
   })
   .superRefine((env, ctx) => {
     if (env.DOCUMENT_STORAGE !== "s3") return;
-    for (const key of ["S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"] as const) {
+    for (const key of ["S3_REGION", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"] as const) {
       if (!env[key]) ctx.addIssue({ code: "custom", path: [key], message: "required when DOCUMENT_STORAGE=s3" });
     }
   })
