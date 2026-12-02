@@ -2,9 +2,11 @@ import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/
 import { parseEnv } from "@tax-tracker/shared/env";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AuthScreen } from "@/components/auth/auth-screen";
 import { ConsentActions } from "@/components/auth/consent-actions";
+import { loadLegalConfig } from "@/lib/legal";
 
 export const metadata: Metadata = { title: "MCP-Zugriff freigeben", robots: { index: false }, referrer: "no-referrer" };
 
@@ -37,6 +39,7 @@ export default async function ConsentPage({
     : null;
   if (response?.status === 401) redirect(`/login?${query}`);
   const details: ConsentDetails | null = response?.ok ? await response.json() : null;
+  const legal = await loadLegalConfig();
 
   return (
     <AuthScreen title="MCP-Zugriff freigeben">
@@ -55,6 +58,23 @@ export default async function ConsentPage({
               </li>
             ))}
           </ul>
+          <p className="mb-6 text-sm text-muted-foreground">
+            Mit der Freigabe willigst du ausdrücklich ein, dass die Anwendung im Rahmen der gewählten Berechtigungen
+            auch Bezeichnungen deiner Tätigkeitsstätten sowie sensible Steuerangaben (z. B. Kirchensteuer,
+            Gewerkschaftsbeiträge, Parteispenden) verarbeiten darf. Was die Anwendung abruft, verarbeitet ihr Anbieter
+            in eigener Verantwortung
+            {legal.status !== "unconfigured" && (
+              <>
+                {" "}
+                (siehe{" "}
+                <Link href="/datenschutz" className="rounded-sm text-accent underline">
+                  Datenschutzerklärung von Tax-Tracker
+                </Link>
+                )
+              </>
+            )}
+            .
+          </p>
           <ConsentActions oauthQuery={details.oauthQuery} scope={details.scopes.join(" ")} />
         </>
       ) : (

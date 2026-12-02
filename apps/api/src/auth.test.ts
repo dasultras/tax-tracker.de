@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { migrateDatabase } from "@tax-tracker/shared/db";
 import { user } from "@tax-tracker/shared/db/schema";
+import { createAuthEndpoint } from "better-auth/api";
 import { auth } from "./auth";
 import { database } from "./db";
 
@@ -67,4 +68,32 @@ describe("email allowlist", () => {
       await internalAdapter.updateUser(alice.user.id, { emailVerified: true });
     }
   });
+});
+
+test("stores a session without the client IP address", async () => {
+  const context = await auth.$context;
+  const member = await context.internalAdapter.createUser(
+    { email: "mcp@tax-tracker.local", name: "Session test", emailVerified: true },
+    { method: "oauth" },
+  );
+  if (!member) throw new Error("Missing allowed test user");
+
+  try {
+    const createSession = createAuthEndpoint({ method: "POST" }, (ctx) =>
+      ctx.context.internalAdapter.createSession(member.id),
+    );
+    const session = await createSession({
+      context,
+      headers: new Headers({ "x-forwarded-for": "192.0.2.1", "user-agent": "Auth test" }),
+    });
+    if (!session) throw new Error("Missing session");
+
+    const stored = await database.query.session.findFirst({
+      columns: { ipAddress: true, userAgent: true },
+      where: (row, { eq }) => eq(row.id, session.id),
+    });
+    expect(stored).toEqual({ ipAddress: null, userAgent: "Auth test" });
+  } finally {
+    await context.internalAdapter.deleteUser(member.id);
+  }
 });
