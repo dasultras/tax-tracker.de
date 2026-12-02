@@ -54,7 +54,7 @@ Ohne S3 läuft der Belegspeicher-Test nur gegen das Dateisystem. Für S3 startes
 ```sh
 docker compose -f compose.dev.yml up -d --wait s3
 TEST_S3=1 bun run test
-DOCUMENT_STORAGE=s3 bun run test:e2e
+TEST_S3=1 bun run test:e2e
 ```
 
 Die CI führt beides aus. `docker compose -f compose.dev.yml rm -sf s3` stoppt den Server, die Daten liegen nur im RAM.
