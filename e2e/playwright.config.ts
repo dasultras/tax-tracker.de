@@ -40,6 +40,7 @@ export default defineConfig({
       url: "http://localhost:3000/login",
       timeout: 120_000,
       env: {
+        PUBLIC_HOMEPAGE: "true",
         LEGAL_NAME: "Erika Muster",
         LEGAL_STREET: "Musterstraße 1",
         LEGAL_POSTAL_CODE: "48143",

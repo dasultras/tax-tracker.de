@@ -17,6 +17,7 @@ describe("environment", () => {
     expect(env.S3_ENDPOINT).toBeUndefined();
     expect(env.S3_ACCESS_KEY_ID).toBeUndefined();
     expect(env.S3_SECRET_ACCESS_KEY).toBeUndefined();
+    expect(env.PUBLIC_HOMEPAGE).toBe(false);
   });
 
   test("decodes 32-byte keys from hex or base64", () => {
