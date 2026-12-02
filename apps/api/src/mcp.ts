@@ -33,8 +33,8 @@ import {
   yearSummary,
 } from "./services/tax-years";
 
-const { API_URL, WEB_ORIGIN } = parseEnv(process.env);
-const allowedOrigins = new Set([API_URL, WEB_ORIGIN, oauthIssuer].map((url) => new URL(url).origin));
+const { API_URL, WEB_ORIGINS } = parseEnv(process.env);
+const allowedOrigins = new Set([API_URL, ...WEB_ORIGINS, oauthIssuer].map((url) => new URL(url).origin));
 const scopes = [mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope];
 const consentScopes = new Set([...scopes, "offline_access"]);
 const taxReadTools = new Set([

@@ -11,6 +11,15 @@ const emailListSchema = z
       .filter(Boolean),
   )
   .pipe(z.array(z.email()));
+const originListSchema = z
+  .string()
+  .transform((value) =>
+    value
+      .split(",")
+      .map((origin) => origin.trim())
+      .filter(Boolean),
+  )
+  .pipe(z.array(httpUrlSchema.transform((url) => new URL(url).origin)));
 const keySchema = z
   .union([
     z
@@ -29,6 +38,7 @@ const envSchema = z
     API_URL: httpUrlSchema.optional(),
     ERIC_URL: httpUrlSchema.optional(),
     WEB_ORIGIN: httpUrlSchema.default("http://localhost:3000"),
+    EXTRA_WEB_ORIGINS: originListSchema.default([]),
     DATABASE_PATH: z.string().min(1).optional(),
     BETTER_AUTH_SECRET: z.string().min(32).optional(),
     BETTER_AUTH_URL: httpUrlSchema.optional(),
@@ -66,6 +76,7 @@ const envSchema = z
     ...env,
     API_URL: env.API_URL ?? `http://localhost:${env.API_PORT}`,
     ERIC_URL: env.ERIC_URL ?? `http://localhost:${env.ERIC_PORT}`,
+    WEB_ORIGINS: [env.WEB_ORIGIN, ...env.EXTRA_WEB_ORIGINS],
     BETTER_AUTH_URL: env.BETTER_AUTH_URL ?? env.WEB_ORIGIN,
     OIDC_DISCOVERY_URL:
       env.OIDC_DISCOVERY_URL ?? `${env.OIDC_ISSUER.replace(/\/+$/, "")}/.well-known/openid-configuration`,

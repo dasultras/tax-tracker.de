@@ -13,7 +13,7 @@ services:
     environment:
       JSON_CONFIG_PATH: /oidc/config.json
     ports:
-      - "127.0.0.1:${DEV_OIDC_PORT:-9090}:8080"
+      - "${DEV_OIDC_HOST:-127.0.0.1}:${DEV_OIDC_PORT:-9090}:8080"
     volumes:
       - ./dev/oidc:/oidc:ro
     healthcheck:
