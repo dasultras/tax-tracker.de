@@ -34,7 +34,7 @@ einsehbar und korrigierbar.
 
 ## Capabilities and Constraints
 
-- [Aktuelle Funktionen](README.md#features) und [offene Produktvorhaben](APP.md#offene-punkte).
+- [Aktuelle Funktionen](README.md#features); offene Vorhaben stehen in den GitHub-Issues.
 - Anlagen G und EÜR sind für später vorgesehen.
 - Die steuerliche Beratung bleibt außerhalb des Funktionsumfangs (StBerG).
 - Jeder erfasste Wert trägt seine Herkunft.
