@@ -28,23 +28,19 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/erklaerung.png" alt="Declaration view with Anlage N, income-related expenses and ELSTER check" width="880">
+  <img src="docs/screenshots/overview.png" alt="Tax year overview" width="880">
 </p>
 
 ## Features
 
-- **Chat first:** an OAuth-protected MCP server for Claude and ChatGPT. The model captures, the server computes.
+- **AI first:** an OAuth-protected MCP server for Claude and ChatGPT. The model captures, the server computes.
 - **Deterministic tax logic:** allowances, flat rates and limits for tax years 2022–2025 in code: ESt 1 A and Anlagen N,
   KAP, SO, SA, VOR, Sonstiges and Mobilitätsprämie.
 - **ELSTER validation:** official plausibility checks and PDF preview through ERiC 44.3.6.0. Certificate upload and
-  direct submission follow with M5.
+  direct submission follow.
 - **Data classes:** certificates and PINs never reach the model. Profile data and receipts are encrypted with
   AES-256-GCM.
 - **Self-hosted:** one Docker Compose stack with SQLite, Garage S3 and OpenID Connect sign-in.
-
-| Overview | Receipts |
-| --- | --- |
-| ![Tax year overview](docs/screenshots/uebersicht.png) | ![Receipt list](docs/screenshots/belege.png) |
 
 ## Self-hosting
 
@@ -60,7 +56,7 @@ The [self-hosting guide](docs/Self-Hosting.md) covers setup, configuration, upda
 
 ```mermaid
 flowchart LR
-  llm["Claude / ChatGPT"] -->|"MCP + OAuth"| web
+  llm["AI Client"] -->|"MCP + OAuth"| web
   browser["Browser"] --> web["apps/web<br/>Next.js"]
   web -->|"Eden Treaty<br/>/api, /mcp proxy"| api["apps/api<br/>Elysia, MCP, Better Auth"]
   api --> db[("SQLite<br/>Drizzle")]
