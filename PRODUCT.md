@@ -9,7 +9,7 @@ web
 ## Users
 
 - Menschen, die ihre deutsche Einkommensteuererklärung selbst machen und dafür ohnehin mit Claude oder ChatGPT arbeiten.
-  Etwas tech-affiner als der Durchschnitt, das Produkt soll aber für jeden verständlich bleiben (Quelle: DESIGN.md).
+  Etwas tech-affine, das Produkt soll aber für jeden verständlich bleiben (Quelle: DESIGN.md).
 - Erster konkreter Fall ist ein Arbeitnehmer mit Depot und Krypto (Anlagen N, KAP, SO). _Abgeleitet aus dem
   `steuerberater`-Skill, nicht ausdrücklich als Zielgruppe bestätigt._
 - Für den Einstieg gehen wir von Self-Hosting aus. Wer die Instanz betreibt und wer sie nutzt, ist dieselbe Person.
