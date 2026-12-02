@@ -50,6 +50,9 @@ services:
       - default
       - eric
       - garage
+    depends_on:
+      garage-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "bun", "-e", "process.exit((await fetch('http://127.0.0.1:3001/api/v1/health')).ok ? 0 : 1)"]
       interval: 10s
@@ -98,6 +101,21 @@ services:
       interval: 2s
       timeout: 3s
       retries: 20
+
+  garage-init:
+    build: ./dev/garage
+    depends_on:
+      garage:
+        condition: service_healthy
+    network_mode: service:garage
+    environment:
+      GARAGE_RPC_SECRET:
+      S3_ACCESS_KEY_ID:
+      S3_SECRET_ACCESS_KEY:
+      S3_BUCKET: ${S3_BUCKET:-tax-tracker}
+    volumes:
+      - ./dev/garage/garage.toml:/etc/garage.toml:ro
+      - garage-meta:/var/lib/garage/meta:ro
 
 networks:
   eric:
