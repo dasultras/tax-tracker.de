@@ -1,0 +1,69 @@
+# Mitmachen
+
+## Voraussetzungen
+
+- Bun ≥ 1.4.2 (Version in `package.json`)
+- Node.js ≥ 22 für Next.js und Tools; CI und Devcontainer nutzen Node.js 24
+- Docker für Dev-OIDC, Garage und die E2E-Tests
+- Optional: das ERiC-SDK, nur für native Integrationstests
+
+Alternativ stellt der Devcontainer (**Dev Containers: Reopen in Container**) Node.js, Bun und Docker bereit.
+
+## Starten
+
+```sh
+bun install
+bun run dev
+```
+
+`bun run dev` startet Dev-OIDC und Garage aus `compose.dev.yml` und danach alle Apps. Anmelden kannst du dich auf
+`http://localhost:3000/login` als **Alice** (freigeschaltet); **Mallory** wird abgelehnt. `bun run dev:down` stoppt die
+Container und löscht ihre Volumes.
+
+| Dienst | Adresse | Inhalt |
+| --- | --- | --- |
+| Web | `http://localhost:3000` | Homepage, `/login`, `/consent`, Web-App unter `/app` |
+| API | `http://localhost:3001/api/v1/health` | Versionierte HTTP-API, Better Auth unter `/api/auth/*` |
+| MCP | `http://localhost:3000/mcp` | OAuth-geschützt, siehe [KI Interface](docs/KI%20Interface.md#verbinden-und-autorisierung) |
+| ERiC | `http://localhost:3002/health` | Interner, serialisierter ERiC-Dienst |
+| Dev-OIDC | `http://127.0.0.1:9090/dev-oidc` | [mock-oauth2-server](https://github.com/navikt/mock-oauth2-server), Port über `DEV_OIDC_PORT` |
+| Garage | `http://127.0.0.1:3900` | S3 für Belege, Port über `DEV_GARAGE_PORT` |
+
+API und ERiC lauschen nur auf Loopback. Ohne `.env` gelten Dev-Defaults. Eine `.env` im Repo-Root überschreibt sie,
+deshalb gehört keine Produktions-`.env` in den Dev-Checkout. `bun run dev:apps` startet nur die Apps, wenn du OIDC und
+S3 selbst bereitstellst.
+
+## Befehle
+
+| Befehl | Zweck |
+| --- | --- |
+| `bun run check` | TypeScript, Oxlint ohne Warnungen, Oxfmt |
+| `bun run fix` | Lint- und Format-Fixes |
+| `bun run test` | Unit-Tests ohne ERiC-SDK |
+| `bun run test:e2e` | Playwright-E2E in Chromium; braucht `oidc` und `garage-init` aus `compose.dev.yml` |
+| `bun run build` | Produktions-Builds von API, ERiC-Dienst und Next.js |
+| `bun run db:generate` | Migrationen nach Änderungen am Drizzle-Schema erzeugen |
+| `bun run db:migrate` | Migrationen anwenden; die API macht das auch beim Start |
+| `bun run eric:extract` | Native ERiC-Bibliotheken aus dem SDK entpacken |
+| `bun run test:native` | Native ERiC-Integrationstests; braucht SDK und Beispieldateien |
+
+Lokal mit Docker bauen (nie für Self-Hosting, nutzt eingecheckte Dev-Credentials):
+
+```sh
+docker compose -f compose.yml -f compose.dev.yml up --build -d
+```
+
+## Regeln
+
+- [AGENTS.md](AGENTS.md) gilt für Menschen und Agents.
+- Vor einem PR: `bun run check`, `bun run test` und `bun run build`.
+- Commits folgen [Conventional Commits](https://www.conventionalcommits.org/); release-please erzeugt daraus Releases
+  und Changelog.
+- CI prüft `check`, `test`, `build`, das Docker-Image (ohne ERiC-Bibliotheken) und die E2E-Tests.
+- Datenklassen aus [docs/Datenmodell.md](docs/Datenmodell.md) beachten: Klasse A und rohe Klasse-B-Werte erreichen nie
+  das MCP.
+
+## Lizenz
+
+Beiträge stehen unter denselben Bedingungen wie das Projekt: `AGPL-3.0-or-later` inklusive
+[LICENSE-EXCEPTION](LICENSE-EXCEPTION).

@@ -34,3 +34,23 @@
 - **Datenschutz:** Steuerdaten sind sensibel. Hosting, Verschlüsselung und AVV mit dem Modellanbieter klären.
   - Keine Steuernummer oder unnötige Daten an das Modell
 - **Abgabe:** Die eigentliche Einreichung läuft über ELSTER/ERiC. Das bleibt am besten ein eigener, expliziter Schritt mit Bestätigung durch den Nutzer.
+
+## Verbinden und Autorisierung
+
+- **Endpoint:** `<BETTER_AUTH_URL>/mcp`, stateless Streamable HTTP. Requests senden
+  `Accept: application/json, text/event-stream`.
+- **Ablauf:** Ohne Token antwortet der Server mit `401` und verweist im `WWW-Authenticate`-Header auf die Protected
+  Resource Metadata. Der Client folgt der Authorization-Server-Discovery und nutzt Authorization Code mit S256-PKCE. Die
+  Anmeldung läuft über `/login`, die Freigabe über `/consent`. Danach geht das Access Token als
+  `Authorization: Bearer <token>` mit.
+- **Scopes:** `mcp:status` für den Status, `mcp:tax:read` für Klasse-C-Daten, Sätze, Belegmetadaten und Herleitungen,
+  `mcp:tax:write` für Einträge, Jahresangaben und die ERiC-Validierung, `offline_access` für Refresh Tokens. Die
+  Resource `tax-tracker://guide` enthält den Fachleitfaden für Erfassung, Datenklassen und Rückfragepflichten.
+- **Clients:** Client ID Metadata Documents (CIMD) sind aktiv. Dynamic Client Registration bleibt aus, solange
+  `MCP_ALLOW_DCR=false` gilt; nur ältere Clients brauchen `true`. Jeder Client braucht trotzdem ein freigeschaltetes
+  Konto.
+- **Grenzen:** MCP sieht nur Klasse C, nie Werte der Klasse B oder Dateiinhalte. Die API prüft jeden `Origin`-Header
+  gegen API- und Web-Adresse.
+- **Getestet:** Claude und OpenAI Codex über CIMD; ChatGPT Web ist noch nicht live geprüft.
+- **Tunnel-Test:** `BETTER_AUTH_URL` und `WEB_ORIGIN` auf die Tunnel-Origin setzen und den passenden OIDC-Callback beim
+  Provider eintragen.
