@@ -72,10 +72,11 @@ docker compose -f compose.yml -f compose.dev.yml up --build -d
 ## Regeln
 
 - [AGENTS.md](AGENTS.md) gilt für Menschen und Agents.
-- Vor einem PR: `bun run check`, `bun run test` und `bun run build`.
-- Commits folgen [Conventional Commits](https://www.conventionalcommits.org/); release-please erzeugt daraus Releases
+- Vor dem Push: `bun run check` und `bun run test`; `build` läuft in der CI.
+- Commits und PR-Titel folgen [Conventional Commits](https://www.conventionalcommits.org/); release-please erzeugt daraus Releases
   und Changelog.
-- CI prüft `check`, `test`, `build`, das Docker-Image (ohne ERiC-Bibliotheken) und die E2E-Tests.
+- CI prüft `check`, `test`, `build`, das Docker-Image (ohne ERiC-Bibliotheken, mit Smoke-Test), die E2E-Tests und den PR-Titel.
+  `pr-media` hängt Screenshots und Videos aus den E2E-Fixtures an den PR.
 - Datenklassen aus [docs/Datenmodell.md](docs/Datenmodell.md) beachten: Klasse A und rohe Klasse-B-Werte erreichen nie
   das MCP.
 
