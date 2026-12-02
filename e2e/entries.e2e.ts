@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { capturePrScreenshot } from "./pr-media";
+import { capturePrMedia } from "./pr-media";
 
 test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ page }) => {
   await page.goto("/login");
@@ -73,7 +73,7 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   await expect(page.getByRole("row").filter({ hasText: "Pendeln zum Büro" })).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: "Monitor fürs Büro" })).toBeVisible();
 
-  await capturePrScreenshot(page, "belegliste");
+  await capturePrMedia(page, "belegliste");
 
   await page.getByRole("button", { name: "Monitor fürs Büro bearbeiten" }).click();
   await expect(entry.getByLabel("Kaufpreis (brutto)")).toHaveValue("249,50");

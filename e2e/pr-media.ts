@@ -1,14 +1,12 @@
-import type { Page } from "@playwright/test";
-import { mkdir } from "node:fs/promises";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { type Page, test } from "@playwright/test";
 
-export const prMediaOutputDir = fileURLToPath(new URL("./pr-media-out/", import.meta.url));
-
-export async function capturePrScreenshot(page: Page, name: string) {
+export async function capturePrMedia(page: Page, name: string) {
   if (process.env.CAPTURE_PR_MEDIA !== "1") return;
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)) throw new Error("PR screenshot names must use kebab-case");
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)) throw new Error("PR media names must use kebab-case");
 
-  await mkdir(prMediaOutputDir, { recursive: true });
-  await page.screenshot({ path: join(prMediaOutputDir, `${name}.png`), animations: "disabled", fullPage: true });
+  await page.screenshot({
+    path: test.info().outputPath(`pr-media-${name}.png`),
+    animations: "disabled",
+    fullPage: true,
+  });
 }
