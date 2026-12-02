@@ -75,9 +75,6 @@ describe("renderEnvTemplate", () => {
       }),
     );
     expect(env.OIDC_CLIENT_SECRET).toBe("client-secret");
-    expect(env.S3_ACCESS_KEY_ID).toMatch(/^GK[0-9a-f]{24}$/);
-    expect(env.S3_SECRET_ACCESS_KEY).toMatch(/^[0-9a-f]{64}$/);
-    expect(env.GARAGE_RPC_SECRET).toMatch(/^[0-9a-f]{64}$/);
     const parsed = parseEnv(env);
     expect(parsed.DATA_KEY?.length).toBe(32);
     expect(parsed.BETTER_AUTH_SECRET?.length).toBeGreaterThanOrEqual(32);

@@ -63,10 +63,8 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Install Chromium
         run: bun x --no-install playwright install --with-deps chromium
-      - name: Start Dev-OIDC and Garage
-        run: |
-          docker compose -f compose.dev.yml up -d --wait oidc garage
-          docker compose -f compose.dev.yml up --no-deps --exit-code-from garage-init garage-init
+      - name: Start Dev-OIDC
+        run: docker compose -f compose.dev.yml up -d --wait oidc
       - name: Playwright E2E tests
         id: e2e
         run: bun run test:e2e

@@ -1,8 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
-import { readFileSync } from "node:fs";
-import { parseEnv } from "node:util";
-
-const garageCredentials = parseEnv(readFileSync(new URL("../dev/garage.env", import.meta.url), "utf8"));
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 export default defineConfig({
   testMatch: "*.e2e.ts",
@@ -29,9 +27,7 @@ export default defineConfig({
         OIDC_ISSUER: `http://127.0.0.1:${process.env.DEV_OIDC_PORT ?? "9090"}/dev-oidc`,
         DATA_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
         ERIC_URL: "http://127.0.0.1:3002",
-        ...garageCredentials,
-        S3_ENDPOINT: `http://127.0.0.1:${process.env.DEV_GARAGE_PORT ?? "3900"}`,
-        ...(process.env.S3_BUCKET ? { S3_BUCKET: process.env.S3_BUCKET } : {}),
+        DOCUMENTS_PATH: join(tmpdir(), "tax-tracker-e2e-documents"),
       },
     },
     {
