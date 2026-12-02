@@ -56,7 +56,7 @@ Danach in `.env` setzen:
 docker compose up -d
 ```
 
-Beim ersten Start bereitet [`garage-init`](../dev/garage/README.md) den Belegspeicher vor.
+Beim ersten Start bereitet [`garage-init`](../deploy/garage/README.md) den Belegspeicher vor.
 `docker compose ps` zeigt `web`, `api`, `eric` und `garage` als `healthy`.
 
 ## 5. Claude oder ChatGPT verbinden

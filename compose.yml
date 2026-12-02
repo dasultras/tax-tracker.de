@@ -93,7 +93,7 @@ services:
     networks:
       - garage
     volumes:
-      - ./dev/garage/garage.toml:/etc/garage.toml:ro
+      - ./deploy/garage/garage.toml:/etc/garage.toml:ro
       - garage-meta:/var/lib/garage/meta
       - garage-data:/var/lib/garage/data
     healthcheck:
@@ -103,7 +103,7 @@ services:
       retries: 20
 
   garage-init:
-    build: ./dev/garage
+    build: ./deploy/garage
     depends_on:
       garage:
         condition: service_healthy
@@ -114,7 +114,7 @@ services:
       S3_SECRET_ACCESS_KEY:
       S3_BUCKET: ${S3_BUCKET:-tax-tracker}
     volumes:
-      - ./dev/garage/garage.toml:/etc/garage.toml:ro
+      - ./deploy/garage/garage.toml:/etc/garage.toml:ro
       - garage-meta:/var/lib/garage/meta:ro
 
 networks:
