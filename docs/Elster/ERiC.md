@@ -6,8 +6,7 @@ Anbinden von ERiC herausgekommen ist.
 Der Ordner `docs/Elster/` schließt per `docs/Elster/.gitignore` alle Dateien
 außer `*.md` aus Git aus: die Pakete stammen aus dem passwortgeschützten
 Entwicklerbereich, die ERiC-Jars sind je 0,5–0,8 GB, und die Lizenz erlaubt
-keine Weitergabe. Neu aufsetzen: im Entwicklerbereich herunterladen und nach
-`docs/Elster/` legen.
+keine Weitergabe. Das [SDK-Setup](../../packages/eric/README.md#setup) beschreibt Download und Extraktion.
 
 ## Scope
 
@@ -32,7 +31,7 @@ TH11-XML-Protokoll.
 
 ## ERiC — Erkenntnisse aus der Anbindung
 
-Umgesetzt in [`packages/eric`](../packages/eric/README.md).
+Umgesetzt in [`packages/eric`](../../packages/eric/README.md).
 
 ### Die `.jar` ist kein Java-Artefakt
 
@@ -54,10 +53,8 @@ Gemessen mit `bun run --cwd packages/eric behaviour`:
 | Zweite Instanz            | `ERIC_GLOBAL_MEHRFACHE_INITIALISIERUNG` | genau eine Instanz je Prozess |
 | RSS nach 50 Validierungen | 106 MB, stabil                          | keine Leaks erkennbar         |
 
-Daraus folgt der Zuschnitt fürs Backend: ERiC läuft **nicht** inline im
-Elysia-Prozess, sondern als eigener Service mit serialisierter Queue oder einem
-Pool aus mehreren Prozessen. Ein einzelner blockierender Aufruf würde sonst
-jeden parallelen Request ausbremsen.
+Ein blockierender Aufruf im API-Prozess würde dort alle parallelen Requests ausbremsen.
+Deshalb laufen die Aufrufe in einem [eigenen Prozess](../../README.md#architecture).
 
 ### Hersteller-ID
 
@@ -117,9 +114,10 @@ löscht es am Ende.
 | `log.level`, `log.aktiv`, `log.ebene`, `log.maxsize` | – | unbekannter Name (`610001860`)                         |
 
 `EricPruefeIBAN` schreibt die IBAN dagegen nicht ins Log. Über
-`EricRegistriereLogCallback(cb, 0, NULL)` (`ericapi.h`, mit `threadsafe: false`
-und Abmeldung per `NULL` vor `EricBeende`) unterdrückt ERiC das Schreiben von
-Aufrufen nach `eric.log` (getestet gegen `libericapi.so` 44.3.6.0). Die 19
+`EricRegistriereLogCallback(cb, 0, NULL)` (`ericapi.h`) unterdrückt ERiC das Schreiben von
+Aufrufen nach `eric.log` (getestet gegen `libericapi.so` 44.3.6.0). Der Callback
+läuft mit `threadsafe: false`, weil der C-Pointer bei asynchroner Auslieferung
+bereits ungültig sein kann. Vor `EricBeende` wird er per `NULL` abgemeldet. Die 19
 Init-Zeilen von `EricInitialisiere` (ohne Steuerdaten) entstehen vor der
 Registrierung; das private Temp-Log-Verzeichnis bleibt daher nötig.
 `log.filter` ist im Entwicklerhandbuch nicht dokumentiert (`log.ebene` gilt nur
@@ -171,7 +169,5 @@ Fehler. Laut beiliegendem Readme nicht weitergeben.
 
 ## Offen
 
-- **Eigene Hersteller-ID** im Entwicklerbereich beantragen
-- **Zulassungsverfahren** als Softwarehersteller vor Produktivbetrieb
-- **VaSt-Belegabruf** — Voraussetzungen und Ablauf aus der Präsentation
-  herausarbeiten
+- Das Zulassungsverfahren als Softwarehersteller vor dem Produktivbetrieb durchlaufen.
+- Für den [VaSt-Belegabruf](../../APP.md#offene-punkte) Voraussetzungen und Ablauf aus der Präsentation herausarbeiten.

@@ -5,8 +5,8 @@
 <h1 align="center">Tax-Tracker</h1>
 
 <p align="center">
-  <strong>Deutsche Steuererklärung mithilfe von KI.</strong><br>
-  Deine Steuererklärung im Chat. Die KI fragt nach, Tax-Tracker rechnet.
+  <strong>Prepare your German tax return in chat.</strong><br>
+  Your assistant asks the questions. Tax-Tracker runs the calculations.
 </p>
 
 <p align="center">
@@ -48,25 +48,13 @@
 
 ## Self-hosting
 
-```sh
-git clone https://github.com/dasultras/tax-tracker.de.git && cd tax-tracker.de
-bun run eric:extract   # ERiC SDK from the ELSTER developer portal
-bun run init-env       # .env with generated secrets
-docker compose up -d
-```
-
-OIDC client, reverse proxy, MCP connectors, updates, backups and all variables:
-[docs/Self-Hosting.md](docs/Self-Hosting.md) (German).
+Run the web app and MCP server with Docker Compose and your OpenID Connect provider.
+The [self-hosting guide](docs/Self-Hosting.md) covers setup, configuration, updates and backups (German).
 
 ## Development
 
-```sh
-bun install
-bun run dev   # Dev-OIDC and Garage via Docker, then web, API and ERiC
-```
-
-Sign in at `http://localhost:3000/login` as **Alice**. Commands, services and conventions:
-[CONTRIBUTING.md](CONTRIBUTING.md) (German).
+`bun run dev` starts the local stack with a test identity provider. See the
+[developer setup](CONTRIBUTING.md) for prerequisites, test accounts and commands (German).
 
 ## Architecture
 
@@ -80,14 +68,11 @@ flowchart LR
   api --> eric["apps/eric<br/>ERiC via bun:ffi"]
 ```
 
-| Path | Content |
-| --- | --- |
-| `apps/web` | Next.js web app and project homepage |
-| `apps/api` | HTTP API and MCP on shared backend services |
-| `apps/eric` | Isolated, serialized ERiC service |
-| `packages/shared` | Zod contracts, env validation, Drizzle schema, tax rules |
-| `packages/eric` | `bun:ffi` wrapper around ERiC ([README](packages/eric/README.md)) |
-| `docs` | Data model, MCP design, ELSTER notes ([index](docs/README.md), German) |
+The HTTP API and MCP call the same backend services. [`packages/shared`](packages/shared) holds the Zod contracts,
+environment validation, Drizzle schema and tax rules. The isolated ERiC service serializes native calls through
+[`packages/eric`](packages/eric/README.md).
+
+See the [documentation index](docs/README.md) for the data model, MCP and ELSTER notes.
 
 ## License
 

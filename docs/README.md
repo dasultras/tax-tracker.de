@@ -1,15 +1,11 @@
-# docs
+# Documentation
 
-| Datei / Ordner                                         | Inhalt                                                                                           |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
-| [Self-Hosting.md](Self-Hosting.md)                     | Betrieb mit Docker Compose: ERiC-SDK, OIDC, `.env`, Reverse Proxy, Update, Backup, Konfiguration |
-| [Datenmodell.md](Datenmodell.md)                       | SQLite-Tabellen, Datenklassen A/B/C, Feldlandkarte und ERiC-Abgleich                             |
-| [KI Interface.md](KI%20Interface.md)                   | Leitlinien für MCP-Tools, Skills, Validierung und Abgabegrenze                                   |
-| [Referenzen.md](Referenzen.md)                         | Ähnliche Produkte & Open-Source-Projekte als Inspiration und Nachschlagewerk                     |
-| [Elster/ERiC.md](Elster/ERiC.md)                       | Schnittstellen-Landkarte, ERiC-Erkenntnisse, was archiviert wurde                                |
-| [Elster/Steuererklärung.md](Elster/Steuererklärung.md) | ESt 1 A Feldliste, Datenklassen, Mobilitätsprämie, Religionswechsel                              |
-| `Elster/`                                              | Rohdownloads aus dem ELSTER-Entwicklerbereich — **gitignored**                                   |
-| `Elster/_archiv/`                                      | Außerhalb des Scopes, kann nach Prüfung gelöscht werden                                          |
-
-`Elster/` ist bewusst nicht versioniert: passwortgeschützte Quelle, 1,4 GB,
-Lizenz erlaubt keine Weitergabe. Siehe [Elster/ERiC.md](Elster/ERiC.md).
+| Guide | Covers |
+| --- | --- |
+| [Self-hosting](Self-Hosting.md) | Deployment with Docker Compose, configuration, updates and backups |
+| [Contributing](../CONTRIBUTING.md) | Local development, tests and PR checks |
+| [Data model](Datenmodell.md) | SQLite schema, data classes and ERiC field mapping |
+| [MCP interface](KI%20Interface.md) | Connector setup, OAuth and tool design |
+| [ELSTER and ERiC](Elster/ERiC.md) | ELSTER interfaces, SDK access and native integration findings |
+| [Tax return fields](Elster/Steuererklärung.md) | ESt 1 A field list, mobility allowance and changes in religious affiliation |
+| [References](Referenzen.md) | Related projects and implementation ideas |
