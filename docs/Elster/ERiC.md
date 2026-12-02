@@ -170,4 +170,3 @@ Fehler. Laut beiliegendem Readme nicht weitergeben.
 ## Offen
 
 - Das Zulassungsverfahren als Softwarehersteller vor dem Produktivbetrieb durchlaufen.
-- Für den [VaSt-Belegabruf](../../APP.md#offene-punkte) Voraussetzungen und Ablauf aus der Präsentation herausarbeiten.
