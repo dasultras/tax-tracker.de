@@ -106,7 +106,7 @@ Fuß- oder Randnotizen weisen darauf hin, dass dies keine Steuerberatung (nach S
 
 # Brand & Logo
 
-![Tax-Tracker Logo-Spezifikation](docs/brand/logo-preview.png)
+![Tax-Tracker Bildmarke](apps/web/src/app/icon.svg)
 
 ## Bildmarke (Formblatt mit konzentrischen Steuer-Ecken)
 
