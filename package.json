@@ -15,7 +15,6 @@
   "scripts": {
     "dev": "bun dev/start.ts",
     "dev:apps": "concurrently --kill-others -n api,web,eric -c cyan,magenta,yellow 'bun run --cwd=apps/api dev' 'bun run --cwd=apps/web dev' 'bun run --cwd=apps/eric dev'",
-    "dev:down": "docker compose -f compose.dev.yml down -v",
     "build": "bun run --filter '*' build",
     "check": "bun run check:type && bun run check:lint && bun run check:format",
     "check:type": "bun run --filter '*' typecheck && tsc -p e2e",

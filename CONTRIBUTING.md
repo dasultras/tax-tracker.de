@@ -17,8 +17,9 @@ bun run dev
 ```
 
 `bun run dev` startet Dev-OIDC und Garage aus `compose.dev.yml` und danach alle Apps. Anmelden kannst du dich auf
-`http://localhost:3000/login` als **Alice** (freigeschaltet); **Mallory** wird abgelehnt. `bun run dev:down` stoppt die
-Container und löscht ihre Volumes.
+`http://localhost:3000/login` als **Alice** (freigeschaltet); **Mallory** wird abgelehnt. Beim Beenden (Ctrl+C oder
+`SIGTERM`) entfernt das Skript die Container. Die Volumes bleiben wie die SQLite-Datei in `data/` erhalten. Für einen
+frischen Stand löschst du beides: `docker compose -f compose.dev.yml down -v` und `data/`.
 
 | Dienst | Adresse | Inhalt |
 | --- | --- | --- |
