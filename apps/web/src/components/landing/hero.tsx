@@ -27,11 +27,8 @@ export function Hero() {
 
         <HeroPaperSlot className="mt-8 sm:mt-10" />
 
-        <p className="mt-6 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-center text-xs text-muted-foreground sm:mt-8">
+        <p className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-1.5 text-center text-xs text-muted-foreground sm:mt-8">
           <span>ELSTER-Versand folgt nach der Herstellerzulassung</span>
-          <span aria-hidden="true" className="text-input">
-            ·
-          </span>
           <a href="#fn-1" className="underline decoration-border hover:text-foreground">
             Keine Steuerberatung nach StBerG
           </a>
