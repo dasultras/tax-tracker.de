@@ -50,6 +50,38 @@ jobs:
       - name: Check image for ERiC libraries
         run: docker run --rm --user 0 --entrypoint sh tax-tracker:ci -c '! find / -name "libericapi*" -o -name "libcheck*" 2>/dev/null | grep -q .'
 
+      - name: Smoke test image entrypoints
+        run: |
+          prefix="tax-tracker-smoke-$$"
+          trap 'docker rm -f "$prefix-web" "$prefix-api" "$prefix-eric" >/dev/null 2>&1 || true' EXIT
+
+          docker run -d --name "$prefix-web" tax-tracker:ci
+          export BETTER_AUTH_SECRET="$(openssl rand -hex 32)"
+          docker run -d --name "$prefix-api" \
+            -e HOST=0.0.0.0 -e API_PORT=3001 -e DATABASE_PATH=/app/data/tax-tracker.sqlite \
+            -e BETTER_AUTH_SECRET tax-tracker:ci bun run apps/api/dist/index.js
+          docker run -d --name "$prefix-eric" --read-only --tmpfs /tmp \
+            -e HOST=0.0.0.0 -e ERIC_PORT=3002 tax-tracker:ci bun run apps/eric/dist/index.js
+
+          check_http() {
+            local container="$1" url="$2"
+            for attempt in {1..15}; do
+              if docker exec "$container" bun -e \
+                'process.exit((await fetch(process.argv[1], { signal: AbortSignal.timeout(1000) })).ok ? 0 : 1)' \
+                "$url" >/dev/null 2>&1; then
+                return 0
+              fi
+              sleep 1
+            done
+            echo "Health check failed for $container at $url" >&2
+            docker logs "$container"
+            return 1
+          }
+
+          check_http "$prefix-api" http://127.0.0.1:3001/api/v1/health
+          check_http "$prefix-web" http://127.0.0.1:3000/
+          check_http "$prefix-eric" http://127.0.0.1:3002/health
+
   e2e:
     runs-on: ubuntu-latest
     env:
