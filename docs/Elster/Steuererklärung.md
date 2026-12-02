@@ -10,11 +10,7 @@ Welche Angaben der Hauptvordruck **ESt 1 A** („Einkommensteuererklärung unbes
 
 ## Datenklassen
 
-| Klasse | Bedeutung                                                                    |
-| ------ | ---------------------------------------------------------------------------- |
-| **A**  | Nie an die KI: Zugangsdaten, Schlüssel. Auch nicht im Chat.                  |
-| **B**  | Nutzer trägt sie selbst ein (lokal). Die KI sieht nur ob gefüllt oder nicht. |
-| **C**  | Die KI darf sie sehen: Beträge, Belege, Kategorien.                          |
+Für die Zuordnung in den Feldlisten gelten die [Datenklassen und Sicherheitsgrenzen](../Datenmodell.md#1-datenklassen--sicherheitsgrenzen).
 
 ## Initiale Daten
 
@@ -167,11 +163,10 @@ Offen sind laut Repo-Referenz die Jahre 2022–2025. VZ 2021 ist als Antragsvera
 
 Empfehlung für die Datenhaltung:
 
-- **Ein Datenmodell mit semantischen Feldschlüsseln** (`person.idnr`, `bank.iban`, `person.religion`). **Keine Zeilennummern in der App.** Zeilen stehen nur in dieser Doku, zur Orientierung.
-- **Pro Veranlagungsjahr eine Zuordnung** Feldschlüssel → ERiC-Feldkennung (`E0100081` usw.). Die Feldkennungen sind über 2022–2025 weitgehend stabil (siehe oben), die Zuordnung ist also meist für alle Jahre gleich und nur für wenige Felder jahresspezifisch.
+- Die [Feldlandkarte](../Datenmodell.md#3-vollständige-daten---feldlandkarte) ordnet semantische Schlüssel den ERiC-Feldkennungen zu.
+  Die Kennungen sind über 2022–2025 weitgehend stabil.
 - Die Zeile je Jahr liefert ERiC selbst in Fehlern und Hinweisen (siehe [Wie ERiC mit Zeilen umgeht](#wie-eric-mit-zeilen-umgeht)). Für Meldungen an den Nutzer ist keine eigene Zeilenpflege nötig.
 - **Fachlich unterscheidet sich zwischen den Jahren wenig:** Religionsänderung ab 2024, Bescheidempfänger nur 2022, Ergänzende Angaben 2025. Der Rest der Stammdaten ist jahresübergreifend identisch und kann einmal erfasst und je Jahr übernommen werden.
-- Jahresspezifisch bleiben Beträge und Regeln (Grundfreibetrag, Pauschbeträge, Entfernungspauschale, Freigrenzen). Sie gehören in eine eigene Jahrestabelle, nicht in die Stammdaten.
 
 ## Religion im Austrittsjahr
 

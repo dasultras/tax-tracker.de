@@ -1,6 +1,7 @@
 # Datenmodell
 
-Kompakte Datengrundlage für **Tax-Tracker** (Einkommensteuer für Arbeitnehmer mit Depot und Krypto, VZ 2022–2026; Anlagen **ESt 1 A, N, KAP, SO, SA, VOR, Sonstiges, Mob**). **Live gegen `libericapi.so` (ERiC 44.3.6.0) für `ESt_2022`–`ESt_2025` mit `ERIC_OK` (0 Fehler, 0 Hinweise) sowie gegen `Dokumentation.zip` (`Datenartversionmatrix.ods`, `Entwicklerhandbuch`, `Jahresdokumentation_E10_2022…2025.ods`, `API-Rueckgabe-Schemata`) verifiziert.** Baut auf [Steuererklärung.md](Elster/Steuererklärung.md), [ERiC.md](Elster/ERiC.md) und [KI Interface.md](KI%20Interface.md) auf.
+Datenhaltung und Feldzuordnung für Tax-Tracker auf Basis der [ELSTER-Feldrecherche](Elster/Steuererklärung.md).
+Die Projekt-README listet den [Funktionsumfang](../README.md#features).
 
 > **Grundprinzipien:**
 > 1. **Keine Vordruckzeilen in App oder DB.** Anker sind semantische Schlüssel + Code-Mapping auf ERiC-Feldkennungen und XML-Pfade je Jahr.
@@ -22,6 +23,8 @@ Kompakte Datengrundlage für **Tax-Tracker** (Einkommensteuer für Arbeitnehmer 
 - Jeder ERiC-Meldungstext wird vor Speicherung und Rückgabe über `trace` (B-Ziel oder `null` → Standardtext je `fehlerId`) **und** per `replaceAll` gegen alle String-Werte des Profils bereinigt.
 - Pflicht-Test: Fixture-Profil anlegen, jedes MCP-Tool aufrufen und prüfen, dass kein Profil-Wert in der Antwort vorkommt.
 - B-Routen und Zertifikats-Upload akzeptieren ausschließlich Web-App-Sessions, keine MCP-OAuth-Tokens.
+- Dateiinhalte werden nur über eine Web-App-Session unter `/api/v1/documents/:id/content` entschlüsselt und ausgeliefert.
+  Belegdateien in Garage verwenden `documents:<user_id>` als Additional Authenticated Data.
 
 ---
 
@@ -48,7 +51,8 @@ Sechs eigene Tabellen (neben `better-auth`). Konventionen: IDs als `TEXT` (zufä
 
 ## 3. Vollständige Daten- & Feldlandkarte
 
-Alle Anker für VZ 2022–2025 sind **live gegen `libericapi.so` (`ERIC_OK`) und das ERiC-44.3.6.0-Schema verifiziert**.
+Die Feldzuordnungen für VZ 2022–2025 wurden live mit `libericapi.so` aus ERiC 44.3.6.0
+(`ERIC_OK`, keine Fehler oder Hinweise) und gegen die Schema-Dokumentation des SDK geprüft.
 Formate im XML: `INT` = ganze Euro (`INT±` mit Vorzeichen, `INT≥0`, `INT>0` verbietet `0`), `CENT` = `\d{1,12},\d{2}` mit **Komma**, `DATUM` = `TT.MM.JJJJ`, `ZR` = `TT.MM-TT.MM`, `X` = `"X"` (`JaX`), `1` = `"1"` (`Ja1`), `JN` = `"1"|"2"` (`JaNein12`), `TXT(n)` = ISO-8859-15 bis `n` Zeichen.
 
 **Geld-, Summen- & Rundungsregel:** Fast alle ELSTER-Felder erwarten **ganze Euro** (`INT`); Cent (`CENT`) verlangen nur LStB-Einzelzeilen, LSt/Soli/KiSt-Summen, KAP-Steuern und SA-KiSt-Einzelzeilen. **Jeder `Einz`-Block erfordert seine `Sum` und umgekehrt.** Ganzzahl-Summen müssen exakt zur Summe der gerundeten Einzelzeilen passen (`±1 €` nur bei Cent→Euro-Summen `E0107601` und `E0200201`); bei Wert `0` Element weglassen.
@@ -123,10 +127,8 @@ Liegen typisiert in `packages/shared/src/steuer/`:
 1. **Zweistufige Pipeline & Server-Plausibilitäten:**
    - `berechne(jahr, profile, year, entries, allArbeitsmittel)` → `{ eingaben, vorschau, hinweise }`. Prüft gezielt die 6 Regeln, die ERiC **nicht** abfängt: `tage_wege + tage_ho > Kalendertage`, km-Aufteilung ≠ `km`, Homeoffice 2022 > 120 Tage, Steuerklasse 3/4 bei Ledigen, Religion `11` mit LStB-KiSt, `E1905101 > 25 %` der Kapitalerträge.
    - `buildEst(jahr, eingaben, ticket, mode)` → `{ xml, trace }`. `TransferHeader` per `EricCreateTH()` bauen (`Vorgang=send-Auth`, `HerstellerID`, `Testmerker=700000004` nur bei `sende_test`; `EricCreateTH` setzt fest `TH/Empfaenger@L = CS`, `bufa` steht in `NDH/Empfaenger@F`). XSD-`sequence`-Reihenfolge folgt `FELDER`; `trace` mappt jeden vollen `Feldidentifikator`-Pfad inkl. `[n]` auf `{ entryIds } | { profile: key } | { angabe: key } | null` (`[0]` als Fallback auf `feldkennung`).
-2. **Prozess, Einstellungen & `eric.log` (`apps/eric`):**
-   - Eine langlebige Singlethread-Instanz (`getEric`) mit serieller Queue und privatem Temp-Log-Verzeichnis (`mkdtemp`, Löschen bei `close()` — `EricInitialisiere` schreibt vor Callback-Registrierung 19 unkritische Init-Zeilen ohne Steuerdaten).
-   - Direkt nach `EricInitialisiere`: `EricRegistriereLogCallback(cb, 0, null)` mit **`threadsafe: false`** (Default! Mit `threadsafe: true` ist der C-Pointer bei Auslieferung bereits freigegeben → Müll-Bytes; vor `EricBeende` mit `NULL` abmelden), `validieren.fehler_max = "1000"` und `validieren.hinweise_max = "1000"` (Default 20 kappt Meldungen!), sowie `basis.test_id_erlaubt = "ja"` im Testmodus (nur für `pruefeIdNr`).
-   - Der Log-Callback erhält die Steuernummer im Klartext → nur verwerfen oder ERROR-Zeilen geschwärzt im RAM halten.
+2. **ERiC-Logging:** Die [ERiC-Notizen](Elster/ERiC.md#ericlog-enthält-klartextdaten) beschreiben den Log-Callback,
+   das temporäre Log-Verzeichnis und die Einstellungen zur Anzahl der Prüfmeldungen.
 3. **Prüf- & Sendestatus:** `bearbeiteVorgang(xml, DATENART[jahr], flags, druck, crypto)`:
    - `ERIC_OK` / `ERIC_GLOBAL_HINWEISE` mit `fehler.length === 0` → gültig (`VorgangResult.ok` ist bei Hinweisen `false`, daher immer `code` auswerten).
    - `ERIC_GLOBAL_PRUEF_FEHLER` → Fachfehler aus `rueckgabe`.
@@ -144,7 +146,7 @@ Liegen typisiert in `packages/shared/src/steuer/`:
 ## 5. Offen, Risiken & bewusst ausgelassen
 
 **Offen:**
-- [ ] **Eigene Hersteller-ID beantragen + Zulassungsverfahren:** `99999` funktioniert nur lokal (`VALIDIERE`/`DRUCKE`), der ELSTER-Annahmeserver lehnt damit **jedes** `SENDE` ab (`601015001`, auch mit `Testmerker=700000004`). VZ 2022 (Frist **31.12.2026**) daher manuell über Mein ELSTER abgeben.
+- [ ] Für die Übermittlung gelten die [ERiC-Voraussetzungen](Elster/ERiC.md#hersteller-id).
 - [ ] **Client-Bindungen in `packages/eric`:** `EricRegistriereLogCallback`, `EricCreateTH`, `EricPruefeBuFaNummer`, `EricHoleFinanzamtLandNummern`, `EricHoleFinanzaemter`, `EricGetAuswahlListen`, `EricZertifikatOeffnenAusBytes`, `EricHoleZertifikatEigenschaften`, `EricCloseHandleToCertificate`, `EricGetErrormessagesFromXMLAnswer`, `eric_druck_parameter_t` + `eric_verschluesselungs_parameter_t`.
 - [ ] ⚠️ **Erst mit eigener Hersteller-ID am Testserver prüfbar:** Annahme von `Testmerker=700000004` + Testzertifikat, Neuaufnahme ohne `StNr`/`ID` (inkl. `<Ordnungsbegriff>` & `<Telenummer>`), Protokoll-PDF-`bezeichner`, NDH-Routing mit `Ziel=CS` und `alias`-Verhalten beim Senden.
 - [ ] § 32a-Tarifformel für Günstigerprüfung-/Mob-Vorschau ergänzen; VZ 2026-Plugin abwarten (inkl. Gewerkschaftsfeld ab 2026 ⚠️).

@@ -44,8 +44,7 @@ S3 selbst bereitstellst.
 | `bun run build` | Produktions-Builds von API, ERiC-Dienst und Next.js |
 | `bun run db:generate` | Migrationen nach Änderungen am Drizzle-Schema erzeugen |
 | `bun run db:migrate` | Migrationen anwenden; die API macht das auch beim Start |
-| `bun run eric:extract` | Native ERiC-Bibliotheken aus dem SDK entpacken |
-| `bun run test:native` | Native ERiC-Integrationstests; braucht SDK und Beispieldateien |
+| `bun run test:native` | Native ERiC-Integrationstests nach dem [SDK-Setup](packages/eric/README.md#setup) |
 
 Lokal mit Docker bauen (nie für Self-Hosting, nutzt eingecheckte Dev-Credentials):
 

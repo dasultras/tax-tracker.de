@@ -7,7 +7,7 @@ Sammlung ähnlicher Produkte und Open-Source-Projekte als Nachschlagewerk: wie a
 ## JumpLink/steuererklaerung
 
 - **Repo:** <https://github.com/JumpLink/steuererklaerung> (Stand der Analyse: `v0.1.9`, Lizenz: App AGPL-3.0-or-later, `packages/*` LGPL-3.0-or-later)
-- **Ansatz:** Local-first Desktop- und CLI-Buchhaltungs-Suite (GNOME/GTK 4 + CLI + lokale Web-UI + MCP-Server) für Freelancer, Kleinunternehmen, GbR und Privatpersonen. Transaktionsgetrieben (Bankbuchungen → Belege → Formulare), **ohne KI-Pflicht** — KI/MCP ist streng optional und standardmäßig read-only.
+- **Ansatz:** Local-first Buchhaltung für Freelancer, Kleinunternehmen, GbR und Privatpersonen. Der Ablauf führt von Bankbuchungen über Belege zu Formularen. KI/MCP ist optional und standardmäßig read-only.
 - **Steuerarten:** EÜR, USt-VA, USt-Jahreserklärung, GewSt 1 A, gesonderte und einheitliche Feststellung, ESt (ESt 1 A, N, SA, AgB, G, VOR, Kind — kein KAP/Krypto-SO).
 
 ### Techstack & Aufbau im Überblick
@@ -37,7 +37,9 @@ Sammlung ähnlicher Produkte und Open-Source-Projekte als Nachschlagewerk: wie a
 
 ### Wo wir bewusst anders vorgehen
 
-- **LLM-first & Web-Service statt Desktop-Buchhaltung:** Bei uns ist der Chat (Claude/ChatGPT über OAuth-MCP) die Primär-Oberfläche für Fakten (`entries`), nicht eine lokale Buchhaltungs-Suite mit Bank-Sync.
-- **Datenklassen A/B/C & Schwärzung:** Da Cloud-LLMs direkt gegen unseren MCP-Server sprechen, trennen wir Klasse A (Zertifikat/PIN) und B (Stammdaten, IdNr, StNr, IBAN) hart und verschlüsselt (AES-256-GCM) vom MCP-Kontext und schwärzen ERiC-Fehlermeldungen gegen Profilwerte.
-- **Isolierter ERiC-Prozess & RAM-only-Zertifikat:** `apps/eric` kapselt blockierende `bun:ffi`-Calls in einem eigenen Prozess mit serieller Queue; Zertifikate werden per `EricZertifikatOeffnenAusBytes` direkt aus dem RAM geöffnet und Protokoll-PDFs über `pdfCallback` direkt verschlüsselt abgelegt (statt Keystore-Dateipfad + `libsecret`).
-- **Arbeitnehmer-Fokus (N, KAP, SO):** Unser Datenmodell ([Datenmodell.md](Datenmodell.md)) ist von Anfang an auf Arbeitnehmer mit Depot (Anlage KAP, Günstigerprüfung, Verlusttöpfe) und Krypto (Anlage SO § 23 / § 22 Nr. 3) ausgelegt.
+- JumpLink stellt Desktop-Buchhaltung und Bank-Sync in den Vordergrund. Tax-Tracker setzt auf
+  [Erfassung im Chat](../PRODUCT.md#positioning).
+- Externe Modelle greifen bei Tax-Tracker über MCP zu. Welche Angaben sie sehen, steht in den
+  [Datenklassen](Datenmodell.md#1-datenklassen--sicherheitsgrenzen).
+- JumpLink nutzt Keystore-Dateipfade und `libsecret`. Für Tax-Tracker ist die
+  [Zertifikats- und Protokollverarbeitung im RAM](Datenmodell.md#4-abgleich-gegen-den-eric-client-packageseric) vorgesehen.
