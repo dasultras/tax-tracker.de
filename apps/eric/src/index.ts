@@ -22,8 +22,10 @@ async function shutdown() {
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {
-    void shutdown().catch(() => {
-      process.exitCode = 1;
-    });
+    // WHY: bun --watch keeps the process alive after a handled signal
+    void shutdown().then(
+      () => process.exit(),
+      () => process.exit(1),
+    );
   });
 }
