@@ -1,0 +1,2225 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`isolates account data and keeps Class B plaintext out of every MCP tool response: full-scope MCP tool catalog 1`] = `
+[
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "Prüft, ob die Tax-Tracker-API erreichbar ist.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object",
+    },
+    "name": "get_system_status",
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "ok",
+          "type": "string",
+        },
+      },
+      "required": [
+        "status",
+      ],
+      "type": "object",
+    },
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "Zeigt ausgefüllte Profilbereiche und IDs und Bezeichnungen der Tätigkeitsstätten. Fehlende Stammdaten in der Web-App ergänzen.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object",
+    },
+    "name": "get_profile_status",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "Liefert die hinterlegten Pauschalen, Grenzen und Fristen für ein Steuerjahr oder alle unterstützten Jahre.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "jahr": {
+          "description": "Steuerjahr als Zahl (2022 bis 2025)",
+          "enum": [
+            2022,
+            2023,
+            2024,
+            2025,
+          ],
+          "type": "number",
+        },
+      },
+      "type": "object",
+    },
+    "name": "get_jahreswerte",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "Liefert die Steuerjahre mit Status, Summen und abgeleiteter Veranlagungsart samt Gründen und Frist. Mit jahr zusätzlich Jahresangaben, Profilstatus, Vorschau, Herleitung je ELSTER-Feld (inkl. Vorjahres-AfA) und Prüfergebnis.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "jahr": {
+          "description": "Steuerjahr als Zahl (2022 bis 2025)",
+          "enum": [
+            2022,
+            2023,
+            2024,
+            2025,
+          ],
+          "type": "number",
+        },
+      },
+      "type": "object",
+    },
+    "name": "get_year_status",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "Listet Metadaten (ID, Typ, Größe, Datenklasse, verknüpfte Einträge und bei Klasse C den geschwärzten Dateinamen) der in der Web-App hochgeladenen Belege – niemals Dateiinhalte oder Klasse-B-Dateinamen.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object",
+    },
+    "name": "list_documents",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "Listet die Einträge eines Steuerjahrs, optional gefiltert nach Eintragsart.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "jahr": {
+          "description": "Steuerjahr als Zahl (2022 bis 2025)",
+          "enum": [
+            2022,
+            2023,
+            2024,
+            2025,
+          ],
+          "type": "number",
+        },
+        "kind": {
+          "enum": [
+            "lstb",
+            "n.wege",
+            "n.homeoffice",
+            "n.arbeitsmittel",
+            "n.berufsverband",
+            "n.fortbildung",
+            "n.reise",
+            "n.verpflegung",
+            "n.sonstige",
+            "kap.bescheinigung",
+            "kap.ohne_abzug",
+            "so.veraeusserung",
+            "so.leistung",
+            "sa.kirchensteuer",
+            "sa.spende",
+            "vor.kv_meldung",
+            "vor.versicherung",
+            "est1a.lohnersatz",
+            "offen",
+          ],
+          "type": "string",
+        },
+      },
+      "required": [
+        "jahr",
+      ],
+      "type": "object",
+    },
+    "name": "list_entries",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Legt einen steuerlichen Eintrag an (Beträge in Cent; Fachregeln und Rückfragepflichten stehen in den Server-Anweisungen bzw. tax-tracker://guide). Sende bei Wiederholungen denselben idempotency_key mit denselben Angaben.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "datum": {
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+          "type": "string",
+        },
+        "document_id": {
+          "description": "ID eines vorhandenen Belegs aus list_documents",
+          "minLength": 1,
+          "type": "string",
+        },
+        "herkunft": {
+          "description": "beleg = aus einem Beleg, nutzer = Nutzerangabe, geschaetzt = als Schätzung bestätigt",
+          "enum": [
+            "beleg",
+            "nutzer",
+            "geschaetzt",
+          ],
+          "type": "string",
+        },
+        "idempotency_key": {
+          "description": "Beim Wiederholen desselben Aufrufs denselben Schlüssel verwenden",
+          "minLength": 1,
+          "type": "string",
+        },
+        "jahr": {
+          "description": "Steuerjahr als Zahl (2022 bis 2025)",
+          "enum": [
+            2022,
+            2023,
+            2024,
+            2025,
+          ],
+          "type": "number",
+        },
+        "kind": {
+          "enum": [
+            "lstb",
+            "n.wege",
+            "n.homeoffice",
+            "n.arbeitsmittel",
+            "n.berufsverband",
+            "n.fortbildung",
+            "n.reise",
+            "n.verpflegung",
+            "n.sonstige",
+            "kap.bescheinigung",
+            "kap.ohne_abzug",
+            "so.veraeusserung",
+            "so.leistung",
+            "sa.kirchensteuer",
+            "sa.spende",
+            "vor.kv_meldung",
+            "vor.versicherung",
+            "est1a.lohnersatz",
+            "offen",
+          ],
+          "type": "string",
+        },
+        "payload": {
+          "additionalProperties": {},
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ag_fahrt_pausch_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "ag_fahrt_stfrei_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "arbeitgeber_label": {
+                  "maxLength": 999,
+                  "minLength": 1,
+                  "pattern": "^[\\x20-\\x7E\\xA0-\\xA3\\xA5\\xA7\\xA9-\\xB3\\xB5-\\xB7\\xB9-\\xBB\\xBF-\\xFF\\u20AC\\u0160\\u0161\\u017D\\u017E\\u0152\\u0153\\u0178]*$",
+                  "type": "string",
+                },
+                "av_an_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "brutto_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "kist_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "kv_an_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "kv_zuschuss_24a_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "kv_zuschuss_24b_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "kv_zuschuss_24c_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "lohnsteuer_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "pv_an_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "rv_ag_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "rv_an_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "soli_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "steuerklasse": {
+                  "maximum": 6,
+                  "minimum": 1,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "arbeitgeber_label",
+                "steuerklasse",
+                "brutto_cent",
+                "lohnsteuer_cent",
+                "soli_cent",
+                "kist_cent",
+                "rv_an_cent",
+                "rv_ag_cent",
+                "kv_an_cent",
+                "pv_an_cent",
+                "av_an_cent",
+              ],
+              "title": "lstb",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "bis": {
+                  "format": "date",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                  "type": "string",
+                },
+                "km": {
+                  "description": "Einfache Entfernung Wohnung–erste Tätigkeitsstätte in ganzen km (nicht Hin- und Rückweg)",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "type": "integer",
+                },
+                "km_oepnv": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "km_pkw": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "km_sammel": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "oepnv_kosten_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "staette_id": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "tage": {
+                  "description": "Arbeitstage mit tatsächlicher Fahrt zur ersten Tätigkeitsstätte im Zeitraum",
+                  "exclusiveMinimum": 0,
+                  "maximum": 366,
+                  "type": "integer",
+                },
+                "von": {
+                  "format": "date",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                  "type": "string",
+                },
+                "ziel": {
+                  "enum": [
+                    1,
+                    2,
+                  ],
+                  "type": "number",
+                },
+              },
+              "required": [
+                "staette_id",
+                "von",
+                "bis",
+                "tage",
+                "km",
+                "km_pkw",
+                "km_sammel",
+                "km_oepnv",
+              ],
+              "title": "n.wege",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kein_anderer_arbeitsplatz": {
+                  "type": "boolean",
+                },
+                "tage": {
+                  "exclusiveMinimum": 0,
+                  "maximum": 366,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "tage",
+              ],
+              "title": "n.homeoffice",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "beruflicher_anteil_pct": {
+                  "const": 100,
+                  "type": "number",
+                },
+                "betrag_cent": {
+                  "description": "Kaufpreis brutto inkl. USt in Cent",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "ist_computer": {
+                  "type": "boolean",
+                },
+                "nutzungsdauer_jahre": {
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "type": "integer",
+                },
+                "ust_pct": {
+                  "description": "Enthaltener USt-Satz in Prozent (19, 7 oder 0) für die Netto-GWG-Prüfung",
+                  "enum": [
+                    19,
+                    7,
+                    0,
+                  ],
+                  "type": "number",
+                },
+              },
+              "required": [
+                "betrag_cent",
+                "ust_pct",
+                "beruflicher_anteil_pct",
+              ],
+              "title": "n.arbeitsmittel",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "betrag_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "gewerkschaft": {
+                  "type": "boolean",
+                },
+              },
+              "required": [
+                "betrag_cent",
+                "gewerkschaft",
+              ],
+              "title": "n.berufsverband",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "betrag_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "zuschuss_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "betrag_cent",
+              ],
+              "title": "n.fortbildung",
+              "type": "object",
+            },
+            {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "erstattung_cent": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                    "firmenwagen": {
+                      "const": true,
+                      "type": "boolean",
+                    },
+                    "reisenebenkosten_cent": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                    "tage": {
+                      "exclusiveMinimum": 0,
+                      "maximum": 366,
+                      "type": "integer",
+                    },
+                    "uebernachtung_cent": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                  },
+                  "required": [
+                    "tage",
+                    "firmenwagen",
+                  ],
+                  "type": "object",
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "erstattung_cent": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                    "fahrzeug": {
+                      "enum": [
+                        "pkw",
+                        "sonst_motor",
+                      ],
+                      "type": "string",
+                    },
+                    "firmenwagen": {
+                      "const": false,
+                      "type": "boolean",
+                    },
+                    "km_gefahren": {
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991,
+                      "type": "integer",
+                    },
+                    "reisenebenkosten_cent": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                    "tage": {
+                      "exclusiveMinimum": 0,
+                      "maximum": 366,
+                      "type": "integer",
+                    },
+                    "uebernachtung_cent": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                  },
+                  "required": [
+                    "tage",
+                    "km_gefahren",
+                    "fahrzeug",
+                  ],
+                  "type": "object",
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "erstattung_cent": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                    "fahrtkosten_cent": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                    "firmenwagen": {
+                      "const": false,
+                      "type": "boolean",
+                    },
+                    "reisenebenkosten_cent": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                    "tage": {
+                      "exclusiveMinimum": 0,
+                      "maximum": 366,
+                      "type": "integer",
+                    },
+                    "uebernachtung_cent": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                  },
+                  "required": [
+                    "tage",
+                    "fahrtkosten_cent",
+                  ],
+                  "type": "object",
+                },
+              ],
+              "title": "n.reise",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "erstattung_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "kuerzung_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "tage_24h": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "tage_8h": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "tage_anab": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "tage_8h",
+                "tage_anab",
+                "tage_24h",
+              ],
+              "title": "n.verpflegung",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "art": {
+                  "enum": [
+                    "kontofuehrung",
+                    "bewerbung",
+                    "umzug",
+                    "sonstige",
+                  ],
+                  "type": "string",
+                },
+                "betrag_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "betrag_cent",
+                "art",
+              ],
+              "title": "n.sonstige",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "aktien_gewinn_cent": {
+                  "description": "Darin enthaltene Gewinne aus Aktienveräußerungen",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "ausl_st_angerechnet_cent": {
+                  "description": "Bereits angerechnete ausländische Steuern",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "ausl_st_offen_cent": {
+                  "description": "Anrechenbare, noch nicht angerechnete ausländische Steuern (auch negative Korrektur möglich)",
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer",
+                },
+                "ertraege_cent": {
+                  "description": "Höhe der Kapitalerträge laut Steuerbescheinigung (nach Verlustverrechnung der Bank, vor Sparer-Pauschbetrag), 0 bei reinem Verlust",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "institut_label": {
+                  "description": "Name von Bank oder Broker laut Jahressteuerbescheinigung (keine IBAN oder Kontonummer)",
+                  "maxLength": 999,
+                  "minLength": 1,
+                  "pattern": "^[\\x20-\\x7E\\xA0-\\xA3\\xA5\\xA7\\xA9-\\xB3\\xB5-\\xB7\\xB9-\\xBB\\xBF-\\xFF\\u20AC\\u0160\\u0161\\u017D\\u017E\\u0152\\u0153\\u0178]*$",
+                  "type": "string",
+                },
+                "kapest_cent": {
+                  "description": "Einbehaltene Kapitalertragsteuer",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "kist_cent": {
+                  "description": "Einbehaltene Kirchensteuer zur Kapitalertragsteuer",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "soli_cent": {
+                  "description": "Einbehaltener Solidaritätszuschlag",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "sparer_pb_cent": {
+                  "description": "In Anspruch genommener Sparer-Pauschbetrag (Freistellungsauftrag)",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "verlustbescheinigung_aktien_cent": {
+                  "description": "Nicht ausgeglichene Verluste aus Aktienveräußerungen, nur laut Verlustbescheinigung (§ 43a Abs. 3 S. 4 EStG), sonst 0",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "verlustbescheinigung_sonst_cent": {
+                  "description": "Nicht ausgeglichene Verluste ohne Aktienverluste, nur laut Verlustbescheinigung (§ 43a Abs. 3 S. 4 EStG), sonst 0",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "institut_label",
+                "ertraege_cent",
+                "aktien_gewinn_cent",
+                "verlustbescheinigung_aktien_cent",
+                "verlustbescheinigung_sonst_cent",
+                "sparer_pb_cent",
+                "kapest_cent",
+                "soli_cent",
+                "kist_cent",
+              ],
+              "title": "kap.bescheinigung",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "aktien_gewinn_cent": {
+                  "description": "Darin enthaltene Gewinne aus Aktienveräußerungen",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "ausl_st_offen_cent": {
+                  "description": "Anrechenbare, noch nicht angerechnete ausländische Quellensteuer (auch negative Korrektur möglich)",
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer",
+                },
+                "ertraege_cent": {
+                  "description": "Positive Kapitalerträge (Zinsen, Dividenden, Gewinne) vor Abzug von Verlusten",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "inland": {
+                  "description": "true = inländische Quelle ohne Steuerabzug, false = ausländische Quelle (z. B. Revolut, Binance)",
+                  "type": "boolean",
+                },
+                "quelle_label": {
+                  "description": "Name von Bank, Broker oder Plattform ohne deutschen Steuerabzug (keine IBAN oder Kontonummer)",
+                  "maxLength": 999,
+                  "minLength": 1,
+                  "pattern": "^[\\x20-\\x7E\\xA0-\\xA3\\xA5\\xA7\\xA9-\\xB3\\xB5-\\xB7\\xB9-\\xBB\\xBF-\\xFF\\u20AC\\u0160\\u0161\\u017D\\u017E\\u0152\\u0153\\u0178]*$",
+                  "type": "string",
+                },
+                "verlust_aktien_cent": {
+                  "description": "Verluste aus Aktienveräußerungen",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "verlust_sonst_cent": {
+                  "description": "Verluste ohne Aktienverluste",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "quelle_label",
+                "inland",
+                "ertraege_cent",
+              ],
+              "title": "kap.ohne_abzug",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "angeschafft_am": {
+                  "description": "Anschaffungstag (JJJJ-MM-TT), bei Rewards der Zuflusstag",
+                  "format": "date",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                  "type": "string",
+                },
+                "anschaffung_cent": {
+                  "description": "Anschaffungskosten",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "asset": {
+                  "description": "Kryptowert, z. B. BTC",
+                  "maxLength": 999,
+                  "minLength": 1,
+                  "pattern": "^[\\x20-\\x7E\\xA0-\\xA3\\xA5\\xA7\\xA9-\\xB3\\xB5-\\xB7\\xB9-\\xBB\\xBF-\\xFF\\u20AC\\u0160\\u0161\\u017D\\u017E\\u0152\\u0153\\u0178]*$",
+                  "type": "string",
+                },
+                "erloes_cent": {
+                  "description": "Veräußerungspreis bzw. Marktwert des erhaltenen Gegenwerts",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "plattform": {
+                  "description": "Name der Börse oder des Anbieters, z. B. Binance, Kraken oder Ledger – keine Wallet-Adresse oder Kontokennung",
+                  "maxLength": 999,
+                  "minLength": 1,
+                  "pattern": "^[\\x20-\\x7E\\xA0-\\xA3\\xA5\\xA7\\xA9-\\xB3\\xB5-\\xB7\\xB9-\\xBB\\xBF-\\xFF\\u20AC\\u0160\\u0161\\u017D\\u017E\\u0152\\u0153\\u0178]*$",
+                  "type": "string",
+                },
+                "veraeussert_am": {
+                  "description": "Tag des Verkaufs, Tauschs oder Bezahlens (JJJJ-MM-TT)",
+                  "format": "date",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                  "type": "string",
+                },
+                "wk_cent": {
+                  "description": "Werbungskosten (Transaktionsgebühren)",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "asset",
+                "plattform",
+                "angeschafft_am",
+                "veraeussert_am",
+                "erloes_cent",
+                "anschaffung_cent",
+                "wk_cent",
+              ],
+              "title": "so.veraeusserung",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "art": {
+                  "enum": [
+                    "staking",
+                    "lending",
+                    "airdrop",
+                    "sonstige",
+                  ],
+                  "type": "string",
+                },
+                "betrag_cent": {
+                  "description": "Marktwert der zugeflossenen Kryptowerte am Zuflusstag",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "wk_cent": {
+                  "description": "Werbungskosten zu dieser Leistung",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "betrag_cent",
+                "art",
+              ],
+              "title": "so.leistung",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "betrag_cent": {
+                  "description": "Kirchensteuer außerhalb der Lohnsteuerbescheinigung, ohne Kirchensteuer zur Abgeltungsteuer",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "richtung": {
+                  "description": "Zahlung oder Erstattung im Steuerjahr",
+                  "enum": [
+                    "gezahlt",
+                    "erstattet",
+                  ],
+                  "type": "string",
+                },
+              },
+              "required": [
+                "betrag_cent",
+                "richtung",
+              ],
+              "title": "sa.kirchensteuer",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "betrag_cent": {
+                  "description": "Inländische Zuwendung laut Bestätigung oder vereinfachtem Nachweis",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "empfaenger_art": {
+                  "description": "Steuerbegünstigte Organisation oder politische Partei",
+                  "enum": [
+                    "gemeinnuetzig",
+                    "partei",
+                  ],
+                  "type": "string",
+                },
+              },
+              "required": [
+                "betrag_cent",
+                "empfaenger_art",
+              ],
+              "title": "sa.spende",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "erstattet_cent": {
+                  "description": "Erstattete Basisbeiträge zur Kranken- und Pflegeversicherung",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "kv_basis_cent": {
+                  "description": "Gesamter Basisbeitrag zur gesetzlichen Krankenversicherung außerhalb der Lohnsteuerbescheinigung",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "ohne_krankengeld_cent": {
+                  "description": "Darin enthaltener Anteil ohne Anspruch auf Krankengeld",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "pv_cent": {
+                  "description": "Beitrag zur sozialen Pflegeversicherung außerhalb der Lohnsteuerbescheinigung",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "wahl_cent": {
+                  "description": "Beiträge für Wahlleistungen und Zusatzversicherungen nach Erstattungen",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "zuschuss_cent": {
+                  "description": "Steuerfreie Zuschüsse außerhalb der Lohnsteuerbescheinigung",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "kv_basis_cent",
+                "pv_cent",
+              ],
+              "title": "vor.kv_meldung",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "art": {
+                  "description": "Berufs-/Erwerbsunfähigkeit oder Unfall-, Haftpflicht- oder Risikoversicherung",
+                  "enum": [
+                    "bu",
+                    "unfall_haftpflicht_risiko",
+                  ],
+                  "type": "string",
+                },
+                "betrag_cent": {
+                  "description": "Im Steuerjahr gezahlter Versicherungsbeitrag",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "betrag_cent",
+                "art",
+              ],
+              "title": "vor.versicherung",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ausland": {
+                  "description": "Vergleichbare Leistung aus EU, EWR oder der Schweiz?",
+                  "type": "boolean",
+                },
+                "betrag_cent": {
+                  "description": "Einkommensersatzleistung außerhalb der Lohnsteuerbescheinigung",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "betrag_cent",
+                "ausland",
+              ],
+              "title": "est1a.lohnersatz",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "betrag_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "title": "offen",
+              "type": "object",
+            },
+          ],
+          "description": "Felder zur gewählten Eintragsart. Geldbeträge in Cent.",
+          "properties": {},
+          "type": "object",
+        },
+        "titel": {
+          "maxLength": 999,
+          "minLength": 1,
+          "pattern": "^[\\x20-\\x7E\\xA0-\\xA3\\xA5\\xA7\\xA9-\\xB3\\xB5-\\xB7\\xB9-\\xBB\\xBF-\\xFF\\u20AC\\u0160\\u0161\\u017D\\u017E\\u0152\\u0153\\u0178]*$",
+          "type": "string",
+        },
+      },
+      "required": [
+        "jahr",
+        "kind",
+        "titel",
+        "payload",
+        "herkunft",
+      ],
+      "type": "object",
+    },
+    "name": "add_entry",
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Aktualisiert einen bestehenden Eintrag (ID und updatedAt aus list_entries). Übergib expected_updated_at gegen parallele Änderungen; document_id bleibt beim Weglassen unverändert und wird nur mit null entfernt. Gib idempotency_key nur an, wenn er dem ursprünglichen Schlüssel entspricht.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "datum": {
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+          "type": "string",
+        },
+        "document_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+          "description": "Beleg-ID aus list_documents; weglassen behält den bestehenden Beleg, null entfernt die Verknüpfung",
+        },
+        "expected_updated_at": {
+          "description": "updatedAt aus list_entries zur Erkennung paralleler Änderungen",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+          "type": "string",
+        },
+        "herkunft": {
+          "description": "beleg = aus einem Beleg, nutzer = Nutzerangabe, geschaetzt = als Schätzung bestätigt",
+          "enum": [
+            "beleg",
+            "nutzer",
+            "geschaetzt",
+          ],
+          "type": "string",
+        },
+        "id": {
+          "description": "ID aus list_entries",
+          "minLength": 1,
+          "type": "string",
+        },
+        "idempotency_key": {
+          "description": "Beim Wiederholen desselben Aufrufs denselben Schlüssel verwenden",
+          "minLength": 1,
+          "type": "string",
+        },
+        "jahr": {
+          "description": "Steuerjahr als Zahl (2022 bis 2025)",
+          "enum": [
+            2022,
+            2023,
+            2024,
+            2025,
+          ],
+          "type": "number",
+        },
+        "kind": {
+          "enum": [
+            "lstb",
+            "n.wege",
+            "n.homeoffice",
+            "n.arbeitsmittel",
+            "n.berufsverband",
+            "n.fortbildung",
+            "n.reise",
+            "n.verpflegung",
+            "n.sonstige",
+            "kap.bescheinigung",
+            "kap.ohne_abzug",
+            "so.veraeusserung",
+            "so.leistung",
+            "sa.kirchensteuer",
+            "sa.spende",
+            "vor.kv_meldung",
+            "vor.versicherung",
+            "est1a.lohnersatz",
+            "offen",
+          ],
+          "type": "string",
+        },
+        "payload": {
+          "additionalProperties": {},
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ag_fahrt_pausch_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "ag_fahrt_stfrei_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "arbeitgeber_label": {
+                  "maxLength": 999,
+                  "minLength": 1,
+                  "pattern": "^[\\x20-\\x7E\\xA0-\\xA3\\xA5\\xA7\\xA9-\\xB3\\xB5-\\xB7\\xB9-\\xBB\\xBF-\\xFF\\u20AC\\u0160\\u0161\\u017D\\u017E\\u0152\\u0153\\u0178]*$",
+                  "type": "string",
+                },
+                "av_an_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "brutto_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "kist_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "kv_an_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "kv_zuschuss_24a_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "kv_zuschuss_24b_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "kv_zuschuss_24c_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "lohnsteuer_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "pv_an_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "rv_ag_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "rv_an_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "soli_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "steuerklasse": {
+                  "maximum": 6,
+                  "minimum": 1,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "arbeitgeber_label",
+                "steuerklasse",
+                "brutto_cent",
+                "lohnsteuer_cent",
+                "soli_cent",
+                "kist_cent",
+                "rv_an_cent",
+                "rv_ag_cent",
+                "kv_an_cent",
+                "pv_an_cent",
+                "av_an_cent",
+              ],
+              "title": "lstb",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "bis": {
+                  "format": "date",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                  "type": "string",
+                },
+                "km": {
+                  "description": "Einfache Entfernung Wohnung–erste Tätigkeitsstätte in ganzen km (nicht Hin- und Rückweg)",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "type": "integer",
+                },
+                "km_oepnv": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "km_pkw": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "km_sammel": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "oepnv_kosten_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "staette_id": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "tage": {
+                  "description": "Arbeitstage mit tatsächlicher Fahrt zur ersten Tätigkeitsstätte im Zeitraum",
+                  "exclusiveMinimum": 0,
+                  "maximum": 366,
+                  "type": "integer",
+                },
+                "von": {
+                  "format": "date",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                  "type": "string",
+                },
+                "ziel": {
+                  "enum": [
+                    1,
+                    2,
+                  ],
+                  "type": "number",
+                },
+              },
+              "required": [
+                "staette_id",
+                "von",
+                "bis",
+                "tage",
+                "km",
+                "km_pkw",
+                "km_sammel",
+                "km_oepnv",
+              ],
+              "title": "n.wege",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kein_anderer_arbeitsplatz": {
+                  "type": "boolean",
+                },
+                "tage": {
+                  "exclusiveMinimum": 0,
+                  "maximum": 366,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "tage",
+              ],
+              "title": "n.homeoffice",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "beruflicher_anteil_pct": {
+                  "const": 100,
+                  "type": "number",
+                },
+                "betrag_cent": {
+                  "description": "Kaufpreis brutto inkl. USt in Cent",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "ist_computer": {
+                  "type": "boolean",
+                },
+                "nutzungsdauer_jahre": {
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "type": "integer",
+                },
+                "ust_pct": {
+                  "description": "Enthaltener USt-Satz in Prozent (19, 7 oder 0) für die Netto-GWG-Prüfung",
+                  "enum": [
+                    19,
+                    7,
+                    0,
+                  ],
+                  "type": "number",
+                },
+              },
+              "required": [
+                "betrag_cent",
+                "ust_pct",
+                "beruflicher_anteil_pct",
+              ],
+              "title": "n.arbeitsmittel",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "betrag_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "gewerkschaft": {
+                  "type": "boolean",
+                },
+              },
+              "required": [
+                "betrag_cent",
+                "gewerkschaft",
+              ],
+              "title": "n.berufsverband",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "betrag_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "zuschuss_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "betrag_cent",
+              ],
+              "title": "n.fortbildung",
+              "type": "object",
+            },
+            {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "erstattung_cent": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                    "firmenwagen": {
+                      "const": true,
+                      "type": "boolean",
+                    },
+                    "reisenebenkosten_cent": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                    "tage": {
+                      "exclusiveMinimum": 0,
+                      "maximum": 366,
+                      "type": "integer",
+                    },
+                    "uebernachtung_cent": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                  },
+                  "required": [
+                    "tage",
+                    "firmenwagen",
+                  ],
+                  "type": "object",
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "erstattung_cent": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                    "fahrzeug": {
+                      "enum": [
+                        "pkw",
+                        "sonst_motor",
+                      ],
+                      "type": "string",
+                    },
+                    "firmenwagen": {
+                      "const": false,
+                      "type": "boolean",
+                    },
+                    "km_gefahren": {
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991,
+                      "type": "integer",
+                    },
+                    "reisenebenkosten_cent": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                    "tage": {
+                      "exclusiveMinimum": 0,
+                      "maximum": 366,
+                      "type": "integer",
+                    },
+                    "uebernachtung_cent": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                  },
+                  "required": [
+                    "tage",
+                    "km_gefahren",
+                    "fahrzeug",
+                  ],
+                  "type": "object",
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "erstattung_cent": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                    "fahrtkosten_cent": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                    "firmenwagen": {
+                      "const": false,
+                      "type": "boolean",
+                    },
+                    "reisenebenkosten_cent": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                    "tage": {
+                      "exclusiveMinimum": 0,
+                      "maximum": 366,
+                      "type": "integer",
+                    },
+                    "uebernachtung_cent": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer",
+                    },
+                  },
+                  "required": [
+                    "tage",
+                    "fahrtkosten_cent",
+                  ],
+                  "type": "object",
+                },
+              ],
+              "title": "n.reise",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "erstattung_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "kuerzung_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "tage_24h": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "tage_8h": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "tage_anab": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "tage_8h",
+                "tage_anab",
+                "tage_24h",
+              ],
+              "title": "n.verpflegung",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "art": {
+                  "enum": [
+                    "kontofuehrung",
+                    "bewerbung",
+                    "umzug",
+                    "sonstige",
+                  ],
+                  "type": "string",
+                },
+                "betrag_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "betrag_cent",
+                "art",
+              ],
+              "title": "n.sonstige",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "aktien_gewinn_cent": {
+                  "description": "Darin enthaltene Gewinne aus Aktienveräußerungen",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "ausl_st_angerechnet_cent": {
+                  "description": "Bereits angerechnete ausländische Steuern",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "ausl_st_offen_cent": {
+                  "description": "Anrechenbare, noch nicht angerechnete ausländische Steuern (auch negative Korrektur möglich)",
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer",
+                },
+                "ertraege_cent": {
+                  "description": "Höhe der Kapitalerträge laut Steuerbescheinigung (nach Verlustverrechnung der Bank, vor Sparer-Pauschbetrag), 0 bei reinem Verlust",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "institut_label": {
+                  "description": "Name von Bank oder Broker laut Jahressteuerbescheinigung (keine IBAN oder Kontonummer)",
+                  "maxLength": 999,
+                  "minLength": 1,
+                  "pattern": "^[\\x20-\\x7E\\xA0-\\xA3\\xA5\\xA7\\xA9-\\xB3\\xB5-\\xB7\\xB9-\\xBB\\xBF-\\xFF\\u20AC\\u0160\\u0161\\u017D\\u017E\\u0152\\u0153\\u0178]*$",
+                  "type": "string",
+                },
+                "kapest_cent": {
+                  "description": "Einbehaltene Kapitalertragsteuer",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "kist_cent": {
+                  "description": "Einbehaltene Kirchensteuer zur Kapitalertragsteuer",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "soli_cent": {
+                  "description": "Einbehaltener Solidaritätszuschlag",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "sparer_pb_cent": {
+                  "description": "In Anspruch genommener Sparer-Pauschbetrag (Freistellungsauftrag)",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "verlustbescheinigung_aktien_cent": {
+                  "description": "Nicht ausgeglichene Verluste aus Aktienveräußerungen, nur laut Verlustbescheinigung (§ 43a Abs. 3 S. 4 EStG), sonst 0",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "verlustbescheinigung_sonst_cent": {
+                  "description": "Nicht ausgeglichene Verluste ohne Aktienverluste, nur laut Verlustbescheinigung (§ 43a Abs. 3 S. 4 EStG), sonst 0",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "institut_label",
+                "ertraege_cent",
+                "aktien_gewinn_cent",
+                "verlustbescheinigung_aktien_cent",
+                "verlustbescheinigung_sonst_cent",
+                "sparer_pb_cent",
+                "kapest_cent",
+                "soli_cent",
+                "kist_cent",
+              ],
+              "title": "kap.bescheinigung",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "aktien_gewinn_cent": {
+                  "description": "Darin enthaltene Gewinne aus Aktienveräußerungen",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "ausl_st_offen_cent": {
+                  "description": "Anrechenbare, noch nicht angerechnete ausländische Quellensteuer (auch negative Korrektur möglich)",
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer",
+                },
+                "ertraege_cent": {
+                  "description": "Positive Kapitalerträge (Zinsen, Dividenden, Gewinne) vor Abzug von Verlusten",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "inland": {
+                  "description": "true = inländische Quelle ohne Steuerabzug, false = ausländische Quelle (z. B. Revolut, Binance)",
+                  "type": "boolean",
+                },
+                "quelle_label": {
+                  "description": "Name von Bank, Broker oder Plattform ohne deutschen Steuerabzug (keine IBAN oder Kontonummer)",
+                  "maxLength": 999,
+                  "minLength": 1,
+                  "pattern": "^[\\x20-\\x7E\\xA0-\\xA3\\xA5\\xA7\\xA9-\\xB3\\xB5-\\xB7\\xB9-\\xBB\\xBF-\\xFF\\u20AC\\u0160\\u0161\\u017D\\u017E\\u0152\\u0153\\u0178]*$",
+                  "type": "string",
+                },
+                "verlust_aktien_cent": {
+                  "description": "Verluste aus Aktienveräußerungen",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "verlust_sonst_cent": {
+                  "description": "Verluste ohne Aktienverluste",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "quelle_label",
+                "inland",
+                "ertraege_cent",
+              ],
+              "title": "kap.ohne_abzug",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "angeschafft_am": {
+                  "description": "Anschaffungstag (JJJJ-MM-TT), bei Rewards der Zuflusstag",
+                  "format": "date",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                  "type": "string",
+                },
+                "anschaffung_cent": {
+                  "description": "Anschaffungskosten",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "asset": {
+                  "description": "Kryptowert, z. B. BTC",
+                  "maxLength": 999,
+                  "minLength": 1,
+                  "pattern": "^[\\x20-\\x7E\\xA0-\\xA3\\xA5\\xA7\\xA9-\\xB3\\xB5-\\xB7\\xB9-\\xBB\\xBF-\\xFF\\u20AC\\u0160\\u0161\\u017D\\u017E\\u0152\\u0153\\u0178]*$",
+                  "type": "string",
+                },
+                "erloes_cent": {
+                  "description": "Veräußerungspreis bzw. Marktwert des erhaltenen Gegenwerts",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "plattform": {
+                  "description": "Name der Börse oder des Anbieters, z. B. Binance, Kraken oder Ledger – keine Wallet-Adresse oder Kontokennung",
+                  "maxLength": 999,
+                  "minLength": 1,
+                  "pattern": "^[\\x20-\\x7E\\xA0-\\xA3\\xA5\\xA7\\xA9-\\xB3\\xB5-\\xB7\\xB9-\\xBB\\xBF-\\xFF\\u20AC\\u0160\\u0161\\u017D\\u017E\\u0152\\u0153\\u0178]*$",
+                  "type": "string",
+                },
+                "veraeussert_am": {
+                  "description": "Tag des Verkaufs, Tauschs oder Bezahlens (JJJJ-MM-TT)",
+                  "format": "date",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+                  "type": "string",
+                },
+                "wk_cent": {
+                  "description": "Werbungskosten (Transaktionsgebühren)",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "asset",
+                "plattform",
+                "angeschafft_am",
+                "veraeussert_am",
+                "erloes_cent",
+                "anschaffung_cent",
+                "wk_cent",
+              ],
+              "title": "so.veraeusserung",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "art": {
+                  "enum": [
+                    "staking",
+                    "lending",
+                    "airdrop",
+                    "sonstige",
+                  ],
+                  "type": "string",
+                },
+                "betrag_cent": {
+                  "description": "Marktwert der zugeflossenen Kryptowerte am Zuflusstag",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "wk_cent": {
+                  "description": "Werbungskosten zu dieser Leistung",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "betrag_cent",
+                "art",
+              ],
+              "title": "so.leistung",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "betrag_cent": {
+                  "description": "Kirchensteuer außerhalb der Lohnsteuerbescheinigung, ohne Kirchensteuer zur Abgeltungsteuer",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "richtung": {
+                  "description": "Zahlung oder Erstattung im Steuerjahr",
+                  "enum": [
+                    "gezahlt",
+                    "erstattet",
+                  ],
+                  "type": "string",
+                },
+              },
+              "required": [
+                "betrag_cent",
+                "richtung",
+              ],
+              "title": "sa.kirchensteuer",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "betrag_cent": {
+                  "description": "Inländische Zuwendung laut Bestätigung oder vereinfachtem Nachweis",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "empfaenger_art": {
+                  "description": "Steuerbegünstigte Organisation oder politische Partei",
+                  "enum": [
+                    "gemeinnuetzig",
+                    "partei",
+                  ],
+                  "type": "string",
+                },
+              },
+              "required": [
+                "betrag_cent",
+                "empfaenger_art",
+              ],
+              "title": "sa.spende",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "erstattet_cent": {
+                  "description": "Erstattete Basisbeiträge zur Kranken- und Pflegeversicherung",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "kv_basis_cent": {
+                  "description": "Gesamter Basisbeitrag zur gesetzlichen Krankenversicherung außerhalb der Lohnsteuerbescheinigung",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "ohne_krankengeld_cent": {
+                  "description": "Darin enthaltener Anteil ohne Anspruch auf Krankengeld",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "pv_cent": {
+                  "description": "Beitrag zur sozialen Pflegeversicherung außerhalb der Lohnsteuerbescheinigung",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "wahl_cent": {
+                  "description": "Beiträge für Wahlleistungen und Zusatzversicherungen nach Erstattungen",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "zuschuss_cent": {
+                  "description": "Steuerfreie Zuschüsse außerhalb der Lohnsteuerbescheinigung",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "kv_basis_cent",
+                "pv_cent",
+              ],
+              "title": "vor.kv_meldung",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "art": {
+                  "description": "Berufs-/Erwerbsunfähigkeit oder Unfall-, Haftpflicht- oder Risikoversicherung",
+                  "enum": [
+                    "bu",
+                    "unfall_haftpflicht_risiko",
+                  ],
+                  "type": "string",
+                },
+                "betrag_cent": {
+                  "description": "Im Steuerjahr gezahlter Versicherungsbeitrag",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "betrag_cent",
+                "art",
+              ],
+              "title": "vor.versicherung",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ausland": {
+                  "description": "Vergleichbare Leistung aus EU, EWR oder der Schweiz?",
+                  "type": "boolean",
+                },
+                "betrag_cent": {
+                  "description": "Einkommensersatzleistung außerhalb der Lohnsteuerbescheinigung",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "betrag_cent",
+                "ausland",
+              ],
+              "title": "est1a.lohnersatz",
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "betrag_cent": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "title": "offen",
+              "type": "object",
+            },
+          ],
+          "description": "Felder zur gewählten Eintragsart. Geldbeträge in Cent.",
+          "properties": {},
+          "type": "object",
+        },
+        "titel": {
+          "maxLength": 999,
+          "minLength": 1,
+          "pattern": "^[\\x20-\\x7E\\xA0-\\xA3\\xA5\\xA7\\xA9-\\xB3\\xB5-\\xB7\\xB9-\\xBB\\xBF-\\xFF\\u20AC\\u0160\\u0161\\u017D\\u017E\\u0152\\u0153\\u0178]*$",
+          "type": "string",
+        },
+      },
+      "required": [
+        "jahr",
+        "kind",
+        "titel",
+        "payload",
+        "herkunft",
+        "id",
+      ],
+      "type": "object",
+    },
+    "name": "update_entry",
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Löscht einen Eintrag aus dem angegebenen Steuerjahr. Lass die Löschung vorher vom Nutzer bestätigen.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "ID aus list_entries",
+          "minLength": 1,
+          "type": "string",
+        },
+        "jahr": {
+          "description": "Steuerjahr als Zahl (2022 bis 2025)",
+          "enum": [
+            2022,
+            2023,
+            2024,
+            2025,
+          ],
+          "type": "number",
+        },
+      },
+      "required": [
+        "jahr",
+        "id",
+      ],
+      "type": "object",
+    },
+    "name": "delete_entry",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Aktualisiert Klasse-C-Jahresangaben (Beruf, Anträge, ELStAM-Freibetrag, Belege nachreichen, KAP-Anträge, Verlustangaben) teilweise. Ergänzender Freitext bleibt unverändert in der Web-App.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "antraege": {
+          "additionalProperties": false,
+          "properties": {
+            "kist_kap": {
+              "type": "boolean",
+            },
+            "spar_zulage": {
+              "type": "boolean",
+            },
+            "verlustfeststellung": {
+              "type": "boolean",
+            },
+          },
+          "type": "object",
+        },
+        "belege_nachgereicht": {
+          "type": "boolean",
+        },
+        "beruf": {
+          "description": "Ausgeübter Beruf (max. 25 Zeichen)",
+          "maxLength": 25,
+          "minLength": 1,
+          "pattern": "^[\\x20-\\x7E\\xA0-\\xA3\\xA5\\xA7\\xA9-\\xB3\\xB5-\\xB7\\xB9-\\xBB\\xBF-\\xFF\\u20AC\\u0160\\u0161\\u017D\\u017E\\u0152\\u0153\\u0178]*$",
+          "type": "string",
+        },
+        "elstam_freibetrag": {
+          "type": "boolean",
+        },
+        "jahr": {
+          "description": "Steuerjahr als Zahl (2022 bis 2025)",
+          "enum": [
+            2022,
+            2023,
+            2024,
+            2025,
+          ],
+          "type": "number",
+        },
+        "kap": {
+          "additionalProperties": false,
+          "properties": {
+            "guenstiger": {
+              "type": "boolean",
+            },
+            "sparer_pb_nicht_erklaert_cent": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                {
+                  "type": "null",
+                },
+              ],
+            },
+            "ueberpruefung": {
+              "type": "boolean",
+            },
+          },
+          "type": "object",
+        },
+        "verlust": {
+          "additionalProperties": false,
+          "properties": {
+            "verzicht_ruecktrag_gesamt": {
+              "type": "boolean",
+            },
+            "verzicht_ruecktrag_so22": {
+              "type": "boolean",
+            },
+            "verzicht_ruecktrag_so23": {
+              "type": "boolean",
+            },
+            "vortrag_festgestellt": {
+              "type": "boolean",
+            },
+          },
+          "type": "object",
+        },
+      },
+      "required": [
+        "jahr",
+      ],
+      "type": "object",
+    },
+    "name": "update_year_angaben",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Prüft die Einkommensteuererklärung (ESt 1 A und alle erfassten Anlagen) mit ELSTER und speichert das Prüfergebnis. Persönliche Angaben werden in der Web-App korrigiert.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "jahr": {
+          "description": "Steuerjahr als Zahl (2022 bis 2025)",
+          "enum": [
+            2022,
+            2023,
+            2024,
+            2025,
+          ],
+          "type": "number",
+        },
+      },
+      "required": [
+        "jahr",
+      ],
+      "type": "object",
+    },
+    "name": "validate_year",
+  },
+]
+`;

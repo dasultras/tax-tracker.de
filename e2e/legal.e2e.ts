@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { capturePrMedia } from "./pr-media";
 
 for (const path of ["/", "/login", "/consent", "/app"]) {
   test(`links to the legal pages from ${path}`, async ({ page }) => {
@@ -42,6 +43,8 @@ test("shows the imprint and links back to a landing page section", async ({ page
   const robots = page.locator('meta[name="robots"]');
   await expect(robots).toHaveAttribute("content", /\bnoindex\b/);
   await expect(robots).toHaveAttribute("content", /(?:^|,\s*)follow(?:,|$)/);
+
+  await capturePrMedia(page, "impressum");
 
   await page.getByRole("banner").getByRole("link", { name: "Ablauf", exact: true }).click();
   await expect(page).toHaveURL("/#ablauf");
