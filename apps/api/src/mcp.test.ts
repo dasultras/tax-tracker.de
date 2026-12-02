@@ -456,6 +456,8 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       throw new Error("Missing tools");
     }
 
+    expect(result.tools).toMatchSnapshot("full-scope MCP tool catalog");
+
     const addEntryTool = result.tools.find((tool: unknown): tool is { name: string; description: string } =>
       Boolean(tool && typeof tool === "object" && "name" in tool && tool.name === "add_entry"),
     );
