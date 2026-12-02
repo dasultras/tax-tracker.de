@@ -28,22 +28,33 @@ const env: Record<string, string | undefined> = {
   PUBLIC_HOMEPAGE: process.env.PUBLIC_HOMEPAGE || "true",
 };
 
-for (const args of [
-  ["docker", "compose", "-f", "compose.dev.yml", "up", "-d", "--wait", "oidc", "garage"],
-  ["docker", "compose", "-f", "compose.dev.yml", "up", "--no-deps", "--exit-code-from", "garage-init", "garage-init"],
-]) {
-  const step = Bun.spawnSync(args, { cwd: repoRoot, env, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
-  if (step.exitCode !== 0) process.exit(step.exitCode);
+const compose = ["docker", "compose", "-f", "compose.dev.yml"];
+const runCompose = (...args: string[]) =>
+  Bun.spawnSync([...compose, ...args], { cwd: repoRoot, env, stdin: "inherit", stdout: "inherit", stderr: "inherit" })
+    .exitCode;
+
+let dev: Bun.Subprocess | undefined;
+let stopping = false;
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+  process.on(signal, () => {
+    stopping = true;
+    dev?.kill(signal);
+  });
 }
 
-const dev = Bun.spawn([process.execPath, "run", "dev:apps"], {
-  cwd: repoRoot,
-  env,
-  stdin: "inherit",
-  stdout: "inherit",
-  stderr: "inherit",
-});
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.on(signal, () => dev.kill(signal));
+let exitCode =
+  runCompose("up", "-d", "--wait", "oidc", "garage") ||
+  runCompose("up", "--no-deps", "--exit-code-from", "garage-init", "garage-init");
+if (exitCode === 0 && !stopping) {
+  dev = Bun.spawn([process.execPath, "run", "dev:apps"], {
+    cwd: repoRoot,
+    env,
+    stdin: "inherit",
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  exitCode = await dev.exited;
 }
-process.exit(await dev.exited);
+// WHY: keep volumes, receipts in Garage must stay in sync with the SQLite file in data/
+runCompose("down");
+process.exit(exitCode);
