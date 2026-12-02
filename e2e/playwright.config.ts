@@ -1,8 +1,12 @@
 import { defineConfig, devices } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { parseEnv } from "node:util";
 
-const garageCredentials = parseEnv(readFileSync(new URL("../dev/garage/credentials", import.meta.url), "utf8"));
+const documentStorage: Record<string, string> = process.env.TEST_S3
+  ? { DOCUMENT_STORAGE: "s3", ...parseEnv(readFileSync(new URL("../dev/s3.env", import.meta.url), "utf8")) }
+  : { DOCUMENTS_PATH: join(tmpdir(), "tax-tracker-e2e-documents") };
 
 export default defineConfig({
   testMatch: "*.e2e.ts",
@@ -29,9 +33,7 @@ export default defineConfig({
         OIDC_ISSUER: `http://127.0.0.1:${process.env.DEV_OIDC_PORT ?? "9090"}/dev-oidc`,
         DATA_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
         ERIC_URL: "http://127.0.0.1:3002",
-        ...garageCredentials,
-        S3_ENDPOINT: `http://127.0.0.1:${process.env.DEV_GARAGE_PORT ?? "3900"}`,
-        ...(process.env.S3_BUCKET ? { S3_BUCKET: process.env.S3_BUCKET } : {}),
+        ...documentStorage,
       },
     },
     {
@@ -40,6 +42,7 @@ export default defineConfig({
       url: "http://localhost:3000/login",
       timeout: 120_000,
       env: {
+        PUBLIC_HOMEPAGE: "true",
         LEGAL_NAME: "Erika Muster",
         LEGAL_STREET: "Musterstraße 1",
         LEGAL_POSTAL_CODE: "48143",

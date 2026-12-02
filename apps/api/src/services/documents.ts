@@ -6,8 +6,11 @@ import {
   type DocumentUploadResponse,
 } from "@tax-tracker/shared/contracts/document";
 import { open, seal } from "@tax-tracker/shared/crypto";
+import { defaultDocumentsPath } from "@tax-tracker/shared/db/paths";
 import { documents } from "@tax-tracker/shared/db/schema";
-import { parseEnv } from "@tax-tracker/shared/env";
+import { type Environment, parseEnv } from "@tax-tracker/shared/env";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
 import { database } from "../db";
 import { logEvent } from "../logger";
 import { TaxYearError } from "./tax-years";
@@ -89,19 +92,30 @@ export function listDocuments(userId: string) {
     }));
 }
 
-export function createDocumentService(
-  storage: DocumentStorage | undefined = env.S3_ENDPOINT && env.S3_ACCESS_KEY_ID && env.S3_SECRET_ACCESS_KEY
-    ? new Bun.S3Client({
-        endpoint: env.S3_ENDPOINT,
-        region: env.S3_REGION,
-        bucket: env.S3_BUCKET,
-        accessKeyId: env.S3_ACCESS_KEY_ID,
-        secretAccessKey: env.S3_SECRET_ACCESS_KEY,
-      })
-    : undefined,
-) {
+function filesystemStorage(root: string): DocumentStorage {
+  const path = (key: string) => join(root, key);
+  return {
+    write: (key, bytes) => Bun.write(path(key), bytes),
+    file: (key) => Bun.file(path(key)),
+    // WHY: S3 DeleteObject succeeds for missing keys, both backends must behave alike
+    delete: (key) => rm(path(key), { force: true }),
+  };
+}
+
+export function documentStorage(config: Environment): DocumentStorage {
+  if (config.DOCUMENT_STORAGE === "filesystem") return filesystemStorage(config.DOCUMENTS_PATH ?? defaultDocumentsPath);
+  return new Bun.S3Client({
+    endpoint: config.S3_ENDPOINT,
+    region: config.S3_REGION,
+    bucket: config.S3_BUCKET,
+    accessKeyId: config.S3_ACCESS_KEY_ID,
+    secretAccessKey: config.S3_SECRET_ACCESS_KEY,
+  });
+}
+
+export function createDocumentService(storage: DocumentStorage = documentStorage(env)) {
   function configuredStorage() {
-    if (!storage || !env.DATA_KEY) throw new TaxYearError(503, "Der Belegspeicher ist noch nicht eingerichtet.");
+    if (!env.DATA_KEY) throw new TaxYearError(503, "Der Belegspeicher ist noch nicht eingerichtet.");
     return { client: storage, key: env.DATA_KEY };
   }
 
@@ -137,17 +151,17 @@ export function createDocumentService(
 
       const { client, key } = configuredStorage();
       const id = crypto.randomUUID();
-      const s3Key = `${userId}/${id}.enc`;
+      const storageKey = `${userId}/${id}.enc`;
       const ciphertext = seal(bytes, key, `documents:${userId}`);
       let row: DocumentRow | undefined;
       try {
-        await client.write(s3Key, ciphertext);
+        await client.write(storageKey, ciphertext);
         row = database
           .insert(documents)
           .values({
             id,
             userId,
-            s3Key,
+            storageKey,
             sha256,
             mime,
             size: file.size,
@@ -159,12 +173,12 @@ export function createDocumentService(
           .returning()
           .get();
       } catch (error) {
-        await client.delete(s3Key).catch(() => logEvent("error", "document_upload_cleanup_failed", {}));
+        await client.delete(storageKey).catch(() => logEvent("error", "document_upload_cleanup_failed", {}));
         throw error;
       }
       if (row) return { duplicate: false, document: metadata(row), linkedEntries: [] };
 
-      await client.delete(s3Key).catch(() => logEvent("error", "document_duplicate_cleanup_failed", {}));
+      await client.delete(storageKey).catch(() => logEvent("error", "document_duplicate_cleanup_failed", {}));
       const existing = findDuplicate();
       if (!existing) throw new TaxYearError(409, "Der Beleg wurde gleichzeitig gelöscht. Lade ihn erneut hoch.");
       return duplicateResponse(existing);
@@ -173,9 +187,9 @@ export function createDocumentService(
     listDocuments,
 
     async getDocumentContent(userId: string, id: string) {
-      const { s3Key, mime, filename } = ownedDocument(userId, id);
+      const { storageKey, mime, filename } = ownedDocument(userId, id);
       const { client, key } = configuredStorage();
-      const ciphertext = await client.file(s3Key).bytes();
+      const ciphertext = await client.file(storageKey).bytes();
       return { bytes: open(ciphertext, key, `documents:${userId}`), mime, filename };
     },
 
@@ -197,7 +211,7 @@ export function createDocumentService(
       }
 
       try {
-        await client.delete(row.s3Key);
+        await client.delete(row.storageKey);
       } catch (error) {
         database.insert(documents).values(row).onConflictDoNothing().run();
         throw error;

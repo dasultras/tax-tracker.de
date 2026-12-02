@@ -317,7 +317,7 @@ export const documents = sqliteTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    s3Key: text("s3_key").notNull().unique(),
+    storageKey: text("storage_key").notNull().unique(),
     sha256: text("sha256").notNull(),
     mime: text("mime").notNull(),
     size: integer("size").notNull(),

@@ -45,8 +45,8 @@ export function SiteHeader() {
           className="h-9 rounded-full px-4 text-sm font-semibold shadow-sm md:pointer-events-auto md:h-11 md:shadow-[0_8px_24px_-14px_rgb(107_20_60/0.45)] lg:px-5"
         >
           <Link href="/app">
-            <span className="lg:hidden">Vorschau</span>
-            <span className="hidden lg:inline">Web-App-Vorschau</span>
+            <span className="lg:hidden">Web-App</span>
+            <span className="hidden lg:inline">Zur Web-App</span>
             <ArrowUpRight aria-hidden="true" data-icon="inline-end" />
           </Link>
         </Button>

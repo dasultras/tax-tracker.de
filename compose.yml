@@ -1,21 +1,22 @@
+x-env-file: &env-file
+  env_file:
+    - path: .env
+      required: false
+    # WHY: Portainer writes stack variables to stack.env
+    - path: stack.env
+      required: false
+
 services:
   web:
     image: ghcr.io/dasultras/tax-tracker.de:latest
     init: true
     restart: unless-stopped
     command: ["node", "apps/web/server.js"]
+    <<: *env-file
     environment:
+      # WHY: PORT in .env is the host port
+      PORT: 3000
       API_URL: http://api:3001
-      LEGAL_NAME: ${LEGAL_NAME:-}
-      LEGAL_STREET: ${LEGAL_STREET:-}
-      LEGAL_POSTAL_CODE: ${LEGAL_POSTAL_CODE:-}
-      LEGAL_CITY: ${LEGAL_CITY:-}
-      LEGAL_COUNTRY: ${LEGAL_COUNTRY:-}
-      LEGAL_EMAIL: ${LEGAL_EMAIL:-}
-      LEGAL_PHONE: ${LEGAL_PHONE:-}
-      LEGAL_HOSTER: ${LEGAL_HOSTER:-}
-      LEGAL_CLOUDFLARE: ${LEGAL_CLOUDFLARE:-}
-      LEGAL_OIDC_PROVIDER: ${LEGAL_OIDC_PROVIDER:-}
     ports:
       - "${PORT:-3000}:3000"
     healthcheck:
@@ -30,25 +31,18 @@ services:
     init: true
     restart: unless-stopped
     command: ["bun", "run", "apps/api/dist/index.js"]
-    env_file:
-      - path: .env
-        required: false
+    <<: *env-file
     environment:
       HOST: 0.0.0.0
       API_PORT: 3001
       ERIC_URL: http://eric:3002
       DATABASE_PATH: /app/data/tax-tracker.sqlite
-      S3_ENDPOINT: http://garage:3900
-      S3_BUCKET: ${S3_BUCKET:-tax-tracker}
-      S3_REGION: ${S3_REGION:-garage}
-      S3_ACCESS_KEY_ID:
-      S3_SECRET_ACCESS_KEY:
+      DOCUMENTS_PATH: /app/data/documents
     volumes:
       - tax-tracker-data:/app/data
     networks:
       - default
       - eric
-      - garage
     healthcheck:
       test: ["CMD", "bun", "-e", "process.exit((await fetch('http://127.0.0.1:3001/api/v1/health')).ok ? 0 : 1)"]
       interval: 10s
@@ -81,30 +75,9 @@ services:
       retries: 3
       start_period: 5s
 
-  garage:
-    image: dxflrs/garage:v2.0.0
-    restart: unless-stopped
-    environment:
-      GARAGE_RPC_SECRET:
-    networks:
-      - garage
-    volumes:
-      - ./dev/garage/garage.toml:/etc/garage.toml:ro
-      - garage-meta:/var/lib/garage/meta
-      - garage-data:/var/lib/garage/data
-    healthcheck:
-      test: ["CMD", "/garage", "status"]
-      interval: 2s
-      timeout: 3s
-      retries: 20
-
 networks:
   eric:
-    internal: true
-  garage:
     internal: true
 
 volumes:
   tax-tracker-data:
-  garage-meta:
-  garage-data:
