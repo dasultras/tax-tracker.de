@@ -64,13 +64,20 @@ const REITER: readonly { anlage: Anlage; grenze: number; grenzTitel: string; pos
     anlage: "N",
     grenze: JAHRESWERTE.arbeitnehmerPauschbetrag,
     grenzTitel: "Pauschbetrag",
-    posten: [...WERBUNGSKOSTEN].map(([kategorie, eintrag]) => ({
-      feld: eintrag.feld,
-      titel: kategorie,
-      detail: eintrag.titel.length > 1 ? plural(eintrag.titel.length, "Beleg", "Belege") : (eintrag.titel[0] ?? null),
-      herkunft: eintrag.herkunft,
-      wert: formatAmount(eintrag.betrag),
-    })),
+    posten: PAPIERZEILEN.flatMap(({ kategorie }) => {
+      const eintrag = WERBUNGSKOSTEN.get(kategorie);
+      if (!eintrag) return [];
+      return [
+        {
+          feld: eintrag.feld,
+          titel: kategorie,
+          detail:
+            eintrag.titel.length > 1 ? plural(eintrag.titel.length, "Beleg", "Belege") : (eintrag.titel[0] ?? null),
+          herkunft: eintrag.herkunft,
+          wert: formatAmount(eintrag.betrag),
+        },
+      ];
+    }),
   },
   {
     anlage: "KAP",
@@ -100,16 +107,14 @@ export function PaperToApp() {
     <section id="ablauf" aria-labelledby="ablauf-titel" className="border-y bg-card py-20 lg:py-24">
       <div className="mx-auto max-w-[80rem] px-5 sm:px-8">
         <div className="mx-auto max-w-[48rem] text-center">
-          <p className="text-sm font-semibold text-accent">Vom Vordruck zur Web-App</p>
           <h2
             id="ablauf-titel"
-            className="mt-3 text-[clamp(2rem,2.6vw+1rem,2.75rem)] leading-[1.1] font-extrabold tracking-[-0.03em]"
+            className="text-[clamp(2rem,2.6vw+1rem,2.75rem)] leading-[1.1] font-extrabold tracking-[-0.03em]"
           >
             Aus Papier wird Klarheit<span className="text-accent">.</span>
           </h2>
           <p className="mt-4 text-base leading-relaxed text-muted-foreground sm:text-lg">
-            Statt Zeilennummern im Vordruck siehst du deine Erklärung nach Anlagen sortiert. Jeder Betrag zeigt sein
-            ELSTER-Feld und woher er stammt.
+            Nach Anlagen sortiert, mit ELSTER-Feld und Herkunft zu jedem Betrag.
           </p>
         </div>
 
@@ -150,9 +155,6 @@ export function PaperToApp() {
             <span className="flex size-11 items-center justify-center rounded-full bg-accent text-accent-foreground shadow-md">
               <ArrowDown className="size-5 lg:hidden" strokeWidth={2.5} />
               <ArrowRight className="hidden size-5 lg:block" strokeWidth={2.5} />
-            </span>
-            <span className="rounded-full border border-accent/20 bg-accent-subtle px-3 py-1 font-mono text-[0.6875rem] font-bold whitespace-nowrap text-accent">
-              ERiC 44.3.6.0
             </span>
             <span className="hidden h-16 w-0.5 bg-linear-to-b from-accent to-transparent lg:block" />
           </div>
