@@ -5,10 +5,6 @@ services:
   api:
     build:
       context: .
-    env_file: ./dev/garage.env
-    depends_on:
-      garage-init:
-        condition: service_completed_successfully
   eric:
     build:
       context: .
@@ -25,32 +21,3 @@ services:
       interval: 1s
       timeout: 2s
       retries: 20
-  garage:
-    extends:
-      file: compose.yml
-      service: garage
-    environment:
-      GARAGE_RPC_SECRET: &garage-dev-secret ${GARAGE_RPC_SECRET:-0000000000000000000000000000000000000000000000000000000000000000}
-    ports:
-      - "127.0.0.1:${DEV_GARAGE_PORT:-3900}:3900"
-  garage-init:
-    build: ./deploy/garage
-    depends_on:
-      garage:
-        condition: service_healthy
-    network_mode: service:garage
-    env_file: ./dev/garage.env
-    environment:
-      GARAGE_RPC_SECRET: *garage-dev-secret
-      S3_BUCKET:
-    volumes:
-      - ./deploy/garage/garage.toml:/etc/garage.toml:ro
-      - garage-meta:/var/lib/garage/meta:ro
-
-networks:
-  garage:
-    internal: false
-
-volumes:
-  garage-meta:
-  garage-data:

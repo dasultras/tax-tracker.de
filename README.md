@@ -40,7 +40,8 @@
   direct submission follow.
 - **Data classes:** certificates and PINs never reach the model. Profile data and receipts are encrypted with
   AES-256-GCM.
-- **Self-hosted:** one Docker Compose stack with SQLite, Garage S3 and OpenID Connect sign-in.
+- **Self-hosted:** one Docker Compose stack with SQLite, encrypted receipt files and OpenID Connect sign-in. S3
+  storage is optional.
 
 ## Self-hosting
 
@@ -60,7 +61,7 @@ flowchart LR
   browser["Browser"] --> web["apps/web<br/>Next.js"]
   web -->|"Eden Treaty<br/>/api, /mcp proxy"| api["apps/api<br/>Elysia, MCP, Better Auth"]
   api --> db[("SQLite<br/>Drizzle")]
-  api --> s3[("Garage S3<br/>encrypted receipts")]
+  api --> files[("Filesystem or S3<br/>encrypted receipts")]
   api --> eric["apps/eric<br/>ERiC via bun:ffi"]
 ```
 

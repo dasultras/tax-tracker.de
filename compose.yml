@@ -2,6 +2,9 @@ x-env-file: &env-file
   env_file:
     - path: .env
       required: false
+    # WHY: Portainer writes stack variables to stack.env
+    - path: stack.env
+      required: false
 
 services:
   web:
@@ -34,16 +37,12 @@ services:
       API_PORT: 3001
       ERIC_URL: http://eric:3002
       DATABASE_PATH: /app/data/tax-tracker.sqlite
-      S3_ENDPOINT: http://garage:3900
+      DOCUMENTS_PATH: /app/data/documents
     volumes:
       - tax-tracker-data:/app/data
     networks:
       - default
       - eric
-      - garage
-    depends_on:
-      garage-init:
-        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "bun", "-e", "process.exit((await fetch('http://127.0.0.1:3001/api/v1/health')).ok ? 0 : 1)"]
       interval: 10s
@@ -76,42 +75,9 @@ services:
       retries: 3
       start_period: 5s
 
-  garage:
-    image: dxflrs/garage:v2.0.0
-    restart: unless-stopped
-    environment:
-      # WHY: the third-party image gets only its own secret, not the app keys from .env
-      GARAGE_RPC_SECRET:
-    networks:
-      - garage
-    volumes:
-      - ./deploy/garage/garage.toml:/etc/garage.toml:ro
-      - garage-meta:/var/lib/garage/meta
-      - garage-data:/var/lib/garage/data
-    healthcheck:
-      test: ["CMD", "/garage", "status"]
-      interval: 2s
-      timeout: 3s
-      retries: 20
-
-  garage-init:
-    build: ./deploy/garage
-    depends_on:
-      garage:
-        condition: service_healthy
-    network_mode: service:garage
-    <<: *env-file
-    volumes:
-      - ./deploy/garage/garage.toml:/etc/garage.toml:ro
-      - garage-meta:/var/lib/garage/meta:ro
-
 networks:
   eric:
-    internal: true
-  garage:
     internal: true
 
 volumes:
   tax-tracker-data:
-  garage-meta:
-  garage-data:

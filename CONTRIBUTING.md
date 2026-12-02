@@ -4,7 +4,7 @@
 
 - Bun ≥ 1.4.2 (Version in `package.json`)
 - Node.js ≥ 22 für Next.js und Tools; CI und Devcontainer nutzen Node.js 24
-- Docker für Dev-OIDC, Garage und die E2E-Tests
+- Docker für Dev-OIDC und die E2E-Tests
 - Optional: das ERiC-SDK, nur für native Integrationstests
 
 Alternativ stellt der Devcontainer (**Dev Containers: Reopen in Container**) Node.js, Bun und Docker bereit.
@@ -16,10 +16,10 @@ bun install
 bun run dev
 ```
 
-`bun run dev` startet Dev-OIDC und Garage aus `compose.dev.yml` und danach alle Apps. Anmelden kannst du dich auf
+`bun run dev` startet Dev-OIDC aus `compose.dev.yml` und danach alle Apps. Anmelden kannst du dich auf
 `http://localhost:3000/login` als **Alice** (freigeschaltet); **Mallory** wird abgelehnt. Beim Beenden (Ctrl+C oder
-`SIGTERM`) entfernt das Skript die Container. Die Volumes bleiben wie die SQLite-Datei in `data/` erhalten. Für einen
-frischen Stand löschst du beides: `docker compose -f compose.dev.yml down -v` und `data/`.
+`SIGTERM`) entfernt das Skript den Container. Datenbank und Belege liegen in `data/`; für einen frischen Stand löschst
+du das Verzeichnis.
 
 | Dienst   | Adresse                               | Inhalt                                                                                        |
 | -------- | ------------------------------------- | --------------------------------------------------------------------------------------------- |
@@ -28,26 +28,25 @@ frischen Stand löschst du beides: `docker compose -f compose.dev.yml down -v` u
 | MCP      | `http://localhost:3000/mcp`           | OAuth-geschützt, siehe [KI Interface](docs/KI%20Interface.md#verbinden-und-autorisierung)     |
 | ERiC     | `http://localhost:3002/health`        | Interner, serialisierter ERiC-Dienst                                                          |
 | Dev-OIDC | `http://127.0.0.1:9090/dev-oidc`      | [mock-oauth2-server](https://github.com/navikt/mock-oauth2-server), Port über `DEV_OIDC_PORT` |
-| Garage   | `http://127.0.0.1:3900`               | S3 für Belege, Port über `DEV_GARAGE_PORT`                                                    |
 
 API und ERiC lauschen nur auf Loopback. Ohne `.env` gelten Dev-Defaults. Eine `.env` im Repo-Root überschreibt sie,
-deshalb gehört keine Produktions-`.env` in den Dev-Checkout. `bun run dev:apps` startet nur die Apps, wenn du OIDC und
-S3 selbst bereitstellst.
+deshalb gehört keine Produktions-`.env` in den Dev-Checkout. `bun run dev:apps` startet nur die Apps, wenn du OIDC selbst
+bereitstellst.
 
 ## Befehle
 
-| Befehl                | Zweck                                                                              |
-| --------------------- | ---------------------------------------------------------------------------------- |
-| `bun run check`       | TypeScript, Oxlint ohne Warnungen, Oxfmt                                           |
-| `bun run fix`         | Lint- und Format-Fixes                                                             |
-| `bun run test`        | Unit-Tests ohne ERiC-SDK                                                           |
-| `bun run test:e2e`    | Playwright-E2E in Chromium; braucht `oidc` und `garage-init` aus `compose.dev.yml` |
-| `bun run build`       | Produktions-Builds von API, ERiC-Dienst und Next.js                                |
-| `bun run db:generate` | Migrationen nach Änderungen am Drizzle-Schema erzeugen                             |
-| `bun run db:migrate`  | Migrationen anwenden; die API macht das auch beim Start                            |
-| `bun run test:native` | Native ERiC-Integrationstests nach dem [SDK-Setup](packages/eric/README.md#setup)  |
+| Befehl                | Zweck                                                                             |
+| --------------------- | --------------------------------------------------------------------------------- |
+| `bun run check`       | TypeScript, Oxlint ohne Warnungen, Oxfmt                                          |
+| `bun run fix`         | Lint- und Format-Fixes                                                            |
+| `bun run test`        | Unit-Tests ohne ERiC-SDK                                                          |
+| `bun run test:e2e`    | Playwright-E2E in Chromium; braucht `oidc` aus `compose.dev.yml`                  |
+| `bun run build`       | Produktions-Builds von API, ERiC-Dienst und Next.js                               |
+| `bun run db:generate` | Migrationen nach Änderungen am Drizzle-Schema erzeugen                            |
+| `bun run db:migrate`  | Migrationen anwenden; die API macht das auch beim Start                           |
+| `bun run test:native` | Native ERiC-Integrationstests nach dem [SDK-Setup](packages/eric/README.md#setup) |
 
-Lokal mit Docker bauen (nie für Self-Hosting, nutzt eingecheckte Dev-Credentials):
+Lokal mit Docker bauen:
 
 ```sh
 docker compose -f compose.yml -f compose.dev.yml up --build -d
