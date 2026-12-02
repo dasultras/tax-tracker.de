@@ -6,6 +6,7 @@ services:
     command: ["node", "apps/web/server.js"]
     environment:
       API_URL: http://api:3001
+      PUBLIC_HOMEPAGE: ${PUBLIC_HOMEPAGE:-false}
       LEGAL_NAME: ${LEGAL_NAME:-}
       LEGAL_STREET: ${LEGAL_STREET:-}
       LEGAL_POSTAL_CODE: ${LEGAL_POSTAL_CODE:-}

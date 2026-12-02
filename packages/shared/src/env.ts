@@ -42,6 +42,10 @@ const envSchema = z
       .enum(["true", "false"])
       .default("false")
       .transform((value) => value === "true"),
+    PUBLIC_HOMEPAGE: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((value) => value === "true"),
     DATA_KEY: keySchema.optional(),
     CERT_KEY: keySchema.optional(),
     S3_ENDPOINT: httpUrlSchema.optional(),
