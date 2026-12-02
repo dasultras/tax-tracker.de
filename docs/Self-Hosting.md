@@ -19,7 +19,7 @@ flowchart LR
 ## Voraussetzungen
 
 - Docker mit Compose v2
-- Linux x86_64. ERiC gibt es nur für x86_64, auf ARM-Hosts läuft `eric` nur per Emulation.
+- x86_64 Prozessor. ERiC gibt es nur für x86_64, auf ARM-Hosts läuft `eric` nur per Emulation.
 - Bun ≥ 1.4.2 auf dem Host, nur für `init-env` und `eric:extract`
 - Eine Domain mit TLS, zum Beispiel über Caddy oder Cloudflare Tunnel
 - Ein OpenID-Connect-Provider, zum Beispiel Pocket ID, Authentik, Keycloak oder Zitadel
@@ -63,11 +63,11 @@ Das Skript erzeugt alle Secrets und Schlüssel, fragt nach `OIDC_CLIENT_SECRET` 
 Umgebung.
 Danach in `.env` setzen:
 
-| Variable | Wert |
-| --- | --- |
-| `WEB_ORIGIN`, `BETTER_AUTH_URL` | `https://<deine-domain>` |
-| `OIDC_ISSUER`, `OIDC_CLIENT_ID` | Werte deines Providers; das Template enthält Dev-Werte |
-| `AUTH_ACCESS_MODE` | `allowlist` beibehalten; `oidc` nur, wenn der Provider den Client selbst auf die richtigen Nutzer beschränkt |
+| Variable                        | Wert                                                                                                         |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `WEB_ORIGIN`, `BETTER_AUTH_URL` | `https://<deine-domain>`                                                                                     |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID` | Werte deines Providers; das Template enthält Dev-Werte                                                       |
+| `AUTH_ACCESS_MODE`              | `allowlist` beibehalten; `oidc` nur, wenn der Provider den Client selbst auf die richtigen Nutzer beschränkt |
 
 > [!WARNING]
 > Sichere `.env` getrennt vom Server. Ohne `DATA_KEY` sind Profile und Belege nicht mehr lesbar.
@@ -81,20 +81,8 @@ docker compose up -d
 Beim ersten Start legt `garage-init` Layout, Zugangsschlüssel und Bucket an, danach wendet die API die
 Datenbankmigrationen an. `docker compose ps` zeigt `web`, `api`, `eric` und `garage` als `healthy`.
 
-## 5. Reverse Proxy
 
-Leite die Domain auf `web` (Port `3000`, änderbar über `PORT`) weiter. Caddy:
-
-```caddy
-tax.example.com {
-  reverse_proxy 127.0.0.1:3000
-}
-```
-
-Mit Cloudflare Tunnel zeigt die Ingress-Regel auf `http://localhost:3000`. Compose veröffentlicht `web` auf allen
-Interfaces. Sperre Port `3000` nach außen; Docker-Portfreigaben umgehen `ufw`.
-
-## 6. Claude oder ChatGPT verbinden
+## 5. Claude oder ChatGPT verbinden
 
 Füge `https://<deine-domain>/mcp` als Custom Connector hinzu
 ([Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp),
@@ -134,33 +122,33 @@ Zusätzlich gehört `.env` ins Backup. Zum Wiederherstellen kopierst du die Verz
 
 `packages/shared/src/env.ts` validiert alle Variablen beim Start.
 
-| Variable | Default | Zweck |
-| --- | --- | --- |
-| `WEB_ORIGIN` | `http://localhost:3000` | Öffentliche Web-Origin für MCP und Better Auth |
-| `BETTER_AUTH_URL` | `WEB_ORIGIN` | Öffentliche Basis-URL für Anmeldung und MCP-OAuth; `https://` außer bei `localhost` |
-| `BETTER_AUTH_SECRET` | Dev-Secret | Session-Signatur, mindestens 32 Zeichen; in Produktion Pflicht |
-| `PORT` | `3000` | Host-Port von `web` |
-| `PUBLIC_HOMEPAGE` | `false` | `true` zeigt die Projekt-Homepage unter `/` |
-| `OIDC_ISSUER` | `http://127.0.0.1:9090/dev-oidc` | OpenID-Connect-Issuer |
-| `OIDC_DISCOVERY_URL` | `<OIDC_ISSUER>/.well-known/openid-configuration` | Discovery-Dokument |
-| `OIDC_CLIENT_ID` | `tax-tracker-dev` | OAuth-Client-ID |
-| `OIDC_CLIENT_SECRET` | – | OAuth-Client-Secret |
-| `AUTH_ACCESS_MODE` | `allowlist` | `oidc` überlässt die Zugriffskontrolle dem Identity Provider |
-| `AUTH_ALLOWED_EMAILS` | leer | Kommagetrennte, verifizierte Adressen für Anmeldung und MCP; leer sperrt alle |
-| `MCP_ALLOW_DCR` | `false` | Öffentliche Dynamic Client Registration für ältere MCP-Clients |
-| `DATA_KEY` | – | 32-Byte-Schlüssel (Hex oder Base64) für Profile und Belege (AES-256-GCM) |
-| `CERT_KEY` | – | 32-Byte-Schlüssel, reserviert für ELSTER-Zertifikate |
-| `GARAGE_RPC_SECRET` | – | 32 Byte Hex für Garage |
-| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | – | Garage-Zugang: `GK` + 24 Hex-Ziffern, Secret 64 Hex-Ziffern |
-| `S3_BUCKET` | `tax-tracker` | Bucket für verschlüsselte Belege |
-| `S3_REGION` | `garage` | Garage-Region |
-| `ERIC_HOST_DIR` | `./vendor/eric/ERiC-44.3.6.0/Linux-x86_64` | Host-Verzeichnis des ERiC-SDK |
-| `LEGAL_NAME`, `LEGAL_STREET`, `LEGAL_POSTAL_CODE`, `LEGAL_CITY`, `LEGAL_EMAIL` | – | Pflichtangaben für Impressum und Datenschutz |
-| `LEGAL_COUNTRY` | `Deutschland` | Land im Impressum |
-| `LEGAL_PHONE` | – | Telefon im internationalen Format, z. B. `+49 251 1234567` |
-| `LEGAL_HOSTER` | – | Hoster in der Datenschutzerklärung |
-| `LEGAL_CLOUDFLARE` | `false` | `true`, wenn Cloudflare im Spiel ist |
-| `LEGAL_OIDC_PROVIDER` | – | Identity Provider in der Datenschutzerklärung |
+| Variable                                                                       | Default                                          | Zweck                                                                               |
+| ------------------------------------------------------------------------------ | ------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| `WEB_ORIGIN`                                                                   | `http://localhost:3000`                          | Öffentliche Web-Origin für MCP und Better Auth                                      |
+| `BETTER_AUTH_URL`                                                              | `WEB_ORIGIN`                                     | Öffentliche Basis-URL für Anmeldung und MCP-OAuth; `https://` außer bei `localhost` |
+| `BETTER_AUTH_SECRET`                                                           | Dev-Secret                                       | Session-Signatur, mindestens 32 Zeichen; in Produktion Pflicht                      |
+| `PORT`                                                                         | `3000`                                           | Host-Port von `web`                                                                 |
+| `PUBLIC_HOMEPAGE`                                                              | `false`                                          | `true` zeigt die Projekt-Homepage unter `/`                                         |
+| `OIDC_ISSUER`                                                                  | `http://127.0.0.1:9090/dev-oidc`                 | OpenID-Connect-Issuer                                                               |
+| `OIDC_DISCOVERY_URL`                                                           | `<OIDC_ISSUER>/.well-known/openid-configuration` | Discovery-Dokument                                                                  |
+| `OIDC_CLIENT_ID`                                                               | `tax-tracker-dev`                                | OAuth-Client-ID                                                                     |
+| `OIDC_CLIENT_SECRET`                                                           | –                                                | OAuth-Client-Secret                                                                 |
+| `AUTH_ACCESS_MODE`                                                             | `allowlist`                                      | `oidc` überlässt die Zugriffskontrolle dem Identity Provider                        |
+| `AUTH_ALLOWED_EMAILS`                                                          | leer                                             | Kommagetrennte, verifizierte Adressen für Anmeldung und MCP; leer sperrt alle       |
+| `MCP_ALLOW_DCR`                                                                | `false`                                          | Öffentliche Dynamic Client Registration für ältere MCP-Clients                      |
+| `DATA_KEY`                                                                     | –                                                | 32-Byte-Schlüssel (Hex oder Base64) für Profile und Belege (AES-256-GCM)            |
+| `CERT_KEY`                                                                     | –                                                | 32-Byte-Schlüssel, reserviert für ELSTER-Zertifikate                                |
+| `GARAGE_RPC_SECRET`                                                            | –                                                | 32 Byte Hex für Garage                                                              |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`                                     | –                                                | Garage-Zugang: `GK` + 24 Hex-Ziffern, Secret 64 Hex-Ziffern                         |
+| `S3_BUCKET`                                                                    | `tax-tracker`                                    | Bucket für verschlüsselte Belege                                                    |
+| `S3_REGION`                                                                    | `garage`                                         | Garage-Region                                                                       |
+| `ERIC_HOST_DIR`                                                                | `./vendor/eric/ERiC-44.3.6.0/Linux-x86_64`       | Host-Verzeichnis des ERiC-SDK                                                       |
+| `LEGAL_NAME`, `LEGAL_STREET`, `LEGAL_POSTAL_CODE`, `LEGAL_CITY`, `LEGAL_EMAIL` | –                                                | Pflichtangaben für Impressum und Datenschutz                                        |
+| `LEGAL_COUNTRY`                                                                | `Deutschland`                                    | Land im Impressum                                                                   |
+| `LEGAL_PHONE`                                                                  | –                                                | Telefon im internationalen Format, z. B. `+49 251 1234567`                          |
+| `LEGAL_HOSTER`                                                                 | –                                                | Hoster in der Datenschutzerklärung                                                  |
+| `LEGAL_CLOUDFLARE`                                                             | `false`                                          | `true`, wenn Cloudflare im Spiel ist                                                |
+| `LEGAL_OIDC_PROVIDER`                                                          | –                                                | Identity Provider in der Datenschutzerklärung                                       |
 
 Compose setzt `HOST`, `API_PORT`, `ERIC_PORT`, `API_URL`, `ERIC_URL`, `DATABASE_PATH` und `S3_ENDPOINT` selbst. Die
 `LEGAL_*`-Werte liest `web` zur Laufzeit; nach einer Änderung reicht `docker compose up -d`. Native ERiC-Variablen

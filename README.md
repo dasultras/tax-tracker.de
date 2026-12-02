@@ -5,8 +5,8 @@
 <h1 align="center">Tax-Tracker</h1>
 
 <p align="center">
-  <strong>Your German income tax return, built in chat.</strong><br>
-  Tell Claude or ChatGPT about your year. Tax-Tracker sorts, computes and validates it with ELSTER.
+  <strong>Deutsche Steuererklärung mithilfe von KI.</strong><br>
+  Deine Steuererklärung im Chat. Die KI fragt nach, Tax-Tracker rechnet.
 </p>
 
 <p align="center">
@@ -20,7 +20,6 @@
   <img src="https://img.shields.io/badge/Bun-1.4-220B1E?logo=bun&logoColor=white" alt="Bun">
   <img src="https://img.shields.io/badge/TypeScript-6-220B1E?logo=typescript&logoColor=white" alt="TypeScript">
   <img src="https://img.shields.io/badge/Next.js-16-220B1E?logo=nextdotjs&logoColor=white" alt="Next.js">
-  <img src="https://img.shields.io/badge/React-19-220B1E?logo=react&logoColor=white" alt="React">
   <img src="https://img.shields.io/badge/Tailwind_CSS-4-220B1E?logo=tailwindcss&logoColor=white" alt="Tailwind CSS">
   <img src="https://img.shields.io/badge/Elysia-1.4-220B1E" alt="Elysia">
   <img src="https://img.shields.io/badge/Drizzle-SQLite-220B1E?logo=drizzle&logoColor=white" alt="Drizzle and SQLite">
