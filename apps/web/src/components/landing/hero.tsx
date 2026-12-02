@@ -11,7 +11,7 @@ export function Hero() {
             Tax-Tracker<span className="text-accent">.</span>
           </h1>
           <p className="mx-auto mt-4 max-w-[41rem] text-base leading-[1.5] text-muted-foreground sm:mt-5 sm:text-lg">
-            Deine Steuererklärung per Chat. Deterministisch gerechnet und gegen ELSTER validiert.
+            Deine Steuererklärung im Chat. Die KI fragt nach, Tax-Tracker rechnet.
           </p>
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3 sm:mt-7 sm:gap-4">
             {ASSISTANT_LINKS.map(({ id, name, href, icon: Icon, buttonClassName }) => (
@@ -27,7 +27,11 @@ export function Hero() {
 
         <HeroPaperSlot className="mt-8 sm:mt-10" />
 
-        <p className="mt-6 text-center text-xs text-muted-foreground sm:mt-8">
+        <p className="mt-6 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-center text-xs text-muted-foreground sm:mt-8">
+          <span>ELSTER-Versand folgt nach der Herstellerzulassung</span>
+          <span aria-hidden="true" className="text-input">
+            ·
+          </span>
           <a href="#fn-1" className="underline decoration-border hover:text-foreground">
             Keine Steuerberatung nach StBerG
           </a>
