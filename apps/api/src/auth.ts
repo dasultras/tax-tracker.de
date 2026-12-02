@@ -12,6 +12,7 @@ import { database } from "./db";
 
 const env = parseEnv(process.env);
 const allowedEmails = new Set(env.AUTH_ALLOWED_EMAILS);
+const dynamicBaseURL = env.EXTRA_WEB_ORIGINS.length > 0;
 export const oauthIssuer = new URL(env.BETTER_AUTH_URL).origin;
 export const mcpResource = new URL("/mcp", oauthIssuer).href;
 
@@ -33,8 +34,15 @@ export async function isAllowedUser(userId: string): Promise<boolean> {
 
 export const auth = betterAuth({
   secret: env.BETTER_AUTH_SECRET,
-  baseURL: env.BETTER_AUTH_URL,
-  trustedOrigins: [env.WEB_ORIGIN],
+  baseURL: dynamicBaseURL
+    ? {
+        allowedHosts: [env.BETTER_AUTH_URL, ...env.WEB_ORIGINS].map((url) => new URL(url).host),
+        fallback: env.BETTER_AUTH_URL,
+      }
+    : env.BETTER_AUTH_URL,
+  trustedOrigins: env.WEB_ORIGINS,
+  // WHY: the Next.js proxy forwards the browser host only as X-Forwarded-Host
+  advanced: { trustedProxyHeaders: dynamicBaseURL },
   disabledPaths: ["/token"],
   database: drizzleAdapter(database, { provider: "sqlite" }),
   hooks: {

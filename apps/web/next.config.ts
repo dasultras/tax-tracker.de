@@ -3,11 +3,11 @@ import { parseEnv } from "@tax-tracker/shared/env";
 import type { NextConfig } from "next";
 import { fileURLToPath } from "node:url";
 
-const { WEB_ORIGIN } = parseEnv(process.env);
+const { WEB_ORIGINS } = parseEnv(process.env);
 
 const nextConfig: NextConfig = {
   agentRules: false,
-  allowedDevOrigins: [new URL(WEB_ORIGIN).hostname],
+  allowedDevOrigins: WEB_ORIGINS.map((origin) => new URL(origin).hostname),
   output: "standalone",
   outputFileTracingRoot: fileURLToPath(new URL("../..", import.meta.url)),
   poweredByHeader: false,
