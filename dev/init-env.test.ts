@@ -69,7 +69,11 @@ describe("renderEnvTemplate", () => {
   });
 
   it("renders .env.example into a valid configuration", async () => {
-    const env = parseDotenv(await renderEnvTemplate(exampleTemplate, { env: { OIDC_CLIENT_SECRET: "client-secret" } }));
+    const env = parseDotenv(
+      await renderEnvTemplate(exampleTemplate, {
+        env: { OIDC_CLIENT_SECRET: "client-secret", AUTH_ALLOWED_EMAILS: "Alice@Example.com" },
+      }),
+    );
     expect(env.OIDC_CLIENT_SECRET).toBe("client-secret");
     expect(env.S3_ACCESS_KEY_ID).toMatch(/^GK[0-9a-f]{24}$/);
     expect(env.S3_SECRET_ACCESS_KEY).toMatch(/^[0-9a-f]{64}$/);
@@ -77,6 +81,8 @@ describe("renderEnvTemplate", () => {
     const parsed = parseEnv(env);
     expect(parsed.DATA_KEY?.length).toBe(32);
     expect(parsed.BETTER_AUTH_SECRET?.length).toBeGreaterThanOrEqual(32);
+    expect(parsed.AUTH_ACCESS_MODE).toBe("allowlist");
+    expect(parsed.AUTH_ALLOWED_EMAILS).toEqual(["alice@example.com"]);
   });
 });
 
