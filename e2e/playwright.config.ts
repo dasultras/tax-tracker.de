@@ -2,7 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 
-const garageCredentials = parseEnv(readFileSync(new URL("../dev/garage/credentials", import.meta.url), "utf8"));
+const garageCredentials = parseEnv(readFileSync(new URL("../dev/garage.env", import.meta.url), "utf8"));
 
 export default defineConfig({
   testMatch: "*.e2e.ts",

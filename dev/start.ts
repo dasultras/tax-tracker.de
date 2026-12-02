@@ -13,7 +13,7 @@ function parseEnvFile(text: string): Record<string, string> {
   return result;
 }
 
-const credentials = parseEnvFile(await Bun.file(resolve(import.meta.dir, "garage/credentials")).text());
+const credentials = parseEnvFile(await Bun.file(resolve(import.meta.dir, "garage.env")).text());
 const oidcPort = process.env.DEV_OIDC_PORT || "9090";
 const garagePort = process.env.DEV_GARAGE_PORT || "3900";
 const env: Record<string, string | undefined> = {
