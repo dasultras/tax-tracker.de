@@ -4,7 +4,7 @@
 
 - Bun ≥ 1.4.2 (Version in `package.json`)
 - Node.js ≥ 22 für Next.js und Tools; CI und Devcontainer nutzen Node.js 24
-- Docker für Dev-OIDC und die E2E-Tests
+- Docker für Dev-OIDC, den S3-Testserver und die E2E-Tests
 - Optional: das ERiC-SDK, nur für native Integrationstests
 
 Alternativ stellt der Devcontainer (**Dev Containers: Reopen in Container**) Node.js, Bun und Docker bereit.
@@ -46,7 +46,20 @@ bereitstellst.
 | `bun run db:migrate`  | Migrationen anwenden; die API macht das auch beim Start                           |
 | `bun run test:native` | Native ERiC-Integrationstests nach dem [SDK-Setup](packages/eric/README.md#setup) |
 
-Lokal mit Docker bauen:
+### S3-Speicher testen
+
+Ohne S3 läuft der Belegspeicher-Test nur gegen das Dateisystem. Für S3 startest du
+[VersityGW](https://github.com/versity/versitygw) mit den Dev-Zugangsdaten aus [`dev/s3.env`](dev/s3.env):
+
+```sh
+docker compose -f compose.dev.yml up -d --wait s3
+TEST_S3=1 bun run test
+DOCUMENT_STORAGE=s3 bun run test:e2e
+```
+
+Die CI führt beides aus. `docker compose -f compose.dev.yml rm -sf s3` stoppt den Server, die Daten liegen nur im RAM.
+
+### Docker-Image lokal bauen
 
 ```sh
 docker compose -f compose.yml -f compose.dev.yml up --build -d
