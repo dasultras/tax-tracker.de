@@ -245,7 +245,7 @@ describe("tax years and entries", () => {
       .insert(documents)
       .values({
         userId: bob.userId,
-        s3Key: crypto.randomUUID(),
+        storageKey: crypto.randomUUID(),
         sha256: crypto.randomUUID(),
         mime: "application/pdf",
         size: 100,

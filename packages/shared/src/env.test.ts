@@ -12,11 +12,8 @@ describe("environment", () => {
     expect(env.BETTER_AUTH_URL).toBe(env.WEB_ORIGIN);
     expect(env.OIDC_DISCOVERY_URL).toBe(`${env.OIDC_ISSUER}/.well-known/openid-configuration`);
     expect(env.AUTH_ALLOWED_EMAILS).toEqual([]);
-    expect(env.S3_BUCKET).toBe("tax-tracker");
-    expect(env.S3_REGION).toBe("garage");
-    expect(env.S3_ENDPOINT).toBeUndefined();
-    expect(env.S3_ACCESS_KEY_ID).toBeUndefined();
-    expect(env.S3_SECRET_ACCESS_KEY).toBeUndefined();
+    expect(env.DOCUMENT_STORAGE).toBe("filesystem");
+    expect(env.DOCUMENTS_PATH).toBeUndefined();
     expect(env.PUBLIC_HOMEPAGE).toBe(false);
   });
 
@@ -54,8 +51,18 @@ describe("environment", () => {
     });
   });
 
+  test("accepts S3 document storage with bucket and credentials", () => {
+    const s3 = { S3_BUCKET: "receipts", S3_ACCESS_KEY_ID: "key-id", S3_SECRET_ACCESS_KEY: "secret" };
+    expect(parseEnv({ DOCUMENT_STORAGE: "s3", ...s3 })).toMatchObject({ DOCUMENT_STORAGE: "s3", ...s3 });
+  });
+
   test.each([
-    { S3_ENDPOINT: "file:///tmp/garage" },
+    { DOCUMENT_STORAGE: "paperless" },
+    { DOCUMENT_STORAGE: "s3", S3_ACCESS_KEY_ID: "key-id", S3_SECRET_ACCESS_KEY: "secret" },
+    { DOCUMENT_STORAGE: "s3", S3_BUCKET: "receipts", S3_SECRET_ACCESS_KEY: "secret" },
+    { DOCUMENT_STORAGE: "s3", S3_BUCKET: "receipts", S3_ACCESS_KEY_ID: "key-id" },
+    { DOCUMENTS_PATH: "" },
+    { S3_ENDPOINT: "file:///tmp/s3" },
     { S3_BUCKET: "" },
     { S3_REGION: "" },
     { S3_ACCESS_KEY_ID: "" },

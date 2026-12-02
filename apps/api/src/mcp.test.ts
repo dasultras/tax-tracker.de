@@ -416,7 +416,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       {
         id: classBDocId,
         userId: owner.id,
-        s3Key: `${owner.id}/${classBDocId}.enc`,
+        storageKey: `${owner.id}/${classBDocId}.enc`,
         sha256: "a".repeat(64),
         mime: "application/pdf",
         size: 1024,
@@ -427,7 +427,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       {
         id: classCDocId,
         userId: owner.id,
-        s3Key: `${owner.id}/${classCDocId}.enc`,
+        storageKey: `${owner.id}/${classCDocId}.enc`,
         sha256: "b".repeat(64),
         mime: "application/pdf",
         size: 512,
@@ -438,7 +438,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       {
         id: classCIbanDocId,
         userId: owner.id,
-        s3Key: `${owner.id}/${classCIbanDocId}.enc`,
+        storageKey: `${owner.id}/${classCIbanDocId}.enc`,
         sha256: "c".repeat(64),
         mime: "application/pdf",
         size: 256,
