@@ -14,17 +14,13 @@
     "out",
     "vendor",
     "*lock*",
-    "*.md",
-    "docs",
     ".agents",
     ".claude",
-    ".codex",
     ".impeccable",
     "/.release-please-manifest.json",
     ".env*",
     "**/.env*",
     "**/drizzle/",
-    "**/next-env.d.ts",
-    "packages/eric/src/codes.ts"
+    "**/next-env.d.ts"
   ]
 }

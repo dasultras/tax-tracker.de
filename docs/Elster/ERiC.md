@@ -107,11 +107,11 @@ löscht es am Ende.
 Über `EricEinstellungSetzen` ließ sich das nicht abstellen (getestet
 15.10.2026, SDK 44.3.6.0):
 
-| Einstellung    | Standard | Ergebnis                                                                 |
-| -------------- | -------- | ------------------------------------------------------------------------ |
-| `log.detailed` | `nein`   | `ja` vergrößert das Log; die Steuernummer steht in beiden Fällen drin     |
-| `log.filter`   | leer     | nimmt `ERROR`, `WARN`, `FATAL` an, die Steuernummer steht trotzdem drin  |
-| `log.level`, `log.aktiv`, `log.ebene`, `log.maxsize` | – | unbekannter Name (`610001860`)                         |
+| Einstellung                                          | Standard | Ergebnis                                                                |
+| ---------------------------------------------------- | -------- | ----------------------------------------------------------------------- |
+| `log.detailed`                                       | `nein`   | `ja` vergrößert das Log; die Steuernummer steht in beiden Fällen drin   |
+| `log.filter`                                         | leer     | nimmt `ERROR`, `WARN`, `FATAL` an, die Steuernummer steht trotzdem drin |
+| `log.level`, `log.aktiv`, `log.ebene`, `log.maxsize` | –        | unbekannter Name (`610001860`)                                          |
 
 `EricPruefeIBAN` schreibt die IBAN dagegen nicht ins Log. Über
 `EricRegistriereLogCallback(cb, 0, NULL)` (`ericapi.h`) unterdrückt ERiC das Schreiben von

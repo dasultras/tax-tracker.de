@@ -18,7 +18,7 @@ Sammlung ähnlicher Produkte und Open-Source-Projekte als Nachschlagewerk: wie a
 | **Frontends**       | Ein gemeinsamer Core (`app/src/core/actions`) hinter 4 dünnen Adaptern: CLI (`yargs`), Desktop (GTK 4 + libadwaita + Blueprint), Web-UI (Hono + `@gjsify/adwaita-web` + Vite), MCP-Server (`stdio` + Streamable HTTP auf `127.0.0.1`) |
 | **Persistenz**      | Lokales JSON-Manifest (`steuererklaerung.json`), NDJSON-Buchungen + SQLite (`ledger.db`), lokales DMS oder Paperless-ngx                                                                                                              |
 | **ERiC-Binding**    | Dual-Runtime in `packages/eric`: `koffi` (Node) + Vala/C-Shim (`libsteuereric.so` + GIR-Typelib via `dlopen`) für GJS                                                                                                                 |
-| **Integrationen**   | Qonto API, FinTS/HBCI , CAMT.052/053, Paperless-ngx, PayPal/Amazon-Exporte, IMAP/SMTP, INWX, DIN-5008-PDF + SEPA-QR + ZUGFeRD/XRechnung, BMF-USt-Kurse                                                                   |
+| **Integrationen**   | Qonto API, FinTS/HBCI , CAMT.052/053, Paperless-ngx, PayPal/Amazon-Exporte, IMAP/SMTP, INWX, DIN-5008-PDF + SEPA-QR + ZUGFeRD/XRechnung, BMF-USt-Kurse                                                                                |
 | **Packages**        | 8 wiederverwendbare Workspace-Packages (`charts`, `dms`, `eric`, `invoice-pdf`, `kredit`, `paperless`, `shared`, `store`)                                                                                                             |
 
 ### Nachschlage-Landkarte (Wo nachgucken?)

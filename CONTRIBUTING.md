@@ -21,14 +21,14 @@ bun run dev
 `SIGTERM`) entfernt das Skript die Container. Die Volumes bleiben wie die SQLite-Datei in `data/` erhalten. Für einen
 frischen Stand löschst du beides: `docker compose -f compose.dev.yml down -v` und `data/`.
 
-| Dienst | Adresse | Inhalt |
-| --- | --- | --- |
-| Web | `http://localhost:3000` | Homepage, `/login`, `/consent`, Web-App unter `/app` |
-| API | `http://localhost:3001/api/v1/health` | Versionierte HTTP-API, Better Auth unter `/api/auth/*` |
-| MCP | `http://localhost:3000/mcp` | OAuth-geschützt, siehe [KI Interface](docs/KI%20Interface.md#verbinden-und-autorisierung) |
-| ERiC | `http://localhost:3002/health` | Interner, serialisierter ERiC-Dienst |
-| Dev-OIDC | `http://127.0.0.1:9090/dev-oidc` | [mock-oauth2-server](https://github.com/navikt/mock-oauth2-server), Port über `DEV_OIDC_PORT` |
-| Garage | `http://127.0.0.1:3900` | S3 für Belege, Port über `DEV_GARAGE_PORT` |
+| Dienst   | Adresse                               | Inhalt                                                                                        |
+| -------- | ------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Web      | `http://localhost:3000`               | Homepage, `/login`, `/consent`, Web-App unter `/app`                                          |
+| API      | `http://localhost:3001/api/v1/health` | Versionierte HTTP-API, Better Auth unter `/api/auth/*`                                        |
+| MCP      | `http://localhost:3000/mcp`           | OAuth-geschützt, siehe [KI Interface](docs/KI%20Interface.md#verbinden-und-autorisierung)     |
+| ERiC     | `http://localhost:3002/health`        | Interner, serialisierter ERiC-Dienst                                                          |
+| Dev-OIDC | `http://127.0.0.1:9090/dev-oidc`      | [mock-oauth2-server](https://github.com/navikt/mock-oauth2-server), Port über `DEV_OIDC_PORT` |
+| Garage   | `http://127.0.0.1:3900`               | S3 für Belege, Port über `DEV_GARAGE_PORT`                                                    |
 
 API und ERiC lauschen nur auf Loopback. Ohne `.env` gelten Dev-Defaults. Eine `.env` im Repo-Root überschreibt sie,
 deshalb gehört keine Produktions-`.env` in den Dev-Checkout. `bun run dev:apps` startet nur die Apps, wenn du OIDC und
@@ -36,16 +36,16 @@ S3 selbst bereitstellst.
 
 ## Befehle
 
-| Befehl | Zweck |
-| --- | --- |
-| `bun run check` | TypeScript, Oxlint ohne Warnungen, Oxfmt |
-| `bun run fix` | Lint- und Format-Fixes |
-| `bun run test` | Unit-Tests ohne ERiC-SDK |
-| `bun run test:e2e` | Playwright-E2E in Chromium; braucht `oidc` und `garage-init` aus `compose.dev.yml` |
-| `bun run build` | Produktions-Builds von API, ERiC-Dienst und Next.js |
-| `bun run db:generate` | Migrationen nach Änderungen am Drizzle-Schema erzeugen |
-| `bun run db:migrate` | Migrationen anwenden; die API macht das auch beim Start |
-| `bun run test:native` | Native ERiC-Integrationstests nach dem [SDK-Setup](packages/eric/README.md#setup) |
+| Befehl                | Zweck                                                                              |
+| --------------------- | ---------------------------------------------------------------------------------- |
+| `bun run check`       | TypeScript, Oxlint ohne Warnungen, Oxfmt                                           |
+| `bun run fix`         | Lint- und Format-Fixes                                                             |
+| `bun run test`        | Unit-Tests ohne ERiC-SDK                                                           |
+| `bun run test:e2e`    | Playwright-E2E in Chromium; braucht `oidc` und `garage-init` aus `compose.dev.yml` |
+| `bun run build`       | Produktions-Builds von API, ERiC-Dienst und Next.js                                |
+| `bun run db:generate` | Migrationen nach Änderungen am Drizzle-Schema erzeugen                             |
+| `bun run db:migrate`  | Migrationen anwenden; die API macht das auch beim Start                            |
+| `bun run test:native` | Native ERiC-Integrationstests nach dem [SDK-Setup](packages/eric/README.md#setup)  |
 
 Lokal mit Docker bauen (nie für Self-Hosting, nutzt eingecheckte Dev-Credentials):
 
