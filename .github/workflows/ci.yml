@@ -141,6 +141,8 @@ jobs:
     if: needs.e2e.outputs.pr-media-artifact-id != ''
     runs-on: ubuntu-latest
     permissions:
+      # WHY: gh refuses attachment uploads without repository write access
+      contents: write
       pull-requests: write
     steps:
       - name: Download PR media
