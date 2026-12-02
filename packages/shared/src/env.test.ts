@@ -33,6 +33,12 @@ describe("environment", () => {
     ]);
   });
 
+  test("lists the primary and extra web origins", () => {
+    expect(parseEnv({ EXTRA_WEB_ORIGINS: " http://10.0.0.5:3000/ , ,https://tunnel.example.com" }).WEB_ORIGINS).toEqual(
+      ["http://localhost:3000", "http://10.0.0.5:3000", "https://tunnel.example.com"],
+    );
+  });
+
   test("derives the API URL from a custom port", () => {
     expect(parseEnv({ API_PORT: "4100" }).API_URL).toBe("http://localhost:4100");
   });
@@ -75,6 +81,7 @@ describe("environment", () => {
     { DATABASE_PATH: "" },
     { BETTER_AUTH_SECRET: "too-short" },
     { AUTH_ALLOWED_EMAILS: "alice@example.com,not-an-email" },
+    { EXTRA_WEB_ORIGINS: "http://10.0.0.5:3000,file:///tmp" },
     { DATA_KEY: "ab".repeat(31) },
     { DATA_KEY: "zz".repeat(32) },
     { CERT_KEY: Buffer.alloc(31).toString("base64") },

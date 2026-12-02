@@ -33,6 +33,10 @@ API und ERiC lauschen nur auf Loopback. Ohne `.env` gelten Dev-Defaults. Eine `.
 deshalb gehört keine Produktions-`.env` in den Dev-Checkout. `bun run dev:apps` startet nur die Apps, wenn du OIDC selbst
 bereitstellst.
 
+`bun run dev --lan` macht die Apps zusätzlich über die erste externe IPv4-Adresse erreichbar, inklusive Anmeldung.
+Dev-OIDC lauscht dann nur auf dieser Adresse, auch für `localhost`. In Devcontainern oder per SSH-Tunnel muss der
+Browser sie also erreichen können.
+
 ## Befehle
 
 | Befehl                | Zweck                                                                             |
