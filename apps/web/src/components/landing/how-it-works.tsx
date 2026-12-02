@@ -169,15 +169,6 @@ export function HowItWorks() {
           >
             Ein Satz im Chat. Sofort im richtigen Feld.
           </h2>
-          <p className="mt-4 text-lg leading-relaxed text-primary-muted-foreground">
-            Du schreibst Claude oder ChatGPT, was angefallen ist. Gerechnet, geprüft und gespeichert wird auf deinem
-            Server, das Modell schätzt nichts.
-            <sup>
-              <a href="#fn-1" aria-label="Fußnote 1" className="ml-0.5 font-semibold text-primary-foreground underline">
-                1
-              </a>
-            </sup>
-          </p>
         </div>
 
         <ol aria-label="Schritte im Beispiel" className="mx-auto mt-10 flex w-fit gap-1 rounded-full bg-white/10 p-1.5">
@@ -371,7 +362,7 @@ export function HowItWorks() {
             </div>
           </div>
           <figcaption className="mt-8 text-center text-sm text-primary-muted-foreground">
-            Beispielgespräch mit erfundenen Werten. Die MCP-Schnittstelle ist in Arbeit.
+            Beispielgespräch mit erfundenen Werten.
           </figcaption>
         </figure>
       </div>

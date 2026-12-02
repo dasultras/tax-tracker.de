@@ -50,7 +50,7 @@ export function Faq() {
             Häufige Fragen
           </h2>
         </div>
-        <Accordion type="single" collapsible defaultValue={FRAGEN[0].frage} className="lg:col-span-8">
+        <Accordion type="single" collapsible className="lg:col-span-8">
           {FRAGEN.map((eintrag) => (
             <AccordionItem key={eintrag.frage} value={eintrag.frage}>
               <AccordionTrigger className="py-5 text-lg font-semibold hover:no-underline **:data-[slot=accordion-trigger-icon]:mt-1 **:data-[slot=accordion-trigger-icon]:size-5">

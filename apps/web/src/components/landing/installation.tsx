@@ -109,10 +109,6 @@ export function Installation() {
               <CopyButton text={CLONE} label="Befehle kopieren" />
             </div>
             <p className="text-sm leading-relaxed text-muted-foreground">
-              Geplanter Startbefehl (eine Compose-Datei liegt noch nicht im Repo). Grundlage heute: ERiC 44.3.6.0
-              validiert Testdatensätze, Belegspeicher & Übermittlung sind im Aufbau.
-            </p>
-            <p className="text-sm leading-relaxed text-muted-foreground">
               Dein ELSTER-Zertifikat lädst du danach in der Web-App hoch, nie im Chat.{" "}
               <Link href="/app/zertifikate" className="font-semibold text-accent underline hover:no-underline">
                 Zertifikate in der Demo ansehen

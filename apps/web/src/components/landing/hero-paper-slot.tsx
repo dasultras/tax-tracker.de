@@ -1004,7 +1004,6 @@ export function HeroPaperSlot({ className }: { className?: string }) {
         </div>
 
         <div aria-hidden="true" className="pointer-events-none relative z-[12] h-[5.8em] w-full">
-          <span className="absolute inset-x-[7%] top-0 h-[0.35em] bg-[linear-gradient(to_bottom,rgb(14_3_12/0.34),transparent)]" />
           <canvas ref={canvasRef} className="absolute inset-x-0 top-0 h-[8.4em] w-full" />
         </div>
       </div>
