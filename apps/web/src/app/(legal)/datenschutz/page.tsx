@@ -108,7 +108,7 @@ export default async function DatenschutzPage() {
           Profil mit Identität, Adresse, Steuer- und Identifikationsnummer, Bankverbindung und Religionszugehörigkeit:
           mit AES-256-GCM verschlüsselt in der Datenbank.
         </li>
-        <li>Belege: mit AES-256-GCM verschlüsselt in einem S3-Speicher (Garage) auf demselben Server.</li>
+        <li>Belege: mit AES-256-GCM verschlüsselt als Dateien auf demselben Server.</li>
         <li>
           Steuerjahre, Einträge mit Beträgen und Kategorien, Beleg-Metadaten und um Profilwerte bereinigte
           Prüfergebnisse: in der Datenbank (SQLite).
