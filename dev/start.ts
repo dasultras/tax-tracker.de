@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 
-const repoRoot = resolve(import.meta.dir, "../..");
+const repoRoot = resolve(import.meta.dir, "..");
 
 function parseEnvFile(text: string): Record<string, string> {
   const result: Record<string, string> = {};
@@ -13,7 +13,7 @@ function parseEnvFile(text: string): Record<string, string> {
   return result;
 }
 
-const credentials = parseEnvFile(await Bun.file(resolve(import.meta.dir, "../garage/credentials")).text());
+const credentials = parseEnvFile(await Bun.file(resolve(import.meta.dir, "garage/credentials")).text());
 const oidcPort = process.env.DEV_OIDC_PORT || "9090";
 const garagePort = process.env.DEV_GARAGE_PORT || "3900";
 const env: Record<string, string | undefined> = {
@@ -25,6 +25,7 @@ const env: Record<string, string | undefined> = {
   AUTH_ALLOWED_EMAILS: process.env.AUTH_ALLOWED_EMAILS || "alice@tax-tracker.local",
   DATA_KEY: process.env.DATA_KEY || "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   S3_ENDPOINT: process.env.S3_ENDPOINT || `http://127.0.0.1:${garagePort}`,
+  PUBLIC_HOMEPAGE: process.env.PUBLIC_HOMEPAGE || "true",
 };
 
 for (const args of [
@@ -35,7 +36,7 @@ for (const args of [
   if (step.exitCode !== 0) process.exit(step.exitCode);
 }
 
-const dev = Bun.spawn([process.execPath, "run", "dev"], {
+const dev = Bun.spawn([process.execPath, "run", "dev:apps"], {
   cwd: repoRoot,
   env,
   stdin: "inherit",

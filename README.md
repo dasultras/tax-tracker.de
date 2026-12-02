@@ -39,14 +39,9 @@ Identity providers that omit `email_verified` require a custom
 session.
 
 For local development, `dev/oidc` configures [mock-oauth2-server](https://github.com/navikt/mock-oauth2-server) with an
-allowed account (`alice@tax-tracker.local`) and a rejected one (`mallory@tax-tracker.local`):
-
-```sh
-bun run dev/oidc/start.ts
-```
-
-The script starts the `oidc` service from `compose.dev.yml` on port `9090` (override with `DEV_OIDC_PORT`), allows
-Alice, and runs `bun run dev`. Stop the provider with `docker compose -f compose.dev.yml down -v`.
+allowed account (`alice@tax-tracker.local`) and a rejected one (`mallory@tax-tracker.local`). `bun run dev` starts the
+`oidc` service from `compose.dev.yml` on port `9090` (override with `DEV_OIDC_PORT`), allows Alice, and runs
+`bun run dev:apps`. Stop the provider with `bun run dev:down`.
 
 ### MCP authorization
 
