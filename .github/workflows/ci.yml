@@ -86,8 +86,13 @@ jobs:
     runs-on: ubuntu-latest
     env:
       TEST_S3: "1"
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -103,6 +108,8 @@ jobs:
         run: bun run --filter @tax-tracker/api test
       - name: Playwright E2E tests with S3 storage
         id: e2e
+        env:
+          CAPTURE_PR_MEDIA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && '1' || '0' }}
         run: bun run test:e2e
       - name: Upload Playwright report
         if: failure() && steps.e2e.outcome == 'failure'
@@ -110,3 +117,9 @@ jobs:
         with:
           name: playwright-report
           path: playwright-report/
+      - name: Publish PR media
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: bun --no-env-file scripts/pr-media.ts

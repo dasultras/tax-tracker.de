@@ -33,3 +33,4 @@ data/
 eric.log*
 .env*
 !.env.example
+/e2e/pr-media-out/
