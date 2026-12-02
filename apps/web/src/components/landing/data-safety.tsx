@@ -21,9 +21,10 @@ const KLASSEN = [
     klasse: "C",
     titel: "Im Chat verarbeitet",
     icon: MessageSquareText,
-    angaben: ["Beträge", "Belege", "Kategorien"],
+    angaben: ["Beträge", "Beleg-Metadaten", "Kategorien"],
     beispiel: "monitor_rechnung.pdf · 148 Tage",
-    verbleib: "Nötig, damit die KI deine Angaben der richtigen Anlage zuordnen kann.",
+    verbleib:
+      "Nötig, damit die KI deine Angaben zuordnen kann. Belegdateien gibt der Server nie heraus, Chat-Anhänge gehen an deinen Chat-Anbieter.",
   },
 ] as const;
 

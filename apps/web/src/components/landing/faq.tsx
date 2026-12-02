@@ -4,22 +4,22 @@ const FRAGEN = [
   {
     frage: "Ersetzt das WISO oder ELSTER?",
     antwort:
-      "ELSTER ersetzt es nicht: Tax-Tracker übermittelt über ERiC, die offizielle Schnittstelle der Finanzverwaltung, an ELSTER. Ein Programm wie WISO brauchst du daneben nicht, solange deine Erklärung aus den unterstützten Anlagen besteht. Geplant sind zum Start N, KAP und SO.",
+      "ELSTER ersetzt es nicht: Tax-Tracker prüft über ERiC, die offizielle Schnittstelle der Finanzverwaltung, und soll künftig direkt an ELSTER übermitteln. Ein Programm wie WISO brauchst du daneben nicht, solange deine Erklärung aus den unterstützten Anlagen besteht. Geplant sind zum Start N, KAP und SO.",
   },
   {
     frage: "Wie binde ich mein Depot an?",
     antwort:
-      "Gar nicht direkt. Du lädst die Jahressteuerbescheinigung deiner Bank oder deines Brokers hoch, zum Beispiel als PDF im Chat. Die Werte landen in der Anlage KAP. Für Krypto genügt der CSV-Export der Börse. Zugangsdaten oder API-Schlüssel braucht Tax-Tracker nie.",
+      "Gar nicht direkt. Die Jahressteuerbescheinigung deiner Bank oder deines Brokers enthält Name und Adresse, lade sie deshalb in der Web-App hoch. Im Chat nennst du nur die Beträge oder hängst eine geschwärzte Fassung an, die Werte landen in der Anlage KAP. Für Krypto genügt der CSV-Export der Börse. Zugangsdaten oder API-Schlüssel braucht Tax-Tracker nie.",
   },
   {
     frage: "Ist das legal?",
     antwort:
-      "Ja. Du erstellst und übermittelst deine eigene Steuererklärung, so wie mit jedem anderen Programm. Tax-Tracker ist keine Steuerberatung im Sinne des Steuerberatungsgesetzes: Es erfasst, ordnet, rechnet und prüft. Was du ansetzt, entscheidest du.",
+      "Du erstellst und übermittelst deine eigene Steuererklärung, so wie mit jedem anderen Programm. Tax-Tracker ist keine Steuerberatung im Sinne des Steuerberatungsgesetzes: Es erfasst, ordnet, rechnet und prüft. Was du ansetzt, entscheidest du.",
   },
   {
     frage: "Was sieht das KI-Modell von mir?",
     antwort:
-      "Beträge, Belege und Kategorien, damit es zuordnen kann. Steuernummer, Identifikationsnummer, Adresse und IBAN trägst du selbst in der Web-App ein; das Modell erfährt nur, ob das Feld gefüllt ist. Zertifikat und PIN gehen nie durch den Chat.",
+      "Über MCP Beträge und Kategorien, auch Angaben wie Kirchensteuer oder Gewerkschaftsbeiträge, sowie die Metadaten deiner Belege, damit es zuordnen kann. Steuernummer, Identifikationsnummer, Adresse und IBAN trägst du selbst in der Web-App ein; das Modell erfährt nur, ob das Feld gefüllt ist. Zertifikat und PIN gehen nie durch den Chat. Was du im Chat schreibst oder anhängst, verarbeitet dein Modellanbieter.",
   },
   {
     frage: "Was passiert, wenn sich das Modell irrt?",

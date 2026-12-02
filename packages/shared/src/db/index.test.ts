@@ -48,3 +48,21 @@ test("enforces tax table integrity after migrating", () => {
     client.close();
   }
 });
+
+test("clears legacy session IP addresses on migrate", () => {
+  const database = createDatabase(":memory:");
+  const client = database.$client;
+
+  try {
+    migrateDatabase(database);
+    client.run("insert into user (id, name, email) values ('u1', 'Max', 'max@example.com')");
+    client.run(
+      "insert into session (id, token, expires_at, ip_address, user_id) values ('s1', 'tok', 1700000000000, '192.0.2.1', 'u1')",
+    );
+
+    migrateDatabase(database);
+    expect(database.get(sql`select ip_address from session where id = 's1'`)).toEqual([null]);
+  } finally {
+    client.close();
+  }
+});

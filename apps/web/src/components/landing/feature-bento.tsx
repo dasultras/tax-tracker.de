@@ -61,7 +61,7 @@ export function FeatureBento() {
         <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
           <Tile
             title="Belege im Chat"
-            text="Foto, PDF oder CSV schicken. Wir ordnen den Beleg direkt zu."
+            text="Foto, PDF oder CSV in den Chat. Das Modell liest aus, der Server prüft und ordnet zu."
             className="bg-[#EDE4F0] lg:row-span-2"
           >
             <ul className="relative my-auto h-36">
