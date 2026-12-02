@@ -52,15 +52,16 @@ describe("environment", () => {
   });
 
   test("accepts S3 document storage with bucket and credentials", () => {
-    const s3 = { S3_BUCKET: "receipts", S3_ACCESS_KEY_ID: "key-id", S3_SECRET_ACCESS_KEY: "secret" };
+    const s3 = { S3_REGION: "auto", S3_BUCKET: "receipts", S3_ACCESS_KEY_ID: "key-id", S3_SECRET_ACCESS_KEY: "secret" };
     expect(parseEnv({ DOCUMENT_STORAGE: "s3", ...s3 })).toMatchObject({ DOCUMENT_STORAGE: "s3", ...s3 });
   });
 
   test.each([
     { DOCUMENT_STORAGE: "paperless" },
-    { DOCUMENT_STORAGE: "s3", S3_ACCESS_KEY_ID: "key-id", S3_SECRET_ACCESS_KEY: "secret" },
-    { DOCUMENT_STORAGE: "s3", S3_BUCKET: "receipts", S3_SECRET_ACCESS_KEY: "secret" },
-    { DOCUMENT_STORAGE: "s3", S3_BUCKET: "receipts", S3_ACCESS_KEY_ID: "key-id" },
+    { DOCUMENT_STORAGE: "s3", S3_BUCKET: "receipts", S3_ACCESS_KEY_ID: "key-id", S3_SECRET_ACCESS_KEY: "secret" },
+    { DOCUMENT_STORAGE: "s3", S3_REGION: "auto", S3_ACCESS_KEY_ID: "key-id", S3_SECRET_ACCESS_KEY: "secret" },
+    { DOCUMENT_STORAGE: "s3", S3_REGION: "auto", S3_BUCKET: "receipts", S3_SECRET_ACCESS_KEY: "secret" },
+    { DOCUMENT_STORAGE: "s3", S3_REGION: "auto", S3_BUCKET: "receipts", S3_ACCESS_KEY_ID: "key-id" },
     { DOCUMENTS_PATH: "" },
     { S3_ENDPOINT: "file:///tmp/s3" },
     { S3_BUCKET: "" },
