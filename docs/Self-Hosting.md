@@ -58,14 +58,16 @@ Lege beim Identity Provider einen Confidential Client an:
 bun run init-env
 ```
 
-Das Skript erzeugt alle Secrets und Schlüssel, fragt nach `OIDC_CLIENT_SECRET` und schreibt `.env` mit Modus `600`.
+Das Skript erzeugt alle Secrets und Schlüssel, fragt nach `OIDC_CLIENT_SECRET` und den freigeschalteten Adressen
+(`AUTH_ALLOWED_EMAILS`, kommagetrennt) und schreibt `.env` mit Modus `600`. Ohne Terminal liest es beide Werte aus der
+Umgebung.
 Danach in `.env` setzen:
 
 | Variable | Wert |
 | --- | --- |
 | `WEB_ORIGIN`, `BETTER_AUTH_URL` | `https://<deine-domain>` |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID` | Werte deines Providers; das Template enthält Dev-Werte |
-| `AUTH_ACCESS_MODE` | `allowlist` mit `AUTH_ALLOWED_EMAILS`, oder `oidc`, wenn der Provider den Client selbst auf die richtigen Nutzer beschränkt |
+| `AUTH_ACCESS_MODE` | `allowlist` beibehalten; `oidc` nur, wenn der Provider den Client selbst auf die richtigen Nutzer beschränkt |
 
 > [!WARNING]
 > Sichere `.env` getrennt vom Server. Ohne `DATA_KEY` sind Profile und Belege nicht mehr lesbar.
