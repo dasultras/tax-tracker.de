@@ -13,7 +13,7 @@ export function createDatabase(databasePath: string): AppDatabase {
   if (databasePath !== ":memory:") mkdirSync(dirname(databasePath), { recursive: true });
 
   const client = new Database(databasePath, { create: true, strict: true });
-  client.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
+  client.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
 
   return drizzle(client, { schema });
 }

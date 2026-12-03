@@ -21,12 +21,13 @@ function migrationsWith(statements: string): string {
   return folder;
 }
 
-test("opens SQLite through Drizzle with foreign keys enabled", () => {
+test("opens SQLite through Drizzle with foreign keys and busy timeout", () => {
   const database = createDatabase(":memory:");
 
   try {
     expect(database.get(sql`select 1 as value`)).toEqual([1]);
     expect(database.get(sql`PRAGMA foreign_keys`)).toEqual([1]);
+    expect(database.get(sql`PRAGMA busy_timeout`)).toEqual([5000]);
   } finally {
     database.$client.close();
   }
