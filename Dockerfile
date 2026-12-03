@@ -1,6 +1,6 @@
 FROM --platform=$BUILDPLATFORM oven/bun:1.4.5-debian AS build-bun
 
-FROM --platform=$BUILDPLATFORM node:24-trixie-slim AS build-base
+FROM --platform=$BUILDPLATFORM node:25-trixie-slim AS build-base
 WORKDIR /app
 COPY --from=build-bun /usr/local/bin/bun /usr/local/bin/bun
 COPY package.json bun.lock ./
@@ -37,7 +37,7 @@ RUN mkdir -p /empty
 
 FROM oven/bun:1.4.5-debian AS bun
 
-FROM node:24-trixie-slim AS runtime
+FROM node:25-trixie-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production \
     HOSTNAME=0.0.0.0 \
