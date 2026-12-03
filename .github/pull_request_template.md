@@ -6,4 +6,4 @@ um … zu erreichen, und nehmen … in Kauf, weil ….
 
 ## Nachweis
 
-<!-- Kommt aus dem E2E-Lauf (PR-Kommentar). Ohne UI- oder Flow-Änderung: "—" -->
+<!-- Screenshots und Videos aus `CAPTURE_PR_MEDIA=1 bun run test:e2e`, angehängt mit `gh pr edit --attach`. Ohne UI- oder Flow-Änderung: "—" -->
