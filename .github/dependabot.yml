@@ -32,4 +32,4 @@ updates:
     ignore:
       # WHY: stay on Node LTS (odd majors are non-LTS)
       - dependency-name: node
-        versions: ["25.x"]
+        versions: [">= 25, < 26"]
