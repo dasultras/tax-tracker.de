@@ -1,13 +1,33 @@
 import { expect, test } from "bun:test";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { createDatabase, migrateDatabase } from "./index";
+import { migrationsDirectory } from "./paths";
 
-test("opens SQLite through Drizzle with foreign keys enabled", () => {
+type Journal = { entries: { idx: number; version: string; when: number; tag: string; breakpoints: boolean }[] };
+
+function migrationsWith(statements: string): string {
+  const folder = mkdtempSync(join(tmpdir(), "tax-tracker-migrations-"));
+  cpSync(migrationsDirectory, folder, { recursive: true });
+  const journalPath = join(folder, "meta", "_journal.json");
+  const journal = JSON.parse(readFileSync(journalPath, "utf8")) as Journal;
+  const tag = "9999_test";
+  const when = Math.max(...journal.entries.map((entry) => entry.when)) + 1;
+  journal.entries.push({ idx: journal.entries.length, version: "6", when, tag, breakpoints: true });
+  writeFileSync(journalPath, JSON.stringify(journal));
+  writeFileSync(join(folder, `${tag}.sql`), statements);
+  return folder;
+}
+
+test("opens SQLite through Drizzle with foreign keys and busy timeout", () => {
   const database = createDatabase(":memory:");
 
   try {
     expect(database.get(sql`select 1 as value`)).toEqual([1]);
     expect(database.get(sql`PRAGMA foreign_keys`)).toEqual([1]);
+    expect(database.get(sql`PRAGMA busy_timeout`)).toEqual([5000]);
   } finally {
     database.$client.close();
   }
@@ -64,5 +84,56 @@ test("clears legacy session IP addresses on migrate", () => {
     expect(database.get(sql`select ip_address from session where id = 's1'`)).toEqual([null]);
   } finally {
     client.close();
+  }
+});
+
+test("keeps child rows when a migration recreates a parent table", () => {
+  const database = createDatabase(":memory:");
+  const folder = migrationsWith(`PRAGMA foreign_keys=OFF;--> statement-breakpoint
+CREATE TABLE \`__new_user\` (
+	\`id\` text PRIMARY KEY NOT NULL,
+	\`name\` text NOT NULL,
+	\`email\` text NOT NULL,
+	\`email_verified\` integer DEFAULT false NOT NULL,
+	\`image\` text,
+	\`created_at\` integer DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)) NOT NULL,
+	\`updated_at\` integer DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)) NOT NULL
+);
+--> statement-breakpoint
+INSERT INTO \`__new_user\` SELECT * FROM \`user\`;--> statement-breakpoint
+DROP TABLE \`user\`;--> statement-breakpoint
+ALTER TABLE \`__new_user\` RENAME TO \`user\`;--> statement-breakpoint
+PRAGMA foreign_keys=ON;--> statement-breakpoint
+CREATE UNIQUE INDEX \`user_email_unique\` ON \`user\` (\`email\`);`);
+
+  try {
+    migrateDatabase(database);
+    database.$client.run("insert into user (id, name, email) values ('u1', 'Max', 'max@example.com')");
+    database.$client.run("insert into tax_years (id, user_id, jahr, angaben) values ('y1', 'u1', 2024, '{}')");
+
+    migrateDatabase(database, folder);
+
+    expect(database.get(sql`select count(*) from tax_years`)).toEqual([1]);
+    expect(database.get(sql`PRAGMA foreign_keys`)).toEqual([1]);
+  } finally {
+    database.$client.close();
+    rmSync(folder, { recursive: true });
+  }
+});
+
+test("rejects migrations that leave foreign key violations", () => {
+  const database = createDatabase(":memory:");
+  const folder = migrationsWith("DELETE FROM `user`;");
+
+  try {
+    migrateDatabase(database);
+    database.$client.run("insert into user (id, name, email) values ('u1', 'Max', 'max@example.com')");
+    database.$client.run("insert into tax_years (id, user_id, jahr, angaben) values ('y1', 'u1', 2024, '{}')");
+
+    expect(() => migrateDatabase(database, folder)).toThrow("foreign key violations");
+    expect(database.get(sql`PRAGMA foreign_keys`)).toEqual([1]);
+  } finally {
+    database.$client.close();
+    rmSync(folder, { recursive: true });
   }
 });
