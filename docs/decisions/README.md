@@ -1,25 +1,31 @@
 # Architekturentscheidungen
 
-Architecture Decision Records (ADRs) im Format [MADR](https://adr.github.io/madr/), bewusst schlank.
+Architecture Decision Records (ADRs) im Format [MADR](https://adr.github.io/madr/). Ein ADR hält fest, warum das System so gebaut ist. Wie es aktuell funktioniert, steht in den übrigen Docs.
 
-## Wann ein ADR
+## Was rein soll
 
-Nur für Architekturentscheidungen: Sie legen die Struktur des Systems fest und lassen sich später nur mit Aufwand ändern, etwa Prozessgrenzen, Datenhaltung, öffentliche Schnittstellen oder Laufzeit-Dependencies.
+Grundsatzentscheidungen, nach deren Warum in einem Jahr jemand fragt und die der Code nicht beantwortet, etwa Prozessgrenzen, Datenhaltung, öffentliche Schnittstellen oder Laufzeit-Dependencies.
 
-CI, Tooling, Code-Stil, Workflow und Entscheidungen, die nur einen PR betreffen, gehören in die PR-Beschreibung.
+Nicht rein gehören Fachregeln (sie stehen im [Datenmodell](../Datenmodell.md)), CI, Tooling, Code-Stil und Entscheidungen, die nur einen PR betreffen. Die stehen in der PR-Beschreibung.
 
-## Kurz halten
+## Wie
 
-- Ein ADR hat höchstens 30 Zeilen. Jeder Abschnitt hat ein bis drei Sätze oder Stichpunkte.
-- Es hält die Entscheidung fest, nicht den Weg dorthin.
-- Details stehen im Code und in den Docs. Das ADR verlinkt sie, statt sie zu wiederholen.
-- Nur ernsthaft erwogene Optionen, meist zwei oder drei.
+- Ein ADR pro Grundsatzentscheidung. Folgeentscheidungen stehen als Konsequenzen darin, nicht in eigenen ADRs.
+- Höchstens 30 Zeilen, ein bis drei Sätze oder Stichpunkte je Abschnitt, nur ernsthaft erwogene Optionen.
+- Details nicht wiederholen, sondern auf Code und Docs verlinken.
+- Dateiname `NNNN-titel-in-kebab-case.md`, fortlaufend nummeriert. Ein neues ADR kommt mit `status: accepted` in den PR der Umsetzung und in die Übersicht.
+- Angenommene ADRs bleiben unverändert. Ändert sich eine Entscheidung, ersetzt sie ein neues ADR. Das alte bekommt nur `status: superseded by ADR-NNNN`, die Übersicht den Hinweis „abgelöst durch NNNN“.
 
-## Regeln
+## Übersicht
 
-- Dateiname `NNNN-titel-in-kebab-case.md`, fortlaufend ab `0001`.
-- Ein neues ADR kommt im selben PR wie die Umsetzung, mit `status: accepted`. Bereits getroffene Entscheidungen dürfen nachträglich erfasst werden.
-- Angenommene ADRs werden inhaltlich nicht mehr geändert. Eine neue Entscheidung bekommt ein neues ADR, das alte nur den Status `superseded by [ADR-NNNN](NNNN-titel.md)`.
+| ADR                                                     | Entscheidung                                                         |
+| ------------------------------------------------------- | -------------------------------------------------------------------- |
+| [0001](0001-eric-isoliert-im-eigenen-prozess.md)        | ERiC läuft isoliert in einem eigenen Prozess                         |
+| [0002](0002-datenklassen-trennen-steuerdaten.md)        | Drei Datenklassen trennen Steuerdaten, nur Klasse C erreicht MCP     |
+| [0003](0003-self-hosting-mit-einem-image-und-sqlite.md) | Self-Hosting mit einem Image und SQLite                              |
+| [0004](0004-fakten-register-statt-vordruckzeilen.md)    | Ein Fakten-Register mit semantischen Schlüsseln statt Vordruckzeilen |
+| [0005](0005-ein-backend-fuer-web-und-mcp.md)            | Web und MCP teilen ein Backend                                       |
+| [0006](0006-typisierter-vertrag-von-db-bis-ui.md)       | Ein typisierter Vertrag von der Datenbank bis zur UI                 |
 
 ## Vorlage
 
