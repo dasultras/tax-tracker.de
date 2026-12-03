@@ -4,7 +4,7 @@ Architecture Decision Records (ADRs) im Format [MADR](https://adr.github.io/madr
 
 ## Was rein soll
 
-Grundsatzentscheidungen, nach deren Warum in einem Jahr jemand fragt und die der Code nicht beantwortet, etwa Prozessgrenzen, Datenhaltung, öffentliche Schnittstellen oder Laufzeit-Dependencies.
+Grundsatzentscheidungen, nach deren Warum in einem Jahr jemand fragen könnte und die der Code nicht beantwortet, etwa Prozessgrenzen, Datenhaltung, öffentliche Schnittstellen oder Laufzeit-Dependencies.
 
 Nicht rein gehören Fachregeln (sie stehen im [Datenmodell](../Datenmodell.md)), CI, Tooling, Code-Stil und Entscheidungen, die nur einen PR betreffen. Die stehen in der PR-Beschreibung.
 
