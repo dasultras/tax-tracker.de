@@ -18,8 +18,16 @@ export function createDatabase(databasePath: string): AppDatabase {
   return drizzle(client, { schema });
 }
 
-export function migrateDatabase(database: AppDatabase): void {
-  migrate(database, { migrationsFolder: migrationsDirectory });
+export function migrateDatabase(database: AppDatabase, migrationsFolder = migrationsDirectory): void {
+  // WHY: SQLite ignores drizzle-kit's PRAGMA foreign_keys=OFF inside the migrator's transaction, so table recreates would cascade deletes
+  database.$client.exec("PRAGMA foreign_keys = OFF");
+  try {
+    migrate(database, { migrationsFolder });
+    const violations = database.$client.query("PRAGMA foreign_key_check").all();
+    if (violations.length) throw new Error(`Migrations left foreign key violations: ${JSON.stringify(violations)}`);
+  } finally {
+    database.$client.exec("PRAGMA foreign_keys = ON");
+  }
   // WHY: scrub client IPs stored in sessions before IP stripping was enabled
   database.update(schema.session).set({ ipAddress: null }).where(isNotNull(schema.session.ipAddress)).run();
 }
