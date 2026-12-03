@@ -12,4 +12,4 @@
 - CI runs `verify` (check, test, build), `docker` (build, ERiC library check, image smoke test), `e2e` (Playwright), `pr-media` (fixture screenshots and videos as PR comment attachments), and `pr-title` (PR title check). The ruleset requires `verify`, `docker`, and `e2e` with an up-to-date branch, allows only squash merges, and keeps history linear; the PR title becomes the commit subject.
 - The MCP tool catalog in `apps/api/src/__snapshots__/mcp.test.ts.snap` is a public contract. Removing or narrowing a tool or field is a breaking change (`!`).
 - Keep each PR to one logical change and aim for at most 400 changed lines, excluding lockfiles, snapshots, and migrations. Keep unfinished work unreachable through navigation and MCP tool registration.
-- Use Conventional Commits for commits and PR titles. Follow `.github/pull_request_template.md` for the PR body. Append a Y-Statement to `docs/Entscheidungen.md` for decisions that outlive the PR.
+- Use Conventional Commits for commits and PR titles. Follow `.github/pull_request_template.md` for the PR body. Record architecture decisions, and only those, as MADRs in `docs/decisions/` (see its README).
