@@ -7,7 +7,7 @@ date: 2026-12-03
 
 ## Kontext
 
-Tax-Tracker läuft beim Nutzer selbst, mit Docker Compose ([Self-Hosting](../Self-Hosting.md)). Steuerdaten bleiben so auf dem eigenen Server.
+Tax-Tracker kann beim Nutzer selbst laufen, mit Docker Compose ([Self-Hosting](../Self-Hosting.md)). Steuerdaten bleiben so auf dem eigenen Server.
 
 ## Optionen
 
