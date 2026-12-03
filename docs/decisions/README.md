@@ -1,24 +1,25 @@
 # Architekturentscheidungen
 
-Dieser Ordner enthält Architecture Decision Records (ADRs) im Format [MADR](https://adr.github.io/madr/).
+Architecture Decision Records (ADRs) im Format [MADR](https://adr.github.io/madr/), bewusst schlank.
 
 ## Wann ein ADR
 
-Nur für Architekturentscheidungen: Sie legen die Struktur des Systems fest und lassen sich später nur mit Aufwand ändern. Beispiele:
+Nur für Architekturentscheidungen: Sie legen die Struktur des Systems fest und lassen sich später nur mit Aufwand ändern, etwa Prozessgrenzen, Datenhaltung, öffentliche Schnittstellen oder Laufzeit-Dependencies.
 
-- Prozess- und Paketgrenzen, etwa der isolierte ERiC-Prozess
-- Datenhaltung, Datenklassen und Verschlüsselung
-- Öffentliche Schnittstellen wie HTTP-API, MCP und Auth
-- Laufzeit-Dependencies und Infrastruktur
+CI, Tooling, Code-Stil, Workflow und Entscheidungen, die nur einen PR betreffen, gehören in die PR-Beschreibung.
 
-Kein ADR brauchen CI, Tooling, Code-Stil, Workflow und Entscheidungen, die nur einen PR betreffen. Die stehen in der PR-Beschreibung.
+## Kurz halten
+
+- Ein ADR hat höchstens 30 Zeilen. Jeder Abschnitt hat ein bis drei Sätze oder Stichpunkte.
+- Es hält die Entscheidung fest, nicht den Weg dorthin.
+- Details stehen im Code und in den Docs. Das ADR verlinkt sie, statt sie zu wiederholen.
+- Nur ernsthaft erwogene Optionen, meist zwei oder drei.
 
 ## Regeln
 
 - Dateiname `NNNN-titel-in-kebab-case.md`, fortlaufend ab `0001`.
-- Das ADR kommt im selben PR wie die Umsetzung, mit `status: accepted`. Der Merge ist die Annahme.
+- Ein neues ADR kommt im selben PR wie die Umsetzung, mit `status: accepted`. Bereits getroffene Entscheidungen dürfen nachträglich erfasst werden.
 - Angenommene ADRs werden inhaltlich nicht mehr geändert. Eine neue Entscheidung bekommt ein neues ADR, das alte nur den Status `superseded by [ADR-NNNN](NNNN-titel.md)`.
-- Pflicht sind Kontext und Problemstellung, Betrachtete Optionen und Entscheidung. Die übrigen Abschnitte nur, wenn sie etwas beitragen.
 
 ## Vorlage
 
@@ -28,42 +29,23 @@ status: accepted
 date: YYYY-MM-DD
 ---
 
-# Gelöstes Problem und gewählte Lösung in einer Zeile
+# Gewählte Lösung als kurzer Satz
 
-## Kontext und Problemstellung
+## Kontext
 
-Zwei bis drei Sätze, gern als Frage.
+Welches Problem, welche Randbedingung?
 
-## Entscheidungstreiber
+## Optionen
 
-- …
-
-## Betrachtete Optionen
-
-- Option A
-- Option B
+- Gewählte Option
+- Verworfene Option
 
 ## Entscheidung
 
-Gewählt: „Option A“, weil …
+Gewählt: „Gewählte Option“, weil …
 
 ### Konsequenzen
 
-- Gut, weil …
-- Schlecht, weil …
-
-### Bestätigung
-
-Wie die Umsetzung geprüft wird, etwa durch einen Test oder ein Review.
-
-## Vor- und Nachteile der Optionen
-
-### Option A
-
-- Gut, weil …
-- Schlecht, weil …
-
-## Weitere Informationen
-
-Links zu Issues, PRs und verwandten ADRs.
+- Gut: …
+- Schlecht: …
 ```
