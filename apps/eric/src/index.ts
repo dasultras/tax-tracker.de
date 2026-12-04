@@ -4,7 +4,7 @@ import { createApp } from "./app";
 import { enqueue } from "./queue";
 
 const env = parseEnv(process.env);
-const app = createApp();
+const app = createApp({ certKey: env.CERT_KEY });
 
 app.listen({ hostname: env.HOST, port: env.ERIC_PORT });
 console.log(`ERiC service listening on ${app.server?.url}`);
