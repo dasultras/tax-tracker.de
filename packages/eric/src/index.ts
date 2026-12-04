@@ -5,10 +5,19 @@ import { join } from "node:path";
 import { getLibrary, resolveLibDir } from "./ffi";
 import { ERIC, codeName } from "./codes";
 import { toCString } from "./cstring";
-import { parseFinanzamtLandNummern, parseFinanzaemter, parseVorgangXml, type Meldung } from "./parse";
+import {
+  parseFinanzamtLandNummern,
+  parseFinanzaemter,
+  parseVorgangXml,
+  parseZertifikatEigenschaften,
+  type Meldung,
+  type ZertifikatEigenschaften,
+} from "./parse";
 
 export { ERIC, codeName, parseVorgangXml };
-export type { Meldung };
+export type { Meldung, ZertifikatEigenschaften };
+
+export const PIN_PATTERN = /^[\x20-\x7e]+$/;
 
 /** Bearbeitungsflags aus include/eric_types.h (eric_bearbeitung_flag_t). */
 export const Flag = {
@@ -45,6 +54,14 @@ export interface VorgangResult {
   /** Hinweise (nur mit Flag.PRUEFE_HINWEISE). */
   hinweise: Meldung[];
   pdf?: Uint8Array;
+}
+
+export interface ServerAntwortMeldungen {
+  code: number;
+  transferticket: string;
+  returncodeTH: string;
+  fehlertextTH: string;
+  ndhXml: string;
 }
 
 export interface CreateTHParams {
@@ -108,6 +125,24 @@ export class Eric {
     return this.#lib.EricRueckgabepufferInhalt(handle)?.toString() ?? "";
   }
 
+  #withCertificate<T>(pfx: Uint8Array, pin: string, fn: (handle: number, pin: Buffer) => T): T {
+    if (pfx.length === 0) throw new TypeError("PFX must not be empty");
+    if (!PIN_PATTERN.test(pin)) throw new TypeError("PIN must be printable ASCII");
+    const pinBuffer = toCString(pin);
+    const handle = new Uint32Array(1);
+    try {
+      const code = this.#lib.EricZertifikatOeffnenAusBytes(ptr(handle), ptr(pfx), pfx.length, pinBuffer);
+      if (code !== ERIC.ERIC_OK) throw new EricError(code, "EricZertifikatOeffnenAusBytes");
+      try {
+        return fn(handle[0]!, pinBuffer);
+      } finally {
+        this.#lib.EricCloseHandleToCertificate(handle[0]!);
+      }
+    } finally {
+      pinBuffer.fill(0);
+    }
+  }
+
   #setSetting(name: string, value: string): void {
     const code = this.#lib.EricEinstellungSetzen(toCString(name), toCString(value));
     if (code !== ERIC.ERIC_OK) throw new EricError(code, "EricEinstellungSetzen");
@@ -157,7 +192,10 @@ export class Eric {
     xml: string,
     datenartVersion: string,
     flags: number = Flag.VALIDIERE,
-    options?: { druck?: { vorschau?: boolean; fussText?: string } },
+    options?: {
+      druck?: { vorschau?: boolean; fussText?: string };
+      crypto?: { pfx: Uint8Array; pin: string };
+    },
   ): VorgangResult {
     let pdf: Uint8Array | undefined;
     let pdfCallback: JSCallback | undefined;
@@ -190,35 +228,82 @@ export class Eric {
         printParameters.writeBigUInt64LE(BigInt(pdfCallback.ptr), 32);
       }
 
-      return this.#withBuffer((rueckgabe) =>
-        this.#withBuffer((serverantwort) => {
-          const code = this.#lib.EricBearbeiteVorgang(
-            toCString(xml),
-            toCString(datenartVersion),
-            flags,
-            printParameters,
-            null,
-            rueckgabe,
-            serverantwort,
-          );
-          const rueckgabeXml = this.#readBuffer(rueckgabe);
-          const parsed = parseVorgangXml(rueckgabeXml);
-          return {
-            code,
-            codeName: codeName(code),
-            ok: code === ERIC.ERIC_OK,
-            rueckgabe: rueckgabeXml,
-            serverantwort: this.#readBuffer(serverantwort),
-            ...(parsed.telenummer !== undefined ? { telenummer: parsed.telenummer } : {}),
-            fehler: parsed.fehler,
-            hinweise: parsed.hinweise,
-            ...(pdf ? { pdf } : {}),
-          };
-        }),
-      );
+      const vorgang = (cryptoParameters: Buffer | null): VorgangResult =>
+        this.#withBuffer((rueckgabe) =>
+          this.#withBuffer((serverantwort) => {
+            const code = this.#lib.EricBearbeiteVorgang(
+              toCString(xml),
+              toCString(datenartVersion),
+              flags,
+              printParameters,
+              cryptoParameters,
+              rueckgabe,
+              serverantwort,
+            );
+            const rueckgabeXml = this.#readBuffer(rueckgabe);
+            const parsed = parseVorgangXml(rueckgabeXml);
+            return {
+              code,
+              codeName: codeName(code),
+              ok: code === ERIC.ERIC_OK,
+              rueckgabe: rueckgabeXml,
+              serverantwort: this.#readBuffer(serverantwort),
+              ...(parsed.telenummer !== undefined ? { telenummer: parsed.telenummer } : {}),
+              fehler: parsed.fehler,
+              hinweise: parsed.hinweise,
+              ...(pdf ? { pdf } : {}),
+            };
+          }),
+        );
+
+      if (!options?.crypto) return vorgang(null);
+      return this.#withCertificate(options.crypto.pfx, options.crypto.pin, (handle, pin) => {
+        // INVARIANT: eric_verschluesselungs_parameter_t v3 uses 16 bytes on the supported 64-bit platforms.
+        const cryptoParameters = Buffer.alloc(16);
+        cryptoParameters.writeUInt32LE(3, 0);
+        cryptoParameters.writeUInt32LE(handle, 4);
+        cryptoParameters.writeBigUInt64LE(BigInt(ptr(pin)), 8);
+        return vorgang(cryptoParameters);
+      });
     } finally {
       pdfCallback?.close();
     }
+  }
+
+  inspectCertificate(pfx: Uint8Array, pin: string): ZertifikatEigenschaften {
+    return this.#withCertificate(pfx, pin, (handle, pinBuffer) =>
+      this.#withBuffer((buf) => {
+        const code = this.#lib.EricHoleZertifikatEigenschaften(handle, pinBuffer, buf);
+        if (code !== ERIC.ERIC_OK) throw new EricError(code, "EricHoleZertifikatEigenschaften");
+        return parseZertifikatEigenschaften(this.#readBuffer(buf));
+      }),
+    );
+  }
+
+  getErrormessagesFromXMLAnswer(serverantwort: string): ServerAntwortMeldungen {
+    return this.#withBuffer((transferticket) =>
+      this.#withBuffer((returncodeTH) =>
+        this.#withBuffer((fehlertextTH) =>
+          this.#withBuffer((ndhXml) => {
+            // UPSTREAM: ERiC rejects server answers that contain line breaks.
+            const code = this.#lib.EricGetErrormessagesFromXMLAnswer(
+              toCString(serverantwort.replace(/[\r\n]/g, "")),
+              transferticket,
+              returncodeTH,
+              fehlertextTH,
+              ndhXml,
+            );
+            return {
+              code,
+              transferticket: this.#readBuffer(transferticket),
+              returncodeTH: this.#readBuffer(returncodeTH),
+              fehlertextTH: this.#readBuffer(fehlertextTH),
+              ndhXml: this.#readBuffer(ndhXml),
+            };
+          }),
+        ),
+      ),
+    );
   }
 
   /** Reine XML-Schemapruefung ohne Plausibilitaeten. */

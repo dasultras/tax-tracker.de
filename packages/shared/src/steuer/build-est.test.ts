@@ -143,13 +143,26 @@ for (const jahr of [2022, 2023, 2024, 2025] as const) {
 
 test("sets the test marker only in test send mode and supports a known tax number", () => {
   const eingaben = fixture(2025, { ...profile, bufa: "9181", stnr13: "9181081508155" });
-  const { xml, trace } = buildEst(2025, eingaben, ticket, "sende_test");
+  const { xml, trace } = buildEst(2025, eingaben, ticket, "sende_test", "12345");
   expect(xml).toContain("<Testmerker>700000004</Testmerker>");
+  expect(xml).toContain("<HerstellerID>12345</HerstellerID>");
   expect(xml).toContain('<Empfaenger id="F">9181</Empfaenger>');
   expect(xml).toContain("<OrdNrArt>S</OrdNrArt>");
   expect(xml).toContain("<StNr>9181081508155</StNr>");
   expect(trace.StNr).toEqual({ klasse: "B", ref: { profile: "stnr13" } });
-  expect(buildEst(2025, eingaben, ticket, "sende").xml).not.toContain("<Testmerker>");
+  expect(buildEst(2025, eingaben, ticket, "sende", "12345").xml).not.toContain("<Testmerker>");
+});
+
+test("uses the local test manufacturer ID only for validation", () => {
+  const eingaben = fixture(2025);
+  expect(buildEst(2025, eingaben, ticket, "validiere").xml).toContain("<HerstellerID>99999</HerstellerID>");
+  expect(buildEst(2025, eingaben, ticket, "validiere", "12345").xml).toContain("<HerstellerID>12345</HerstellerID>");
+  expect(() => buildEst(2025, eingaben, ticket, "validiere", "1234")).toThrow("Hersteller-ID");
+  for (const mode of ["sende", "sende_test"] as const) {
+    for (const herstellerId of [undefined, "", "1234", "123456", "<x/>", "99999", "74931"]) {
+      expect(() => buildEst(2025, eingaben, ticket, mode, herstellerId)).toThrow("Hersteller-ID");
+    }
+  }
 });
 
 test("preserves sub-euro expenses and cent-to-euro sums without dropping Einz or Sum elements", () => {

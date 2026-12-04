@@ -13,8 +13,9 @@
     "validate": "bun run test/validate.ts",
     "behaviour": "bun run test/behaviour.ts",
     "stnr": "bun run test/stnr.ts",
+    "send-test": "bun run test/send-test.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
-    "test:native": "bun run test/checks.ts && bun run test/validate.ts && bun run test/lifecycle.ts && bun run test/preview.ts && bun run test/build-est.ts"
+    "test:native": "bun run test/checks.ts && bun run test/validate.ts && bun run test/lifecycle.ts && bun run test/preview.ts && bun run test/build-est.ts && bun run test/certificate.ts"
   }
 }
