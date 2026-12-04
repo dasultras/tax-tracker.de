@@ -5,7 +5,7 @@
 - Bun monorepo: `apps/api` (Elysia HTTP API + Streamable HTTP MCP under `/mcp`, shared backend services), `apps/web` (Next.js 16, React 19, Tailwind CSS v4, shadcn/ui, Eden Treaty `@elysia/eden` typed against `@tax-tracker/api`'s `App`), `apps/eric` (isolated Elysia process for blocking native ERiC FFI calls), `packages/shared` (Zod contracts, env validation, Drizzle + SQLite), `packages/eric` (`bun:ffi` wrapper around ERiC 44.3.6.0).
 - Keep changes small. Reuse existing code; add no dependencies without approval.
 - Use English for code, comments, `AGENTS.md`, and README. Use German for prose docs, PR bodies, and chat.
-- Never read or edit `.env*`, dependencies, build output, generated files, `vendor/eric/` or gitignored ERiC SDK files under `docs/Elster/`. Let Bun update `bun.lock`.
+- Never read or edit `.env*`, dependencies, build output or generated files. Let Bun update `bun.lock`.
 - Respect data classes from `docs/Datenmodell.md`: never expose Class A (certificates, PIN) or raw Class B (tax profile, IDs, IBAN, ERiC error texts containing profile values) to MCP, and never keep `eric.log` permanently.
 - Capture screenshots and videos only from E2E or dev fixtures. Never capture from a checkout with real data. In E2E specs, call `capturePrMedia(page, "kebab-case-name")` from `e2e/pr-media.ts`, run `CAPTURE_PR_MEDIA=1 bun run test:e2e`, and attach `test-results/*/pr-media-*.png` plus the sibling `video.webm` with `gh pr create|edit --attach <file>` (gh ≥ 2.99).
 
