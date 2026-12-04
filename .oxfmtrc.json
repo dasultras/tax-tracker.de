@@ -18,6 +18,7 @@
     ".claude",
     ".impeccable",
     "/.release-please-manifest.json",
+    "/CHANGELOG.md",
     ".env*",
     "**/.env*",
     "**/drizzle/",
