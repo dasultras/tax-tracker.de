@@ -17,6 +17,9 @@ export type EstTrace = Record<string, TraceTarget>;
 type FieldKey = keyof typeof FELDER;
 
 const APP_NAME = "Tax Tracker";
+// WHY: ELSTER accepts 99999 only locally and has blocked the sample ID 74931.
+const TEST_HERSTELLER_ID = "99999";
+const BLOCKED_HERSTELLER_IDS = new Set([TEST_HERSTELLER_ID, "74931"]);
 const CLIENT_VERSION = "1.0";
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" };
 
@@ -60,7 +63,16 @@ const VERAEUSSERUNG = {
   },
 } as const satisfies Record<string, Record<string, FieldKey>>;
 
-export function buildEst(jahr: SupportedTaxYear, input: EstEingaben, ticket: string, mode: EstMode) {
+export function buildEst(
+  jahr: SupportedTaxYear,
+  input: EstEingaben,
+  ticket: string,
+  mode: EstMode,
+  herstellerId: string = TEST_HERSTELLER_ID,
+) {
+  if (!/^\d{5}$/.test(herstellerId)) throw new Error("Hersteller-ID must have 5 digits");
+  if (mode !== "validiere" && BLOCKED_HERSTELLER_IDS.has(herstellerId))
+    throw new Error("Sending requires an own Hersteller-ID (ERIC_HERSTELLER_ID)");
   const {
     profile,
     angaben,
@@ -704,7 +716,7 @@ export function buildEst(jahr: SupportedTaxYear, input: EstEingaben, ticket: str
   const xml =
     `<?xml version="1.0" encoding="UTF-8"?><Elster xmlns="http://www.elster.de/elsterxml/schema/v11">` +
     `<TransferHeader version="11"><Verfahren>ElsterErklaerung</Verfahren><DatenArt>ESt</DatenArt><Vorgang>send-Auth</Vorgang>${testmerker}` +
-    '<SigUser><Sig/></SigUser><Empfaenger id="L"><Ziel>CS</Ziel></Empfaenger><HerstellerID>99999</HerstellerID>' +
+    `<SigUser><Sig/></SigUser><Empfaenger id="L"><Ziel>CS</Ziel></Empfaenger><HerstellerID>${herstellerId}</HerstellerID>` +
     `<DatenLieferant>${APP_NAME}</DatenLieferant><Datei><Verschluesselung>CMSEncryptedData</Verschluesselung>` +
     "<Kompression>GZIP</Kompression><Erstellung><Eric><Version></Version></Eric></Erstellung></Datei>" +
     `<VersionClient>${CLIENT_VERSION}</VersionClient></TransferHeader>` +

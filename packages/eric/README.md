@@ -52,11 +52,12 @@ bun run --cwd packages/eric checks      # Formal checks for IdNr, StNr, IBAN and
 bun run --cwd packages/eric validate    # ESt_2020 plausibility check
 bun run --cwd packages/eric behaviour   # Lifecycle, throughput and concurrency
 bun run --cwd packages/eric stnr        # Interactive tax number check with masked output and temporary logs
+bun run --cwd packages/eric send-test   # Opt-in test submission to ELSTER with Testmerker 700000004
 ```
 
 `bun run test:native` checks C-string boundaries, private log cleanup, failed
-initialization, shared-instance reuse, native validation messages and in-memory
-PDF previews for ESt 2022–2025. `bun run test` runs SDK-independent tests.
+initialization, shared-instance reuse, native validation messages, in-memory
+PDF previews for ESt 2022–2025 and the certificate and server answer bindings. `bun run test` runs SDK-independent tests.
 
 ## Environment variables
 
@@ -65,5 +66,7 @@ PDF previews for ESt 2022–2025. `bun run test` runs SDK-independent tests.
 | `ERIC_LIB_DIR`         | `vendor/eric/ERiC-<version>/<platform>/lib` | Native library directory                                                                                   |
 | `ERIC_VERSION`         | `44.3.6.0`                                  | SDK version used for extraction and default library lookup                                                 |
 | `ERIC_LOG_DIR`         | Private temporary directory                 | Choose a log directory in native tests                                                                     |
-| `ERIC_HERSTELLER_ID`   | `99999`                                     | Override the [manufacturer ID](../../docs/Elster/ERiC.md#hersteller-id) in tests                           |
+| `ERIC_HERSTELLER_ID`   | `99999`                                     | Own [manufacturer ID](../../docs/Elster/ERiC.md#hersteller-id), required for sending                       |
+| `ERIC_TEST_PFX`        | –                                           | Test certificate path for `test:native` and `send-test`                                                    |
+| `ERIC_TEST_PIN`        | –                                           | PIN of `ERIC_TEST_PFX`                                                                                     |
 | `ERIC_TEST_ID_ERLAUBT` | `false`                                     | Accept test identification numbers in `pruefeIdNr`. Full declaration validation uses the XML `Testmerker`. |

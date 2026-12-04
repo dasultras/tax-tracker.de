@@ -118,3 +118,26 @@ export function parseFinanzaemter(xml: string): { bufaNr: string; name: string }
     return bufaNr && name ? [{ bufaNr, name }] : [];
   });
 }
+
+export interface ZertifikatEigenschaften {
+  tokenTyp?: string;
+  registrierertyp?: string;
+  test: boolean;
+  /** Earliest GueltigBis across all certificate blocks, YYYYMMDDhhmmssZ. */
+  validUntil?: string;
+}
+
+// INVARIANT: never extract Subjekt/CN, it is Class B data.
+export function parseZertifikatEigenschaften(xml: string): ZertifikatEigenschaften {
+  const tokenTyp = tag(xml, "TokenTyp");
+  const registrierertyp = tag(xml, "Registrierertyp");
+  const expiries = bloecke(xml, "GueltigBis").map((value) => value.trim());
+  const validUntil =
+    expiries.length && expiries.every((value) => /^\d{14}Z$/.test(value)) ? expiries.toSorted()[0] : undefined;
+  return {
+    ...(tokenTyp !== undefined ? { tokenTyp } : {}),
+    ...(registrierertyp !== undefined ? { registrierertyp } : {}),
+    test: tag(xml, "Testzertifikat") === "true",
+    ...(validUntil !== undefined ? { validUntil } : {}),
+  };
+}

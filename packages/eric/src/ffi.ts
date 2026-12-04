@@ -42,6 +42,11 @@ function loadLibrary(dir: string) {
       returns: i32,
     },
     EricCheckXML: { args: [cstring, cstring, ptr], returns: i32 },
+    EricGetErrormessagesFromXMLAnswer: { args: [cstring, ptr, ptr, ptr, ptr], returns: i32 },
+
+    EricZertifikatOeffnenAusBytes: { args: [ptr, ptr, u32, cstring], returns: i32 },
+    EricHoleZertifikatEigenschaften: { args: [u32, cstring, ptr], returns: i32 },
+    EricCloseHandleToCertificate: { args: [u32], returns: i32 },
 
     EricVersion: { args: [ptr], returns: i32 },
     EricSystemCheck: { args: [], returns: i32 },

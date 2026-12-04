@@ -26,6 +26,14 @@ describe("environment", () => {
     expect(parseEnv({}).DATA_KEY).toBeUndefined();
   });
 
+  test("treats empty certificate settings as unset for Compose passthrough", () => {
+    const env = parseEnv({ CERT_KEY: "", ERIC_HERSTELLER_ID: "" });
+
+    expect(env.CERT_KEY).toBeUndefined();
+    expect(env.ERIC_HERSTELLER_ID).toBeUndefined();
+    expect(parseEnv({ ERIC_HERSTELLER_ID: "12345" }).ERIC_HERSTELLER_ID).toBe("12345");
+  });
+
   test("normalizes the email allowlist", () => {
     expect(parseEnv({ AUTH_ALLOWED_EMAILS: " Alice@Example.com, ,bob@example.com " }).AUTH_ALLOWED_EMAILS).toEqual([
       "alice@example.com",
@@ -87,6 +95,9 @@ describe("environment", () => {
     { CERT_KEY: Buffer.alloc(31).toString("base64") },
     { CERT_KEY: Buffer.alloc(33).toString("base64") },
     { CERT_KEY: "not base64!" },
+    { ERIC_HERSTELLER_ID: "1234" },
+    { ERIC_HERSTELLER_ID: "123456" },
+    { ERIC_HERSTELLER_ID: "1234a" },
   ])("rejects invalid configuration: %j", (source) => {
     expect(() => parseEnv(source)).toThrow();
   });

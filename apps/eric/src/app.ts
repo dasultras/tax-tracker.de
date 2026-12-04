@@ -1,4 +1,5 @@
-import { ERIC, EricError, Flag, getEric, isEricInitialized, type Eric } from "@tax-tracker/eric";
+import { ERIC, EricError, Flag, getEric, isEricInitialized, PIN_PATTERN, type Eric } from "@tax-tracker/eric";
+import { open, seal } from "@tax-tracker/shared/crypto";
 import { Elysia, t } from "elysia";
 import { enqueue } from "./queue";
 
@@ -12,26 +13,45 @@ type EricService = Pick<
   | "makeElsterSteuernummer"
   | "finanzamtLandNummern"
   | "finanzaemter"
+  | "inspectCertificate"
+  | "getErrormessagesFromXMLAnswer"
 >;
 
 interface AppDeps {
   run<T>(task: (eric: EricService) => T): Promise<T>;
   isInitialized(): boolean;
+  certKey?: Uint8Array;
 }
 
 const cString = t.String({ pattern: "^[^\\x00]*$" });
+const MAX_PFX_BYTES = 256 * 1024;
+// WHY: seal() prepends version, IV and auth tag to the PFX.
+const SEALED_HEADER_BYTES = 29;
+const base64 = (maxBytes: number) =>
+  t.String({
+    minLength: 4,
+    maxLength: Math.ceil(maxBytes / 3) * 4,
+    pattern: "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$",
+  });
+const pin = t.String({ pattern: PIN_PATTERN.source });
+const userId = t.String({ minLength: 1, maxLength: 255, pattern: "^[^\\x00-\\x1f]+$" });
+const CERTIFICATE_FUNCTIONS = new Set(["EricZertifikatOeffnenAusBytes", "EricHoleZertifikatEigenschaften"]);
+const unconfigured = { error: "Certificate storage is not configured" } as const;
+const invalidCertificate = { error: "Invalid certificate or PIN" } as const;
 
-export function createApp(
-  deps: AppDeps = {
-    run: (task) => enqueue(() => task(getEric())),
-    isInitialized: isEricInitialized,
-  },
-) {
+export function createApp({
+  run = (task) => enqueue(() => task(getEric())),
+  isInitialized = isEricInitialized,
+  certKey,
+}: Partial<AppDeps> = {}) {
   return new Elysia()
     .onError(({ code, error, status }) => {
       if (code === "VALIDATION") return status(422, { error: "Invalid request" });
       if (code === "PARSE") return status(400, { error: "Invalid request" });
       if (code === "NOT_FOUND") return status(404, { error: "Not found" });
+      // INVARIANT: all ERIC_CRYPT_* codes share the 610201xxx range.
+      if (error instanceof EricError && CERTIFICATE_FUNCTIONS.has(error.fn) && Math.floor(error.code / 1000) === 610201)
+        return status(422, invalidCertificate);
       // UPSTREAM: ERiC reports an unknown Finanzamt land number as an unsupported UTI country.
       if (
         error instanceof EricError &&
@@ -43,14 +63,14 @@ export function createApp(
     })
     .get("/health", () => ({
       status: "ok" as const,
-      native: deps.isInitialized() ? ("ready" as const) : ("not_initialized" as const),
+      native: isInitialized() ? ("ready" as const) : ("not_initialized" as const),
     }))
     .post(
       "/validate",
       async ({ body: { xml, datenartVersion, preview, pruefeHinweise } }) => {
         const flags =
           Flag.VALIDIERE | (pruefeHinweise !== false ? Flag.PRUEFE_HINWEISE : 0) | (preview ? Flag.DRUCKE : 0);
-        const { code, codeName, fehler, hinweise, pdf } = await deps.run((eric) =>
+        const { code, codeName, fehler, hinweise, pdf } = await run((eric) =>
           eric.bearbeiteVorgang(xml, datenartVersion, flags, preview ? { druck: { vorschau: true } } : undefined),
         );
         return {
@@ -74,7 +94,7 @@ export function createApp(
     .post(
       "/checks",
       ({ body }) =>
-        deps.run((eric) => {
+        run((eric) => {
           switch (body.kind) {
             case "idnr":
               return { ok: eric.pruefeIdNr(body.value) };
@@ -112,9 +132,86 @@ export function createApp(
     .get(
       "/finanzaemter",
       ({ query: { land } }) =>
-        deps.run((eric) =>
+        run((eric) =>
           land === undefined ? { landnummern: eric.finanzamtLandNummern() } : { finanzaemter: eric.finanzaemter(land) },
         ),
       { query: t.Object({ land: t.Optional(t.String({ pattern: "^[0-9]{2}$" })) }) },
+    )
+    .post(
+      "/certificates/seal",
+      async ({ body, status }) => {
+        if (!certKey) return status(503, unconfigured);
+        const pfx = Buffer.from(body.pfxBase64, "base64");
+        try {
+          if (pfx.length > MAX_PFX_BYTES) return status(422, { error: "Invalid request" });
+          const { tokenTyp, registrierertyp, test, validUntil } = await run((eric) =>
+            eric.inspectCertificate(pfx, body.pin),
+          );
+          if (tokenTyp !== "Software" || registrierertyp === "Organisation" || !validUntil)
+            return status(422, { error: "Unsupported certificate" });
+          if (validUntil <= `${new Date().toISOString().replace(/\D/g, "").slice(0, 14)}Z`)
+            return status(422, { error: "Certificate expired" });
+          const pfxEnc = seal(pfx, certKey, `certificates:${body.userId}`);
+          return { pfxEncBase64: Buffer.from(pfxEnc).toString("base64"), test, validUntil };
+        } finally {
+          pfx.fill(0);
+        }
+      },
+      { body: t.Object({ pfxBase64: base64(MAX_PFX_BYTES), pin, userId }) },
+    )
+    .post(
+      "/submit",
+      async ({ body, status }) => {
+        if (!certKey) return status(503, unconfigured);
+        let pfx: Uint8Array;
+        try {
+          pfx = open(Buffer.from(body.pfxEncBase64, "base64"), certKey, `certificates:${body.userId}`);
+        } catch {
+          return status(422, invalidCertificate);
+        }
+        try {
+          const { vorgang, antwort } = await run((eric) => {
+            const result = eric.bearbeiteVorgang(
+              body.xml,
+              body.datenartVersion,
+              Flag.VALIDIERE | Flag.SENDE | Flag.DRUCKE | Flag.PRUEFE_HINWEISE,
+              {
+                druck: { vorschau: false, ...(body.fussText ? { fussText: body.fussText } : {}) },
+                crypto: { pfx, pin: body.pin },
+              },
+            );
+            const meldungen = result.serverantwort
+              ? eric.getErrormessagesFromXMLAnswer(result.serverantwort)
+              : undefined;
+            return { vorgang: result, antwort: meldungen?.code === ERIC.ERIC_OK ? meldungen : undefined };
+          });
+          const { code, codeName, fehler, hinweise, telenummer, pdf } = vorgang;
+          return {
+            code,
+            codeName,
+            valid: fehler.length === 0 && (code === ERIC.ERIC_OK || code === ERIC.ERIC_GLOBAL_HINWEISE),
+            fehler,
+            hinweise,
+            ...(telenummer ? { telenummer } : {}),
+            ...(antwort?.transferticket ? { transferticket: antwort.transferticket } : {}),
+            ...(antwort?.returncodeTH ? { returncodeTH: antwort.returncodeTH } : {}),
+            ...(antwort?.fehlertextTH ? { fehlertextTH: antwort.fehlertextTH } : {}),
+            ...(antwort?.ndhXml ? { ndhXml: antwort.ndhXml } : {}),
+            ...(pdf ? { pdfBase64: Buffer.from(pdf).toString("base64") } : {}),
+          };
+        } finally {
+          pfx.fill(0);
+        }
+      },
+      {
+        body: t.Object({
+          xml: cString,
+          datenartVersion: cString,
+          pfxEncBase64: base64(MAX_PFX_BYTES + SEALED_HEADER_BYTES),
+          pin,
+          userId,
+          fussText: t.Optional(cString),
+        }),
+      },
     );
 }

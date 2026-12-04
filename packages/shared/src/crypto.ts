@@ -24,5 +24,13 @@ export function open(sealed: Uint8Array, key: Uint8Array, aad: string): Uint8Arr
 
   const decipher = createDecipheriv("aes-256-gcm", key, sealed.subarray(1, 1 + IV_BYTES)).setAAD(Buffer.from(aad));
   decipher.setAuthTag(sealed.subarray(1 + IV_BYTES, HEADER_BYTES));
-  return Buffer.concat([decipher.update(sealed.subarray(HEADER_BYTES)), decipher.final()]);
+  const plaintext = decipher.update(sealed.subarray(HEADER_BYTES));
+  // INVARIANT: GCM emits no bytes in final(), so callers can wipe the only plaintext copy.
+  try {
+    decipher.final();
+  } catch (error) {
+    plaintext.fill(0);
+    throw error;
+  }
+  return plaintext;
 }

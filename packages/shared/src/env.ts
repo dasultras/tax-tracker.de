@@ -30,6 +30,10 @@ const keySchema = z
   ])
   .refine((key) => key.length === 32, "must be 32 bytes encoded as hex or base64");
 
+// WHY: Compose passes unset variables as empty strings.
+const emptyAsUnset = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((value) => (value === "" ? undefined : value), schema.optional());
+
 const envSchema = z
   .object({
     HOST: z.string().min(1).default("127.0.0.1"),
@@ -57,7 +61,8 @@ const envSchema = z
       .default("false")
       .transform((value) => value === "true"),
     DATA_KEY: keySchema.optional(),
-    CERT_KEY: keySchema.optional(),
+    CERT_KEY: emptyAsUnset(keySchema),
+    ERIC_HERSTELLER_ID: emptyAsUnset(z.string().regex(/^\d{5}$/)),
     DOCUMENT_STORAGE: z.enum(["filesystem", "s3"]).default("filesystem"),
     DOCUMENTS_PATH: z.string().min(1).optional(),
     S3_ENDPOINT: httpUrlSchema.optional(),

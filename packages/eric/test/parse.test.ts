@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { parseFinanzamtLandNummern, parseFinanzaemter, parseVorgangXml } from "../src/parse";
+import {
+  parseFinanzamtLandNummern,
+  parseFinanzaemter,
+  parseVorgangXml,
+  parseZertifikatEigenschaften,
+} from "../src/parse";
 
 test("parses Finanzamt land numbers and decodes XML names", () => {
   expect(
@@ -106,5 +111,67 @@ describe("ERiC response parser", () => {
 
     const okResult = parseVorgangXml("<Ergebnis><Erfolg><Telenummer>AB1</Telenummer></Erfolg></Ergebnis>");
     expect(okResult).toEqual({ erfolg: true, telenummer: "AB1", fehler: [], hinweise: [] });
+  });
+});
+
+const certificate = ({
+  tokenTyp = "Software",
+  registrierertyp = "Person",
+  testzertifikat = "true",
+  signatureUntil = "20290101120000Z",
+  encryptionUntil = "20280615080000Z",
+} = {}) => `
+  <EricHoleZertifikatEigenschaften xmlns="http://www.elster.de/EricXML/1.0/EricHoleZertifikatEigenschaften">
+    <Signaturzertifikateigenschaften>
+      <GueltigVon>20240101000000Z</GueltigVon>
+      <GueltigBis>${signatureUntil}</GueltigBis>
+      <Subjekt>CN=Alex Muster,O=Secret GmbH</Subjekt>
+    </Signaturzertifikateigenschaften>
+    <Verschluesselungszertifikateigenschaften>
+      <GueltigVon>20240101000000Z</GueltigVon>
+      <GueltigBis>${encryptionUntil}</GueltigBis>
+      <Subjekt>CN=Alex Muster</Subjekt>
+    </Verschluesselungszertifikateigenschaften>
+    <TokenTyp>${tokenTyp}</TokenTyp>
+    <Registrierertyp>${registrierertyp}</Registrierertyp>
+    <Testzertifikat>${testzertifikat}</Testzertifikat>
+  </EricHoleZertifikatEigenschaften>`;
+
+describe("certificate properties parser", () => {
+  test("extracts token type, registrant type, test flag and the earliest expiry", () => {
+    expect(parseZertifikatEigenschaften(certificate())).toEqual({
+      tokenTyp: "Software",
+      registrierertyp: "Person",
+      test: true,
+      validUntil: "20280615080000Z",
+    });
+    expect(parseZertifikatEigenschaften(certificate({ signatureUntil: "20270101000000Z" })).validUntil).toBe(
+      "20270101000000Z",
+    );
+  });
+
+  test("never returns the certificate subject", () => {
+    const parsed = parseZertifikatEigenschaften(certificate());
+    expect(JSON.stringify(parsed)).not.toMatch(/Muster|Secret|CN=/);
+  });
+
+  test("treats anything but an explicit true as a production certificate", () => {
+    expect(parseZertifikatEigenschaften(certificate({ testzertifikat: "false" })).test).toBe(false);
+    expect(parseZertifikatEigenschaften(certificate({ testzertifikat: "TRUE" })).test).toBe(false);
+    expect(parseZertifikatEigenschaften("<EricHoleZertifikatEigenschaften/>").test).toBe(false);
+  });
+
+  test.each([
+    ["2029-01-01", "20280615080000Z"],
+    ["290101120000Z", "20280615080000Z"],
+    ["20290101120000Z", ""],
+  ])("omits the expiry when any block has a malformed date (%s, %s)", (signatureUntil, encryptionUntil) => {
+    expect(parseZertifikatEigenschaften(certificate({ signatureUntil, encryptionUntil }))).not.toHaveProperty(
+      "validUntil",
+    );
+  });
+
+  test("handles empty responses", () => {
+    expect(parseZertifikatEigenschaften("")).toEqual({ test: false });
   });
 });

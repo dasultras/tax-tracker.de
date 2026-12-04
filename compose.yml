@@ -17,6 +17,8 @@ services:
       # WHY: PORT in .env is the host port
       PORT: 3000
       API_URL: http://api:3001
+      # WHY: only the eric service may decrypt certificates
+      CERT_KEY: ""
     ports:
       - "${PORT:-3000}:3000"
     healthcheck:
@@ -38,6 +40,7 @@ services:
       ERIC_URL: http://eric:3002
       DATABASE_PATH: /app/data/tax-tracker.sqlite
       DOCUMENTS_PATH: /app/data/documents
+      CERT_KEY: ""
     volumes:
       - tax-tracker-data:/app/data
     networks:
@@ -61,6 +64,7 @@ services:
       HOST: 0.0.0.0
       ERIC_PORT: 3002
       ERIC_LIB_DIR: /opt/eric/lib
+      CERT_KEY: ${CERT_KEY:-}
     read_only: true
     tmpfs:
       - /tmp
@@ -76,8 +80,8 @@ services:
       start_period: 5s
 
 networks:
-  eric:
-    internal: true
+  # WHY: SENDE needs outbound HTTPS to ELSTER; web stays off this network and eric publishes no ports
+  eric: {}
 
 volumes:
   tax-tracker-data:
