@@ -37,6 +37,7 @@ export default defineConfig({
         OIDC_ISSUER: `http://127.0.0.1:${process.env.DEV_OIDC_PORT ?? "9090"}/dev-oidc`,
         DATA_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
         ERIC_URL: "http://127.0.0.1:3002",
+        ERIC_HERSTELLER_ID: "12345",
         ...documentStorage,
       },
     },

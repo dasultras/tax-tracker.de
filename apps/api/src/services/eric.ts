@@ -1,4 +1,5 @@
 import { parseEnv } from "@tax-tracker/shared/env";
+import { TaxYearError } from "./tax-years";
 
 export type EricCheckKind = "idnr" | "iban" | "bic" | "bufa";
 export type Landnummer = { landNr: string; name: string };
@@ -113,4 +114,81 @@ export async function validateXml(input: {
   )
     throw unexpected();
   return { code, fehler, hinweise, pdfBase64 };
+}
+
+const CERTIFICATE_ERRORS: Record<string, string> = {
+  "Invalid request": "Das Zertifikat konnte nicht gelesen werden.",
+  "Invalid certificate or PIN": "Zertifikat oder PIN stimmt nicht.",
+  "Unsupported certificate":
+    "Lade ein persönliches Software-Zertifikat hoch. Organisationszertifikate werden nicht unterstützt.",
+  "Certificate expired": "Das Zertifikat ist abgelaufen.",
+};
+
+async function certificateRequest(path: string, body: object): Promise<Record<string, unknown>> {
+  let response: Response;
+  try {
+    response = await request(path, body);
+  } catch {
+    throw new TaxYearError(502, "ELSTER ist gerade nicht erreichbar. Versuch es später erneut.");
+  }
+  if (response.status === 503) {
+    const error: unknown = await response.json().catch(() => null);
+    if (isRecord(error) && error.error === "Certificate storage is not configured")
+      throw new TaxYearError(503, "Die Zertifikatsablage ist noch nicht eingerichtet.");
+  }
+  if (response.status === 422) {
+    const error: unknown = await response.json().catch(() => null);
+    if (isRecord(error) && typeof error.error === "string" && Object.hasOwn(CERTIFICATE_ERRORS, error.error))
+      throw new TaxYearError(422, CERTIFICATE_ERRORS[error.error]!);
+  }
+  const result = response.ok ? await response.json().catch(() => null) : null;
+  if (!isRecord(result)) throw new TaxYearError(502, "Der ELSTER-Dienst hat unerwartet geantwortet.");
+  return result;
+}
+
+export async function sealCertificate(input: { pfxBase64: string; pin: string; userId: string }) {
+  const { pfxEncBase64, test, validUntil } = await certificateRequest("/certificates/seal", input);
+  if (
+    typeof pfxEncBase64 !== "string" ||
+    typeof test !== "boolean" ||
+    typeof validUntil !== "string" ||
+    !/^\d{14}Z$/.test(validUntil)
+  )
+    throw new TaxYearError(502, "Der ELSTER-Dienst hat unerwartet geantwortet.");
+  return { pfxEnc: Buffer.from(pfxEncBase64, "base64"), test, validUntil };
+}
+
+const optionalToken = (value: unknown) =>
+  typeof value === "string" && /^[A-Za-z0-9-]{1,64}$/.test(value) ? value : undefined;
+
+export async function submitXml(input: {
+  xml: string;
+  datenartVersion: string;
+  pfxEncBase64: string;
+  pin: string;
+  userId: string;
+}) {
+  const body = await certificateRequest("/submit", input);
+  const { code, fehler, hinweise, pdfBase64 } = body;
+  if (
+    typeof code !== "number" ||
+    !Number.isInteger(code) ||
+    code < 0 ||
+    !Array.isArray(fehler) ||
+    !fehler.every(isEricMeldung) ||
+    !Array.isArray(hinweise) ||
+    !hinweise.every(isEricMeldung) ||
+    (pdfBase64 !== undefined && typeof pdfBase64 !== "string")
+  )
+    throw new TaxYearError(502, "Der ELSTER-Dienst hat unerwartet geantwortet.");
+  // INVARIANT: never pass on ndhXml or fehlertextTH, they can carry the Ordnungsbegriff.
+  return {
+    code,
+    fehler,
+    hinweise,
+    pdfBase64,
+    telenummer: optionalToken(body.telenummer),
+    transferticket: optionalToken(body.transferticket),
+    returncodeTH: optionalToken(body.returncodeTH),
+  };
 }

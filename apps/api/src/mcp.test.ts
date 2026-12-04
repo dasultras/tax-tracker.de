@@ -7,7 +7,13 @@ import {
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
 import type { Profile } from "@tax-tracker/shared/contracts/profile";
 import { migrateDatabase } from "@tax-tracker/shared/db";
-import { documents, oauthClient, oauthClientResource, oauthResource } from "@tax-tracker/shared/db/schema";
+import {
+  certificates,
+  documents,
+  oauthClient,
+  oauthClientResource,
+  oauthResource,
+} from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
 import { makeSignature } from "better-auth/crypto";
 import { app } from "./app";
@@ -377,6 +383,8 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     ...spacedValues,
   ];
   const rawEricText = [...privateValues, profile.religion[0]!.code].join(" | ");
+  const certificateLabel = "Persönliches ELSTER-Zertifikat der Fixture";
+  const encryptedPfx = Buffer.from("sealed-mcp-test-pfx");
   const entry = {
     jahr,
     kind: "n.arbeitsmittel",
@@ -396,6 +404,8 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     for (const value of privateValues) {
       expect(wireBody).not.toContain(value);
     }
+    expect(body).not.toContain(certificateLabel);
+    expect(body).not.toContain(encryptedPfx.toString("base64"));
     // WHY: a two-digit religion code can also occur in a UUID, amount or timestamp.
     const code = profile.religion[0]!.code;
     expect(wireBody.replaceAll('\\"', '"')).not.toContain(`"${code}"`);
@@ -448,6 +458,17 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       },
     ])
     .run();
+  const certificateFixture = database
+    .insert(certificates)
+    .values({
+      userId: owner.id,
+      label: certificateLabel,
+      test: false,
+      validUntil: "20990101000000Z",
+      pfxEnc: encryptedPfx,
+    })
+    .returning({ id: certificates.id })
+    .get();
   try {
     const catalog = await rpcResult(await postMcp("tools/list", {}, tokens.access_token));
     if (!catalog || typeof catalog !== "object" || !("result" in catalog)) throw new Error("Missing tool catalog");
@@ -842,6 +863,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     expect(responses.map((response) => response.status)).toEqual([401, 401, 401, 401, 401, 401, 401]);
   } finally {
     setEricFetcher(fetch);
+    database.$client.run("delete from certificates where id = ?", [certificateFixture.id]);
     database.$client.run(
       "delete from submissions where tax_year_id in (select id from tax_years where user_id = ? and jahr in (?, 2022))",
       [owner.id, jahr],

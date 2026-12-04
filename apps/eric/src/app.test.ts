@@ -366,8 +366,6 @@ describe("certificates", () => {
       telenummer: "T1",
       transferticket: "et0123456789",
       returncodeTH: "601015001",
-      fehlertextTH: "Hersteller-ID unbekannt",
-      ndhXml: "<EricGetErrormessagesFromXMLAnswer/>",
       pdfBase64: "JVBERi0=",
     });
     expect(eric.getErrormessagesFromXMLAnswer).toHaveBeenCalledWith("<Elster>raw-server-answer</Elster>");

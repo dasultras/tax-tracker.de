@@ -37,9 +37,20 @@ export default async function ErklaerungPage({
   searchParams: Promise<{ jahr?: string | string[] }>;
 }) {
   const jahr = selectedTaxYear((await searchParams).jahr);
-  const { data, error } = await api.api.v1.years({ jahr }).validation.get();
-  if (error?.status === 401) redirect("/login");
-  if (!data) throw new Error("Die Erklärung konnte nicht geladen werden.");
+  const [{ data, error }, certificates] = await Promise.all([
+    api.api.v1.years({ jahr }).validation.get(),
+    api.api.v1.certificates.get(),
+  ]);
+  if (error?.status === 401 || certificates.error?.status === 401) redirect("/login");
+  if (!data || !certificates.data) throw new Error("Die Erklärung konnte nicht geladen werden.");
 
-  return <ErklaerungView key={jahr} jahr={jahr} data={data} yearSwitcher={<YearSwitcher jahr={jahr} />} />;
+  return (
+    <ErklaerungView
+      key={jahr}
+      jahr={jahr}
+      data={data}
+      certificates={certificates.data.certificates}
+      yearSwitcher={<YearSwitcher jahr={jahr} />}
+    />
+  );
 }
