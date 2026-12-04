@@ -174,7 +174,8 @@ export function createApp({
             const result = eric.bearbeiteVorgang(
               body.xml,
               body.datenartVersion,
-              Flag.VALIDIERE | Flag.SENDE | Flag.DRUCKE | Flag.PRUEFE_HINWEISE,
+              // UPSTREAM: ERiC rejects PRUEFE_HINWEISE with SENDE (ERIC_GLOBAL_UNGUELTIGE_FLAG_KOMBINATION).
+              Flag.VALIDIERE | Flag.SENDE | Flag.DRUCKE,
               {
                 druck: { vorschau: false, ...(body.fussText ? { fussText: body.fussText } : {}) },
                 crypto: { pfx, pin: body.pin },

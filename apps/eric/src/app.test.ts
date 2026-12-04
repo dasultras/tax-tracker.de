@@ -380,7 +380,7 @@ describe("certificates", () => {
     expect([submittedXml, submittedVersion, flags]).toEqual([
       xml,
       datenartVersion,
-      Flag.VALIDIERE | Flag.SENDE | Flag.DRUCKE | Flag.PRUEFE_HINWEISE,
+      Flag.VALIDIERE | Flag.SENDE | Flag.DRUCKE,
     ]);
     expect(options.druck).toEqual({ vorschau: false, fussText: "Tax Tracker" });
     expect(options.crypto.pin).toBe(pin);
