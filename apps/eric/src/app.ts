@@ -1,4 +1,5 @@
-import { ERIC, EricError, Flag, getEric, isEricInitialized, PIN_PATTERN, type Eric } from "@tax-tracker/eric";
+import { ERIC, EricError, Flag, getEric, isEricInitialized, type Eric } from "@tax-tracker/eric";
+import { CERTIFICATE_MAX_BYTES, isCertificateExpired, PIN_PATTERN } from "@tax-tracker/shared/contracts/certificate";
 import { open, seal } from "@tax-tracker/shared/crypto";
 import { Elysia, t } from "elysia";
 import { enqueue } from "./queue";
@@ -24,7 +25,6 @@ interface AppDeps {
 }
 
 const cString = t.String({ pattern: "^[^\\x00]*$" });
-const MAX_PFX_BYTES = 256 * 1024;
 // WHY: seal() prepends version, IV and auth tag to the PFX.
 const SEALED_HEADER_BYTES = 29;
 const base64 = (maxBytes: number) =>
@@ -143,21 +143,20 @@ export function createApp({
         if (!certKey) return status(503, unconfigured);
         const pfx = Buffer.from(body.pfxBase64, "base64");
         try {
-          if (pfx.length > MAX_PFX_BYTES) return status(422, { error: "Invalid request" });
+          if (pfx.length > CERTIFICATE_MAX_BYTES) return status(422, { error: "Invalid request" });
           const { tokenTyp, registrierertyp, test, validUntil } = await run((eric) =>
             eric.inspectCertificate(pfx, body.pin),
           );
           if (tokenTyp !== "Software" || registrierertyp === "Organisation" || !validUntil)
             return status(422, { error: "Unsupported certificate" });
-          if (validUntil <= `${new Date().toISOString().replace(/\D/g, "").slice(0, 14)}Z`)
-            return status(422, { error: "Certificate expired" });
+          if (isCertificateExpired(validUntil)) return status(422, { error: "Certificate expired" });
           const pfxEnc = seal(pfx, certKey, `certificates:${body.userId}`);
           return { pfxEncBase64: Buffer.from(pfxEnc).toString("base64"), test, validUntil };
         } finally {
           pfx.fill(0);
         }
       },
-      { body: t.Object({ pfxBase64: base64(MAX_PFX_BYTES), pin, userId }) },
+      { body: t.Object({ pfxBase64: base64(CERTIFICATE_MAX_BYTES), pin, userId }) },
     )
     .post(
       "/submit",
@@ -174,7 +173,8 @@ export function createApp({
             const result = eric.bearbeiteVorgang(
               body.xml,
               body.datenartVersion,
-              Flag.VALIDIERE | Flag.SENDE | Flag.DRUCKE | Flag.PRUEFE_HINWEISE,
+              // UPSTREAM: ERiC rejects PRUEFE_HINWEISE with SENDE (ERIC_GLOBAL_UNGUELTIGE_FLAG_KOMBINATION).
+              Flag.VALIDIERE | Flag.SENDE | Flag.DRUCKE,
               {
                 druck: { vorschau: false, ...(body.fussText ? { fussText: body.fussText } : {}) },
                 crypto: { pfx, pin: body.pin },
@@ -195,8 +195,6 @@ export function createApp({
             ...(telenummer ? { telenummer } : {}),
             ...(antwort?.transferticket ? { transferticket: antwort.transferticket } : {}),
             ...(antwort?.returncodeTH ? { returncodeTH: antwort.returncodeTH } : {}),
-            ...(antwort?.fehlertextTH ? { fehlertextTH: antwort.fehlertextTH } : {}),
-            ...(antwort?.ndhXml ? { ndhXml: antwort.ndhXml } : {}),
             ...(pdf ? { pdfBase64: Buffer.from(pdf).toString("base64") } : {}),
           };
         } finally {
@@ -207,7 +205,7 @@ export function createApp({
         body: t.Object({
           xml: cString,
           datenartVersion: cString,
-          pfxEncBase64: base64(MAX_PFX_BYTES + SEALED_HEADER_BYTES),
+          pfxEncBase64: base64(CERTIFICATE_MAX_BYTES + SEALED_HEADER_BYTES),
           pin,
           userId,
           fussText: t.Optional(cString),

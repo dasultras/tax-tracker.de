@@ -1,0 +1,29 @@
+import { z } from "zod";
+
+export const CERTIFICATE_MAX_BYTES = 256 * 1024;
+// INVARIANT: ERiC accepts only printable ASCII PINs.
+export const PIN_PATTERN = /^[\x20-\x7e]+$/;
+
+// INVARIANT: validUntil uses ERiC's YYYYMMDDhhmmssZ format, which sorts like the timestamp.
+export function isCertificateExpired(validUntil: string, now = new Date()): boolean {
+  return validUntil <= `${now.toISOString().replace(/\D/g, "").slice(0, 14)}Z`;
+}
+
+export const CertificateSchema = z.object({
+  id: z.string(),
+  label: z.string().min(1).max(180),
+  test: z.boolean(),
+  validUntil: z.iso.datetime(),
+  createdAt: z.iso.datetime(),
+});
+export type Certificate = z.infer<typeof CertificateSchema>;
+
+export const CertificateListSchema = z.object({ certificates: z.array(CertificateSchema) });
+
+export const SubmitInputSchema = z.object({
+  mode: z.enum(["sende_test", "sende"]),
+  certificateId: z.string().min(1).max(64),
+  pin: z.string().regex(PIN_PATTERN),
+  confirmed: z.literal(true),
+});
+export type SubmitInput = z.infer<typeof SubmitInputSchema>;

@@ -3,13 +3,14 @@ import { Elysia } from "elysia";
 import { auth } from "./auth";
 import { logEvent } from "./logger";
 import { mcp } from "./mcp";
+import { certificateRoutes } from "./routes/certificates";
 import { createDocumentRoutes } from "./routes/documents";
 import { entryRoutes } from "./routes/entries";
 import { healthRoutes } from "./routes/health";
 import { meRoutes } from "./routes/me";
 import { profileRoutes } from "./routes/profile";
 import { taxYearRoutes } from "./routes/tax-years";
-import { taxValidationRoutes } from "./routes/tax-validation";
+import { createTaxValidationRoutes } from "./routes/tax-validation";
 import { getHealth } from "./services/health";
 
 const SAFE_FIELD = /^[a-zA-Z0-9._[\]/]{1,80}$/;
@@ -54,9 +55,10 @@ export const app = new Elysia()
   .use(meRoutes)
   .use(profileRoutes)
   .use(taxYearRoutes)
-  .use(taxValidationRoutes)
+  .use(createTaxValidationRoutes())
   .use(entryRoutes)
   .use(createDocumentRoutes())
+  .use(certificateRoutes)
   .use(mcp);
 
 export type App = typeof app;

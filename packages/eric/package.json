@@ -7,6 +7,9 @@
   "exports": {
     ".": "./src/index.ts"
   },
+  "dependencies": {
+    "@tax-tracker/shared": "workspace:*"
+  },
   "scripts": {
     "smoke": "bun run test/smoke.ts",
     "checks": "bun run test/checks.ts",

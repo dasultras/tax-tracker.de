@@ -1,15 +1,20 @@
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
+import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/server";
 import type { Profile } from "@tax-tracker/shared/contracts/profile";
-import { mcpStatusScope } from "@tax-tracker/shared/contracts/health";
+import { mcpStatusScope, mcpTaxReadScope } from "@tax-tracker/shared/contracts/health";
 import { migrateDatabase } from "@tax-tracker/shared/db";
-import { oauthClient, oauthClientResource, oauthResource } from "@tax-tracker/shared/db/schema";
+import { certificates, oauthClient, oauthClientResource, oauthResource } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
 import { makeSignature } from "better-auth/crypto";
+import { Elysia } from "elysia";
 import { app } from "../app";
 import { auth, mcpResource } from "../auth";
 import { database } from "../db";
+import type { DocumentStorage } from "../services/documents";
 import { setEricFetcher } from "../services/eric";
 import { saveProfile } from "../services/profile";
+import { createDocumentRoutes } from "./documents";
+import { createTaxValidationRoutes } from "./tax-validation";
 
 const { API_URL, DATABASE_PATH } = parseEnv(process.env);
 const clientId = "validation-test-client";
@@ -50,6 +55,29 @@ const equipment = {
   via: "web",
   payload: { betrag_cent: 1600, art: "kontofuehrung" },
 };
+const objects = new Map<string, Uint8Array>();
+const storage: DocumentStorage = {
+  async write(key, bytes) {
+    objects.set(key, bytes);
+    return bytes.length;
+  },
+  file(key) {
+    return {
+      async bytes() {
+        const bytes = objects.get(key);
+        if (!bytes) throw new Error("Missing test object");
+        return bytes;
+      },
+    };
+  },
+  async delete(key) {
+    objects.delete(key);
+  },
+};
+const testApp = new Elysia().use(createTaxValidationRoutes(storage)).use(createDocumentRoutes(storage));
+const pin = "Geheim 123!";
+const sealed = Buffer.from("sealed certificate bytes");
+const protocolPdf = "%PDF-1.4\nELSTER Übertragungsprotokoll\n%%EOF";
 let userId: string;
 let cookie: string;
 let sessionId: string;
@@ -65,6 +93,41 @@ function yearRequest(suffix: string, method = "GET", body?: object) {
     headers: { cookie, ...(body ? { "content-type": "application/json" } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
+}
+
+async function accessToken(scopes = [mcpStatusScope]): Promise<string> {
+  const verifier = "tax-validation-pdf-test-verifier-01234567890123456789";
+  const authorize = await request(
+    `/api/auth/oauth2/authorize?${new URLSearchParams({
+      client_id: clientId,
+      response_type: "code",
+      redirect_uri: redirectUri,
+      scope: scopes.join(" "),
+      resource: mcpResource,
+      code_challenge_method: "S256",
+      code_challenge: new Bun.CryptoHasher("sha256").update(verifier).digest("base64url"),
+    })}`,
+    { headers: { cookie, accept: "text/html" } },
+  );
+  const code = new URL(authorize.headers.get("location") ?? "", API_URL).searchParams.get("code");
+  expect(code).toBeTruthy();
+  const exchange = await request("/api/auth/oauth2/token", {
+    method: "POST",
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      client_id: clientId,
+      code: code!,
+      redirect_uri: redirectUri,
+      code_verifier: verifier,
+      resource: mcpResource,
+    }),
+  });
+  expect(exchange.status).toBe(200);
+  const token = await exchange.json();
+  if (!token || typeof token !== "object" || !("access_token" in token) || typeof token.access_token !== "string") {
+    throw new Error("Missing MCP access token");
+  }
+  return token.access_token;
 }
 
 async function entryId(response: Response): Promise<string> {
@@ -105,7 +168,7 @@ beforeAll(async () => {
       redirectUris: [redirectUri],
       tokenEndpointAuthMethod: "none",
       grantTypes: ["authorization_code"],
-      scopes: [mcpStatusScope],
+      scopes: [mcpStatusScope, mcpTaxReadScope],
       requirePKCE: true,
       skipConsent: true,
       name: "Validation fixture",
@@ -121,7 +184,12 @@ beforeEach(() => {
   );
   database.$client.run("delete from tax_years where user_id = ? and jahr = 2022", [userId]);
   database.$client.run("delete from profiles where user_id = ?", [userId]);
+  database.$client.run("delete from certificates where user_id = ?", [userId]);
+  database.$client.run("delete from documents where user_id = ?", [userId]);
+  objects.clear();
 });
+
+afterEach(() => mock.restore());
 
 afterAll(() => {
   setEricFetcher(fetch);
@@ -131,6 +199,8 @@ afterAll(() => {
   );
   database.$client.run("delete from tax_years where user_id = ? and jahr = 2022", [userId]);
   database.$client.run("delete from profiles where user_id = ?", [userId]);
+  database.$client.run("delete from certificates where user_id = ?", [userId]);
+  database.$client.run("delete from documents where user_id = ?", [userId]);
   database.$client.run("delete from oauth_client where id = ?", [clientId]);
   database.$client.run("delete from session where id = ?", [sessionId]);
   if (ownsUser) database.$client.run("delete from user where id = ?", [userId]);
@@ -286,37 +356,7 @@ test("streams an inline RAM PDF only to a web session, including when a caller h
   expect(await pdf.text()).toStartWith("%PDF-");
   expect(database.query.submissions.findFirst().sync()).toBeUndefined();
 
-  const verifier = "tax-validation-pdf-test-verifier-01234567890123456789";
-  const authorize = await request(
-    `/api/auth/oauth2/authorize?${new URLSearchParams({
-      client_id: clientId,
-      response_type: "code",
-      redirect_uri: redirectUri,
-      scope: mcpStatusScope,
-      resource: mcpResource,
-      code_challenge_method: "S256",
-      code_challenge: new Bun.CryptoHasher("sha256").update(verifier).digest("base64url"),
-    })}`,
-    { headers: { cookie, accept: "text/html" } },
-  );
-  const code = new URL(authorize.headers.get("location") ?? "", API_URL).searchParams.get("code");
-  expect(code).toBeTruthy();
-  const exchange = await request("/api/auth/oauth2/token", {
-    method: "POST",
-    body: new URLSearchParams({
-      grant_type: "authorization_code",
-      client_id: clientId,
-      code: code!,
-      redirect_uri: redirectUri,
-      code_verifier: verifier,
-      resource: mcpResource,
-    }),
-  });
-  expect(exchange.status).toBe(200);
-  const token = await exchange.json();
-  if (!token || typeof token !== "object" || !("access_token" in token) || typeof token.access_token !== "string") {
-    throw new Error("Missing MCP access token");
-  }
+  const token = { access_token: await accessToken() };
   const blocked = await Promise.all(
     (
       [
@@ -329,4 +369,347 @@ test("streams an inline RAM PDF only to a web session, including when a caller h
     ),
   );
   expect(blocked.map(({ status }) => status)).toEqual([401, 401, 401]);
+});
+
+function submit(body: object, headers: Record<string, string> = { cookie }) {
+  return testApp.handle(
+    new Request(new URL(`${path}/submit`, API_URL).href, {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+function insertCertificate(values: Partial<typeof certificates.$inferInsert> = {}) {
+  return database
+    .insert(certificates)
+    .values({ userId, label: "Zertifikat", test: false, validUntil: "20990101000000Z", pfxEnc: sealed, ...values })
+    .returning()
+    .get();
+}
+
+function captureLogs() {
+  return (["log", "info", "warn", "error"] as const).map((method) =>
+    spyOn(console, method).mockImplementation(() => {}),
+  );
+}
+
+type SubmitReply = { code: number; fehler?: object[]; transferticket?: string; returncodeTH?: string; pdf?: boolean };
+
+function mockSubmit(reply: SubmitReply | ((body: Record<string, unknown>) => Promise<Response>)) {
+  const requests: Array<Record<string, unknown>> = [];
+  setEricFetcher(async (incoming) => {
+    expect(new URL(incoming.url).pathname).toBe("/submit");
+    const body = (await incoming.json()) as Record<string, unknown>;
+    requests.push(body);
+    if (typeof reply === "function") return reply(body);
+    return Response.json({
+      code: reply.code,
+      codeName: "MOCK",
+      valid: reply.code === 0,
+      fehler: reply.fehler ?? [],
+      hinweise: [],
+      telenummer: "TN-4711",
+      ...(reply.transferticket ? { transferticket: reply.transferticket } : {}),
+      ...(reply.returncodeTH ? { returncodeTH: reply.returncodeTH } : {}),
+      fehlertextTH: `Serverfehler mit Ordnungsbegriff ${profile.stnr13}`,
+      ndhXml: `<Ordnungsbegriff>${profile.stnr13}</Ordnungsbegriff>`,
+      ...(reply.pdf ? { pdfBase64: Buffer.from(protocolPdf).toString("base64") } : {}),
+    });
+  });
+  return requests;
+}
+
+async function readyYear() {
+  saveProfile(userId, { ...profile, bank: { keine: true } });
+  expect((await yearRequest("/entries", "POST", equipment)).status).toBe(200);
+}
+
+test("sends a test transmission with the sealed certificate, archives the protocol encrypted and keeps the year writable", async () => {
+  process.env.ERIC_HERSTELLER_ID = "12345";
+  await readyYear();
+  const certificate = insertCertificate({ test: true });
+  const requests = mockSubmit({ code: 0, transferticket: "et0123456789", pdf: true });
+
+  const response = await submit({ mode: "sende_test", certificateId: certificate.id, pin, confirmed: true });
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  const body = (await response.json()) as { submission: { protokollDocumentId: string } };
+  const { protokollDocumentId } = body.submission;
+  expect(body).toMatchObject({
+    status: "entwurf",
+    valid: true,
+    submission: {
+      mode: "sende_test",
+      datenart: "ESt_2022",
+      ericCode: 0,
+      telenummer: "TN-4711",
+      transferticket: "et0123456789",
+      protokollDocumentId: expect.any(String),
+      valid: true,
+      stale: false,
+    },
+  });
+  expect(requests).toEqual([
+    {
+      xml: expect.stringContaining("<Testmerker>700000004</Testmerker>"),
+      datenartVersion: "ESt_2022",
+      pfxEncBase64: sealed.toString("base64"),
+      pin,
+      userId,
+    },
+  ]);
+  expect(String(requests[0]!.xml)).toContain("<HerstellerID>12345</HerstellerID>");
+
+  const [storedPdf] = [...objects.values()];
+  expect(Buffer.from(storedPdf!).includes("%PDF-")).toBe(false);
+  const content = await testApp.handle(
+    new Request(new URL(`/api/v1/documents/${protokollDocumentId}/content`, API_URL).href, { headers: { cookie } }),
+  );
+  expect(await content.text()).toBe(protocolPdf);
+  expect(content.headers.get("content-disposition")).toContain("elster-protokoll-2022-sende_test-");
+  expect(database.query.documents.findFirst().sync()).toMatchObject({ klasse: "B", mime: "application/pdf" });
+  const removal = await testApp.handle(
+    new Request(new URL(`/api/v1/documents/${protokollDocumentId}`, API_URL).href, {
+      method: "DELETE",
+      headers: { cookie },
+    }),
+  );
+  expect(removal.status).toBe(409);
+
+  expect(await (await yearRequest("/validation")).json()).toMatchObject({
+    status: "entwurf",
+    transmission: null,
+    testTransmission: {
+      mode: "sende_test",
+      transferticket: "et0123456789",
+      telenummer: "TN-4711",
+      protokollDocumentId,
+    },
+  });
+  expect((await yearRequest("/entries", "POST", equipment)).status).toBe(200);
+});
+
+test("rejects unusable submissions before calling ELSTER", async () => {
+  process.env.ERIC_HERSTELLER_ID = "12345";
+  const requests = mockSubmit({ code: 0 });
+  const personal = insertCertificate();
+  const valid = { mode: "sende", certificateId: personal.id, pin, confirmed: true };
+  expect((await submit(valid)).status).toBe(422);
+
+  await readyYear();
+  const testCertificate = insertCertificate({ test: true });
+  const expired = insertCertificate({ validUntil: "20200101000000Z" });
+  const { internalAdapter } = await auth.$context;
+  const email = "alice@tax-tracker.local";
+  const existing = (await internalAdapter.findUserByEmail(email))?.user;
+  const other =
+    existing ?? (await internalAdapter.createUser({ email, name: "Other", emailVerified: true }, { method: "oauth" }));
+  const foreign = insertCertificate({ userId: other!.id });
+  const cases: Array<[object, number]> = [
+    [{ ...valid, certificateId: testCertificate.id }, 422],
+    [{ ...valid, certificateId: expired.id }, 422],
+    [{ ...valid, certificateId: "missing" }, 404],
+    [{ ...valid, certificateId: foreign.id }, 403],
+    [{ ...valid, confirmed: false }, 422],
+    [{ ...valid, mode: "validiere" }, 422],
+  ];
+  const statuses = await Promise.all(cases.map(async ([body]) => (await submit(body)).status));
+  expect(statuses).toEqual(cases.map(([, expected]) => expected));
+  const blocked = await submit({ ...valid, certificateId: testCertificate.id });
+  expect(await blocked.json()).toEqual({ message: expect.stringContaining("Testzertifikat") });
+
+  delete process.env.ERIC_HERSTELLER_ID;
+  expect((await submit(valid)).status).toBe(503);
+  process.env.ERIC_HERSTELLER_ID = "99999";
+  expect((await submit(valid)).status).toBe(503);
+  process.env.ERIC_HERSTELLER_ID = "12345";
+
+  const invalidPin = await request(`${path}/submit`, {
+    method: "POST",
+    headers: { cookie, "content-type": "application/json" },
+    body: JSON.stringify({ ...valid, pin: "pinü-geheim" }),
+  });
+  expect(invalidPin.status).toBe(422);
+  expect(await invalidPin.text()).not.toContain("pinü-geheim");
+  const mcpToken = await accessToken([mcpStatusScope, mcpTaxReadScope]);
+  expect((await submit(valid, { authorization: `Bearer ${mcpToken}` })).status).toBe(401);
+  expect(requests).toEqual([]);
+  database.$client.run("delete from certificates where id = ?", [foreign.id]);
+  if (!existing) database.$client.run("delete from user where id = ?", [other!.id]);
+});
+
+test("maps a wrong PIN to a safe error without storing a submission", async () => {
+  process.env.ERIC_HERSTELLER_ID = "12345";
+  await readyYear();
+  const certificate = insertCertificate();
+  mockSubmit(async () => Response.json({ error: "Invalid certificate or PIN" }, { status: 422 }));
+  const response = await submit({ mode: "sende", certificateId: certificate.id, pin: "falsch", confirmed: true });
+  expect(response.status).toBe(422);
+  expect(await response.json()).toEqual({ message: "Zertifikat oder PIN stimmt nicht." });
+  expect(database.query.submissions.findMany().sync()).toEqual([]);
+});
+
+test("locks the year only after an accepted real transmission and never from a transfer ticket alone", async () => {
+  process.env.ERIC_HERSTELLER_ID = "12345";
+  await readyYear();
+  const certificate = insertCertificate();
+  const input = { mode: "sende", certificateId: certificate.id, pin, confirmed: true };
+  const logs = captureLogs();
+  mockSubmit({ code: 610101210, transferticket: "etrejected01", returncodeTH: "601015001" });
+
+  const rejected = await submit(input);
+  expect(rejected.status).toBe(200);
+  const rejectedText = await rejected.text();
+  expect(JSON.parse(rejectedText)).toMatchObject({
+    status: "entwurf",
+    valid: false,
+    submission: {
+      mode: "sende",
+      ericCode: 610101210,
+      transferticket: "etrejected01",
+      protokollDocumentId: null,
+      valid: false,
+      meldungen: [{ art: "fehler", fehlerId: "601015001", ref: null }],
+    },
+  });
+  const output = logs.flatMap((log) => log.mock.calls.flat()).join("\n");
+  expect(output).toContain("601015001");
+  const stored = JSON.stringify(database.query.submissions.findMany().sync());
+  for (const data of [rejectedText, output, stored]) {
+    expect(data).not.toContain(profile.stnr13!);
+    expect(data).not.toContain("Ordnungsbegriff");
+  }
+  expect((await yearRequest("/entries", "POST", equipment)).status).toBe(200);
+
+  const write = storage.write;
+  const viewsDuringArchive: unknown[] = [];
+  spyOn(storage, "write").mockImplementation(async (key, bytes) => {
+    viewsDuringArchive.push(await (await yearRequest("/validation")).json());
+    return write(key, bytes);
+  });
+  mockSubmit({ code: 0, transferticket: "etaccepted01", pdf: true });
+  const accepted = await submit(input);
+  expect(viewsDuringArchive).toEqual([expect.objectContaining({ status: "uebermittelt" })]);
+  expect(await accepted.json()).toMatchObject({
+    status: "uebermittelt",
+    valid: true,
+    submission: { mode: "sende", transferticket: "etaccepted01", telenummer: "TN-4711" },
+  });
+  expect(await (await yearRequest("/validation")).json()).toMatchObject({
+    status: "uebermittelt",
+    transmission: { mode: "sende", transferticket: "etaccepted01", protokollDocumentId: expect.any(String) },
+  });
+  expect((await yearRequest("/entries", "POST", equipment)).status).toBe(409);
+  expect((await yearRequest("", "PUT", { beruf: "Neu" })).status).not.toBe(200);
+  expect((await yearRequest("", "DELETE")).status).toBe(409);
+  expect((await yearRequest("/validate", "POST")).status).not.toBe(200);
+  expect((await yearRequest("/preview.pdf")).status).toBe(409);
+  expect((await submit(input)).status).toBe(409);
+});
+
+test.each(["connection reset", "unexpected HTTP 422"])(
+  "prevents retrying a real transmission after %s",
+  async (failure) => {
+    process.env.ERIC_HERSTELLER_ID = "12345";
+    await readyYear();
+    const certificate = insertCertificate();
+    const requests = mockSubmit(async () => {
+      if (failure === "unexpected HTTP 422") return new Response("<html>Unexpected response</html>", { status: 422 });
+      throw new Error("Connection reset");
+    });
+    const input = { mode: "sende", certificateId: certificate.id, pin, confirmed: true };
+    expect((await submit(input)).status).toBe(409);
+    expect(await (await yearRequest("/validation")).json()).toMatchObject({
+      status: "entwurf",
+      transmission: null,
+      unconfirmedTransmission: expect.stringContaining("unklar"),
+    });
+    expect((await submit(input)).status).toBe(409);
+    expect((await yearRequest("", "DELETE")).status).toBe(409);
+    expect(requests).toHaveLength(1);
+  },
+);
+
+test("discards a preview that finishes after the year was transmitted", async () => {
+  process.env.ERIC_HERSTELLER_ID = "12345";
+  await readyYear();
+  const certificate = insertCertificate();
+  const { promise: released, resolve: release } = Promise.withResolvers<void>();
+  const { promise: started, resolve: start } = Promise.withResolvers<void>();
+  setEricFetcher(async (incoming) => {
+    if (new URL(incoming.url).pathname === "/submit") return Response.json({ code: 0, fehler: [], hinweise: [] });
+    start();
+    await released;
+    return Response.json({ code: 0, fehler: [], hinweise: [], pdfBase64: Buffer.from(protocolPdf).toString("base64") });
+  });
+  const preview = yearRequest("/preview.pdf");
+  await Promise.race([started, preview]);
+  const sent = await submit({ mode: "sende", certificateId: certificate.id, pin, confirmed: true });
+  release();
+  expect(sent.status).toBe(200);
+  expect((await preview).status).toBe(409);
+});
+
+test("rejects duplicate sends and year mutations while a transmission is in progress", async () => {
+  process.env.ERIC_HERSTELLER_ID = "12345";
+  await readyYear();
+  const certificate = insertCertificate({ test: true });
+  const { promise: released, resolve: release } = Promise.withResolvers<void>();
+  const { promise: started, resolve: start } = Promise.withResolvers<void>();
+  const requests = mockSubmit(async () => {
+    start();
+    await released;
+    return Response.json({ code: 0, fehler: [], hinweise: [] });
+  });
+  const input = { mode: "sende_test", certificateId: certificate.id, pin, confirmed: true };
+  const first = submit(input);
+  await Promise.race([started, first]);
+  const responses = await Promise.all([
+    submit(input),
+    yearRequest("/entries", "POST", equipment),
+    yearRequest("", "DELETE"),
+  ]);
+  release();
+  const accepted = await first;
+  expect(responses.map(({ status }) => status)).toEqual([409, 409, 409]);
+  expect(accepted.status).toBe(200);
+  expect(requests).toHaveLength(1);
+});
+
+test("never persists, logs or returns the PIN, including through MCP", async () => {
+  process.env.ERIC_HERSTELLER_ID = "12345";
+  await readyYear();
+  const certificate = insertCertificate({ test: true });
+  const logs = captureLogs();
+  mockSubmit({ code: 0, transferticket: "etsecret0001", pdf: true });
+  const response = await submit({ mode: "sende_test", certificateId: certificate.id, pin, confirmed: true });
+  const responses = [await response.text(), await (await yearRequest("/validation")).text()];
+
+  const token = await accessToken([mcpStatusScope, mcpTaxReadScope]);
+  const mcp = await request("/mcp", {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "mcp-protocol-version": LATEST_PROTOCOL_VERSION,
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "get_year_status", arguments: { jahr: 2022 } },
+    }),
+  });
+  expect(mcp.status).toBe(200);
+  const mcpText = await mcp.text();
+  expect(mcpText).toContain("hasProfile");
+  for (const secret of ["etsecret0001", "TN-4711", pin]) expect(mcpText).not.toContain(secret);
+
+  const dump = Buffer.from(database.$client.serialize()).toString("latin1");
+  const output = logs.flatMap((log) => log.mock.calls.flat()).join("\n");
+  const stored = [...objects.values()].map((bytes) => Buffer.from(bytes).toString("latin1"));
+  for (const data of [...responses, mcpText, dump, output, ...stored]) expect(data).not.toContain(pin);
 });

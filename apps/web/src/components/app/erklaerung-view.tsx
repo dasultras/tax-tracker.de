@@ -1,5 +1,6 @@
 "use client";
 
+import type { Certificate } from "@tax-tracker/shared/contracts/certificate";
 import type { TaxRef } from "@tax-tracker/shared/steuer/berechne";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { ArrowUpRight, CheckCircle2, Download, FileText, RefreshCw } from "lucide-react";
@@ -7,7 +8,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
+import { ElsterSubmission, TransmissionReceipt } from "@/components/app/elster-submission";
 import { ScreenHeader, Surface, SurfaceTitle } from "@/components/app/screen";
+import { TransmittedNotice } from "@/components/app/year-switcher";
 import { FreigrenzeMark } from "@/components/data-marks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,7 +18,7 @@ import { getBrowserApi } from "@/lib/api-client";
 import { filingTypeLabel, formatDate, formatEuro } from "@/lib/format";
 
 type YearApi = ReturnType<ReturnType<typeof getBrowserApi>["api"]["v1"]["years"]>;
-type Validation = NonNullable<Awaited<ReturnType<YearApi["validation"]["get"]>>["data"]>;
+export type Validation = NonNullable<Awaited<ReturnType<YearApi["validation"]["get"]>>["data"]>;
 
 const STATUS = { entwurf: "Entwurf", geprueft: "Geprüft", uebermittelt: "Übermittelt" } as const;
 const KOSTEN = {
@@ -157,15 +160,27 @@ function PdfPreview({ jahr, blocked }: { jahr: SupportedTaxYear; blocked: string
 export function ErklaerungView({
   jahr,
   data,
+  certificates,
   yearSwitcher,
 }: {
   jahr: SupportedTaxYear;
   data: Validation;
+  certificates: Certificate[];
   yearSwitcher: ReactNode;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const { status, submission, serverMeldungen, vorschau, hasProfile } = data;
+  const {
+    status,
+    submission,
+    serverMeldungen,
+    vorschau,
+    hasProfile,
+    transmission,
+    testTransmission,
+    unconfirmedTransmission,
+  } = data;
+  const locked = status === "uebermittelt";
   const { sa, vor, lohnersatzCent, veranlagung } = vorschau;
   const ericMeldungen = submission?.stale ? [] : (submission?.meldungen ?? []);
   const messages = [
@@ -208,6 +223,7 @@ export function ErklaerungView({
       <ScreenHeader title={`Erklärung ${jahr}`} subtitle="ESt 1 A und Anlagen prüfen und als PDF ansehen.">
         {yearSwitcher}
       </ScreenHeader>
+      {locked ? <TransmittedNotice /> : null}
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(19rem,0.85fr)]">
         <Surface aria-labelledby="anlage-heading">
@@ -258,7 +274,7 @@ export function ErklaerungView({
           {submission?.stale ? (
             <p className="mt-3 text-sm text-muted-foreground">Seit der letzten Prüfung haben sich Angaben geändert.</p>
           ) : null}
-          <Button className="mt-4" onClick={validate} disabled={!hasProfile || pending}>
+          <Button className="mt-4" onClick={validate} disabled={!hasProfile || pending || locked}>
             <CheckCircle2 aria-hidden="true" />
             {pending ? "ELSTER prüft …" : "Jetzt mit ELSTER prüfen"}
           </Button>
@@ -391,17 +407,40 @@ export function ErklaerungView({
         </div>
       ) : null}
 
-      <PdfPreview
-        key={`${submission?.id ?? "neu"}:${submission?.stale ?? false}`}
-        jahr={jahr}
-        blocked={
-          !hasProfile
-            ? "Für die Vorschau brauchst du ein gespeichertes Steuerprofil."
-            : hasErrors
-              ? "Korrigiere zuerst die offenen Fehler."
-              : null
-        }
-      />
+      {!locked ? (
+        <PdfPreview
+          key={`${submission?.id ?? "neu"}:${submission?.stale ?? false}`}
+          jahr={jahr}
+          blocked={
+            !hasProfile
+              ? "Für die Vorschau brauchst du ein gespeichertes Steuerprofil."
+              : hasErrors
+                ? "Korrigiere zuerst die offenen Fehler."
+                : null
+          }
+        />
+      ) : null}
+
+      {transmission ? (
+        <Surface aria-labelledby="receipt-heading">
+          <SurfaceTitle id="receipt-heading">Übermittlungsbeleg</SurfaceTitle>
+          <TransmissionReceipt transmission={transmission} title={`Erklärung ${jahr} an ELSTER übermittelt`} />
+        </Surface>
+      ) : (
+        <ElsterSubmission
+          jahr={jahr}
+          certificates={certificates}
+          testTransmission={testTransmission}
+          blocked={
+            unconfirmedTransmission ??
+            (!hasProfile
+              ? "Für die Übermittlung brauchst du ein gespeichertes Steuerprofil."
+              : hasErrors
+                ? "Korrigiere zuerst die offenen Fehler."
+                : null)
+          }
+        />
+      )}
     </div>
   );
 }

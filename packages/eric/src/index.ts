@@ -1,4 +1,5 @@
 import { FFIType, JSCallback, ptr, toArrayBuffer, type Pointer } from "bun:ffi";
+import { PIN_PATTERN } from "@tax-tracker/shared/contracts/certificate";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,8 +17,6 @@ import {
 
 export { ERIC, codeName, parseVorgangXml };
 export type { Meldung, ZertifikatEigenschaften };
-
-export const PIN_PATTERN = /^[\x20-\x7e]+$/;
 
 /** Bearbeitungsflags aus include/eric_types.h (eric_bearbeitung_flag_t). */
 export const Flag = {
