@@ -2,7 +2,7 @@ import { ASSISTANT_LINKS } from "@/components/landing/assistant-links";
 import { HeroPaperSlot } from "@/components/landing/hero-paper-slot";
 import { Button } from "@/components/ui/button";
 
-export function Hero() {
+export function Hero({ mcpUrl }: { mcpUrl: string }) {
   return (
     <section aria-labelledby="hero-titel" className="overflow-x-clip pt-8 pb-4 sm:pt-10 sm:pb-5">
       <div className="mx-auto max-w-[80rem] px-5 sm:px-8">
@@ -16,7 +16,11 @@ export function Hero() {
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3 sm:mt-7 sm:gap-4">
             {ASSISTANT_LINKS.map(({ id, name, href, icon: Icon, buttonClassName }) => (
               <Button key={id} asChild size="xl" className={buttonClassName}>
-                <a href={href} target="_blank" rel="noopener noreferrer">
+                <a
+                  href={id === "chatgpt" ? "#public-server" : href(mcpUrl)}
+                  target={id === "claude" ? "_blank" : undefined}
+                  rel={id === "claude" ? "noopener noreferrer" : undefined}
+                >
                   <Icon className="size-4" />
                   {name}
                 </a>

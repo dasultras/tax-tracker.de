@@ -3,10 +3,9 @@ import Link from "next/link";
 import { CopyButton } from "@/components/copy-button";
 import { ASSISTANT_LINKS } from "@/components/landing/assistant-links";
 
-const CONNECTOR = "https://mcp.tax-tracker.de/mcp";
 const ANMELDUNG = ["OAuth", "Passkey", "Magic Link"] as const;
 
-export function PublicConnect() {
+export function PublicConnect({ mcpUrl }: { mcpUrl: string }) {
   return (
     <section id="public-server" aria-labelledby="public-server-titel" className="border-y bg-card py-20 sm:py-28">
       <div className="mx-auto max-w-[76rem] px-5 sm:px-8">
@@ -34,7 +33,7 @@ export function PublicConnect() {
                   {ASSISTANT_LINKS.map(({ id, label, href, icon: Icon, iconButtonClassName }) => (
                     <a
                       key={id}
-                      href={href}
+                      href={href(mcpUrl)}
                       target="_blank"
                       rel="noopener noreferrer"
                       aria-label={label}
@@ -47,13 +46,15 @@ export function PublicConnect() {
                 </div>
               </div>
               <p className="mt-2 leading-relaxed text-muted-foreground">
-                Füge die Adresse in Claude oder ChatGPT als eigenen Connector hinzu.
+                Claude übernimmt die Adresse automatisch. Öffne in ChatGPT die Plugins und wähle über „+“ den Punkt „Add
+                custom MCP server“. Gib als Namen „Tax-Tracker“ und die Adresse unten ein. Wähle OAuth und klicke auf
+                „Create as a plugin“.
               </p>
             </div>
             <div className="mt-auto">
               <div className="flex min-h-12 min-w-0 items-center justify-between gap-2 rounded-xl bg-primary py-1.5 pr-1.5 pl-3.5 text-primary-foreground">
-                <code className="min-w-0 truncate font-mono text-sm">{CONNECTOR}</code>
-                <CopyButton text={CONNECTOR} label="Connector-Adresse kopieren" />
+                <code className="min-w-0 font-mono text-sm break-all">{mcpUrl}</code>
+                <CopyButton text={mcpUrl} label="Connector-Adresse kopieren" />
               </div>
             </div>
           </li>

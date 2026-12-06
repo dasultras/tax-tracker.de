@@ -16,13 +16,20 @@ export function ChatGptIcon(props: ComponentProps<"svg">) {
   );
 }
 
-/** Placeholder links until direct one-click connector install URLs are published. */
 export const ASSISTANT_LINKS = [
   {
     id: "claude",
     name: "Claude",
     label: "Zu Claude hinzufügen",
-    href: "https://claude.ai",
+    href: (mcpUrl: string) => {
+      const url = new URL("https://claude.ai/customize/connectors");
+      url.search = new URLSearchParams({
+        modal: "add-custom-connector",
+        connectorName: "Tax-Tracker",
+        connectorUrl: mcpUrl,
+      }).toString();
+      return url.href;
+    },
     icon: ClaudeIcon,
     buttonClassName: "rounded-full bg-[#D97757] pr-5 pl-4 text-white shadow-sm hover:bg-[#C66647]",
     iconButtonClassName:
@@ -31,8 +38,8 @@ export const ASSISTANT_LINKS = [
   {
     id: "chatgpt",
     name: "ChatGPT",
-    label: "Zu ChatGPT hinzufügen",
-    href: "https://chatgpt.com",
+    label: "ChatGPT-Plugins öffnen",
+    href: () => "https://chatgpt.com/plugins",
     icon: ChatGptIcon,
     buttonClassName: "rounded-full bg-[#0D0D0D] pr-5 pl-4 text-white shadow-sm hover:bg-[#242424]",
     iconButtonClassName:
