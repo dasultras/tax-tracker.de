@@ -44,6 +44,14 @@ export const user = sqliteTable("user", {
   ...timestamps,
 });
 
+export const ericNoticeAcknowledgements = sqliteTable("eric_notice_acknowledgements", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  version: text("version").notNull(),
+  acknowledgedAt: integer("acknowledged_at", { mode: "timestamp_ms" }).notNull(),
+});
+
 export const session = sqliteTable(
   "session",
   {

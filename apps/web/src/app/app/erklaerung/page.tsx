@@ -3,9 +3,10 @@ import { cn } from "cn";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { EricNotice } from "@/components/app/eric-notice";
 import { ErklaerungView } from "@/components/app/erklaerung-view";
 import { selectedTaxYear } from "@/components/app/year-switcher";
-import { api } from "@/lib/api";
+import { api, getMe } from "@/lib/api";
 
 export const metadata: Metadata = { title: "Erklärung" };
 
@@ -37,9 +38,10 @@ export default async function ErklaerungPage({
   searchParams: Promise<{ jahr?: string | string[] }>;
 }) {
   const jahr = selectedTaxYear((await searchParams).jahr);
-  const [{ data, error }, certificates] = await Promise.all([
+  const [{ data, error }, certificates, me] = await Promise.all([
     api.api.v1.years({ jahr }).validation.get(),
     api.api.v1.certificates.get(),
+    getMe(),
   ]);
   if (error?.status === 401 || certificates.error?.status === 401) redirect("/login");
   if (!data || !certificates.data) throw new Error("Die Erklärung konnte nicht geladen werden.");
@@ -50,6 +52,7 @@ export default async function ErklaerungPage({
       jahr={jahr}
       data={data}
       certificates={certificates.data.certificates}
+      ericNotice={me.ericNoticeAcknowledged ? null : <EricNotice accountId={me.id} />}
       yearSwitcher={<YearSwitcher jahr={jahr} />}
     />
   );

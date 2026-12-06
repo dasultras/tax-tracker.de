@@ -29,6 +29,13 @@
       "when": 1796225653880,
       "tag": "0003_document_storage_key",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796543935069,
+      "tag": "0004_eric_notice_acknowledgements",
+      "breakpoints": true
     }
   ]
 }

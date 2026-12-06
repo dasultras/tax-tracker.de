@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { acknowledgeEricNotice } from "./eric-notice";
 import { capturePrMedia } from "./pr-media";
 
 async function loginWithProfile(page: Page) {
@@ -7,6 +8,7 @@ async function loginWithProfile(page: Page) {
   await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
   await page.getByRole("button", { name: /^Alice/ }).click();
   await expect(page).toHaveURL("/app");
+  await acknowledgeEricNotice(page);
 
   const savedProfile = await page.request.get("/api/v1/profile");
   expect(savedProfile.ok()).toBe(true);

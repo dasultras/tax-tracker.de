@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { acknowledgeEricNotice } from "./eric-notice";
 
 test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsstätten", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 744 });
@@ -6,6 +7,7 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
   await page.getByRole("button", { name: /^Alice/ }).click();
   await expect(page).toHaveURL("/app");
+  await acknowledgeEricNotice(page);
   await page.getByRole("navigation", { name: "Bereiche" }).getByRole("link", { name: "Profil" }).click();
   await expect(page).toHaveURL("/app/profil");
 

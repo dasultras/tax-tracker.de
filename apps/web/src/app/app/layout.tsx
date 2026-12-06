@@ -1,22 +1,19 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { AppNav } from "@/components/app/app-nav";
 import { ServerStatus, ServerStatusFallback } from "@/components/app/server-status";
 import { SignOutButton } from "@/components/app/sign-out-button";
 import { LegalLinks } from "@/components/legal-links";
 import { TaxTrackerLogo, TaxTrackerMark } from "@/components/tax-tracker-logo";
-import { api } from "@/lib/api";
+import { getMe } from "@/lib/api";
 
 export const metadata: Metadata = {
   robots: { index: false },
 };
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
-  const { data: me, error } = await api.api.v1.me.get();
-  if (error?.status === 401) redirect("/login");
-  if (!me) throw new Error("Session check failed", { cause: error });
+  const me = await getMe();
 
   return (
     <div className="flex min-h-svh flex-col">

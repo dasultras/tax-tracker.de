@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/server";
 import { mcpStatusScope } from "@tax-tracker/shared/contracts/health";
+import { ERIC_NOTICE_VERSION } from "@tax-tracker/shared/contracts/me";
 import type { Profile } from "@tax-tracker/shared/contracts/profile";
 import { open } from "@tax-tracker/shared/crypto";
 import { migrateDatabase } from "@tax-tracker/shared/db";
@@ -10,6 +11,7 @@ import { makeSignature } from "better-auth/crypto";
 import { app } from "../app";
 import { auth, mcpResource } from "../auth";
 import { database } from "../db";
+import { acknowledgeEricNotice } from "../services/eric-notice";
 import { setEricFetcher } from "../services/eric";
 import { getProfileStatus } from "../services/profile";
 
@@ -137,6 +139,7 @@ beforeAll(async () => {
   if (!session) throw new Error("Missing test session");
   userId = user.id;
   cookie = `${authCookies.sessionToken.name}=${encodeURIComponent(`${session.token}.${await makeSignature(session.token, secret)}`)}`;
+  acknowledgeEricNotice(userId);
 });
 
 afterEach(() => mock.restore());
@@ -144,6 +147,41 @@ afterEach(() => mock.restore());
 describe("profile", () => {
   test("requires a web session", async () => {
     expect((await request("/api/v1/profile")).status).toBe(401);
+  });
+
+  test("requires the current ERiC notice before checking tax data", async () => {
+    const previousVersion = "previous";
+    database.$client.run("update eric_notice_acknowledgements set version = ? where user_id = ?", [
+      previousVersion,
+      userId,
+    ]);
+    const headers = { cookie, "content-type": "application/json" };
+    const acknowledge = (version: string, authenticated = true, accountId = userId) =>
+      request("/api/v1/me/eric-notice", {
+        method: "PUT",
+        headers: authenticated ? headers : { "content-type": "application/json" },
+        body: JSON.stringify({ version, accountId }),
+      });
+    try {
+      expect(await (await request("/api/v1/me", { headers })).json()).toMatchObject({ ericNoticeAcknowledged: false });
+      expect((await request("/api/v1/profile", { headers })).status).toBe(200);
+      expect((await request("/api/v1/profile/finanzaemter", { headers })).status).toBe(403);
+      expect((await putProfile(profile)).status).toBe(403);
+      expect((await request("/api/v1/years/2022/validate", { method: "POST", headers })).status).toBe(403);
+      expect((await request("/api/v1/years/2022/preview.pdf", { headers })).status).toBe(403);
+      expect((await acknowledge(ERIC_NOTICE_VERSION, false)).status).toBe(401);
+      expect((await acknowledge(previousVersion)).status).toBe(422);
+      expect((await acknowledge(ERIC_NOTICE_VERSION, true, "different-account")).status).toBe(409);
+      expect(await (await request("/api/v1/me", { headers })).json()).toMatchObject({ ericNoticeAcknowledged: false });
+      expect((await acknowledge(ERIC_NOTICE_VERSION)).status).toBe(204);
+      expect(await (await request("/api/v1/me", { headers })).json()).toMatchObject({ ericNoticeAcknowledged: true });
+      expect((await request("/api/v1/profile/finanzaemter", { headers })).status).toBe(200);
+      expect(
+        database.query.ericNoticeAcknowledgements.findFirst({ where: (row, { eq }) => eq(row.userId, userId) }).sync(),
+      ).toEqual({ userId, version: ERIC_NOTICE_VERSION, acknowledgedAt: expect.any(Date) });
+    } finally {
+      acknowledgeEricNotice(userId);
+    }
   });
 
   test("saves and reloads the profile encrypted per user", async () => {

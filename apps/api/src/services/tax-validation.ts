@@ -11,6 +11,7 @@ import { database } from "../db";
 import { logEvent } from "../logger";
 import { ownedCertificate } from "./certificates";
 import type { createDocumentService } from "./documents";
+import { requireEricNotice } from "./eric-notice";
 import { submitXml, validateXml, type EricMeldung } from "./eric";
 import { getProfile } from "./profile";
 import {
@@ -303,6 +304,7 @@ async function runEric(jahr: SupportedTaxYear, xml: string, preview: boolean) {
 }
 
 export async function validateTaxYear(userId: string, jahr: SupportedTaxYear) {
+  requireEricNotice(userId);
   const profile = await getProfile(userId);
   if (!profile) throw new TaxYearError(422, "Speichere zuerst dein Steuerprofil.");
   const year = ensureTaxYear(userId, jahr);
@@ -355,6 +357,7 @@ export async function validateTaxYear(userId: string, jahr: SupportedTaxYear) {
 }
 
 export async function previewTaxYear(userId: string, jahr: SupportedTaxYear) {
+  requireEricNotice(userId);
   function assertPreviewAvailable() {
     const year = findTaxYear(database, userId, jahr);
     if (year && wasSent(database, year.id)) throw new ConflictError("Nutze das archivierte Übertragungsprotokoll.");
@@ -434,6 +437,7 @@ export async function submitTaxYear(
   { mode, certificateId, pin }: SubmitInput,
   documents: ReturnType<typeof createDocumentService>,
 ) {
+  requireEricNotice(userId);
   const profile = await getProfile(userId);
   if (!profile) throw new TaxYearError(422, "Speichere zuerst dein Steuerprofil.");
   const { ERIC_HERSTELLER_ID: herstellerId } = parseEnv(process.env);

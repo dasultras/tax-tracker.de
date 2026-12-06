@@ -19,6 +19,7 @@ import { makeSignature } from "better-auth/crypto";
 import { app } from "./app";
 import { auth, mcpResource, oauthIssuer } from "./auth";
 import { database } from "./db";
+import { acknowledgeEricNotice } from "./services/eric-notice";
 import { setEricFetcher } from "./services/eric";
 import { saveProfile } from "./services/profile";
 import { defaultAngaben, getTaxYear, upsertTaxYear } from "./services/tax-years";
@@ -787,6 +788,13 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     expect(JSON.stringify(profileRedacted)).not.toContain("NRW");
     saveProfile(owner.id, profile);
 
+    acknowledgeEricNotice(owner.id);
+    database.$client.run("delete from eric_notice_acknowledgements where user_id = ?", [other.id]);
+    expect(await call("validate_year", { jahr }, otherTokens.access_token)).toMatchObject({
+      isError: true,
+      structuredContent: { status: 403, message: expect.stringContaining("ELSTER-Datenschutzhinweise") },
+    });
+    acknowledgeEricNotice(other.id);
     expect(await call("validate_year", { jahr }, otherTokens.access_token)).toMatchObject({
       isError: true,
       structuredContent: { status: 422, message: "Speichere zuerst dein Steuerprofil." },
