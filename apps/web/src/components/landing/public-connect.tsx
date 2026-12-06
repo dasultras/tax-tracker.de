@@ -3,8 +3,6 @@ import Link from "next/link";
 import { CopyButton } from "@/components/copy-button";
 import { ASSISTANT_LINKS } from "@/components/landing/assistant-links";
 
-const ANMELDUNG = ["OAuth", "Passkey", "Magic Link"] as const;
-
 export function PublicConnect({ mcpUrl }: { mcpUrl: string }) {
   return (
     <section id="public-server" aria-labelledby="public-server-titel" className="border-y bg-card py-20 sm:py-28">
@@ -46,9 +44,8 @@ export function PublicConnect({ mcpUrl }: { mcpUrl: string }) {
                 </div>
               </div>
               <p className="mt-2 leading-relaxed text-muted-foreground">
-                Claude übernimmt die Adresse automatisch. Öffne in ChatGPT die Plugins und wähle über „+“ den Punkt „Add
-                custom MCP server“. Gib als Namen „Tax-Tracker“ und die Adresse unten ein. Wähle OAuth und klicke auf
-                „Create as a plugin“.
+                Claude füllt die Adresse vor. In ChatGPT unter Plugins → „+“ → „Add custom MCP server“ die Adresse
+                einfügen und OAuth wählen.
               </p>
             </div>
             <div className="mt-auto">
@@ -66,21 +63,9 @@ export function PublicConnect({ mcpUrl }: { mcpUrl: string }) {
             >
               02
             </span>
-            <div>
-              <h3 className="flex min-h-8 items-center text-lg font-semibold tracking-[-0.01em]">
-                Ohne Passwort anmelden
-              </h3>
-              <p className="mt-2 leading-relaxed text-muted-foreground">
-                Ein Passwort gibt es nicht. Du meldest dich über einen dieser Wege an.
-              </p>
-            </div>
-            <ul className="mt-auto flex min-h-12 flex-wrap items-center gap-2">
-              {ANMELDUNG.map((weg) => (
-                <li key={weg} className="rounded-full border bg-background px-3.5 py-1.5 text-sm font-semibold">
-                  {weg}
-                </li>
-              ))}
-            </ul>
+            <h3 className="flex min-h-8 items-center text-lg font-semibold tracking-[-0.01em]">
+              Ohne Passwort anmelden
+            </h3>
           </li>
 
           <li className="flex min-w-0 flex-col gap-5 border-t border-border pt-8 md:border-t-0 md:border-l md:pt-0 md:pl-8">
