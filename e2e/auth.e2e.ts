@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import { capturePrMedia } from "./pr-media";
 
-async function signInAs(page: Page, account: "Alice" | "Mallory") {
+async function signInAs(page: Page, account: "Alice" | "Mallory" | "Robin" | "Kim") {
   await page.goto("/login");
   await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
   await page.getByRole("button", { name: new RegExp(`^${account}`) }).click();
@@ -24,6 +25,27 @@ test("signs in an allowed account and signs out again", async ({ page }) => {
   await expect(page).toHaveURL("/login");
   await page.goto("/app");
   await expect(page).toHaveURL("/login");
+});
+
+test("bestätigt die ELSTER-Datenschutzhinweise vor der ersten ERiC-Nutzung", async ({ page }, { retry }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signInAs(page, retry === 0 ? "Robin" : "Kim");
+  await expect(page).toHaveURL("/app");
+  await page.goto("/app/erklaerung?jahr=2025");
+  await expect(page.getByRole("button", { name: "Jetzt mit ELSTER prüfen" })).toBeDisabled();
+  expect((await page.request.post("/api/v1/years/2025/validate")).status()).toBe(403);
+
+  await page.goto("/app/profil");
+  const notice = page.getByRole("region", { name: "ELSTER-Datenschutzhinweise" });
+  await expect(notice.getByRole("link", { name: "Informationsschreiben der Steuerverwaltung (PDF)" })).toBeVisible();
+  await expect(notice.getByText("Datenschutzhinweis der Finanzverwaltung")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Profil speichern" })).toHaveCount(0);
+  await capturePrMedia(page, "elster-datenschutzhinweise");
+  await notice.getByRole("button", { name: "Kenntnisnahme bestätigen" }).click();
+  await expect(page.getByRole("button", { name: "Profil speichern" })).toBeVisible();
+  await page.reload();
+  await expect(notice).toHaveCount(0);
+  expect((await page.request.get("/api/v1/profile/finanzaemter")).ok()).toBe(true);
 });
 
 test("rejects an account whose email is not allowed", async ({ page }) => {

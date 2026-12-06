@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import { acknowledgeEricNotice } from "./eric-notice";
 
 const redirectUri = "https://mcp-client.example/callback";
 
@@ -112,6 +113,7 @@ for (const accept of [true, false]) {
     }
 
     expect(await callTool("get_system_status")).toEqual({ status: "ok" });
+    await acknowledgeEricNotice(page);
     const savedProfile = await page.request.get("/api/v1/profile");
     expect(savedProfile.ok()).toBe(true);
     if (!(await savedProfile.json()).profile) {

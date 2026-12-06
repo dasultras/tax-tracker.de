@@ -12,6 +12,7 @@ import { makeSignature } from "better-auth/crypto";
 import { app } from "../app";
 import { auth, mcpResource } from "../auth";
 import { database } from "../db";
+import { acknowledgeEricNotice } from "../services/eric-notice";
 import { setEricFetcher } from "../services/eric";
 
 const { API_URL, DATABASE_PATH } = parseEnv(process.env);
@@ -104,6 +105,7 @@ beforeAll(async () => {
         existing ?? (await internalAdapter.createUser({ name, email, emailVerified: true }, { method: "oauth" }));
       const created = user && (await internalAdapter.createSession(user.id));
       if (!user || !created) throw new Error("Missing test session");
+      acknowledgeEricNotice(user.id);
       sessions.set(name, {
         userId: user.id,
         sessionId: created.id,

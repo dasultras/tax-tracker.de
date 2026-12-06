@@ -161,11 +161,13 @@ export function ErklaerungView({
   jahr,
   data,
   certificates,
+  ericNotice,
   yearSwitcher,
 }: {
   jahr: SupportedTaxYear;
   data: Validation;
   certificates: Certificate[];
+  ericNotice: ReactNode;
   yearSwitcher: ReactNode;
 }) {
   const router = useRouter();
@@ -181,6 +183,7 @@ export function ErklaerungView({
     unconfirmedTransmission,
   } = data;
   const locked = status === "uebermittelt";
+  const noticeRequired = ericNotice ? "Bestätige zuerst die ELSTER-Datenschutzhinweise." : null;
   const { sa, vor, lohnersatzCent, veranlagung } = vorschau;
   const ericMeldungen = submission?.stale ? [] : (submission?.meldungen ?? []);
   const messages = [
@@ -224,6 +227,7 @@ export function ErklaerungView({
         {yearSwitcher}
       </ScreenHeader>
       {locked ? <TransmittedNotice /> : null}
+      {ericNotice}
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(19rem,0.85fr)]">
         <Surface aria-labelledby="anlage-heading">
@@ -274,7 +278,11 @@ export function ErklaerungView({
           {submission?.stale ? (
             <p className="mt-3 text-sm text-muted-foreground">Seit der letzten Prüfung haben sich Angaben geändert.</p>
           ) : null}
-          <Button className="mt-4" onClick={validate} disabled={!hasProfile || pending || locked}>
+          <Button
+            className="mt-4"
+            onClick={validate}
+            disabled={Boolean(noticeRequired) || !hasProfile || pending || locked}
+          >
             <CheckCircle2 aria-hidden="true" />
             {pending ? "ELSTER prüft …" : "Jetzt mit ELSTER prüfen"}
           </Button>
@@ -412,11 +420,12 @@ export function ErklaerungView({
           key={`${submission?.id ?? "neu"}:${submission?.stale ?? false}`}
           jahr={jahr}
           blocked={
-            !hasProfile
+            noticeRequired ??
+            (!hasProfile
               ? "Für die Vorschau brauchst du ein gespeichertes Steuerprofil."
               : hasErrors
                 ? "Korrigiere zuerst die offenen Fehler."
-                : null
+                : null)
           }
         />
       ) : null}
@@ -433,6 +442,7 @@ export function ErklaerungView({
           testTransmission={testTransmission}
           blocked={
             unconfirmedTransmission ??
+            noticeRequired ??
             (!hasProfile
               ? "Für die Übermittlung brauchst du ein gespeichertes Steuerprofil."
               : hasErrors

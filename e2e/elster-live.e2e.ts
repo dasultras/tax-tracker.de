@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { acknowledgeEricNotice } from "./eric-notice";
 
 test.skip(process.env.ELSTER_LIVE !== "1", "set ELSTER_LIVE=1");
 
@@ -12,6 +13,7 @@ test("übermittelt eine Neuaufnahme ohne Steuernummer mit Testmerker an den ELST
   await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
   await page.getByRole("button", { name: /^Alice/ }).click();
   await expect(page).toHaveURL("/app");
+  await acknowledgeEricNotice(page);
 
   const profile = await page.request.put("/api/v1/profile", {
     data: {
