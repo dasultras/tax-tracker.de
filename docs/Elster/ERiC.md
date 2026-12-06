@@ -62,6 +62,7 @@ Deshalb laufen die Aufrufe in einem [eigenen Prozess](../../README.md#architectu
 - `99999` funktioniert als Test-ID **nur lokal** (`VALIDIERE` und `DRUCKE`-Vorschau); beim `SENDE` lehnt der ELSTER-Annahmeserver sie auch mit `Testmerker=700000004` ab (`601015001` im TransferHeader)
 - Schon für Test-Sendungen braucht es eine **eigene**, im Entwicklerbereich beantragte ID
 - Eine beantragte, aber noch nicht freigeschaltete ID lehnt der Testserver ebenfalls mit `601015001` ab (_HerstellerID ist nicht zugelassen_, getestet 04.12.2026 mit ERiC 44.3.6.0 und 45.2.6.0). Das TransferTicket kommt trotzdem zurück
+- Mit der freigeschalteten eigenen ID nimmt der Testserver `sende_test` an (`ERIC_OK` mit Transferticket und Telenummer, getestet 06.12.2026 mit ERiC 44.3.6.0, siehe [Live-Test](#live-test-am-elster-testserver))
 
 Die Hersteller-ID wird geprüft, **bevor** die Plausibilitätsprüfung läuft —
 mit gesperrter ID bleibt der Rückgabepuffer leer und man sieht keine
@@ -174,6 +175,33 @@ Fehler. Laut beiliegendem Readme nicht weitergeben.
 | `test-softidnr-pse.pfx` | persönlich, mit Identifikationsnummer |
 | `test-softorg-pse.pfx`  | Organisationszertifikat               |
 
+## Live-Test am ELSTER-Testserver
+
+`e2e/elster-live.e2e.ts` sendet über die App (Zertifikats-Upload, Bestätigung, PIN) eine synthetische ESt 2025 mit `Testmerker=700000004`.
+Statt des Mocks startet `ELSTER_LIVE=1` den echten ERiC-Service mit zufälligem `CERT_KEY`; DB, Dev-OIDC und S3 sind wegwerfbar.
+Mit `ELSTER_LIVE=1` wählt Playwright ausschließlich diesen Spec und erstellt keine Traces oder Videos. Die reguläre CI überspringt ihn.
+Setze `ERIC_HERSTELLER_ID` und `ERIC_LIB_DIR` im Prozess, bevor du den Test startest.
+
+```sh
+docker compose --env-file /dev/null -f compose.dev.yml --profile s3 up -d --wait oidc s3
+ELSTER_LIVE=1 TEST_S3=1 ERIC_TEST_ID_ERLAUBT=true \
+  ELSTER_TEST_PFX="$PWD/vendor/eric/ERiC-44.3.6.0/Linux-x86_64/Beispiel/ericdemo-python/test-softidnr-pse.pfx" \
+  bun --no-env-file run test:e2e elster-live
+```
+
+Ergebnis vom 06.12.2026 (ERiC 44.3.6.0, `test-softidnr-pse.pfx`, Testfinanzamt `1096`):
+
+| Punkt                                                          | Stand                                                                               |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Annahme `sende_test` am Testserver                             | belegt: `ERIC_OK`, Status „Letzte Testübermittlung“                                 |
+| `transferticket`, `telenummer` gespeichert                     | belegt                                                                              |
+| Protokoll-PDF verschlüsselt in S3, über die App herunterladbar | belegt: S3-Objekt ohne `%PDF`, Download beginnt mit `%PDF-`                         |
+| `eric.log` nach Prozessende gelöscht                           | belegt: Playwright entfernt sein temporäres ERiC-Verzeichnis beim Beenden           |
+| Neuaufnahme ohne Steuernummer (`OrdNrArt=O`, mit IdNr)         | belegt am Testserver                                                                |
+| Neuaufnahme ohne Steuernummer und ohne IdNr                    | belegt im nativen ERiC-Test am Testserver (`ERIC_OK`, TransferHeader-Code `0`)      |
+| NDH-Routing (`Ziel=CS`, `Empfaenger id="F"`)                   | Annahme belegt; Weiterleitung an das Finanzamt ist vom Client aus nicht beobachtbar |
+| PIN nirgends persistiert, keine Mutationen nach echtem `sende` | simuliert (`apps/api/src/routes/tax-validation.test.ts`)                            |
+
 ## Offen
 
-- Das Zulassungsverfahren als Softwarehersteller vor dem Produktivbetrieb durchlaufen.
+- Die Softwarehersteller-Zulassung liegt vor. Der Produktivstart und eine verbindliche Übermittlung stehen noch aus.
