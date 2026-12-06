@@ -62,6 +62,7 @@ Deshalb laufen die Aufrufe in einem [eigenen Prozess](../../README.md#architectu
 - `99999` funktioniert als Test-ID **nur lokal** (`VALIDIERE` und `DRUCKE`-Vorschau); beim `SENDE` lehnt der ELSTER-Annahmeserver sie auch mit `Testmerker=700000004` ab (`601015001` im TransferHeader)
 - Schon für Test-Sendungen braucht es eine **eigene**, im Entwicklerbereich beantragte ID
 - Eine beantragte, aber noch nicht freigeschaltete ID lehnt der Testserver ebenfalls mit `601015001` ab (_HerstellerID ist nicht zugelassen_, getestet 04.12.2026 mit ERiC 44.3.6.0 und 45.2.6.0). Das TransferTicket kommt trotzdem zurück
+- Mit der freigeschalteten eigenen ID nimmt der Testserver `sende_test` an (`ERIC_OK` mit Transferticket und Telenummer, getestet 06.12.2026 mit ERiC 44.3.6.0, siehe [Live-Test](#live-test-am-elster-testserver))
 
 Die Hersteller-ID wird geprüft, **bevor** die Plausibilitätsprüfung läuft —
 mit gesperrter ID bleibt der Rückgabepuffer leer und man sieht keine
@@ -173,6 +174,32 @@ Fehler. Laut beiliegendem Readme nicht weitergeben.
 | `test-soft-pse.pfx`     | persönlich, mit Steuernummer          |
 | `test-softidnr-pse.pfx` | persönlich, mit Identifikationsnummer |
 | `test-softorg-pse.pfx`  | Organisationszertifikat               |
+
+## Live-Test am ELSTER-Testserver
+
+`e2e/elster-live.e2e.ts` sendet über die App (Zertifikats-Upload, Bestätigung, PIN) eine synthetische ESt 2025 mit `Testmerker=700000004`.
+Statt des Mocks startet `ELSTER_LIVE=1` den echten ERiC-Service mit zufälligem `CERT_KEY`; DB, Dev-OIDC und S3 sind wegwerfbar.
+Ohne `ELSTER_LIVE=1` wird der Test übersprungen, auch in der CI.
+
+```sh
+docker compose -f compose.dev.yml --profile s3 up -d --wait oidc s3
+ELSTER_LIVE=1 TEST_S3=1 ERIC_HERSTELLER_ID=<eigene ID> \
+  ELSTER_TEST_PFX=vendor/eric/ERiC-44.3.6.0/Linux-x86_64/Beispiel/ericdemo-python/test-softidnr-pse.pfx \
+  bun --no-env-file run test:e2e elster-live
+```
+
+Ergebnis vom 06.12.2026 (ERiC 44.3.6.0, `test-softidnr-pse.pfx`, Testfinanzamt `1096`):
+
+| Punkt                                                          | Stand                                                                                                     |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Annahme `sende_test` am Testserver                             | belegt: `ERIC_OK`, Status „Letzte Testübermittlung“                                                       |
+| `transferticket`, `telenummer` gespeichert                     | belegt                                                                                                    |
+| Protokoll-PDF verschlüsselt in S3, über die App herunterladbar | belegt: S3-Objekt ohne `%PDF`, Download beginnt mit `%PDF-`                                               |
+| `eric.log` nach Prozessende gelöscht                           | belegt: kein `eric-*`-Verzeichnis mehr in `/tmp`                                                          |
+| Neuaufnahme ohne Steuernummer (`OrdNrArt=O`, mit IdNr)         | belegt am Testserver                                                                                      |
+| Neuaufnahme ohne Steuernummer und ohne IdNr                    | nur lokal `VALIDIERE` ohne Fehler; Sendung nicht getestet                                                 |
+| NDH-Routing (`Ziel=CS`, `Empfaenger id="F"`)                   | Annahme belegt; Weiterleitung an das Finanzamt ist vom Client aus nicht beobachtbar                       |
+| PIN nirgends persistiert, keine Mutationen nach echtem `sende` | nur simuliert (`apps/api/src/routes/tax-validation.test.ts`), echtes `sende` bleibt bis zur Zulassung aus |
 
 ## Offen
 
