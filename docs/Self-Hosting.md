@@ -78,8 +78,11 @@ absoluten Pfad auf dem Host zeigen.
 
 ## Privates ERiC-Image
 
-Nur für den Betreiber des privaten Pakets aus dem [ERiC-Workflow](Elster/ERiC.md#privates-eric-image). Das Image ist
-nicht zur Weitergabe bestimmt. Statt des `ERIC_HOST_DIR`-Mounts in `compose.override.yml` (Compose ≥ 2.24):
+Das private Paket aus dem [ERiC-Workflow](Elster/ERiC.md#privates-eric-image) ist für den Eigenbetrieb und die CI
+vorgesehen. Die ERiC-Lizenz erlaubt die Weitergabe als Bestandteil eines eigenen, einheitlichen Softwareprodukts
+unter den [Lizenzbedingungen für die Weitergabe](Elster/ERiC.md#lizenz-und-weitergabe).
+
+Statt des `ERIC_HOST_DIR`-Mounts in `compose.override.yml` (Compose ≥ 2.24):
 
 ```yaml
 services:
