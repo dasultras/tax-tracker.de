@@ -48,3 +48,17 @@ COPY --from=prod --chown=node:node /empty ./data
 USER node
 EXPOSE 3000
 CMD ["node", "apps/web/server.js"]
+
+# WHY: --build-context eric-sdk=<extracted Linux-x86_64 SDK> replaces this empty stage, so builds without it fail
+FROM scratch AS eric-sdk
+
+# WHY: only libraries and the license enter the image; samples and test certificates stay out
+FROM runtime AS eric
+COPY --from=eric-sdk lib /opt/eric/lib
+COPY --from=eric-sdk lizenz.pdf /opt/eric/lizenz.pdf
+ENV ERIC_LIB_DIR=/opt/eric/lib
+EXPOSE 3002
+CMD ["bun", "run", "apps/eric/dist/index.js"]
+
+# WHY: the default target stays the public image without ERiC
+FROM runtime

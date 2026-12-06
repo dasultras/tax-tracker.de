@@ -1,0 +1,103 @@
+name: ERiC image
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: eric-image
+
+permissions: {}
+
+jobs:
+  publish:
+    # WHY: only reviewed main code may handle the proprietary SDK; the eric environment gates the SDK token
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: eric
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - name: Download ERiC SDK
+        id: sdk
+        env:
+          GH_TOKEN: ${{ secrets.ERIC_SDK_TOKEN }}
+          ERIC_SDK_REPO: ${{ vars.ERIC_SDK_REPO }}
+        run: |
+          version=$(bun -e 'console.log((await import("./packages/eric/src/ffi.ts")).SDK_VERSION)')
+          gh release download "$version" --repo "$ERIC_SDK_REPO" \
+            --pattern "ERiC-$version-Linux-x86_64.jar" --dir "$RUNNER_TEMP/jar"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Extract and check ERiC
+        env:
+          ERIC_VERSION: ${{ steps.sdk.outputs.version }}
+          JAR_DIR: ${{ runner.temp }}/jar
+          OUT: ${{ runner.temp }}/eric
+        run: |
+          bun run eric:extract
+          rm -rf "$JAR_DIR"
+          sdk="$OUT/ERiC-$ERIC_VERSION/Linux-x86_64"
+          api=$(awk '/define ERIC_(MAJOR|MINOR)_VERSION/ { printf "%s%s", sep, $3; sep = "." }' "$sdk/include/ericversion.h")
+          if [[ $api != "${ERIC_VERSION%.*.*}" ]]; then
+            echo "::error::ERiC API $api does not match package $ERIC_VERSION" >&2
+            exit 1
+          fi
+          ERIC_LIB_DIR="$sdk/lib" bun run test:native
+          echo "SDK_DIR=$sdk" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Image name
+        id: image
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: echo "name=ghcr.io/${OWNER,,}/tax-tracker-eric" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: eric
+          platforms: linux/amd64
+          build-contexts: eric-sdk=${{ env.SDK_DIR }}
+          load: true
+          tags: |
+            ${{ steps.image.outputs.name }}:${{ steps.sdk.outputs.version }}
+            ${{ steps.image.outputs.name }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.sdk.outputs.version }}
+            org.opencontainers.image.licenses=AGPL-3.0-or-later AND LicenseRef-ERiC
+          # WHY: no cache-to, the Actions cache is readable by pull_request runs
+          cache-from: type=gha
+      - name: Smoke test
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}
+          VERSION: ${{ steps.sdk.outputs.version }}
+        run: scripts/eric-image-smoke.sh "$IMAGE:$VERSION"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push private image
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}
+          VERSION: ${{ steps.sdk.outputs.version }}
+        run: |
+          anonymous_pull() {
+            [[ $(curl -s -o /dev/null -w '%{http_code}' "https://ghcr.io/token?scope=repository:${IMAGE#ghcr.io/}:pull") == 200 ]]
+          }
+          if anonymous_pull; then
+            echo "::error::$IMAGE is public; ERiC must not be pushed there" >&2
+            exit 1
+          fi
+          docker push --all-tags "$IMAGE"
+          if anonymous_pull; then
+            echo "::error::$IMAGE became public; make it private or delete it now" >&2
+            exit 1
+          fi
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION")
+          echo "ERIC_IMAGE=\`$IMAGE:$VERSION@${digest#*@}\`" >> "$GITHUB_STEP_SUMMARY"

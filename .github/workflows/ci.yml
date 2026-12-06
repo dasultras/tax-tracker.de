@@ -83,6 +83,50 @@ jobs:
           check_http "$prefix-web" http://127.0.0.1:3000/login
           check_http "$prefix-eric" http://127.0.0.1:3002/health
 
+  native:
+    # WHY: pull_request runs, including same-repo branches, never get access to the private ERiC image
+    if: github.event_name == 'push' && vars.ERIC_IMAGE != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Copy ERiC from the pinned private image
+        env:
+          ERIC_IMAGE: ${{ vars.ERIC_IMAGE }}
+        run: |
+          version=$(bun -e 'console.log((await import("./packages/eric/src/ffi.ts")).SDK_VERSION)')
+          if [[ $ERIC_IMAGE != *":$version@sha256:"* ]]; then
+            echo "::error::ERIC_IMAGE must pin tag $version and a digest" >&2
+            exit 1
+          fi
+          id=$(docker create "$ERIC_IMAGE")
+          docker cp "$id:/opt/eric" "$RUNNER_TEMP/eric-sdk"
+          docker rm "$id" >/dev/null
+      - name: Build ERiC image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: eric
+          platforms: linux/amd64
+          build-contexts: eric-sdk=${{ runner.temp }}/eric-sdk
+          load: true
+          tags: tax-tracker-eric:ci
+          # WHY: no cache-to, the Actions cache is readable by pull_request runs
+          cache-from: type=gha
+      - name: Smoke test ERiC image
+        run: scripts/eric-image-smoke.sh tax-tracker-eric:ci
+
   e2e:
     runs-on: ubuntu-latest
     env:

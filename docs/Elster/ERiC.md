@@ -6,7 +6,7 @@ Anbinden von ERiC herausgekommen ist.
 Der Ordner `docs/Elster/` schließt per `docs/Elster/.gitignore` alle Dateien
 außer `*.md` aus Git aus: die Pakete stammen aus dem passwortgeschützten
 Entwicklerbereich, die ERiC-Jars sind je 0,5–0,8 GB, und die Lizenz erlaubt
-keine Weitergabe. Das [SDK-Setup](../../packages/eric/README.md#setup) beschreibt Download und Extraktion.
+keine [isolierte Weitergabe](#lizenz-und-weitergabe). Das [SDK-Setup](../../packages/eric/README.md#setup) beschreibt Download und Extraktion.
 
 ## Scope
 
@@ -162,6 +162,65 @@ Unter Linux (Docker, CI) entfällt das.
 - Plugins werden bei Bedarf rekursiv unter `lib/plugins/` geladen und bleiben
   bis `EricEntladePlugins` im Speicher; wir extrahieren nur das benötigte Subset
   (siehe `scripts/extract-eric.ts`)
+
+## Lizenz und Weitergabe
+
+Grundlage ist der Softwarehersteller-Lizenzvertrag in `lizenz.pdf` des SDK, gelesen aus ERiC 45.2.6.0 am
+06.12.2026. Das private Image enthält die `lizenz.pdf` der gebauten Version unter `/opt/eric/lizenz.pdf`.
+
+| Vertrag              | Inhalt                                                                                                                                                            | Folge für Tax-Tracker                                                                                                                      |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| § 4 Abs. 1           | ERiC in eigene Softwareprodukte integrieren und mit ihnen als einheitliches Produkt verbreiten, vermieten und öffentlich zugänglich machen, nur zum Zweck aus § 3 | ERiC nur zusammen mit dem ERiC-Dienst `apps/eric`                                                                                          |
+| § 4 Abs. 3           | keine Übertragung des Nutzungsrechts an Dritte, keine weitergehende Unterlizenzierung                                                                             | kein JAR, kein entpacktes SDK und kein ERiC-Base-Image an Dritte; [`LICENSE-EXCEPTION`](../../LICENSE-EXCEPTION) gewährt keine ERiC-Rechte |
+| § 4 Abs. 4, Anhang 1 | Open-Source-Komponenten (u. a. OpenSSL, Xerces, cURL, libxml2, xmlsec, PCRE2, zlib, libharu) unter ihren eigenen Lizenzen                                         | die Lizenztexte stehen in `lizenz.pdf`                                                                                                     |
+| § 5 Abs. 1, 2        | vor der Nutzung das Datenschutzschreiben aus Anhang 2 mit Bestätigung der Kenntnisnahme und den Datenschutzhinweis der Finanzverwaltung zeigen                    | in der App noch nicht umgesetzt                                                                                                            |
+| § 15                 | Endnutzer auf die Protokolldateien hinweisen                                                                                                                      | in der App noch nicht umgesetzt                                                                                                            |
+| § 5 Abs. 6, 7        | die Mindestversion verwenden, keine nicht freigegebenen Updates ausliefern                                                                                        | der Image-Tag ist `SDK_VERSION`, ein Upgrade ist ein eigener PR                                                                            |
+| § 9                  | bei Vertragsverstößen kann das LfSt ERiC unterbinden, z. B. durch Sperrung der Hersteller-ID                                                                      | `ERIC_HERSTELLER_ID` nur zur Laufzeit, nie in Image, Log oder Build                                                                        |
+
+Ins Image gehören nur `lib/` mit den benötigten Plugins und `lizenz.pdf`. `Beispiel/` bleibt draußen: Das Linux-JAR
+legt dort Testzertifikate (`test-softidnr-pse.pfx`) ab, die mit `ericdemo-python` auch in `vendor/` landen.
+
+Vor einer Weitergabe an Dritte, etwa als öffentliches Image, braucht es:
+
+- § 5 Abs. 1, 2 und § 15 in der App
+- den Produktivstart (siehe [Offen](#offen)); die Zulassung der [Hersteller-ID](#hersteller-id) ersetzt die übrigen
+  Punkte nicht
+- einen Schutz der Hersteller-ID vor Missbrauch in fremden Installationen (§ 9)
+- den Quellcode für jeden Empfänger nach AGPL § 6. Das Repo ist derzeit privat; `LICENSE-EXCEPTION` erlaubt nur die
+  Kombination mit ERiC
+- einen Abgleich von Lizenz und Mindestversion für die ausgelieferte ERiC-Version
+
+## Privates ERiC-Image
+
+[`eric-image.yml`](../../.github/workflows/eric-image.yml) baut nach manuellem Start auf `main` die Stage `eric` des
+[Dockerfile](../../Dockerfile) und pusht sie als privates `ghcr.io/<owner>/tax-tracker-eric` mit den Tags `SDK_VERSION`
+aus `packages/eric/src/ffi.ts` und `latest`:
+
+1. Das unveränderte `ERiC-<version>-Linux-x86_64.jar` aus dem Release `<version>` des privaten SDK-Repos laden.
+2. Entpacken. `eric:extract` bricht ab, wenn das JAR keine Bibliotheken für `<version>` enthält, und Major.Minor aus
+   `include/ericversion.h` muss zu `<version>` passen.
+3. `bun run test:native`, Image bauen und [Smoke-Test](../../scripts/eric-image-smoke.sh): Finanzamtliste über ERiC,
+   keine `.pfx` im Image.
+4. Nur pushen, wenn das Paket anonym nicht abrufbar ist, und danach erneut prüfen.
+5. Die Zusammenfassung des Laufs nennt `ERIC_IMAGE=<image>:<version>@sha256:…`.
+
+ERiC landet dabei weder im Actions-Cache noch in einem Artifact oder im öffentlichen Image. Der CI-Job `native` läuft
+nur bei Pushes auf `main`: Er kopiert ERiC aus dem per `ERIC_IMAGE` gepinnten Image, baut den aktuellen Stand als
+`eric`-Image und führt denselben Smoke-Test aus. Pull Requests erhalten keinen Paketzugriff.
+
+Einmalig einrichten:
+
+1. Privates SDK-Repo anlegen, Release mit Tag `<version>` und dem unveränderten JAR als Asset erstellen.
+2. Fine-grained Token nur für dieses Repo mit `Contents: read` erzeugen.
+3. Environment `eric` anlegen: Deployment-Branch nur `main`, Required Reviewer, Secret `ERIC_SDK_TOKEN`, Variable
+   `ERIC_SDK_REPO` (`<owner>/<repo>`).
+4. Workflow `ERiC image` auf `main` starten.
+5. In den Paket-Settings prüfen: Sichtbarkeit privat, Actions-Zugriff nur für dieses Repo.
+6. Repo-Variable `ERIC_IMAGE` auf den Wert aus der Zusammenfassung setzen.
+
+Wer Schreibrechte am Repo hat, kann über einen geänderten Workflow `packages: read` anfordern und das Image ziehen.
+Schreibrechte bleiben deshalb beim Betreiber.
 
 ## Testzertifikate
 

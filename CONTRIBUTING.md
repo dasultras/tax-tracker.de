@@ -76,6 +76,7 @@ docker compose -f compose.yml -f compose.dev.yml up --build -d
 - Commits und PR-Titel folgen [Conventional Commits](https://www.conventionalcommits.org/); release-please erzeugt daraus Releases
   und Changelog.
 - CI prüft `check`, `test`, `build`, das Docker-Image (ohne ERiC-Bibliotheken, mit Smoke-Test), die E2E-Tests und den PR-Titel.
+  Pushes auf `main` testen zusätzlich das [private ERiC-Image](docs/Elster/ERiC.md#privates-eric-image).
 - Datenklassen aus [docs/Datenmodell.md](docs/Datenmodell.md) beachten: Klasse A und rohe Klasse-B-Werte erreichen nie
   das MCP.
 

@@ -76,6 +76,20 @@ Lege einen Stack mit dem Inhalt von `compose.yml` an und lade die mit `bun run i
 variables from .env file** hoch. Compose liest die Werte aus `stack.env`. `ERIC_HOST_DIR` muss auf das ERiC-SDK als
 absoluten Pfad auf dem Host zeigen.
 
+## Privates ERiC-Image
+
+Nur für den Betreiber des privaten Pakets aus dem [ERiC-Workflow](Elster/ERiC.md#privates-eric-image). Das Image ist
+nicht zur Weitergabe bestimmt. Statt des `ERIC_HOST_DIR`-Mounts in `compose.override.yml` (Compose ≥ 2.24):
+
+```yaml
+services:
+  eric:
+    image: ghcr.io/dasultras/tax-tracker-eric:<version>@sha256:<digest>
+    volumes: !reset []
+```
+
+`docker login ghcr.io` braucht ein Token mit `read:packages`.
+
 ## Update
 
 ```sh

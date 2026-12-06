@@ -26,6 +26,7 @@ Nicht rein gehören Fachregeln (sie stehen im [Datenmodell](../Datenmodell.md)),
 | [0004](0004-fakten-register-statt-vordruckzeilen.md)    | Ein Fakten-Register mit semantischen Schlüsseln statt Vordruckzeilen |
 | [0005](0005-ein-backend-fuer-web-und-mcp.md)            | Web und MCP teilen ein Backend                                       |
 | [0006](0006-typisierter-vertrag-von-db-bis-ui.md)       | Ein typisierter Vertrag von der Datenbank bis zur UI                 |
+| [0007](0007-eric-nur-im-privaten-service-image.md)      | ERiC kommt nur über ein privates Service-Image in Deployments und CI |
 
 ## Vorlage
 
