@@ -16,7 +16,6 @@ jobs:
     environment: eric
     permissions:
       contents: read
-      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -30,6 +29,10 @@ jobs:
           ERIC_SDK_REPO: ${{ vars.ERIC_SDK_REPO }}
         run: |
           version=$(bun -e 'console.log((await import("./packages/eric/src/ffi.ts")).SDK_VERSION)')
+          if [[ $(gh api "repos/$ERIC_SDK_REPO" --jq .visibility) != private ]]; then
+            echo '::error::ERIC_SDK_REPO must be private' >&2
+            exit 1
+          fi
           gh release download "$version" --repo "$ERIC_SDK_REPO" \
             --pattern "ERiC-$version-Linux-x86_64.jar" --dir "$RUNNER_TEMP/jar"
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -66,7 +69,7 @@ jobs:
             ${{ steps.image.outputs.name }}:${{ steps.sdk.outputs.version }}
             ${{ steps.image.outputs.name }}:latest
           labels: |
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.url=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ steps.sdk.outputs.version }}
             org.opencontainers.image.licenses=AGPL-3.0-or-later AND LicenseRef-ERiC
@@ -80,23 +83,27 @@ jobs:
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.ERIC_GHCR_WRITE_TOKEN }}
       - name: Push private image
         env:
           IMAGE: ${{ steps.image.outputs.name }}
           VERSION: ${{ steps.sdk.outputs.version }}
         run: |
-          anonymous_pull() {
-            [[ $(curl -s -o /dev/null -w '%{http_code}' "https://ghcr.io/token?scope=repository:${IMAGE#ghcr.io/}:pull") == 200 ]]
+          require_anonymous_denial() {
+            local status
+            status=$(curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}' \
+              "https://ghcr.io/token?scope=repository:${IMAGE#ghcr.io/}:pull") || return 1
+            case "$status" in
+              401|403) return 0 ;;
+              *) echo "::error::GHCR anonymous access check for $IMAGE returned HTTP $status; expected 401 or 403" >&2; return 1 ;;
+            esac
           }
-          if anonymous_pull; then
-            echo "::error::$IMAGE is public; ERiC must not be pushed there" >&2
-            exit 1
-          fi
-          docker push --all-tags "$IMAGE"
-          if anonymous_pull; then
-            echo "::error::$IMAGE became public; make it private or delete it now" >&2
+          require_anonymous_denial || exit 1
+          docker push "$IMAGE:$VERSION"
+          docker push "$IMAGE:latest"
+          if ! require_anonymous_denial; then
+            echo "::error::Verify $IMAGE visibility immediately after the push" >&2
             exit 1
           fi
           digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION")

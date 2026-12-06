@@ -84,12 +84,10 @@ jobs:
           check_http "$prefix-eric" http://127.0.0.1:3002/health
 
   native:
-    # WHY: pull_request runs, including same-repo branches, never get access to the private ERiC image
-    if: github.event_name == 'push' && vars.ERIC_IMAGE != ''
+    # WHY: fork workflows can request packages: read, so only main receives a separate GHCR credential
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ERIC_IMAGE != ''
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: read
+    environment: eric-ci
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -99,8 +97,8 @@ jobs:
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.ERIC_GHCR_READ_TOKEN }}
       - name: Copy ERiC from the pinned private image
         env:
           ERIC_IMAGE: ${{ vars.ERIC_IMAGE }}

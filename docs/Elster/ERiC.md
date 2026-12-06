@@ -187,8 +187,7 @@ Vor einer Weitergabe an Dritte, etwa als öffentliches Image, braucht es:
 - den Produktivstart (siehe [Offen](#offen)); die Zulassung der [Hersteller-ID](#hersteller-id) ersetzt die übrigen
   Punkte nicht
 - einen Schutz der Hersteller-ID vor Missbrauch in fremden Installationen (§ 9)
-- den Quellcode für jeden Empfänger nach AGPL § 6. Das Repo ist derzeit privat; `LICENSE-EXCEPTION` erlaubt nur die
-  Kombination mit ERiC
+- den zur Image-Version passenden Quellcode von Tax-Tracker für jeden Empfänger nach AGPL § 6
 - einen Abgleich von Lizenz und Mindestversion für die ausgelieferte ERiC-Version
 
 ## Privates ERiC-Image
@@ -197,30 +196,32 @@ Vor einer Weitergabe an Dritte, etwa als öffentliches Image, braucht es:
 [Dockerfile](../../Dockerfile) und pusht sie als privates `ghcr.io/<owner>/tax-tracker-eric` mit den Tags `SDK_VERSION`
 aus `packages/eric/src/ffi.ts` und `latest`:
 
-1. Das unveränderte `ERiC-<version>-Linux-x86_64.jar` aus dem Release `<version>` des privaten SDK-Repos laden.
+1. Die Sichtbarkeit des SDK-Repos prüfen und das unveränderte `ERiC-<version>-Linux-x86_64.jar` aus Release `<version>` laden.
 2. Entpacken. `eric:extract` bricht ab, wenn das JAR keine Bibliotheken für `<version>` enthält, und Major.Minor aus
    `include/ericversion.h` muss zu `<version>` passen.
 3. `bun run test:native`, Image bauen und [Smoke-Test](../../scripts/eric-image-smoke.sh): Finanzamtliste über ERiC,
    keine `.pfx` im Image.
-4. Nur pushen, wenn das Paket anonym nicht abrufbar ist, und danach erneut prüfen.
+4. Vor und nach dem Push prüfen, dass GHCR den anonymen Zugriff ausdrücklich verweigert (`401` oder `403`). Andere Antworten und Verbindungsfehler brechen den Lauf ab.
 5. Die Zusammenfassung des Laufs nennt `ERIC_IMAGE=<image>:<version>@sha256:…`.
 
 ERiC landet dabei weder im Actions-Cache noch in einem Artifact oder im öffentlichen Image. Der CI-Job `native` läuft
 nur bei Pushes auf `main`: Er kopiert ERiC aus dem per `ERIC_IMAGE` gepinnten Image, baut den aktuellen Stand als
-`eric`-Image und führt denselben Smoke-Test aus. Pull Requests erhalten keinen Paketzugriff.
+`eric`-Image und führt denselben Smoke-Test aus. Das Paket wird nicht mit dem öffentlichen App-Repo verknüpft.
+Pull Requests aus Forks können `packages: read` für ihren `GITHUB_TOKEN` anfordern. Publish und CI beziehen den Paket-Zugriff
+deshalb aus getrennten Environment-Secrets, die nur für `main` freigeschaltet sind.
+[GitHub-Doku zu Berechtigungen bei Fork-PRs](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#using-the-permissions-key-for-forked-repositories)
 
 Einmalig einrichten:
 
 1. Privates SDK-Repo anlegen, Release mit Tag `<version>` und dem unveränderten JAR als Asset erstellen.
 2. Fine-grained Token nur für dieses Repo mit `Contents: read` erzeugen.
-3. Environment `eric` anlegen: Deployment-Branch nur `main`, Required Reviewer, Secret `ERIC_SDK_TOKEN`, Variable
-   `ERIC_SDK_REPO` (`<owner>/<repo>`).
-4. Workflow `ERiC image` auf `main` starten.
-5. In den Paket-Settings prüfen: Sichtbarkeit privat, Actions-Zugriff nur für dieses Repo.
-6. Repo-Variable `ERIC_IMAGE` auf den Wert aus der Zusammenfassung setzen.
-
-Wer Schreibrechte am Repo hat, kann über einen geänderten Workflow `packages: read` anfordern und das Image ziehen.
-Schreibrechte bleiben deshalb beim Betreiber.
+3. Beide Environments auf den Branch `main` beschränken. In `eric` zusätzlich Required Reviewer aktivieren, den SDK-Token als
+   `ERIC_SDK_TOKEN` und das SDK-Repo als `ERIC_SDK_REPO` (`<owner>/<repo>`) hinterlegen.
+4. Zwei separate klassische PATs des Paketinhabers anlegen. `ERIC_GHCR_WRITE_TOKEN` mit `write:packages` kommt in `eric`,
+   `ERIC_GHCR_READ_TOKEN` mit `read:packages` kommt in `eric-ci`. Beide Tokens brauchen nur den jeweiligen Paketscope.
+5. Ist das Paket schon vorhanden, seine Zugriffsrechte vor dem ersten Start des Workflows prüfen. Sichtbarkeit auf privat setzen
+   und keine Repositories unter „Manage Actions access“ eintragen. [GitHub legt neue Container-Pakete standardmäßig privat an.](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#pushing-container-images)
+6. Workflow `ERiC image` auf `main` starten. Danach die Paketeinstellungen prüfen und die Repo-Variable `ERIC_IMAGE` auf den Wert aus der Zusammenfassung setzen.
 
 ## Testzertifikate
 
