@@ -58,13 +58,13 @@ function ownedDocument(userId: string, id: string): DocumentRow {
   return row;
 }
 
-function sanitizeFilename(name: string): string {
+export function sanitizeFilename(name: string, fallback = "Beleg"): string {
   return (
     name
       .replace(/[\\/\p{Cc}\p{Cf}]/gu, "")
       .trim()
       .slice(0, 180)
-      .toWellFormed() || "Beleg"
+      .toWellFormed() || fallback
   );
 }
 

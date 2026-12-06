@@ -19,7 +19,7 @@ type FieldKey = keyof typeof FELDER;
 const APP_NAME = "Tax Tracker";
 // WHY: ELSTER accepts 99999 only locally and has blocked the sample ID 74931.
 const TEST_HERSTELLER_ID = "99999";
-const BLOCKED_HERSTELLER_IDS = new Set([TEST_HERSTELLER_ID, "74931"]);
+export const BLOCKED_HERSTELLER_IDS = new Set([TEST_HERSTELLER_ID, "74931"]);
 const CLIENT_VERSION = "1.0";
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" };
 

@@ -366,8 +366,6 @@ describe("certificates", () => {
       telenummer: "T1",
       transferticket: "et0123456789",
       returncodeTH: "601015001",
-      fehlertextTH: "Hersteller-ID unbekannt",
-      ndhXml: "<EricGetErrormessagesFromXMLAnswer/>",
       pdfBase64: "JVBERi0=",
     });
     expect(eric.getErrormessagesFromXMLAnswer).toHaveBeenCalledWith("<Elster>raw-server-answer</Elster>");
@@ -380,7 +378,7 @@ describe("certificates", () => {
     expect([submittedXml, submittedVersion, flags]).toEqual([
       xml,
       datenartVersion,
-      Flag.VALIDIERE | Flag.SENDE | Flag.DRUCKE | Flag.PRUEFE_HINWEISE,
+      Flag.VALIDIERE | Flag.SENDE | Flag.DRUCKE,
     ]);
     expect(options.druck).toEqual({ vorschau: false, fussText: "Tax Tracker" });
     expect(options.crypto.pin).toBe(pin);

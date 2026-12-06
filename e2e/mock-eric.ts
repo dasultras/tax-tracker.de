@@ -52,6 +52,16 @@ const offsets = pdfObjects.map((content, index) => {
 });
 pdf += `xref\n0 4\n0000000000 65535 f \n${offsets.join("")}trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`;
 const pdfBase64 = Buffer.from(pdf).toString("base64");
+const PIN = "123456";
+
+async function jsonBody(request: Request): Promise<Record<string, unknown>> {
+  const body: unknown = await request.json().catch(() => null);
+  return typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
+}
+
+// WHY: fixture certificates are plain text, so the mock can tell test and personal certificates apart
+const fixtureCertificate = (base64: unknown) => (typeof base64 === "string" ? atob(base64) : "");
+const invalidCertificate = () => Response.json({ error: "Invalid certificate or PIN" }, { status: 422 });
 
 const server = Bun.serve({
   hostname: "127.0.0.1",
@@ -81,6 +91,38 @@ const server = Bun.serve({
         }
         const preview = "preview" in body && body.preview === true;
         return Response.json({ code: 0, valid: true, fehler: [], hinweise: [], ...(preview ? { pdfBase64 } : {}) });
+      },
+    },
+    "/certificates/seal": {
+      POST: async (request) => {
+        const { pfxBase64, pin } = await jsonBody(request);
+        const certificate = fixtureCertificate(pfxBase64);
+        if (pin !== PIN || !certificate.startsWith("fixture-")) return invalidCertificate();
+        if (certificate === "fixture-organisation") {
+          return Response.json({ error: "Unsupported certificate" }, { status: 422 });
+        }
+        return Response.json({
+          pfxEncBase64: btoa(`sealed:${certificate}`),
+          test: certificate === "fixture-test",
+          validUntil: "20990101000000Z",
+        });
+      },
+    },
+    "/submit": {
+      POST: async (request) => {
+        const { pfxEncBase64, pin, xml } = await jsonBody(request);
+        if (pin !== PIN || !fixtureCertificate(pfxEncBase64).startsWith("sealed:fixture-")) return invalidCertificate();
+        const ticket = typeof xml === "string" && xml.includes("<Testmerker>") ? "ettest" : "etsende";
+        return Response.json({
+          code: 0,
+          codeName: "ERIC_OK",
+          valid: true,
+          fehler: [],
+          hinweise: [],
+          telenummer: "T-4711",
+          transferticket: `${ticket}${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`,
+          pdfBase64: Buffer.from(pdf.replace("%%EOF", `% ${ticket}\n%%EOF`)).toString("base64"),
+        });
       },
     },
     "/checks": {

@@ -61,10 +61,17 @@ Deshalb laufen die Aufrufe in einem [eigenen Prozess](../../README.md#architectu
 - `74931` aus dem Beispieldatensatz ist **gesperrt** → `ERIC_IO_TESTHERSTELLERID_GESPERRT`
 - `99999` funktioniert als Test-ID **nur lokal** (`VALIDIERE` und `DRUCKE`-Vorschau); beim `SENDE` lehnt der ELSTER-Annahmeserver sie auch mit `Testmerker=700000004` ab (`601015001` im TransferHeader)
 - Schon für Test-Sendungen braucht es eine **eigene**, im Entwicklerbereich beantragte ID
+- Eine beantragte, aber noch nicht freigeschaltete ID lehnt der Testserver ebenfalls mit `601015001` ab (_HerstellerID ist nicht zugelassen_, getestet 04.12.2026 mit ERiC 44.3.6.0 und 45.2.6.0). Das TransferTicket kommt trotzdem zurück
 
 Die Hersteller-ID wird geprüft, **bevor** die Plausibilitätsprüfung läuft —
 mit gesperrter ID bleibt der Rückgabepuffer leer und man sieht keine
 Fachfehler. Nur die Schema-Validierung greift davor.
+
+### Flags beim Senden
+
+`ERIC_PRUEFE_HINWEISE` ist nur mit `ERIC_VALIDIERE` ohne `ERIC_SENDE` erlaubt (Entwicklerhandbuch, Anwendungsfälle EBV-5 bis EBV-8).
+Mit `ERIC_SENDE` liefert ERiC `ERIC_GLOBAL_UNGUELTIGE_FLAG_KOMBINATION` (`610001218`), bevor etwas
+gesendet wird. Wir senden deshalb mit `ERIC_VALIDIERE | ERIC_SENDE | ERIC_DRUCKE`.
 
 ### Prüfreihenfolge
 

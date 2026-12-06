@@ -1,23 +1,33 @@
 import { randomUUID } from "node:crypto";
+import { isCertificateExpired, type SubmitInput } from "@tax-tracker/shared/contracts/certificate";
 import type { Profile } from "@tax-tracker/shared/contracts/profile";
 import { submissions } from "@tax-tracker/shared/db/schema";
+import { parseEnv } from "@tax-tracker/shared/env";
 import { berechne, eingabenSha256, type TaxRef } from "@tax-tracker/shared/steuer/berechne";
-import { buildEst, type EstTrace } from "@tax-tracker/shared/steuer/build-est";
+import { BLOCKED_HERSTELLER_IDS, buildEst, type EstTrace } from "@tax-tracker/shared/steuer/build-est";
 import { FELDER } from "@tax-tracker/shared/steuer/felder";
 import { DATENART, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { database } from "../db";
 import { logEvent } from "../logger";
-import { validateXml, type EricMeldung } from "./eric";
+import { ownedCertificate } from "./certificates";
+import type { createDocumentService } from "./documents";
+import { submitXml, validateXml, type EricMeldung } from "./eric";
 import { getProfile } from "./profile";
 import {
   allArbeitsmittel,
+  assertTaxYearWritable,
+  ConflictError,
   defaultAngaben,
   ensureTaxYear,
   findTaxYear,
   isValidEricCode,
   readYearEntries,
+  submittingTaxYears,
   TaxYearError,
+  UNCONFIRMED_ERIC_CODE,
+  UNCONFIRMED_TRANSMISSION_MESSAGE,
   validationSubmissions,
+  wasSent,
   yearStatus,
 } from "./tax-years";
 
@@ -202,6 +212,21 @@ function readValidation<P extends Profile | null>(userId: string, jahr: Supporte
     const { eingaben, vorschau, fehler, hinweise } = berechne(jahr, profile, { angaben }, entries, equipment);
     const hash = eingabenSha256(jahr, profile, angaben, entries, equipment);
     const validations = year ? validationSubmissions(tx, year.id) : [];
+    const transmissions = year
+      ? tx.query.submissions
+          .findMany({
+            where: (row, { and, eq, ne }) => and(eq(row.taxYearId, year.id), ne(row.mode, "validiere")),
+            orderBy: (row, { desc }) => [desc(row.createdAt), desc(row.id)],
+          })
+          .sync()
+      : [];
+    const transmission = transmissions.find(({ mode, ericCode }) => mode === "sende" && isValidEricCode(ericCode));
+    const testTransmission = transmissions.find(
+      ({ mode, ericCode }) => mode === "sende_test" && ericCode !== UNCONFIRMED_ERIC_CODE,
+    );
+    const unconfirmedTransmission = transmissions.some(
+      ({ mode, ericCode }) => mode === "sende" && ericCode === UNCONFIRMED_ERIC_CODE,
+    );
     const latest = validations[0];
     const status = year ? yearStatus(tx, year.id, validations, profile && !fehler.length ? hash : null) : "entwurf";
     const submission = latest ? serializeSubmission(latest, hash) : null;
@@ -230,6 +255,9 @@ function readValidation<P extends Profile | null>(userId: string, jahr: Supporte
         status,
         hasProfile: profile !== null,
         submission,
+        transmission: transmission ? serializeSubmission(transmission, hash) : null,
+        testTransmission: testTransmission ? serializeSubmission(testTransmission, hash) : null,
+        unconfirmedTransmission: unconfirmedTransmission ? UNCONFIRMED_TRANSMISSION_MESSAGE : null,
         vorschau,
         herleitung: buildHerleitung(jahr, eingaben, vorschau),
         serverMeldungen: { fehler, hinweise },
@@ -240,7 +268,8 @@ function readValidation<P extends Profile | null>(userId: string, jahr: Supporte
 }
 
 function serializeSubmission(row: typeof submissions.$inferSelect, currentHash: string) {
-  const { id, mode, datenart, ticket, ericCode, createdAt, meldungen, eingabenSha256: savedHash } = row;
+  const { id, mode, datenart, ticket, ericCode, createdAt, eingabenSha256: savedHash } = row;
+  const meldungen = row.meldungen as (Meldung | { source: "server"; art: string })[];
   return {
     id,
     mode,
@@ -248,10 +277,12 @@ function serializeSubmission(row: typeof submissions.$inferSelect, currentHash: 
     ticket,
     ericCode,
     createdAt: createdAt.toISOString(),
-    meldungen: (meldungen as (Meldung | { source: "server" })[]).filter(
-      (meldung): meldung is Meldung => !("source" in meldung),
-    ),
+    meldungen: meldungen.filter((meldung): meldung is Meldung => !("source" in meldung)),
     stale: savedHash !== currentHash,
+    valid: isValidEricCode(ericCode) && meldungen.every(({ art }) => art !== "fehler"),
+    telenummer: row.telenummer,
+    transferticket: row.transferticket,
+    protokollDocumentId: row.protokollDocumentId,
   };
 }
 
@@ -324,13 +355,20 @@ export async function validateTaxYear(userId: string, jahr: SupportedTaxYear) {
 }
 
 export async function previewTaxYear(userId: string, jahr: SupportedTaxYear) {
+  function assertPreviewAvailable() {
+    const year = findTaxYear(database, userId, jahr);
+    if (year && wasSent(database, year.id)) throw new ConflictError("Nutze das archivierte Übertragungsprotokoll.");
+  }
+
   const profile = await getProfile(userId);
   if (!profile) throw new TaxYearError(422, "Speichere zuerst dein Steuerprofil.");
+  assertPreviewAvailable();
   const { eingaben, view } = readValidation(userId, jahr, profile);
   if (view.serverMeldungen.fehler.length) throw new TaxYearError(422, "Korrigiere zuerst die offenen Fehler.");
   const ticket = randomUUID().replaceAll("-", "");
   const { xml } = buildEst(jahr, eingaben, ticket, "validiere");
   const result = await runEric(jahr, xml, true);
+  assertPreviewAvailable();
   if (!isValidEricCode(result.code) || result.fehler.length) {
     throw new TaxYearError(422, "Prüfe die Erklärung mit ELSTER und korrigiere die gemeldeten Fehler.");
   }
@@ -345,4 +383,147 @@ export async function previewTaxYear(userId: string, jahr: SupportedTaxYear) {
       "X-Content-Type-Options": "nosniff",
     },
   });
+}
+
+// UPSTREAM: ERIC_TRANSFER_ERR_XML_THEADER and ERIC_TRANSFER_ERR_XML_NHEADER carry transfer return codes.
+const TRANSFER_HEADER_ERRORS = new Set([610101210, 610101292]);
+// UPSTREAM: communication, send, no-response, timeout and unspecified transfer errors may occur after delivery.
+const UNCONFIRMED_TRANSFER_CODES = new Set([610101200, 610101271, 610101279, 610101283, 610101291]);
+
+function transferFailure(code: number, returncodeTH: string | undefined): Meldung {
+  const rc = returncodeTH && /^\d{1,12}$/.test(returncodeTH) ? returncodeTH : undefined;
+  logEvent("error", "elster_submit_failed", { code: rc ? `${code}/${rc}` : String(code) });
+  return {
+    art: "fehler",
+    fehlerId: rc ?? String(code),
+    text: TRANSFER_HEADER_ERRORS.has(code)
+      ? `ELSTER hat die Übermittlung abgelehnt${rc ? ` (Rückgabecode ${rc})` : ""}. Versuch es später erneut.`
+      : `Die Übermittlung ist fehlgeschlagen (ERiC-Code ${code}). Versuch es später erneut.`,
+    ref: null,
+  };
+}
+
+async function archiveProtocol(
+  documents: ReturnType<typeof createDocumentService>,
+  userId: string,
+  filename: string,
+  pdfBase64: string | undefined,
+): Promise<string | null> {
+  const pdf = Buffer.from(pdfBase64 ?? "", "base64");
+  if (pdf.subarray(0, 5).toString() !== "%PDF-") {
+    logEvent("warn", "elster_protocol_missing");
+    return null;
+  }
+  try {
+    const { document } = await documents.uploadDocument(
+      userId,
+      new File([pdf], filename, { type: "application/pdf" }),
+      "B",
+    );
+    return document.id;
+  } catch {
+    // WHY: the transmission already happened, so its submission row must be stored even without the protocol.
+    logEvent("error", "elster_protocol_archive_failed");
+    return null;
+  }
+}
+
+export async function submitTaxYear(
+  userId: string,
+  jahr: SupportedTaxYear,
+  { mode, certificateId, pin }: SubmitInput,
+  documents: ReturnType<typeof createDocumentService>,
+) {
+  const profile = await getProfile(userId);
+  if (!profile) throw new TaxYearError(422, "Speichere zuerst dein Steuerprofil.");
+  const { ERIC_HERSTELLER_ID: herstellerId } = parseEnv(process.env);
+  if (!herstellerId || BLOCKED_HERSTELLER_IDS.has(herstellerId))
+    throw new TaxYearError(503, "Die Übermittlung ist auf diesem Server noch nicht eingerichtet.");
+  const certificate = ownedCertificate(userId, certificateId);
+  if (isCertificateExpired(certificate.validUntil)) throw new TaxYearError(422, "Das Zertifikat ist abgelaufen.");
+  if (certificate.test && mode === "sende")
+    throw new TaxYearError(422, "Mit einem Testzertifikat ist nur eine Testübermittlung möglich.");
+
+  const year = ensureTaxYear(userId, jahr);
+  const { eingaben, hash, view } = readValidation(userId, jahr, profile);
+  if (view.serverMeldungen.fehler.length) throw new TaxYearError(422, "Korrigiere zuerst die offenen Fehler.");
+  const ticket = randomUUID().replaceAll("-", "");
+  const { xml, trace } = buildEst(jahr, eingaben, ticket, mode, herstellerId);
+  const attempt = database.transaction(
+    (tx) => {
+      assertTaxYearWritable(tx, year.id);
+      return tx
+        .insert(submissions)
+        .values({
+          taxYearId: year.id,
+          mode,
+          datenart: DATENART[jahr],
+          eingabenSha256: hash,
+          ticket,
+          ericCode: UNCONFIRMED_ERIC_CODE,
+          meldungen: [],
+        })
+        .returning()
+        .get();
+    },
+    { behavior: "immediate" },
+  );
+  submittingTaxYears.add(year.id);
+  try {
+    const result = await submitXml({
+      xml,
+      datenartVersion: DATENART[jahr],
+      pfxEncBase64: Buffer.from(certificate.pfxEnc).toString("base64"),
+      pin,
+      userId,
+    }).catch((error: unknown) => {
+      const rejectedBeforeSend = error instanceof TaxYearError && (error.status === 422 || error.status === 503);
+      if (mode === "sende" && !rejectedBeforeSend) throw new ConflictError(UNCONFIRMED_TRANSMISSION_MESSAGE);
+      database.$client.run("delete from submissions where id = ?", [attempt.id]);
+      throw error;
+    });
+    if (mode === "sende" && UNCONFIRMED_TRANSFER_CODES.has(result.code))
+      throw new ConflictError(UNCONFIRMED_TRANSMISSION_MESSAGE);
+    const valid = isValidEricCode(result.code) && result.fehler.length === 0;
+    const meldungen = redactMeldungen(
+      [
+        ...result.fehler.map((meldung): EricMeldung => ({ ...meldung, art: "fehler" })),
+        ...result.hinweise.map((meldung): EricMeldung => ({ ...meldung, art: "hinweis" })),
+      ],
+      trace,
+      profile,
+    );
+    if (!valid && !result.fehler.length) meldungen.push(transferFailure(result.code, result.returncodeTH));
+    // INVARIANT: an accepted send must survive a failure while archiving its protocol.
+    const row = {
+      ...attempt,
+      ericCode: result.code,
+      meldungen,
+      telenummer: result.telenummer ?? null,
+      transferticket: result.transferticket ?? null,
+    };
+    database.$client.run(
+      "update submissions set eric_code = ?, meldungen = ?, telenummer = ?, transferticket = ? where id = ?",
+      [row.ericCode, JSON.stringify(meldungen), row.telenummer, row.transferticket, row.id],
+    );
+    if (valid) {
+      const protokollDocumentId = await archiveProtocol(
+        documents,
+        userId,
+        `elster-protokoll-${jahr}-${mode}-${ticket.slice(0, 8)}.pdf`,
+        result.pdfBase64,
+      );
+      if (protokollDocumentId) {
+        database.$client.run("update submissions set protokoll_document_id = ? where id = ?", [
+          protokollDocumentId,
+          row.id,
+        ]);
+        row.protokollDocumentId = protokollDocumentId;
+      }
+    }
+    const current = readValidation(userId, jahr, profile);
+    return { status: current.view.status, valid, submission: serializeSubmission(row, current.hash) };
+  } finally {
+    submittingTaxYears.delete(year.id);
+  }
 }

@@ -79,12 +79,16 @@ export function requireTaxYear(db: YearReader, userId: string, jahr: number): Ta
 }
 
 const validEricCodes = [0, 610001003];
+// INVARIANT: native ERiC codes are non-negative.
+export const UNCONFIRMED_ERIC_CODE = -1;
+export const UNCONFIRMED_TRANSMISSION_MESSAGE =
+  "Der Ausgang der Übermittlung ist unklar. Kläre mit deinem Finanzamt, ob die Erklärung eingegangen ist.";
 
 export function isValidEricCode(code: number): boolean {
   return validEricCodes.includes(code);
 }
 
-function wasSent(db: YearReader, yearId: string): boolean {
+export function wasSent(db: YearReader, yearId: string): boolean {
   const sent = db.query.submissions
     .findFirst({
       columns: { id: true },
@@ -141,10 +145,24 @@ export function allArbeitsmittel(db: YearReader, userId: string) {
     .filter((entry) => entry.kind === "n.arbeitsmittel");
 }
 
+// INVARIANT: one API process owns the SQLite database and its in-flight transmissions.
+export const submittingTaxYears = new Set<string>();
+
 export function assertTaxYearWritable(db: YearReader, yearId: string): void {
+  if (submittingTaxYears.has(yearId)) {
+    throw new ConflictError("Für dieses Steuerjahr läuft bereits eine Übermittlung.");
+  }
   if (wasSent(db, yearId)) {
     throw new ConflictError("Dieses Steuerjahr wurde übermittelt und ist schreibgeschützt.");
   }
+  const unconfirmed = db.query.submissions
+    .findFirst({
+      columns: { id: true },
+      where: (row, { and, eq }) =>
+        and(eq(row.taxYearId, yearId), eq(row.mode, "sende"), eq(row.ericCode, UNCONFIRMED_ERIC_CODE)),
+    })
+    .sync();
+  if (unconfirmed) throw new ConflictError(UNCONFIRMED_TRANSMISSION_MESSAGE);
 }
 
 export function insertTaxYear(db: YearWriter, userId: string, jahr: number, angaben = defaultAngaben): TaxYear {

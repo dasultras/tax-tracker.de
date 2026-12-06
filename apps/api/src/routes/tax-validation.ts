@@ -1,7 +1,9 @@
+import { SubmitInputSchema } from "@tax-tracker/shared/contracts/certificate";
 import { supportedTaxYearSchema, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { Elysia, status } from "elysia";
 import { authMacro } from "../auth";
-import { getValidation, previewTaxYear, validateTaxYear } from "../services/tax-validation";
+import { createDocumentService, type DocumentStorage } from "../services/documents";
+import { getValidation, previewTaxYear, submitTaxYear, validateTaxYear } from "../services/tax-validation";
 import { yearParams, yearResponse } from "./tax-years";
 
 function response<T>(value: string, action: (jahr: SupportedTaxYear) => Promise<T>) {
@@ -12,20 +14,31 @@ function response<T>(value: string, action: (jahr: SupportedTaxYear) => Promise<
 
 const options = { auth: true, params: yearParams } as const;
 
-export const taxValidationRoutes = new Elysia({ prefix: "/api/v1/years" })
-  .use(authMacro)
-  .get(
-    "/:jahr/validation",
-    ({ user, params }) => response(params.jahr, (jahr) => getValidation(user.id, jahr)),
-    options,
-  )
-  .post(
-    "/:jahr/validate",
-    ({ user, params }) => response(params.jahr, (jahr) => validateTaxYear(user.id, jahr)),
-    options,
-  )
-  .get(
-    "/:jahr/preview.pdf",
-    ({ user, params }) => response(params.jahr, (jahr) => previewTaxYear(user.id, jahr)),
-    options,
-  );
+export function createTaxValidationRoutes(storage?: DocumentStorage) {
+  const documents = createDocumentService(storage);
+  return new Elysia({ prefix: "/api/v1/years" })
+    .use(authMacro)
+    .get(
+      "/:jahr/validation",
+      ({ user, params }) => response(params.jahr, (jahr) => getValidation(user.id, jahr)),
+      options,
+    )
+    .post(
+      "/:jahr/validate",
+      ({ user, params }) => response(params.jahr, (jahr) => validateTaxYear(user.id, jahr)),
+      options,
+    )
+    .get(
+      "/:jahr/preview.pdf",
+      ({ user, params }) => response(params.jahr, (jahr) => previewTaxYear(user.id, jahr)),
+      options,
+    )
+    .post(
+      "/:jahr/submit",
+      ({ user, params, body, set }) => {
+        set.headers["cache-control"] = "no-store";
+        return response(params.jahr, (jahr) => submitTaxYear(user.id, jahr, body, documents));
+      },
+      { ...options, body: SubmitInputSchema },
+    );
+}

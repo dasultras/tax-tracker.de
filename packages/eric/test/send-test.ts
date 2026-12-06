@@ -80,7 +80,8 @@ try {
   const result = eric.bearbeiteVorgang(
     xml,
     DATENART[jahr],
-    Flag.VALIDIERE | Flag.SENDE | Flag.DRUCKE | Flag.PRUEFE_HINWEISE,
+    // UPSTREAM: ERiC rejects PRUEFE_HINWEISE with SENDE (ERIC_GLOBAL_UNGUELTIGE_FLAG_KOMBINATION).
+    Flag.VALIDIERE | Flag.SENDE | Flag.DRUCKE,
     { druck: { vorschau: false }, crypto: { pfx, pin: ERIC_TEST_PIN } },
   );
   const antwort = result.serverantwort ? eric.getErrormessagesFromXMLAnswer(result.serverantwort) : undefined;

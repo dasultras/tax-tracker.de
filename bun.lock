@@ -65,6 +65,9 @@
     "packages/eric": {
       "name": "@tax-tracker/eric",
       "version": "0.0.0",
+      "dependencies": {
+        "@tax-tracker/shared": "workspace:*",
+      },
     },
     "packages/shared": {
       "name": "@tax-tracker/shared",

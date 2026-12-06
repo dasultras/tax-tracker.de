@@ -497,31 +497,3 @@ export const PRUEFMELDUNGEN: readonly Pruefmeldung[] = [
     href: "/app/belege?filter=offen",
   },
 ];
-
-export interface Zertifikat {
-  id: string;
-  datei: string;
-  art: string;
-  hochgeladen: string;
-  gueltigBis: string;
-  status: "aktiv" | "abgelaufen";
-}
-
-export const ZERTIFIKATE: readonly Zertifikat[] = [
-  {
-    id: "z-2",
-    datei: "elster_zertifikat_2025.pfx",
-    art: "Persönliches Zertifikat",
-    hochgeladen: "2025-03-14",
-    gueltigBis: "2028-03-14",
-    status: "aktiv",
-  },
-  {
-    id: "z-1",
-    datei: "elster_zertifikat_2022.pfx",
-    art: "Persönliches Zertifikat",
-    hochgeladen: "2022-02-02",
-    gueltigBis: "2025-02-02",
-    status: "abgelaufen",
-  },
-];
