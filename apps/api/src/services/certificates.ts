@@ -2,6 +2,7 @@ import { CERTIFICATE_MAX_BYTES, CertificateSchema, PIN_PATTERN } from "@tax-trac
 import { certificates } from "@tax-tracker/shared/db/schema";
 import { database } from "../db";
 import { sanitizeFilename } from "./documents";
+import { requireEricNotice } from "./eric-notice";
 import { sealCertificate } from "./eric";
 import { TaxYearError } from "./tax-years";
 
@@ -35,6 +36,7 @@ export function ownedCertificate(userId: string, id: string): CertificateRow {
 }
 
 export async function uploadCertificate(userId: string, file: File | undefined, pin: string, label?: string) {
+  requireEricNotice(userId);
   if (!file || file.size === 0 || file.size > CERTIFICATE_MAX_BYTES)
     throw new TaxYearError(422, "Wähle eine Zertifikatsdatei (.pfx) mit höchstens 256 KiB.");
   if (!PIN_PATTERN.test(pin))

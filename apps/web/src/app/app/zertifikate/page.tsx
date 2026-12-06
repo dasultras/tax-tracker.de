@@ -2,9 +2,10 @@ import { cn } from "cn";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { CertificateDeleteButton, CertificateUpload } from "@/components/app/certificate-upload";
+import { EricNotice } from "@/components/app/eric-notice";
 import { ScreenHeader, Surface, SurfaceTitle } from "@/components/app/screen";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { api } from "@/lib/api";
+import { api, getMe } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Zertifikate" };
@@ -25,7 +26,7 @@ const REGELN = [
 ] as const;
 
 export default async function ZertifikatePage() {
-  const { data, error } = await api.api.v1.certificates.get();
+  const [{ data, error }, me] = await Promise.all([api.api.v1.certificates.get(), getMe()]);
   if (error?.status === 401) redirect("/login");
   if (!data) throw new Error("Die Zertifikate konnten nicht geladen werden.");
   const now = new Date().toISOString();
@@ -114,10 +115,14 @@ export default async function ZertifikatePage() {
             </Surface>
           )}
 
-          <Surface aria-labelledby="upload-titel">
-            <SurfaceTitle id="upload-titel">Neues Zertifikat hochladen</SurfaceTitle>
-            <CertificateUpload />
-          </Surface>
+          {me.ericNoticeAcknowledged ? (
+            <Surface aria-labelledby="upload-titel">
+              <SurfaceTitle id="upload-titel">Neues Zertifikat hochladen</SurfaceTitle>
+              <CertificateUpload />
+            </Surface>
+          ) : (
+            <EricNotice accountId={me.id} />
+          )}
         </div>
 
         <dl className="flex flex-col gap-5 lg:col-span-4 lg:pt-2">

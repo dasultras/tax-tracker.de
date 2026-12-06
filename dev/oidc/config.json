@@ -17,6 +17,26 @@
         },
         {
           "requestParam": "subject",
+          "match": "robin",
+          "claims": {
+            "sub": "tax-tracker-dev-robin",
+            "name": "Robin Example",
+            "email": "robin@tax-tracker.local",
+            "email_verified": true
+          }
+        },
+        {
+          "requestParam": "subject",
+          "match": "kim",
+          "claims": {
+            "sub": "tax-tracker-dev-kim",
+            "name": "Kim Example",
+            "email": "kim@tax-tracker.local",
+            "email_verified": true
+          }
+        },
+        {
+          "requestParam": "subject",
           "match": "mallory",
           "claims": {
             "sub": "tax-tracker-dev-mallory",

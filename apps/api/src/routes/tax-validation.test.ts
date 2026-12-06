@@ -10,6 +10,7 @@ import { Elysia } from "elysia";
 import { app } from "../app";
 import { auth, mcpResource } from "../auth";
 import { database } from "../db";
+import { acknowledgeEricNotice } from "../services/eric-notice";
 import type { DocumentStorage } from "../services/documents";
 import { setEricFetcher } from "../services/eric";
 import { saveProfile } from "../services/profile";
@@ -149,6 +150,7 @@ beforeAll(async () => {
     (await internalAdapter.createUser({ email, name: "Validation fixture", emailVerified: true }, { method: "oauth" }));
   if (!user) throw new Error("Missing test user");
   userId = user.id;
+  acknowledgeEricNotice(userId);
   ownsUser = !existing;
   const session = await internalAdapter.createSession(userId);
   if (!session) throw new Error("Missing test session");
@@ -425,6 +427,30 @@ async function readyYear() {
   saveProfile(userId, { ...profile, bank: { keine: true } });
   expect((await yearRequest("/entries", "POST", equipment)).status).toBe(200);
 }
+
+test("blocks both send modes without the current ERiC notice before any submission is recorded", async () => {
+  process.env.ERIC_HERSTELLER_ID = "12345";
+  await readyYear();
+  const certificate = insertCertificate();
+  const requests = mockSubmit({ code: 0 });
+  database.$client.run("update eric_notice_acknowledgements set version = ? where user_id = ?", ["previous", userId]);
+  try {
+    const responses = await Promise.all(
+      ["sende_test", "sende"].map((mode) => submit({ mode, certificateId: certificate.id, pin, confirmed: true })),
+    );
+    expect(responses.map(({ status }) => status)).toEqual([403, 403]);
+    expect(requests).toEqual([]);
+    expect(
+      database.$client
+        .query(
+          "select id from submissions where tax_year_id in (select id from tax_years where user_id = ? and jahr = 2022)",
+        )
+        .all(userId),
+    ).toEqual([]);
+  } finally {
+    acknowledgeEricNotice(userId);
+  }
+});
 
 test("sends a test transmission with the sealed certificate, archives the protocol encrypted and keeps the year writable", async () => {
   process.env.ERIC_HERSTELLER_ID = "12345";
