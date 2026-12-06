@@ -1,8 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
-// WHY: sends to the ELSTER test server, so it runs only on demand with an own Hersteller-ID and the official test PFX
-test.skip(process.env.ELSTER_LIVE !== "1" || !process.env.ELSTER_TEST_PFX, "set ELSTER_LIVE=1 and ELSTER_TEST_PFX");
+test.skip(process.env.ELSTER_LIVE !== "1", "set ELSTER_LIVE=1");
 
 const jahr = 2025;
 const testPin = "123456";

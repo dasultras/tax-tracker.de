@@ -179,28 +179,29 @@ Fehler. Laut beiliegendem Readme nicht weitergeben.
 
 `e2e/elster-live.e2e.ts` sendet über die App (Zertifikats-Upload, Bestätigung, PIN) eine synthetische ESt 2025 mit `Testmerker=700000004`.
 Statt des Mocks startet `ELSTER_LIVE=1` den echten ERiC-Service mit zufälligem `CERT_KEY`; DB, Dev-OIDC und S3 sind wegwerfbar.
-Ohne `ELSTER_LIVE=1` wird der Test übersprungen, auch in der CI.
+Mit `ELSTER_LIVE=1` wählt Playwright ausschließlich diesen Spec und erstellt keine Traces oder Videos. Die reguläre CI überspringt ihn.
+Setze `ERIC_HERSTELLER_ID` und `ERIC_LIB_DIR` im Prozess, bevor du den Test startest.
 
 ```sh
-docker compose -f compose.dev.yml --profile s3 up -d --wait oidc s3
-ELSTER_LIVE=1 TEST_S3=1 ERIC_HERSTELLER_ID=<eigene ID> \
-  ELSTER_TEST_PFX=vendor/eric/ERiC-44.3.6.0/Linux-x86_64/Beispiel/ericdemo-python/test-softidnr-pse.pfx \
+docker compose --env-file /dev/null -f compose.dev.yml --profile s3 up -d --wait oidc s3
+ELSTER_LIVE=1 TEST_S3=1 ERIC_TEST_ID_ERLAUBT=true \
+  ELSTER_TEST_PFX="$PWD/vendor/eric/ERiC-44.3.6.0/Linux-x86_64/Beispiel/ericdemo-python/test-softidnr-pse.pfx" \
   bun --no-env-file run test:e2e elster-live
 ```
 
 Ergebnis vom 06.12.2026 (ERiC 44.3.6.0, `test-softidnr-pse.pfx`, Testfinanzamt `1096`):
 
-| Punkt                                                          | Stand                                                                                                     |
-| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Annahme `sende_test` am Testserver                             | belegt: `ERIC_OK`, Status „Letzte Testübermittlung“                                                       |
-| `transferticket`, `telenummer` gespeichert                     | belegt                                                                                                    |
-| Protokoll-PDF verschlüsselt in S3, über die App herunterladbar | belegt: S3-Objekt ohne `%PDF`, Download beginnt mit `%PDF-`                                               |
-| `eric.log` nach Prozessende gelöscht                           | belegt: kein `eric-*`-Verzeichnis mehr in `/tmp`                                                          |
-| Neuaufnahme ohne Steuernummer (`OrdNrArt=O`, mit IdNr)         | belegt am Testserver                                                                                      |
-| Neuaufnahme ohne Steuernummer und ohne IdNr                    | nur lokal `VALIDIERE` ohne Fehler; Sendung nicht getestet                                                 |
-| NDH-Routing (`Ziel=CS`, `Empfaenger id="F"`)                   | Annahme belegt; Weiterleitung an das Finanzamt ist vom Client aus nicht beobachtbar                       |
-| PIN nirgends persistiert, keine Mutationen nach echtem `sende` | nur simuliert (`apps/api/src/routes/tax-validation.test.ts`), echtes `sende` bleibt bis zur Zulassung aus |
+| Punkt                                                          | Stand                                                                               |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Annahme `sende_test` am Testserver                             | belegt: `ERIC_OK`, Status „Letzte Testübermittlung“                                 |
+| `transferticket`, `telenummer` gespeichert                     | belegt                                                                              |
+| Protokoll-PDF verschlüsselt in S3, über die App herunterladbar | belegt: S3-Objekt ohne `%PDF`, Download beginnt mit `%PDF-`                         |
+| `eric.log` nach Prozessende gelöscht                           | belegt: Playwright entfernt sein temporäres ERiC-Verzeichnis beim Beenden           |
+| Neuaufnahme ohne Steuernummer (`OrdNrArt=O`, mit IdNr)         | belegt am Testserver                                                                |
+| Neuaufnahme ohne Steuernummer und ohne IdNr                    | belegt im nativen ERiC-Test am Testserver (`ERIC_OK`, TransferHeader-Code `0`)      |
+| NDH-Routing (`Ziel=CS`, `Empfaenger id="F"`)                   | Annahme belegt; Weiterleitung an das Finanzamt ist vom Client aus nicht beobachtbar |
+| PIN nirgends persistiert, keine Mutationen nach echtem `sende` | simuliert (`apps/api/src/routes/tax-validation.test.ts`)                            |
 
 ## Offen
 
-- Das Zulassungsverfahren als Softwarehersteller vor dem Produktivbetrieb durchlaufen.
+- Die Softwarehersteller-Zulassung liegt vor. Der Produktivstart und eine verbindliche Übermittlung stehen noch aus.

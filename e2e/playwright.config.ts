@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
@@ -8,28 +8,44 @@ import { parseEnv } from "node:util";
 const documentStorage: Record<string, string> = process.env.TEST_S3
   ? { DOCUMENT_STORAGE: "s3", ...parseEnv(readFileSync(new URL("../dev/s3.env", import.meta.url), "utf8")) }
   : { DOCUMENTS_PATH: join(tmpdir(), "tax-tracker-e2e-documents") };
-// WHY: ELSTER_LIVE swaps the ERiC mock for the native service, which sends to the ELSTER test server.
 const live = process.env.ELSTER_LIVE === "1";
+if (live && (!process.env.ERIC_HERSTELLER_ID || !process.env.ELSTER_TEST_PFX)) {
+  throw new Error("ELSTER_LIVE requires ERIC_HERSTELLER_ID and ELSTER_TEST_PFX");
+}
+const apiPort = 3001;
+const apiUrl = `http://127.0.0.1:${apiPort}`;
+const liveTempDir = live ? mkdtempSync(join(tmpdir(), "tax-tracker-live-eric-")) : undefined;
+if (liveTempDir) {
+  // WHY: Playwright can kill the service before ERiC releases its temporary logs.
+  process.once("exit", () => rmSync(liveTempDir, { recursive: true, force: true }));
+}
 
 export default defineConfig({
-  testMatch: "*.e2e.ts",
+  testMatch: live ? "elster-live.e2e.ts" : "*.e2e.ts",
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
   workers: 1,
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
     baseURL: "http://localhost:3000",
-    trace: "retain-on-failure",
-    video: process.env.CAPTURE_PR_MEDIA === "1" ? "on" : "off",
+    // WHY: ELSTER returns transfer details even for synthetic declarations.
+    trace: live ? "off" : "retain-on-failure",
+    video: !live && process.env.CAPTURE_PR_MEDIA === "1" ? "on" : "off",
   },
   projects: [{ name: "chromium", use: devices["Desktop Chrome"] }],
   webServer: [
-    live
+    liveTempDir
       ? {
           command: "bun --no-env-file src/index.ts",
           cwd: "../apps/eric",
           url: "http://127.0.0.1:3002/health",
-          env: { ERIC_PORT: "3002", CERT_KEY: randomBytes(32).toString("hex") },
+          env: {
+            HOST: "127.0.0.1",
+            ERIC_PORT: "3002",
+            API_URL: apiUrl,
+            CERT_KEY: randomBytes(32).toString("hex"),
+            TMPDIR: liveTempDir,
+          },
           // WHY: the default SIGKILL skips closeEric, which deletes the temporary eric.log
           gracefulShutdown: { signal: "SIGTERM", timeout: 5_000 },
         }
@@ -39,10 +55,13 @@ export default defineConfig({
           env: { ERIC_PORT: "3002" },
         },
     {
-      command: "bun src/index.ts",
+      command: "bun --no-env-file src/index.ts",
       cwd: "../apps/api",
-      url: "http://127.0.0.1:3001/health",
+      url: `${apiUrl}/health`,
       env: {
+        HOST: "127.0.0.1",
+        API_PORT: String(apiPort),
+        API_URL: apiUrl,
         DATABASE_PATH: ":memory:",
         AUTH_ALLOWED_EMAILS: "alice@tax-tracker.local",
         MCP_ALLOW_DCR: "true",
@@ -54,11 +73,12 @@ export default defineConfig({
       },
     },
     {
-      command: "bun run dev",
+      command: "bun --no-env-file run dev",
       cwd: "../apps/web",
       url: "http://localhost:3000/login",
       timeout: 120_000,
       env: {
+        API_URL: apiUrl,
         PUBLIC_HOMEPAGE: "true",
         LEGAL_NAME: "Erika Muster",
         LEGAL_STREET: "Musterstraße 1",
