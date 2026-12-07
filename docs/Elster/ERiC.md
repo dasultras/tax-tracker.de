@@ -167,7 +167,7 @@ Unter Linux (Docker, CI) entfällt das.
 
 Grundlage ist der Softwarehersteller-Lizenzvertrag in `lizenz.pdf` des SDK, gelesen aus ERiC 45.2.6.0 am
 06.12.2026. Der Abgleich mit der Vertragsfassung und Anhang 2 von ERiC 44.3.6.0 steht aus.
-Das private Image enthält die `lizenz.pdf` der gebauten Version unter `/opt/eric/lizenz.pdf`.
+Das Release-Image enthält die `lizenz.pdf` der gebauten Version unter `/opt/eric/lizenz.pdf`.
 
 | Vertrag              | Inhalt                                                                                                                                                            | Folge für Tax-Tracker                                                                                                                      |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -176,7 +176,7 @@ Das private Image enthält die `lizenz.pdf` der gebauten Version unter `/opt/eri
 | § 4 Abs. 4, Anhang 1 | Open-Source-Komponenten (u. a. OpenSSL, Xerces, cURL, libxml2, xmlsec, PCRE2, zlib, libharu) unter ihren eigenen Lizenzen                                         | die Lizenztexte stehen in `lizenz.pdf`                                                                                                     |
 | § 5 Abs. 1, 2        | vor der Nutzung das Datenschutzschreiben aus Anhang 2 mit Bestätigung der Kenntnisnahme und den Datenschutzhinweis der Finanzverwaltung zeigen                    | `main` zeigt die Hinweise und verlangt die Bestätigung der Kenntnisnahme ([#80](https://github.com/dasultras/tax-tracker.de/pull/80))      |
 | § 15                 | Endnutzer auf die Protokolldateien hinweisen                                                                                                                      | `main` weist auf temporäre ERiC-Logs hin                                                                                                   |
-| § 5 Abs. 6, 7        | die Mindestversion verwenden, keine nicht freigegebenen Updates ausliefern                                                                                        | der Image-Tag ist `SDK_VERSION`, ein Upgrade ist ein eigener PR                                                                            |
+| § 5 Abs. 6, 7        | die Mindestversion verwenden, keine nicht freigegebenen Updates ausliefern                                                                                        | der Release-Build bezieht die SDK-Version aus `SDK_VERSION`                                                                                |
 | § 9                  | bei Vertragsverstößen kann das LfSt ERiC unterbinden, z. B. durch Sperrung der Hersteller-ID                                                                      | `ERIC_HERSTELLER_ID` nur zur Laufzeit, nie in Image, Log oder Build                                                                        |
 
 Ins Image gehören nur `lib/` mit den benötigten Plugins und `lizenz.pdf`. `Beispiel/` bleibt draußen: Das Linux-JAR
@@ -191,38 +191,27 @@ Vor einer Weitergabe an Dritte, etwa als öffentliches Image, braucht es:
 - den zur Image-Version passenden Quellcode von Tax-Tracker für jeden Empfänger nach AGPL § 6
 - einen Abgleich der ausgelieferten ERiC-Version mit der gültigen Mindestversion
 
-## Privates ERiC-Image
+## Gemeinsames Release-Image
 
-[`eric-image.yml`](../../.github/workflows/eric-image.yml) baut nach manuellem Start auf `main` die Stage `eric` des
-[Dockerfile](../../Dockerfile) und pusht sie als privates `ghcr.io/<owner>/tax-tracker-eric` mit den Tags `SDK_VERSION`
-aus `packages/eric/src/ffi.ts` und `latest`:
+Der [Release-Workflow](../../.github/workflows/release.yml) baut auf `main` ein
+`linux/amd64`-Image für Web, API und den isolierten ERiC-Dienst und veröffentlicht es im Paket
+`ghcr.io/dasultras/tax-tracker.de`. Der Anwendungscode bestimmt die SDK-Version über `SDK_VERSION` in
+[`ffi.ts`](../../packages/eric/src/ffi.ts). Die Image-Tags folgen der Version von Tax-Tracker.
 
-1. Die Sichtbarkeit des SDK-Repos prüfen und das unveränderte `ERiC-<version>-Linux-x86_64.jar` aus Release `<version>` laden.
-2. Entpacken. `eric:extract` bricht ab, wenn das JAR keine Bibliotheken für `<version>` enthält, und Major.Minor aus
-   `include/ericversion.h` muss zu `<version>` passen.
-3. `bun run test:native`, Image bauen und [Smoke-Test](../../scripts/eric-image-smoke.sh): Finanzamtliste abrufen,
-   eine synthetische Einkommensteuererklärung mit ERiC validieren und das Image auf `.pfx` prüfen.
-4. Vor und nach dem Push prüfen, dass GHCR den anonymen Zugriff ausdrücklich verweigert (`401` oder `403`). Andere Antworten und Verbindungsfehler brechen den Lauf ab.
-5. Die Zusammenfassung des Laufs nennt `ERIC_IMAGE=<image>:<version>@sha256:…`.
+1. Das unveränderte `ERiC-<version>-Linux-x86_64.jar` aus dem Release `<version>` im privaten SDK-Repo laden.
+2. Das SDK entpacken und Major.Minor aus `include/ericversion.h` mit der angeforderten Version abgleichen.
+3. `bun run test:native` ausführen und das Image mit `lib/` und `lizenz.pdf` bauen.
+4. Vor dem Push alle drei Prozesse starten, eine synthetische Erklärung validieren und das Image auf `.pfx` prüfen.
 
-ERiC landet dabei weder im Actions-Cache noch in einem Artifact oder im öffentlichen Image. Der CI-Job `native` läuft
-nur bei Pushes auf `main`: Er kopiert ERiC aus dem per `ERIC_IMAGE` gepinnten Image, baut den aktuellen Stand als
-`eric`-Image und führt denselben Smoke-Test aus. Das Paket wird nicht mit dem öffentlichen App-Repo verknüpft.
-Pull Requests aus Forks können `packages: read` für ihren `GITHUB_TOKEN` anfordern. Publish und CI beziehen den Paket-Zugriff
-deshalb aus getrennten Environment-Secrets, die nur für `main` freigeschaltet sind.
-[GitHub-Doku zu Berechtigungen bei Fork-PRs](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#using-the-permissions-key-for-forked-repositories)
+Pull Requests prüfen die Docker-Build-Stages der App und die Compose-Konfiguration. Der Release-Job bezieht das
+SDK in der geschützten Umgebung `eric`. Er exportiert keine SDK-Layer in den Actions-Cache.
 
-Einmalig einrichten:
+Für den Release-Build:
 
-1. Privates SDK-Repo anlegen, Release mit Tag `<version>` und dem unveränderten JAR als Asset erstellen.
-2. Fine-grained Token nur für dieses Repo mit `Contents: read` erzeugen.
-3. Beide Environments auf den Branch `main` beschränken. In `eric` zusätzlich Required Reviewer aktivieren, den SDK-Token als
-   `ERIC_SDK_TOKEN` und das SDK-Repo als `ERIC_SDK_REPO` (`<owner>/<repo>`) hinterlegen.
-4. Zwei separate klassische PATs des Paketinhabers anlegen. `ERIC_GHCR_WRITE_TOKEN` mit `write:packages` kommt in `eric`,
-   `ERIC_GHCR_READ_TOKEN` mit `read:packages` kommt in `eric-ci`. Beide Tokens brauchen nur den jeweiligen Paketscope.
-5. Ist das Paket schon vorhanden, seine Zugriffsrechte vor dem ersten Start des Workflows prüfen. Sichtbarkeit auf privat setzen
-   und keine Repositories unter „Manage Actions access“ eintragen. [GitHub legt neue Container-Pakete standardmäßig privat an.](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#pushing-container-images)
-6. Workflow `ERiC image` auf `main` starten. Danach die Paketeinstellungen prüfen und die Repo-Variable `ERIC_IMAGE` auf den Wert aus der Zusammenfassung setzen.
+1. Im privaten SDK-Repo ein Release mit dem SDK-Tag und dem unveränderten JAR als Asset hinterlegen.
+2. Im auf `main` beschränkten Environment `eric` die Variable `ERIC_SDK_REPO` (`<owner>/<repo>`) und das Secret
+   `ERIC_SDK_TOKEN` hinterlegen. Ein Fine-grained Token mit `Contents: read` für das SDK-Repo reicht.
+3. Den Release-Workflow auf `main` ausführen. Für GHCR verwendet er den `GITHUB_TOKEN` des App-Repos.
 
 ## Testzertifikate
 

@@ -1,3 +1,8 @@
+x-app-image: &app-image
+  image: ghcr.io/dasultras/tax-tracker.de:latest
+  # WHY: ERiC ships Linux binaries for x86_64 only
+  platform: linux/amd64
+
 x-env-file: &env-file
   env_file:
     - path: .env
@@ -8,11 +13,10 @@ x-env-file: &env-file
 
 services:
   web:
-    image: ghcr.io/dasultras/tax-tracker.de:latest
+    <<: [*app-image, *env-file]
     init: true
     restart: unless-stopped
     command: ["node", "apps/web/server.js"]
-    <<: *env-file
     environment:
       # WHY: PORT in .env is the host port
       PORT: 3000
@@ -29,11 +33,10 @@ services:
       start_period: 5s
 
   api:
-    image: ghcr.io/dasultras/tax-tracker.de:latest
+    <<: [*app-image, *env-file]
     init: true
     restart: unless-stopped
     command: ["bun", "run", "apps/api/dist/index.js"]
-    <<: *env-file
     environment:
       HOST: 0.0.0.0
       API_PORT: 3001
@@ -54,22 +57,17 @@ services:
       start_period: 5s
 
   eric:
-    image: ghcr.io/dasultras/tax-tracker.de:latest
-    # WHY: ERiC ships Linux binaries for x86_64 only
-    platform: linux/amd64
+    <<: *app-image
     init: true
     restart: unless-stopped
     command: ["bun", "run", "apps/eric/dist/index.js"]
     environment:
       HOST: 0.0.0.0
       ERIC_PORT: 3002
-      ERIC_LIB_DIR: /opt/eric/lib
       CERT_KEY: ${CERT_KEY:-}
     read_only: true
     tmpfs:
       - /tmp
-    volumes:
-      - ${ERIC_HOST_DIR:-./vendor/eric/ERiC-44.3.6.0/Linux-x86_64}:/opt/eric:ro
     networks:
       - eric
     healthcheck:

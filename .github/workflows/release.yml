@@ -14,7 +14,7 @@ permissions: {}
 jobs:
   release-please:
     # WHY: without the release GitHub App there is no token; skip instead of failing every push
-    if: vars.RELEASE_APP_CLIENT_ID != ''
+    if: github.ref == 'refs/heads/main' && vars.RELEASE_APP_CLIENT_ID != ''
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.release.outcome == 'success' && steps.release.outputs.sha || '' }}
@@ -36,8 +36,9 @@ jobs:
 
   publish:
     needs: release-please
-    if: ${{ !cancelled() && (github.event_name == 'push' || needs.release-please.result != 'failure') }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || needs.release-please.result != 'failure') }}
     runs-on: ubuntu-latest
+    environment: eric
     permissions:
       contents: read
       packages: write
@@ -54,12 +55,44 @@ jobs:
           ref: ${{ matrix.sha }}
       - name: Attach a local ref for image metadata
         run: git switch --create image-build
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - name: Download ERiC SDK
+        id: sdk
+        env:
+          GH_TOKEN: ${{ secrets.ERIC_SDK_TOKEN }}
+          ERIC_SDK_REPO: ${{ vars.ERIC_SDK_REPO }}
+        run: |
+          if [[ -z $GH_TOKEN || -z $ERIC_SDK_REPO ]]; then
+            echo '::error::Configure ERIC_SDK_TOKEN and ERIC_SDK_REPO in the eric environment' >&2
+            exit 1
+          fi
+          if [[ $(gh api "repos/$ERIC_SDK_REPO" --jq .visibility) != private ]]; then
+            echo '::error::ERIC_SDK_REPO must be private' >&2
+            exit 1
+          fi
+          version=$(bun -e 'console.log((await import("./packages/eric/src/ffi.ts")).SDK_VERSION)')
+          gh release download "$version" --repo "$ERIC_SDK_REPO" \
+            --pattern "ERiC-$version-Linux-x86_64.jar" --dir "$RUNNER_TEMP/jar"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Extract and check ERiC
+        env:
+          ERIC_VERSION: ${{ steps.sdk.outputs.version }}
+          JAR_DIR: ${{ runner.temp }}/jar
+          OUT: ${{ runner.temp }}/eric
+        run: |
+          bun run eric:extract
+          sdk="$OUT/ERiC-$ERIC_VERSION/Linux-x86_64"
+          api=$(awk '/define ERIC_(MAJOR|MINOR)_VERSION/ { printf "%s%s", sep, $3; sep = "." }' "$sdk/include/ericversion.h")
+          if [[ $api != "${ERIC_VERSION%.*.*}" ]]; then
+            echo "::error::ERiC API $api does not match package $ERIC_VERSION" >&2
+            exit 1
+          fi
+          ERIC_LIB_DIR="$sdk/lib" bun run test:native
+          echo "SDK_DIR=$sdk" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Image name
         id: image
         env:
@@ -72,6 +105,7 @@ jobs:
         with:
           context: git
           images: ${{ steps.image.outputs.name }}
+          labels: org.opencontainers.image.licenses=AGPL-3.0-or-later AND LicenseRef-ERiC
           tags: |
             type=semver,pattern={{version}},value=${{ env.RELEASE_TAG }},enable=${{ env.RELEASE_TAG != '' }}
             type=semver,pattern={{major}}.{{minor}},value=${{ env.RELEASE_TAG }},enable=${{ env.RELEASE_TAG != '' }}
@@ -79,17 +113,32 @@ jobs:
             type=sha,enable=${{ github.event_name == 'push' && matrix.sha == github.sha }}
             type=sha,prefix=dev-,enable=${{ github.event_name == 'workflow_dispatch' && matrix.sha == github.sha }}
             type=raw,value=dev,enable=${{ github.event_name == 'workflow_dispatch' && matrix.sha == github.sha }}
+      - name: Build image for smoke test
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          build-contexts: eric-sdk=${{ env.SDK_DIR }}
+          load: true
+          tags: tax-tracker:release-test
+          cache-from: type=gha
+      - name: Smoke test image
+        run: scripts/eric-image-smoke.sh tax-tracker:release-test
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         id: build
         with:
           context: .
           push: true
-          platforms: linux/amd64,linux/arm64
+          platforms: linux/amd64
+          build-contexts: eric-sdk=${{ env.SDK_DIR }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           annotations: ${{ steps.meta.outputs.annotations }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
           provenance: true
           sbom: true
       - name: Update main tag

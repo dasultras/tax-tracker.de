@@ -38,92 +38,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Check Dockerfile
-        run: docker build --check .
-      - name: Docker build
+        run: docker build --check --platform linux/amd64 --target build .
+      - name: Check deployment configuration
+        shell: bash
+        run: |
+          docker compose --env-file /dev/null config --no-env-resolution --format json | jq -e '
+            (.services | [.web, .api, .eric]) as $apps
+            | ($apps | map(.image) | unique | length) == 1
+              and ($apps | all(.platform == "linux/amd64"))
+              and ((.services.eric.volumes // []) | length) == 0
+          '
+      - name: Build application stages
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          load: true
-          tags: tax-tracker:ci
+          target: build
+          platforms: linux/amd64
+          outputs: type=cacheonly
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Check image for ERiC libraries
-        run: docker run --rm --user 0 --entrypoint sh tax-tracker:ci -c '! find / -name "libericapi*" -o -name "libcheck*" 2>/dev/null | grep -q .'
-
-      - name: Smoke test image entrypoints
-        run: |
-          prefix="tax-tracker-smoke-$$"
-          trap 'docker rm -f "$prefix-web" "$prefix-api" "$prefix-eric" >/dev/null 2>&1 || true' EXIT
-
-          docker run -d --name "$prefix-web" tax-tracker:ci
-          BETTER_AUTH_SECRET="$(openssl rand -hex 32)"
-          export BETTER_AUTH_SECRET
-          docker run -d --name "$prefix-api" \
-            -e HOST=0.0.0.0 -e API_PORT=3001 -e DATABASE_PATH=/app/data/tax-tracker.sqlite \
-            -e BETTER_AUTH_SECRET tax-tracker:ci bun run apps/api/dist/index.js
-          docker run -d --name "$prefix-eric" --read-only --tmpfs /tmp \
-            -e HOST=0.0.0.0 -e ERIC_PORT=3002 tax-tracker:ci bun run apps/eric/dist/index.js
-
-          check_http() {
-            local container="$1" url="$2"
-            for _ in {1..15}; do
-              if docker exec "$container" bun -e \
-                'process.exit((await fetch(process.argv[1], { signal: AbortSignal.timeout(1000) })).ok ? 0 : 1)' \
-                "$url" >/dev/null 2>&1; then
-                return 0
-              fi
-              sleep 1
-            done
-            echo "Health check failed for $container at $url" >&2
-            docker logs "$container"
-            return 1
-          }
-
-          check_http "$prefix-api" http://127.0.0.1:3001/api/v1/health
-          check_http "$prefix-web" http://127.0.0.1:3000/login
-          check_http "$prefix-eric" http://127.0.0.1:3002/health
-
-  native:
-    # WHY: fork workflows can request packages: read, so only main receives a separate GHCR credential
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ERIC_IMAGE != ''
-    runs-on: ubuntu-latest
-    environment: eric-ci
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: package.json
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.repository_owner }}
-          password: ${{ secrets.ERIC_GHCR_READ_TOKEN }}
-      - name: Copy ERiC from the pinned private image
-        env:
-          ERIC_IMAGE: ${{ vars.ERIC_IMAGE }}
-        run: |
-          version=$(bun -e 'console.log((await import("./packages/eric/src/ffi.ts")).SDK_VERSION)')
-          if [[ $ERIC_IMAGE != *":$version@sha256:"* ]]; then
-            echo "::error::ERIC_IMAGE must pin tag $version and a digest" >&2
-            exit 1
-          fi
-          id=$(docker create "$ERIC_IMAGE")
-          docker cp "$id:/opt/eric" "$RUNNER_TEMP/eric-sdk"
-          docker rm "$id" >/dev/null
-      - name: Build ERiC image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          target: eric
-          platforms: linux/amd64
-          build-contexts: eric-sdk=${{ runner.temp }}/eric-sdk
-          load: true
-          tags: tax-tracker-eric:ci
-          # WHY: no cache-to, the Actions cache is readable by pull_request runs
-          cache-from: type=gha
-      - name: Smoke test ERiC image
-        run: scripts/eric-image-smoke.sh tax-tracker-eric:ci
 
   e2e:
     runs-on: ubuntu-latest
