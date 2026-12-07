@@ -79,6 +79,7 @@ export default defineConfig({
       timeout: 120_000,
       env: {
         API_URL: apiUrl,
+        EXTRA_WEB_ORIGINS: "http://127.0.0.1:3000",
         PUBLIC_HOMEPAGE: "true",
         LEGAL_NAME: "Erika Muster",
         LEGAL_STREET: "Musterstraße 1",
