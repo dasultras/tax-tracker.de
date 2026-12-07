@@ -199,8 +199,8 @@ aus `packages/eric/src/ffi.ts` und `latest`:
 1. Die Sichtbarkeit des SDK-Repos prüfen und das unveränderte `ERiC-<version>-Linux-x86_64.jar` aus Release `<version>` laden.
 2. Entpacken. `eric:extract` bricht ab, wenn das JAR keine Bibliotheken für `<version>` enthält, und Major.Minor aus
    `include/ericversion.h` muss zu `<version>` passen.
-3. `bun run test:native`, Image bauen und [Smoke-Test](../../scripts/eric-image-smoke.sh): Finanzamtliste über ERiC,
-   keine `.pfx` im Image.
+3. `bun run test:native`, Image bauen und [Smoke-Test](../../scripts/eric-image-smoke.sh): Finanzamtliste abrufen,
+   eine synthetische Einkommensteuererklärung mit ERiC validieren und das Image auf `.pfx` prüfen.
 4. Vor und nach dem Push prüfen, dass GHCR den anonymen Zugriff ausdrücklich verweigert (`401` oder `403`). Andere Antworten und Verbindungsfehler brechen den Lauf ab.
 5. Die Zusammenfassung des Laufs nennt `ERIC_IMAGE=<image>:<version>@sha256:…`.
 
