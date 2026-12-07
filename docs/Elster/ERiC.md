@@ -166,15 +166,16 @@ Unter Linux (Docker, CI) entfällt das.
 ## Lizenz und Weitergabe
 
 Grundlage ist der Softwarehersteller-Lizenzvertrag in `lizenz.pdf` des SDK, gelesen aus ERiC 45.2.6.0 am
-06.12.2026. Das private Image enthält die `lizenz.pdf` der gebauten Version unter `/opt/eric/lizenz.pdf`.
+06.12.2026. Der Abgleich mit der Vertragsfassung und Anhang 2 von ERiC 44.3.6.0 steht aus.
+Das private Image enthält die `lizenz.pdf` der gebauten Version unter `/opt/eric/lizenz.pdf`.
 
 | Vertrag              | Inhalt                                                                                                                                                            | Folge für Tax-Tracker                                                                                                                      |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | § 4 Abs. 1           | ERiC in eigene Softwareprodukte integrieren und mit ihnen als einheitliches Produkt verbreiten, vermieten und öffentlich zugänglich machen, nur zum Zweck aus § 3 | ERiC nur zusammen mit dem ERiC-Dienst `apps/eric`                                                                                          |
 | § 4 Abs. 3           | keine Übertragung des Nutzungsrechts an Dritte, keine weitergehende Unterlizenzierung                                                                             | kein JAR, kein entpacktes SDK und kein ERiC-Base-Image an Dritte; [`LICENSE-EXCEPTION`](../../LICENSE-EXCEPTION) gewährt keine ERiC-Rechte |
 | § 4 Abs. 4, Anhang 1 | Open-Source-Komponenten (u. a. OpenSSL, Xerces, cURL, libxml2, xmlsec, PCRE2, zlib, libharu) unter ihren eigenen Lizenzen                                         | die Lizenztexte stehen in `lizenz.pdf`                                                                                                     |
-| § 5 Abs. 1, 2        | vor der Nutzung das Datenschutzschreiben aus Anhang 2 mit Bestätigung der Kenntnisnahme und den Datenschutzhinweis der Finanzverwaltung zeigen                    | in der App noch nicht umgesetzt                                                                                                            |
-| § 15                 | Endnutzer auf die Protokolldateien hinweisen                                                                                                                      | in der App noch nicht umgesetzt                                                                                                            |
+| § 5 Abs. 1, 2        | vor der Nutzung das Datenschutzschreiben aus Anhang 2 mit Bestätigung der Kenntnisnahme und den Datenschutzhinweis der Finanzverwaltung zeigen                    | `main` zeigt die Hinweise und verlangt die Bestätigung der Kenntnisnahme ([#80](https://github.com/dasultras/tax-tracker.de/pull/80))      |
+| § 15                 | Endnutzer auf die Protokolldateien hinweisen                                                                                                                      | `main` weist auf temporäre ERiC-Logs hin                                                                                                   |
 | § 5 Abs. 6, 7        | die Mindestversion verwenden, keine nicht freigegebenen Updates ausliefern                                                                                        | der Image-Tag ist `SDK_VERSION`, ein Upgrade ist ein eigener PR                                                                            |
 | § 9                  | bei Vertragsverstößen kann das LfSt ERiC unterbinden, z. B. durch Sperrung der Hersteller-ID                                                                      | `ERIC_HERSTELLER_ID` nur zur Laufzeit, nie in Image, Log oder Build                                                                        |
 
@@ -183,12 +184,12 @@ legt dort Testzertifikate (`test-softidnr-pse.pfx`) ab, die mit `ericdemo-python
 
 Vor einer Weitergabe an Dritte, etwa als öffentliches Image, braucht es:
 
-- § 5 Abs. 1, 2 und § 15 in der App
+- einen Abgleich der Hinweise und Kenntnisnahme in der App mit § 5 Abs. 1, 2 und § 15 der ausgelieferten Vertragsfassung
 - den Produktivstart (siehe [Offen](#offen)); die Zulassung der [Hersteller-ID](#hersteller-id) ersetzt die übrigen
   Punkte nicht
 - einen Schutz der Hersteller-ID vor Missbrauch in fremden Installationen (§ 9)
 - den zur Image-Version passenden Quellcode von Tax-Tracker für jeden Empfänger nach AGPL § 6
-- einen Abgleich von Lizenz und Mindestversion für die ausgelieferte ERiC-Version
+- einen Abgleich der ausgelieferten ERiC-Version mit der gültigen Mindestversion
 
 ## Privates ERiC-Image
 

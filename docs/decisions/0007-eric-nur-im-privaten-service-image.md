@@ -17,7 +17,7 @@ Das öffentliche Image enthält kein ERiC, Compose bindet das SDK per Host-Mount
 
 ## Entscheidung
 
-Gewählt: privates Service-Image, weil ERiC darin nur als Teil von Tax-Tracker vorkommt und außer dem Betreiber niemand es bezieht. Ein Base-Image wäre eine isolierte Weitergabe, ein öffentliches Image setzt die offenen Pflichten aus § 5 und § 15 des Lizenzvertrags und die Produktivfreigabe voraus.
+Gewählt: privates Service-Image, weil ERiC darin nur als Teil von Tax-Tracker vorkommt und außer dem Betreiber niemand es bezieht. Ein Base-Image wäre eine isolierte Weitergabe. Ein öffentliches Image setzt den Abgleich der Hinweise in der App mit § 5 und § 15 der ausgelieferten ERiC-Lizenzfassung und die Produktivfreigabe voraus.
 
 ### Konsequenzen
 
