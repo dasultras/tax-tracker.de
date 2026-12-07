@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { EricPrivacyInformation } from "@/components/eric-privacy-information";
 import { loadLegalConfig } from "@/lib/legal";
 
 export const metadata: Metadata = {
@@ -108,15 +109,10 @@ export default async function DatenschutzPage() {
           Profil mit Identität, Adresse, Steuer- und Identifikationsnummer, Bankverbindung und Religionszugehörigkeit:
           mit AES-256-GCM verschlüsselt in der Datenbank.
         </li>
-        <li>Belege: mit AES-256-GCM verschlüsselt als Dateien auf demselben Server.</li>
+        <li>Belege: mit AES-256-GCM verschlüsselt im konfigurierten Datei- oder Objektspeicher.</li>
         <li>
           Steuerjahre, Einträge mit Beträgen und Kategorien, Beleg-Metadaten und um Profilwerte bereinigte
           Prüfergebnisse: in der Datenbank (SQLite).
-        </li>
-        <li>
-          ELSTER-Prüfung: ERiC prüft die Erklärung in einem isolierten Dienst ohne Internetzugang. Die PDF-Vorschau
-          entsteht nur im Arbeitsspeicher, ein ERiC-Protokoll (<code>eric.log</code>) wird nicht dauerhaft gespeichert.
-          An ELSTER übermittelt Tax-Tracker derzeit nichts.
         </li>
       </ul>
       <p>
@@ -126,6 +122,26 @@ export default async function DatenschutzPage() {
         freigibst (Art. 9 Abs. 2 lit. a DSGVO); du kannst sie jederzeit wieder löschen.
       </p>
       <p>Deine Daten bleiben gespeichert, bis du sie löschst oder die Löschung deines Kontos verlangst.</p>
+
+      <h3>ELSTER-Prüfung und Übermittlung</h3>
+      <p>
+        ERiC prüft deine Angaben und erstellt die PDF-Vorschau in einem getrennten Dienst auf dem Server dieser Instanz.
+        Bei der Prüfung und Vorschau wird deine Erklärung nicht an die Finanzverwaltung übermittelt. Der Server
+        speichert die PDF-Vorschau nicht dauerhaft.
+      </p>
+      <p>
+        Erst wenn du eine Übermittlung in der Web-App separat bestätigst, sendet ERiC die Erklärung verschlüsselt an
+        ELSTER. Eine Testübermittlung geht an den ELSTER-Testserver und gilt nicht als Abgabe. Dein hochgeladenes
+        ELSTER-Zertifikat wird verschlüsselt gespeichert. Die PIN verarbeitet der Dienst nur für den jeweiligen Vorgang
+        im Arbeitsspeicher. Nach der Übermittlung speichert Tax-Tracker die Vorgangskennung in der Datenbank und das
+        Übertragungsprotokoll als verschlüsseltes PDF.
+      </p>
+      <p>
+        Vor der ersten ERiC-Nutzung bestätigst du die Kenntnisnahme der folgenden Hinweise. Zu deinem Konto speichert
+        Tax-Tracker die bestätigte Fassung und den Zeitpunkt. Bei einer neuen Fassung ist eine erneute Bestätigung
+        erforderlich. Die Bestätigung löst keine Übermittlung aus.
+      </p>
+      <EricPrivacyInformation />
 
       <h3>MCP und KI-Clients</h3>
       <p>

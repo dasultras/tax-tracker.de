@@ -1,12 +1,63 @@
-import { LockKeyhole } from "lucide-react";
+"use client";
+
+import { cn } from "cn";
+import { ArrowUpRight, Check, LockKeyhole } from "lucide-react";
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { CopyButton } from "@/components/copy-button";
-import { ASSISTANT_LINKS } from "@/components/landing/assistant-links";
+import {
+  CHATGPT_PLUGINS_URL,
+  ChatGptIcon,
+  ClaudeIcon,
+  OPEN_CHATGPT_SETUP_EVENT,
+  claudeConnectorUrl,
+} from "@/components/landing/assistant-links";
 
-const CONNECTOR = "https://mcp.tax-tracker.de/mcp";
-const ANMELDUNG = ["OAuth", "Passkey", "Magic Link"] as const;
+type Guide = "chatgpt" | "other";
 
-export function PublicConnect() {
+export function PublicConnect({ mcpUrl }: { mcpUrl: string }) {
+  const [panel, setPanel] = useState<{ active: Guide | null; rendered: Guide | null }>({
+    active: null,
+    rendered: null,
+  });
+  const [copied, setCopied] = useState(false);
+
+  const activeGuide = panel.active;
+
+  function toggleGuide(target: Guide) {
+    setPanel((current) =>
+      current.active === target ? { ...current, active: null } : { active: target, rendered: target },
+    );
+  }
+
+  useEffect(() => {
+    const openChatGpt = () => setPanel({ active: "chatgpt", rendered: "chatgpt" });
+    const syncFromHash = () => {
+      if (window.location.hash === "#public-server") openChatGpt();
+    };
+    syncFromHash();
+    window.addEventListener("hashchange", syncFromHash);
+    window.addEventListener(OPEN_CHATGPT_SETUP_EVENT, openChatGpt);
+    return () => {
+      window.removeEventListener("hashchange", syncFromHash);
+      window.removeEventListener(OPEN_CHATGPT_SETUP_EVENT, openChatGpt);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  function copyOnOpen() {
+    if (!navigator.clipboard) return;
+    void navigator.clipboard.writeText(mcpUrl).then(
+      () => setCopied(true),
+      () => {},
+    );
+  }
+
   return (
     <section id="public-server" aria-labelledby="public-server-titel" className="border-y bg-card py-20 sm:py-28">
       <div className="mx-auto max-w-[76rem] px-5 sm:px-8">
@@ -31,29 +82,149 @@ export function PublicConnect() {
               <div className="flex min-h-8 items-center justify-between gap-3">
                 <h3 className="text-lg font-semibold tracking-[-0.01em]">Connector eintragen</h3>
                 <div className="flex shrink-0 items-center gap-1.5">
-                  {ASSISTANT_LINKS.map(({ id, label, href, icon: Icon, iconButtonClassName }) => (
-                    <a
-                      key={id}
-                      href={href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={label}
-                      title={label}
-                      className={iconButtonClassName}
-                    >
-                      <Icon className="size-4" />
-                    </a>
-                  ))}
+                  <a
+                    href={claudeConnectorUrl(mcpUrl)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Zu Claude hinzufügen"
+                    title="Zu Claude hinzufügen"
+                    className="inline-flex size-8 items-center justify-center rounded-full border border-[#D97757]/30 bg-card text-[#D97757] transition-colors hover:border-[#D97757] hover:bg-[#D97757] hover:text-white"
+                  >
+                    <ClaudeIcon className="size-4" />
+                  </a>
+                  <button
+                    type="button"
+                    aria-pressed={activeGuide === "chatgpt"}
+                    aria-label="ChatGPT-Anleitung"
+                    title="ChatGPT-Anleitung"
+                    onClick={() => toggleGuide("chatgpt")}
+                    className={cn(
+                      "inline-flex size-8 items-center justify-center rounded-full border transition-colors",
+                      activeGuide === "chatgpt"
+                        ? "border-[#0D0D0D] bg-[#0D0D0D] text-white ring-2 ring-accent/25"
+                        : "border-[#0D0D0D]/20 bg-card text-[#0D0D0D] hover:border-[#0D0D0D] hover:bg-[#0D0D0D] hover:text-white",
+                    )}
+                  >
+                    <ChatGptIcon className="size-4" />
+                  </button>
                 </div>
               </div>
-              <p className="mt-2 leading-relaxed text-muted-foreground">
-                Füge die Adresse in Claude oder ChatGPT als eigenen Connector hinzu.
-              </p>
+
+              <div
+                aria-hidden={activeGuide === null}
+                className={cn(
+                  "grid transition-[grid-template-rows,opacity,visibility] duration-200 ease-out motion-reduce:transition-none",
+                  activeGuide ? "visible grid-rows-[1fr] opacity-100" : "invisible grid-rows-[0fr] opacity-0",
+                )}
+              >
+                <div className="overflow-hidden">
+                  {panel.rendered === "chatgpt" && (
+                    <div
+                      key="chatgpt"
+                      className="pt-3 transition duration-200 ease-out motion-reduce:transition-none starting:-translate-y-1 starting:opacity-0"
+                    >
+                      <a
+                        href={CHATGPT_PLUGINS_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={copyOnOpen}
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#0D0D0D] px-3.5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#242424]"
+                      >
+                        {copied ? (
+                          <>
+                            <Check aria-hidden="true" className="size-4" />
+                            Adresse kopiert · ChatGPT öffnen
+                          </>
+                        ) : (
+                          <>
+                            Adresse kopieren &amp; ChatGPT öffnen
+                            <ArrowUpRight aria-hidden="true" className="size-4" />
+                          </>
+                        )}
+                      </a>
+                      <ol className="mt-3 space-y-1.5 text-sm leading-snug text-muted-foreground">
+                        <li className="flex gap-2">
+                          <span aria-hidden="true" className="pt-0.5 font-mono text-xs font-semibold text-accent">
+                            1.
+                          </span>
+                          <span>
+                            Oben rechts auf <strong className="font-medium text-foreground">„+“</strong> und{" "}
+                            <strong className="font-medium text-foreground">
+                              „Benutzerdefinierten MCP-Server hinzufügen“
+                            </strong>{" "}
+                            klicken.
+                          </span>
+                        </li>
+                        <li className="flex gap-2">
+                          <span aria-hidden="true" className="pt-0.5 font-mono text-xs font-semibold text-accent">
+                            2.
+                          </span>
+                          <span>
+                            Als Namen <strong className="font-medium text-foreground">„Tax-Tracker“</strong> eintragen
+                            und die kopierte Adresse einfügen.
+                          </span>
+                        </li>
+                        <li className="flex gap-2">
+                          <span aria-hidden="true" className="pt-0.5 font-mono text-xs font-semibold text-accent">
+                            3.
+                          </span>
+                          <span>
+                            <strong className="font-medium text-foreground">„OAuth“</strong> wählen und mit{" "}
+                            <strong className="font-medium text-foreground">„Als Plugin erstellen“</strong> speichern.
+                          </span>
+                        </li>
+                      </ol>
+                    </div>
+                  )}
+
+                  {panel.rendered === "other" && (
+                    <div
+                      key="other"
+                      className="pt-3 transition duration-200 ease-out motion-reduce:transition-none starting:-translate-y-1 starting:opacity-0"
+                    >
+                      <p className="text-sm leading-snug text-muted-foreground">
+                        Für andere KI-Apps mit MCP-Unterstützung (z. B. Cursor oder Codex):
+                      </p>
+                      <ol className="mt-2 space-y-1.5 text-sm leading-snug text-muted-foreground">
+                        <li className="flex gap-2">
+                          <span aria-hidden="true" className="pt-0.5 font-mono text-xs font-semibold text-accent">
+                            1.
+                          </span>
+                          <span>
+                            In den Einstellungen deiner KI einen neuen{" "}
+                            <strong className="font-medium text-foreground">MCP-Server</strong> anlegen und die Adresse
+                            unten einfügen.
+                          </span>
+                        </li>
+                        <li className="flex gap-2">
+                          <span aria-hidden="true" className="pt-0.5 font-mono text-xs font-semibold text-accent">
+                            2.
+                          </span>
+                          <span>
+                            Anmeldung auf <strong className="font-medium text-foreground">„OAuth“</strong> stellen – den
+                            Rest erledigt der Browser.
+                          </span>
+                        </li>
+                      </ol>
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
-            <div className="mt-auto">
+
+            <div>
               <div className="flex min-h-12 min-w-0 items-center justify-between gap-2 rounded-xl bg-primary py-1.5 pr-1.5 pl-3.5 text-primary-foreground">
-                <code className="min-w-0 truncate font-mono text-sm">{CONNECTOR}</code>
-                <CopyButton text={CONNECTOR} label="Connector-Adresse kopieren" />
+                <code className="min-w-0 overflow-x-auto font-mono text-[13px] whitespace-nowrap">{mcpUrl}</code>
+                <CopyButton text={mcpUrl} label="Connector-Adresse kopieren" />
+              </div>
+              <div className="mt-2 text-center text-xs">
+                <button
+                  type="button"
+                  onClick={() => toggleGuide("other")}
+                  className="text-muted-foreground underline decoration-border hover:text-foreground"
+                >
+                  {activeGuide === "other" ? "Zurück" : "Andere KI"}
+                </button>
               </div>
             </div>
           </li>
@@ -65,21 +236,7 @@ export function PublicConnect() {
             >
               02
             </span>
-            <div>
-              <h3 className="flex min-h-8 items-center text-lg font-semibold tracking-[-0.01em]">
-                Ohne Passwort anmelden
-              </h3>
-              <p className="mt-2 leading-relaxed text-muted-foreground">
-                Ein Passwort gibt es nicht. Du meldest dich über einen dieser Wege an.
-              </p>
-            </div>
-            <ul className="mt-auto flex min-h-12 flex-wrap items-center gap-2">
-              {ANMELDUNG.map((weg) => (
-                <li key={weg} className="rounded-full border bg-background px-3.5 py-1.5 text-sm font-semibold">
-                  {weg}
-                </li>
-              ))}
-            </ul>
+            <h3 className="flex min-h-8 items-center text-lg font-semibold tracking-[-0.01em]">Anmelden</h3>
           </li>
 
           <li className="flex min-w-0 flex-col gap-5 border-t border-border pt-8 md:border-t-0 md:border-l md:pt-0 md:pl-8">
@@ -89,24 +246,22 @@ export function PublicConnect() {
             >
               03
             </span>
+            <h3 className="flex min-h-8 items-center text-lg font-semibold tracking-[-0.01em]">Zertifikat hochladen</h3>
             <div>
-              <h3 className="flex min-h-8 items-center text-lg font-semibold tracking-[-0.01em]">
-                Zertifikat nur in der Web-App
-              </h3>
-              <p className="mt-2 leading-relaxed text-muted-foreground">
-                Dein ELSTER-Zertifikat lädst du direkt in der Web-App hoch, nie im Chat.{" "}
-                <Link href="/app/zertifikate" className="font-semibold text-accent underline hover:no-underline">
-                  Zertifikate ansehen
-                </Link>
-              </p>
-            </div>
-            <div className="mt-auto">
               <p className="flex min-h-12 items-center gap-2 rounded-xl border bg-background px-3.5 py-2.5">
                 <LockKeyhole aria-hidden="true" className="size-4 shrink-0 text-accent" />
                 <span className="min-w-0 truncate font-mono text-sm text-muted-foreground">
                   elster_zertifikat_2025.pfx
                 </span>
               </p>
+              <div className="mt-2 text-center text-xs">
+                <Link
+                  href="/app/zertifikate"
+                  className="text-muted-foreground underline decoration-border hover:text-foreground"
+                >
+                  In der Web-App
+                </Link>
+              </div>
             </div>
           </li>
         </ol>
