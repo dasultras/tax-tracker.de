@@ -1,6 +1,21 @@
-import { ASSISTANT_LINKS } from "@/components/landing/assistant-links";
+"use client";
+
+import {
+  ChatGptIcon,
+  ClaudeIcon,
+  HERO_BUTTON_CLASSES,
+  OPEN_CHATGPT_SETUP_EVENT,
+  claudeConnectorUrl,
+} from "@/components/landing/assistant-links";
 import { HeroPaperSlot } from "@/components/landing/hero-paper-slot";
 import { Button } from "@/components/ui/button";
+
+function openChatGptSetup() {
+  window.dispatchEvent(new CustomEvent(OPEN_CHATGPT_SETUP_EVENT));
+  if (window.location.hash === "#public-server") {
+    document.getElementById("public-server")?.scrollIntoView();
+  }
+}
 
 export function Hero({ mcpUrl }: { mcpUrl: string }) {
   return (
@@ -14,18 +29,18 @@ export function Hero({ mcpUrl }: { mcpUrl: string }) {
             Deine Steuererklärung im Chat. Die KI fragt nach, Tax-Tracker rechnet.
           </p>
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3 sm:mt-7 sm:gap-4">
-            {ASSISTANT_LINKS.map(({ id, name, href, icon: Icon, buttonClassName }) => (
-              <Button key={id} asChild size="xl" className={buttonClassName}>
-                <a
-                  href={id === "chatgpt" ? "#public-server" : href(mcpUrl)}
-                  target={id === "claude" ? "_blank" : undefined}
-                  rel={id === "claude" ? "noopener noreferrer" : undefined}
-                >
-                  <Icon className="size-4" />
-                  {name}
-                </a>
-              </Button>
-            ))}
+            <Button asChild size="xl" className={HERO_BUTTON_CLASSES.claude}>
+              <a href={claudeConnectorUrl(mcpUrl)} target="_blank" rel="noopener noreferrer">
+                <ClaudeIcon className="size-4" />
+                Claude
+              </a>
+            </Button>
+            <Button asChild size="xl" className={HERO_BUTTON_CLASSES.chatgpt}>
+              <a href="#public-server" onClick={openChatGptSetup}>
+                <ChatGptIcon className="size-4" />
+                ChatGPT
+              </a>
+            </Button>
           </div>
         </div>
 

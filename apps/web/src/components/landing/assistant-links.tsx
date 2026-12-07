@@ -16,33 +16,20 @@ export function ChatGptIcon(props: ComponentProps<"svg">) {
   );
 }
 
-export const ASSISTANT_LINKS = [
-  {
-    id: "claude",
-    name: "Claude",
-    label: "Zu Claude hinzufügen",
-    href: (mcpUrl: string) => {
-      const url = new URL("https://claude.ai/customize/connectors");
-      url.search = new URLSearchParams({
-        modal: "add-custom-connector",
-        connectorName: "Tax-Tracker",
-        connectorUrl: mcpUrl,
-      }).toString();
-      return url.href;
-    },
-    icon: ClaudeIcon,
-    buttonClassName: "rounded-full bg-[#D97757] pr-5 pl-4 text-white shadow-sm hover:bg-[#C66647]",
-    iconButtonClassName:
-      "inline-flex size-8 items-center justify-center rounded-full border border-[#D97757]/30 bg-card text-[#D97757] transition-colors hover:border-[#D97757] hover:bg-[#D97757] hover:text-white",
-  },
-  {
-    id: "chatgpt",
-    name: "ChatGPT",
-    label: "ChatGPT-Plugins öffnen",
-    href: () => "https://chatgpt.com/plugins",
-    icon: ChatGptIcon,
-    buttonClassName: "rounded-full bg-[#0D0D0D] pr-5 pl-4 text-white shadow-sm hover:bg-[#242424]",
-    iconButtonClassName:
-      "inline-flex size-8 items-center justify-center rounded-full border border-[#0D0D0D]/20 bg-card text-[#0D0D0D] transition-colors hover:border-[#0D0D0D] hover:bg-[#0D0D0D] hover:text-white",
-  },
-] as const;
+export const CHATGPT_PLUGINS_URL = "https://chatgpt.com/plugins";
+export const OPEN_CHATGPT_SETUP_EVENT = "tax-tracker:open-chatgpt-setup";
+
+export function claudeConnectorUrl(mcpUrl: string): string {
+  const url = new URL("https://claude.ai/customize/connectors");
+  url.search = new URLSearchParams({
+    modal: "add-custom-connector",
+    connectorName: "Tax-Tracker",
+    connectorUrl: mcpUrl,
+  }).toString();
+  return url.href;
+}
+
+export const HERO_BUTTON_CLASSES = {
+  claude: "rounded-full bg-[#D97757] pr-5 pl-4 text-white shadow-sm hover:bg-[#C66647]",
+  chatgpt: "rounded-full bg-[#0D0D0D] pr-5 pl-4 text-white shadow-sm hover:bg-[#242424]",
+} as const;
