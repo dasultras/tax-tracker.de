@@ -5,7 +5,8 @@ image="$1"
 container="eric-smoke-$$"
 trap 'status=$?; if ((status)); then docker logs "$container" >&2 || true; fi; docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
 
-if docker run --rm --user 0 --entrypoint sh "$image" -c 'find / -xdev -name "*.pfx" | grep -q .'; then
+certificate=$(docker run --rm --user 0 --entrypoint find "$image" / -xdev -name '*.pfx' -print -quit)
+if [[ -n "$certificate" ]]; then
   echo "Image contains certificate files" >&2
   exit 1
 fi
