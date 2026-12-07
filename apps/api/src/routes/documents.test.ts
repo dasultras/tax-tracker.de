@@ -282,7 +282,7 @@ test("encrypts receipts, returns linked entries on duplicates and protects conte
     expect(documents[0]).toMatchObject({ linkedEntries: [], linkedSubmission: true });
   } finally {
     database.$client.run("delete from submissions where id = ?", [submission.id]);
-    database.$client.run("delete from entries where id = ?", [entry.id]);
+    database.$client.run("delete from tax_years where id = ?", [entry.taxYearId]);
   }
 
   failDelete = true;
