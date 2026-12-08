@@ -21,7 +21,7 @@ export default async function ProfilePage() {
   const profileRequest = profileApi.get().catch(() => null);
   const landsRequest = profileApi.finanzaemter.get().catch(() => null);
   const officesRequest = profileRequest.then((result) => {
-    const land = result?.data?.profile?.bufa.slice(0, 2);
+    const land = result?.data?.profile?.bufa?.slice(0, 2);
     return land ? profileApi.finanzaemter.get({ query: { land } }).catch(() => null) : null;
   });
   const [result, lands, offices] = await Promise.all([profileRequest, landsRequest, officesRequest]);

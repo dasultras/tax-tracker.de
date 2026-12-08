@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ProfileSchema } from "./profile";
+import { missingProfileBlocks, ProfileDraftSchema, ProfileSchema } from "./profile";
 
 const profile = {
   person: { idnr: "12345678901", name: "Muster", vorname: "Max", geburtsdatum: "2000-01-31" },
@@ -38,4 +38,26 @@ test.each([
   ["unknown key", { extra: true }],
 ])("rejects %s", (_, patch) => {
   expect(ProfileSchema.safeParse({ ...profile, ...patch }).success).toBe(false);
+});
+
+test("requires an IBAN in a complete profile unless there is no bank account", () => {
+  expect(missingProfileBlocks({ ...profile, bank: { keine: false } })).toEqual(new Set(["bank"]));
+  expect(missingProfileBlocks({ ...profile, bank: { keine: true } })).toEqual(new Set());
+});
+
+test("accepts a draft that misses ELSTER-mandatory fields", () => {
+  const draft = { person: { vorname: "Max" }, adresse: {}, bank: { keine: false }, religion: [], staetten: [] };
+  expect(ProfileDraftSchema.parse(draft)).toEqual(draft);
+  expect(missingProfileBlocks(draft)).toEqual(new Set(["person", "adresse", "bufa", "bank"]));
+  expect(ProfileDraftSchema.parse(profile)).toEqual(profile);
+});
+
+test.each([
+  ["impossible date", { person: { geburtsdatum: "2000-02-31" } }],
+  ["bufa not matching stnr13", { bufa: "5301", stnr13: "5104012345678" }],
+  ["incomplete religion row", { religion: [{ code: "03" }] }],
+  ["unknown key", { person: { extra: true } }],
+])("rejects a draft with %s", (_, patch) => {
+  const draft = { person: {}, adresse: {}, bank: { keine: false }, religion: [], staetten: [] };
+  expect(ProfileDraftSchema.safeParse({ ...draft, ...patch }).success).toBe(false);
 });

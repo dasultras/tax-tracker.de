@@ -5,63 +5,91 @@ import { xmlText } from "./xml-text";
 const plzSchema = z.string().regex(/^(0[1-9]\d{3}|[1-9]\d{4})$/);
 const ibanSchema = z.string().regex(/^[A-Z]{2}\d{2}[A-Z0-9]{1,30}$/);
 
-export const ProfileSchema = z
-  .strictObject({
-    person: z.strictObject({
-      idnr: z
-        .string()
-        .regex(/^\d{11}$/)
-        .optional(),
-      name: xmlText(25),
-      vorname: xmlText(25),
-      titel: xmlText(25).optional(),
-      geburtsdatum: z.iso.date(),
-    }),
-    adresse: z.strictObject({
-      strasse: xmlText(25),
-      hausnr: z.string().regex(/^[0-9]{1,4}$/),
-      hausnr_zusatz: xmlText(6).optional(),
-      ergaenzung: xmlText(25).optional(),
-      plz: plzSchema.optional(),
-      plz_ausland: xmlText(12).optional(),
-      // WHY: the XSD allows 25 from 2024 but only 20 for 2022/23; the year-specific cap belongs to the XML build
+const personSchema = z.strictObject({
+  idnr: z
+    .string()
+    .regex(/^\d{11}$/)
+    .optional(),
+  name: xmlText(25),
+  vorname: xmlText(25),
+  titel: xmlText(25).optional(),
+  geburtsdatum: z.iso.date(),
+});
+
+const adresseSchema = z.strictObject({
+  strasse: xmlText(25),
+  hausnr: z.string().regex(/^[0-9]{1,4}$/),
+  hausnr_zusatz: xmlText(6).optional(),
+  ergaenzung: xmlText(25).optional(),
+  plz: plzSchema.optional(),
+  plz_ausland: xmlText(12).optional(),
+  // WHY: the XSD allows 25 from 2024 but only 20 for 2022/23; the year-specific cap belongs to the XML build
+  ort: xmlText(25),
+  staat: xmlText(25).optional(),
+});
+
+const bankSchema = z.strictObject({
+  iban: ibanSchema.optional(),
+  iban_ausland: ibanSchema.optional(),
+  bic: z
+    .string()
+    .regex(/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/)
+    .optional(),
+  inhaber: xmlText(25).optional(),
+  keine: z.boolean(),
+});
+
+const bufaSchema = z.string().regex(/^\d{4}$/);
+
+const profileShape = {
+  person: personSchema,
+  adresse: adresseSchema,
+  telefon: xmlText(25).optional(),
+  bufa: bufaSchema,
+  stnr13: z
+    .string()
+    .regex(/^[0-9]{4}0[0-9]{8}$/)
+    .optional(),
+  fa_bisher_by_year: z.partialRecord(supportedTaxYearSchema, xmlText(999)).optional(),
+  bank: bankSchema.refine((bank) => bank.keine || bank.iban !== undefined || bank.iban_ausland !== undefined, {
+    message: "iban or iban_ausland is required unless keine is set",
+    path: ["iban"],
+  }),
+  religion: z.array(z.strictObject({ ab: z.iso.date(), code: z.string().regex(/^\d{2}$/) })),
+  staetten: z.array(
+    z.strictObject({
+      id: z.string().min(1),
+      label: xmlText(999),
+      plz: plzSchema,
       ort: xmlText(25),
-      staat: xmlText(25).optional(),
+      strasse: xmlText(25),
     }),
-    telefon: xmlText(25).optional(),
-    bufa: z.string().regex(/^\d{4}$/),
-    stnr13: z
-      .string()
-      .regex(/^[0-9]{4}0[0-9]{8}$/)
-      .optional(),
-    fa_bisher_by_year: z.partialRecord(supportedTaxYearSchema, xmlText(999)).optional(),
-    bank: z.strictObject({
-      iban: ibanSchema.optional(),
-      iban_ausland: ibanSchema.optional(),
-      bic: z
-        .string()
-        .regex(/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/)
-        .optional(),
-      inhaber: xmlText(25).optional(),
-      keine: z.boolean(),
-    }),
-    religion: z.array(z.strictObject({ ab: z.iso.date(), code: z.string().regex(/^\d{2}$/) })),
-    staetten: z.array(
-      z.strictObject({
-        id: z.string().min(1),
-        label: xmlText(999),
-        plz: plzSchema,
-        ort: xmlText(25),
-        strasse: xmlText(25),
-      }),
-    ),
-  })
-  .refine((profile) => !profile.stnr13 || profile.bufa === profile.stnr13.slice(0, 4), {
-    message: "bufa must match the first four digits of stnr13",
-    path: ["bufa"],
-  });
+  ),
+};
+
+const bufaMatchesStnr13 = (profile: { bufa?: string; stnr13?: string }) =>
+  !profile.stnr13 || !profile.bufa || profile.bufa === profile.stnr13.slice(0, 4);
+const bufaMismatch = { message: "bufa must match the first four digits of stnr13", path: ["bufa"] };
+
+export const ProfileSchema = z.strictObject(profileShape).refine(bufaMatchesStnr13, bufaMismatch);
 
 export type Profile = z.infer<typeof ProfileSchema>;
+
+export const ProfileDraftSchema = z
+  .strictObject({
+    ...profileShape,
+    person: personSchema.partial({ name: true, vorname: true, geburtsdatum: true }),
+    adresse: adresseSchema.partial({ strasse: true, hausnr: true, ort: true }),
+    bufa: bufaSchema.optional(),
+    bank: bankSchema,
+  })
+  .refine(bufaMatchesStnr13, bufaMismatch);
+
+export type ProfileDraft = z.infer<typeof ProfileDraftSchema>;
+
+export function missingProfileBlocks(profile: ProfileDraft): Set<string> {
+  return new Set(ProfileSchema.safeParse(profile).error?.issues.map(({ path }) => String(path[0])));
+}
 
 export const ProfileStatusSchema = z.object({
   filled: z.record(z.string(), z.boolean()),

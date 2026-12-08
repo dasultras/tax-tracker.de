@@ -11,7 +11,7 @@ import {
   mcpUpdateYearAngabenInput,
   mcpYearInput,
 } from "@tax-tracker/shared/contracts/mcp";
-import type { Profile } from "@tax-tracker/shared/contracts/profile";
+import type { ProfileDraft } from "@tax-tracker/shared/contracts/profile";
 import { parseEnv } from "@tax-tracker/shared/env";
 import { JAHRESWERTE, supportedTaxYearSchema } from "@tax-tracker/shared/steuer/jahreswerte";
 import { constantTimeEqual, makeSignature } from "better-auth/crypto";
@@ -206,7 +206,7 @@ function redactServerMeldungen({ fehler, hinweise }: Awaited<ReturnType<typeof g
   return { fehler: sanitize(fehler), hinweise: sanitize(hinweise) };
 }
 
-function redactDocumentFilename(filename: string, profile: Profile | null): string {
+function redactDocumentFilename(filename: string, profile: ProfileDraft | null): string {
   if (!profile) return filename;
   const secrets = profileRedactionValues(profile).filter((value) => value.length >= 3);
   let sanitized = filename;
