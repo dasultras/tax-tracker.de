@@ -40,10 +40,7 @@ export async function uploadCertificate(userId: string, file: File | undefined, 
   if (!file || file.size === 0 || file.size > CERTIFICATE_MAX_BYTES)
     throw new TaxYearError(422, "Wähle eine Zertifikatsdatei (.pfx) mit höchstens 256 KiB.");
   if (!PIN_PATTERN.test(pin))
-    throw new TaxYearError(
-      422,
-      "Gib das Passwort ein. Es darf nur Buchstaben, Ziffern und Satzzeichen ohne Umlaute enthalten.",
-    );
+    throw new TaxYearError(422, "Gib das Passwort ein, das du bei Mein ELSTER vergeben hast.");
   const pfx = Buffer.from(await file.arrayBuffer());
   try {
     const { pfxEnc, test, validUntil } = await sealCertificate({ pfxBase64: pfx.toString("base64"), pin, userId });
