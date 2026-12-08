@@ -72,6 +72,10 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   await addressSearch.fill("Hauptstraße 12a Dinsl");
   await expect(page.getByRole("option", { name: /^Hauptstraße 12a/ })).toBeVisible();
   await capturePrMedia(page, "profil-adresssuche");
+  await addressSearch.fill("Hauptstraße 1 Dinsl");
+  await addressSearch.press("Enter");
+  await expect(addressPreview).toHaveCount(0);
+  await expect(page.getByRole("option", { name: /^Hauptstraße 12a/ })).toBeVisible();
   await addressSearch.press("Enter");
   await expect(addressSearch).toHaveValue("");
   await expect(addressPreview).toContainText("Hauptstraße 12a");

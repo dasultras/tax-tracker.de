@@ -45,9 +45,9 @@ export function Combobox<T>({
       event.preventDefault();
       if (!expanded) return setOpen(true);
       setActive(Math.max(0, Math.min(options.length - 1, current + (event.key === "ArrowDown" ? 1 : -1))));
-    } else if (event.key === "Enter" && expanded) {
+    } else if (event.key === "Enter") {
       event.preventDefault();
-      select(options[current]!);
+      if (expanded) select(options[current]!);
     } else if (event.key === "Escape" && open) {
       event.preventDefault();
       setOpen(false);

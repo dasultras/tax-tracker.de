@@ -79,9 +79,11 @@ export async function listFinanzaemter(land: string): Promise<Finanzamt[] | null
 
 async function loadAllFinanzaemter(): Promise<FinanzamtMitLand[]> {
   const lists = await Promise.all(
-    (await listLandnummern()).map(async ({ landNr, name }) =>
-      ((await listFinanzaemter(landNr)) ?? []).map((finanzamt) => ({ ...finanzamt, land: name })),
-    ),
+    (await listLandnummern()).map(async ({ landNr, name }) => {
+      const finanzaemter = await listFinanzaemter(landNr);
+      if (!finanzaemter) throw unexpected();
+      return finanzaemter.map((finanzamt) => ({ ...finanzamt, land: name }));
+    }),
   );
   return lists.flat();
 }

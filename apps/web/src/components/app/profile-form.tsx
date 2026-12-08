@@ -70,7 +70,16 @@ type ProfileField = FieldPath<ProfileDraft>;
 // WHY: react-hook-form compares list rows by index, so undo after removing a row would restore another row's value
 const listRow = /^(religion|staetten)\./;
 
-const searchedAddressKeys = ["strasse", "hausnr", "hausnr_zusatz", "plz", "plz_ausland", "ort", "staat"] as const;
+const pickedAddressKeys = [
+  "strasse",
+  "hausnr",
+  "hausnr_zusatz",
+  "ergaenzung",
+  "plz",
+  "plz_ausland",
+  "ort",
+  "staat",
+] as const;
 const fold = (value: string) =>
   value
     .normalize("NFD")
@@ -100,10 +109,8 @@ function addressLines({ strasse, hausnr, hausnr_zusatz, ergaenzung, plz, plz_aus
 function bescheidExample(bufa: string): string {
   const land = bufa.slice(0, 2);
   if (bufa.startsWith("5")) return "123/4567/8901";
-  if (land === "28") return "12345/67890";
-  if (land === "26") return "012 345 67890";
-  if (["21", "24"].includes(land)) return "12 345 67890";
-  if (["11", "22", "23", "27"].includes(land)) return "12/345/67890";
+  if (land === "26") return "012/345/67890";
+  if (["11", "21", "22", "23", "24", "27", "28"].includes(land)) return "12/345/67890";
   return "123/456/78901";
 }
 
@@ -407,7 +414,7 @@ function AddressSection() {
     const request = ++latest.current;
     const q = next.trim();
     if (q.length < 3) return setSearch({ status: "idle", results: [] });
-    setSearch((previous) => ({ ...previous, status: "loading" }));
+    setSearch({ status: "loading", results: [] });
     pending.current = setTimeout(async () => {
       let results: Adresse[] | null = null;
       try {
@@ -421,7 +428,7 @@ function AddressSection() {
   }
 
   function pick(suggestion: Adresse) {
-    for (const key of searchedAddressKeys) setValue(`adresse.${key}`, suggestion[key], { shouldDirty: true });
+    for (const key of pickedAddressKeys) setValue(`adresse.${key}`, suggestion[key], { shouldDirty: true });
     clearErrors("adresse");
     changeQuery("");
     if (!suggestion.hausnr) setManual(true);
