@@ -3,7 +3,7 @@ FROM scratch AS eric-sdk
 
 FROM oven/bun:1.4.5-debian AS bun
 
-FROM node:24-trixie-slim AS build-base
+FROM node:26-trixie-slim AS build-base
 ARG TARGETARCH
 RUN test "$TARGETARCH" = amd64
 WORKDIR /app
@@ -33,7 +33,7 @@ COPY --from=build /app/apps/web/.next/standalone ./
 COPY --from=build /app/apps/web/.next/static ./apps/web/.next/static
 RUN mkdir -p /empty
 
-FROM node:24-trixie-slim
+FROM node:26-trixie-slim
 WORKDIR /app
 ENV NODE_ENV=production \
     HOSTNAME=0.0.0.0 \
