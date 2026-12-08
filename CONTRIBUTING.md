@@ -65,8 +65,14 @@ Die CI führt beides aus. `docker compose -f compose.dev.yml rm -sf s3` stoppt d
 
 ### Docker-Image lokal bauen
 
+Zum lokalen Image-Build braucht es das entpackte Linux-x86_64-SDK. Setze `SDK_DIR` auf das Verzeichnis mit `lib/` und
+`lizenz.pdf`. Das [SDK-Setup](packages/eric/README.md#setup) beschreibt Download und Extraktion.
+
 ```sh
-docker compose -f compose.yml -f compose.dev.yml up --build -d
+docker buildx build --platform linux/amd64 --build-context "eric-sdk=$SDK_DIR" \
+  --load --tag ghcr.io/dasultras/tax-tracker.de:latest .
+docker compose -f compose.dev.yml up -d --wait oidc
+docker compose -f compose.yml -f compose.dev.yml up -d --pull never web api eric
 ```
 
 ## Regeln
@@ -75,7 +81,9 @@ docker compose -f compose.yml -f compose.dev.yml up --build -d
 - Vor dem Push: `bun run check` und `bun run test`; `build` läuft in der CI.
 - Commits und PR-Titel folgen [Conventional Commits](https://www.conventionalcommits.org/); release-please erzeugt daraus Releases
   und Changelog.
-- CI prüft `check`, `test`, `build`, das Docker-Image (ohne ERiC-Bibliotheken, mit Smoke-Test), die E2E-Tests und den PR-Titel.
+- CI prüft `check`, `test`, `build`, die Docker-Build-Stages, Compose, die E2E-Tests und den PR-Titel.
+  Der [Release-Workflow](docs/Elster/ERiC.md#gemeinsames-release-image) testet alle drei Dienste mit dem gemeinsamen Image
+  und führt die nativen ERiC-Tests aus.
 - Datenklassen aus [docs/Datenmodell.md](docs/Datenmodell.md) beachten: Klasse A und rohe Klasse-B-Werte erreichen nie
   das MCP.
 

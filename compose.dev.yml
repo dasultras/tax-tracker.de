@@ -1,13 +1,4 @@
 services:
-  web:
-    build:
-      context: .
-  api:
-    build:
-      context: .
-  eric:
-    build:
-      context: .
   oidc:
     image: ghcr.io/navikt/mock-oauth2-server:6.1.1
     environment:

@@ -74,7 +74,7 @@ afterEach(() => {
 });
 
 describe("extractEric", () => {
-  it("extracts libs, selected plugins, headers, and sample files while skipping other plugins", async () => {
+  it("extracts libs, selected plugins, license, headers, and sample files while skipping other plugins", async () => {
     const dir = mkdtempSync(join(tmpdir(), "extract-eric-"));
     tempDirs.push(dir);
     const jarPath = join(dir, "sdk.jar");
@@ -88,6 +88,7 @@ describe("extractEric", () => {
         { name: `${base}/lib/plugins/libcommonData.so`, content: "common", deflate: true },
         { name: `${base}/lib/plugins/libcheckESt_2025.so`, content: "est25", deflate: false },
         { name: `${base}/lib/plugins/libcheckUStVA_2025.so`, content: "skip", deflate: true },
+        { name: `${base}/lizenz.pdf`, content: "%PDF", deflate: true },
         { name: `${base}/include/ericapi.h`, content: "/* h */", deflate: true },
         { name: `${base}/Beispiel/ericdemo-python/ESt_2020.xml`, content: "<Elster/>", deflate: true },
         { name: `${base}/Dokumentation/readme.txt`, content: "skip", deflate: false },
@@ -95,13 +96,26 @@ describe("extractEric", () => {
     );
 
     const counts = await extractEric({ jarPath, outDir, base, libExt: "so" });
-    expect(counts).toEqual({ libs: 1, plugins: 2, files: 5 });
+    expect(counts).toEqual({ libs: 1, plugins: 2, files: 6 });
     expect(await Bun.file(join(outDir, base, "lib/libericapi.so")).text()).toBe("api");
+    expect(await Bun.file(join(outDir, base, "lizenz.pdf")).text()).toBe("%PDF");
     expect(await Bun.file(join(outDir, base, "lib/plugins/libcheckESt_2025.so")).text()).toBe("est25");
     expect(await Bun.file(join(outDir, base, "include/ericapi.h")).text()).toBe("/* h */");
     expect(await Bun.file(join(outDir, base, "Beispiel/ericdemo-python/ESt_2020.xml")).text()).toBe("<Elster/>");
     expect(existsSync(join(outDir, base, "lib/plugins/libcheckUStVA_2025.so"))).toBe(false);
     expect(existsSync(join(outDir, base, "Dokumentation/readme.txt"))).toBe(false);
+  });
+
+  it("rejects a jar without libraries for the requested version", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "extract-eric-"));
+    tempDirs.push(dir);
+    const jarPath = join(dir, "other.jar");
+
+    await Bun.write(jarPath, buildZip([{ name: "ERiC-45.2.6.0/Linux-x86_64/lib/libericapi.so", content: "api" }]));
+
+    await expect(
+      extractEric({ jarPath, outDir: join(dir, "out"), base: "ERiC-44.3.6.0/Linux-x86_64", libExt: "so" }),
+    ).rejects.toThrow(/No ERiC libraries/);
   });
 
   it("rejects path traversal entries", async () => {

@@ -1,10 +1,12 @@
 import { expect, type Locator, test } from "@playwright/test";
 import { capturePrMedia } from "./pr-media";
 
-async function relativeY(container: Locator, target: Locator): Promise<number> {
-  const [containerBox, targetBox] = await Promise.all([container.boundingBox(), target.boundingBox()]);
-  if (!containerBox || !targetBox) throw new Error("Expected bounding boxes to be present");
-  return targetBox.y - containerBox.y;
+function sectionOffsetY(target: Locator): Promise<number> {
+  return target.evaluate((element) => {
+    const section = element.closest("section");
+    if (!section) throw new Error("Expected a containing section");
+    return element.getBoundingClientRect().top - section.getBoundingClientRect().top;
+  });
 }
 
 test("opens the Claude setup with the MCP URL and guides ChatGPT and generic MCP setup", async ({ baseURL, page }) => {
@@ -31,7 +33,7 @@ test("opens the Claude setup with the MCP URL and guides ChatGPT and generic MCP
   await expect(setup.getByRole("link", { name: "In der Web-App" })).toHaveAttribute("href", "/app/zertifikate");
 
   const cert = setup.getByText("elster_zertifikat_2025.pfx");
-  const certOffsetBefore = await relativeY(setup, cert);
+  const certOffsetBefore = await sectionOffsetY(cert);
 
   const chatGptToggle = setup.getByRole("button", { name: "ChatGPT-Anleitung" });
   const copyAndOpenLink = setup.getByRole("link", { name: "Adresse kopieren & ChatGPT öffnen" });
@@ -43,7 +45,7 @@ test("opens the Claude setup with the MCP URL and guides ChatGPT and generic MCP
   await expect(chatGptToggle).toHaveAttribute("aria-pressed", "true");
   await expect(setup.getByText(/Benutzerdefinierten MCP-Server hinzufügen/)).toBeVisible();
   await expect(setup.getByText(/Als Plugin erstellen/)).toBeVisible();
-  expect(await relativeY(setup, cert)).toBe(certOffsetBefore);
+  expect(await sectionOffsetY(cert)).toBe(certOffsetBefore);
   await expect(copyAndOpenLink).toBeVisible();
   await expect(copyAndOpenLink).toHaveAttribute("href", "https://chatgpt.com/plugins");
   await expect(setup.getByRole("link", { name: "Zu Claude hinzufügen" })).toHaveAttribute("href", claudeSetup.href);

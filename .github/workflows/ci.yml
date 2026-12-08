@@ -37,51 +37,25 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Check Dockerfile
-        run: docker build --check .
-      - name: Docker build
+      - name: Check deployment configuration
+        shell: bash
+        run: |
+          docker compose --env-file /dev/null config --no-env-resolution --format json | jq -e '
+            (.services | [.web, .api, .eric]) as $apps
+            | ($apps | map(.image) | unique | length) == 1
+              and ($apps | all(.platform == "linux/amd64"))
+              and ((.services.eric.volumes // []) | length) == 0
+          '
+      - name: Build application stages
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          load: true
-          tags: tax-tracker:ci
+          target: build
+          platforms: linux/amd64
+          build-args: BUILDKIT_DOCKERFILE_CHECK=error=true
+          outputs: type=cacheonly
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Check image for ERiC libraries
-        run: docker run --rm --user 0 --entrypoint sh tax-tracker:ci -c '! find / -name "libericapi*" -o -name "libcheck*" 2>/dev/null | grep -q .'
-
-      - name: Smoke test image entrypoints
-        run: |
-          prefix="tax-tracker-smoke-$$"
-          trap 'docker rm -f "$prefix-web" "$prefix-api" "$prefix-eric" >/dev/null 2>&1 || true' EXIT
-
-          docker run -d --name "$prefix-web" tax-tracker:ci
-          BETTER_AUTH_SECRET="$(openssl rand -hex 32)"
-          export BETTER_AUTH_SECRET
-          docker run -d --name "$prefix-api" \
-            -e HOST=0.0.0.0 -e API_PORT=3001 -e DATABASE_PATH=/app/data/tax-tracker.sqlite \
-            -e BETTER_AUTH_SECRET tax-tracker:ci bun run apps/api/dist/index.js
-          docker run -d --name "$prefix-eric" --read-only --tmpfs /tmp \
-            -e HOST=0.0.0.0 -e ERIC_PORT=3002 tax-tracker:ci bun run apps/eric/dist/index.js
-
-          check_http() {
-            local container="$1" url="$2"
-            for _ in {1..15}; do
-              if docker exec "$container" bun -e \
-                'process.exit((await fetch(process.argv[1], { signal: AbortSignal.timeout(1000) })).ok ? 0 : 1)' \
-                "$url" >/dev/null 2>&1; then
-                return 0
-              fi
-              sleep 1
-            done
-            echo "Health check failed for $container at $url" >&2
-            docker logs "$container"
-            return 1
-          }
-
-          check_http "$prefix-api" http://127.0.0.1:3001/api/v1/health
-          check_http "$prefix-web" http://127.0.0.1:3000/login
-          check_http "$prefix-eric" http://127.0.0.1:3002/health
 
   e2e:
     runs-on: ubuntu-latest

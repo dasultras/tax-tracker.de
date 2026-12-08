@@ -6,7 +6,7 @@ Anbinden von ERiC herausgekommen ist.
 Der Ordner `docs/Elster/` schließt per `docs/Elster/.gitignore` alle Dateien
 außer `*.md` aus Git aus: die Pakete stammen aus dem passwortgeschützten
 Entwicklerbereich, die ERiC-Jars sind je 0,5–0,8 GB, und die Lizenz erlaubt
-keine Weitergabe. Das [SDK-Setup](../../packages/eric/README.md#setup) beschreibt Download und Extraktion.
+keine [isolierte Weitergabe](#lizenz-und-weitergabe). Das [SDK-Setup](../../packages/eric/README.md#setup) beschreibt Download und Extraktion.
 
 ## Scope
 
@@ -162,6 +162,60 @@ Unter Linux (Docker, CI) entfällt das.
 - Plugins werden bei Bedarf rekursiv unter `lib/plugins/` geladen und bleiben
   bis `EricEntladePlugins` im Speicher; wir extrahieren nur das benötigte Subset
   (siehe `scripts/extract-eric.ts`)
+
+## Lizenz und Weitergabe
+
+Grundlage ist der Softwarehersteller-Lizenzvertrag in `lizenz.pdf` des SDK, gelesen aus ERiC 45.2.6.0 am
+06.12.2026. Der Abgleich mit der Vertragsfassung und Anhang 2 von ERiC 44.3.6.0 steht aus.
+Das Release-Image enthält die `lizenz.pdf` der gebauten Version unter `/opt/eric/lizenz.pdf`.
+
+| Vertrag              | Inhalt                                                                                                                                                            | Folge für Tax-Tracker                                                                                                                      |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| § 4 Abs. 1           | ERiC in eigene Softwareprodukte integrieren und mit ihnen als einheitliches Produkt verbreiten, vermieten und öffentlich zugänglich machen, nur zum Zweck aus § 3 | ERiC nur zusammen mit dem ERiC-Dienst `apps/eric`                                                                                          |
+| § 4 Abs. 3           | keine Übertragung des Nutzungsrechts an Dritte, keine weitergehende Unterlizenzierung                                                                             | kein JAR, kein entpacktes SDK und kein ERiC-Base-Image an Dritte; [`LICENSE-EXCEPTION`](../../LICENSE-EXCEPTION) gewährt keine ERiC-Rechte |
+| § 4 Abs. 4, Anhang 1 | Open-Source-Komponenten (u. a. OpenSSL, Xerces, cURL, libxml2, xmlsec, PCRE2, zlib, libharu) unter ihren eigenen Lizenzen                                         | die Lizenztexte stehen in `lizenz.pdf`                                                                                                     |
+| § 5 Abs. 1, 2        | vor der Nutzung das Datenschutzschreiben aus Anhang 2 mit Bestätigung der Kenntnisnahme und den Datenschutzhinweis der Finanzverwaltung zeigen                    | `main` zeigt die Hinweise und verlangt die Bestätigung der Kenntnisnahme ([#80](https://github.com/dasultras/tax-tracker.de/pull/80))      |
+| § 15                 | Endnutzer auf die Protokolldateien hinweisen                                                                                                                      | `main` weist auf temporäre ERiC-Logs hin                                                                                                   |
+| § 5 Abs. 6, 7        | die Mindestversion verwenden, keine nicht freigegebenen Updates ausliefern                                                                                        | der Release-Build bezieht die SDK-Version aus `SDK_VERSION`                                                                                |
+| § 9                  | bei Vertragsverstößen kann das LfSt ERiC unterbinden, z. B. durch Sperrung der Hersteller-ID                                                                      | `ERIC_HERSTELLER_ID` nur zur Laufzeit, nie in Image, Log oder Build                                                                        |
+
+Ins Image gehören nur `lib/` mit den benötigten Plugins und `lizenz.pdf`. `Beispiel/` bleibt draußen: Das Linux-JAR
+legt dort Testzertifikate (`test-softidnr-pse.pfx`) ab, die mit `ericdemo-python` auch in `vendor/` landen.
+
+Vor einer Weitergabe an Dritte, etwa als öffentliches Image, braucht es:
+
+- einen Abgleich der Hinweise und Kenntnisnahme in der App mit § 5 Abs. 1, 2 und § 15 der ausgelieferten Vertragsfassung
+- den Produktivstart (siehe [Offen](#offen)); die Zulassung der [Hersteller-ID](#hersteller-id) ersetzt die übrigen
+  Punkte nicht
+- einen Schutz der Hersteller-ID vor Missbrauch in fremden Installationen (§ 9)
+- den zur Image-Version passenden Quellcode von Tax-Tracker für jeden Empfänger nach AGPL § 6
+- einen Abgleich der ausgelieferten ERiC-Version mit der gültigen Mindestversion
+
+## Gemeinsames Release-Image
+
+Der [Release-Workflow](../../.github/workflows/release.yml) baut auf `main` ein
+`linux/amd64`-Image für Web, API und den isolierten ERiC-Dienst und veröffentlicht es im Paket
+`ghcr.io/dasultras/tax-tracker.de`. Der Anwendungscode bestimmt die SDK-Version über `SDK_VERSION` in
+[`ffi.ts`](../../packages/eric/src/ffi.ts). Die Image-Tags folgen der Version von Tax-Tracker.
+
+1. Das unveränderte `ERiC-<version>-Linux-x86_64.jar` aus dem Release `<version>` im privaten SDK-Repo laden.
+2. Das SDK entpacken und Major.Minor aus `include/ericversion.h` mit der angeforderten Version abgleichen.
+3. `bun run test:native` ausführen und das Image mit `lib/` und `lizenz.pdf` bauen.
+4. Vor dem Push alle drei Prozesse starten, eine synthetische Erklärung validieren und das Image auf `.pfx` prüfen.
+
+Pull Requests prüfen die Docker-Build-Stages der App und die Compose-Konfiguration. Der Release-Job bezieht das
+SDK in der geschützten Umgebung `eric`. Er exportiert keine SDK-Layer in den Actions-Cache.
+
+Für den Release-Build:
+
+1. Im privaten SDK-Repo ein Release mit dem SDK-Tag und dem unveränderten JAR als Asset hinterlegen.
+2. Im auf `main` beschränkten Environment `eric` die Variable `ERIC_SDK_REPO` (`<owner>/<repo>`) und das Secret
+   `ERIC_SDK_TOKEN` hinterlegen. Ein Fine-grained Token mit `Contents: read` für das SDK-Repo reicht.
+3. Den Release-Workflow auf `main` ausführen. Für GHCR verwendet er den `GITHUB_TOKEN` des App-Repos.
+
+Wenn `release-please` das GitHub-Release angelegt hat und der anschließende Job `publish` fehlschlägt, wähle nach
+der Korrektur **Re-run failed jobs** im ursprünglichen Actions-Lauf. Der Job übernimmt so die Release-Version
+aus dem erfolgreichen `release-please`-Job und veröffentlicht auch den Versions-Tag und `:latest`.
 
 ## Testzertifikate
 
