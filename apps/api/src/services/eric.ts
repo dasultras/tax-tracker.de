@@ -118,7 +118,7 @@ export async function validateXml(input: {
 
 const CERTIFICATE_ERRORS: Record<string, string> = {
   "Invalid request": "Das Zertifikat konnte nicht gelesen werden.",
-  "Invalid certificate or PIN": "Zertifikat oder PIN stimmt nicht.",
+  "Invalid certificate or PIN": "Zertifikat oder Passwort stimmt nicht.",
   "Unsupported certificate":
     "Lade ein persönliches Software-Zertifikat hoch. Organisationszertifikate werden nicht unterstützt.",
   "Certificate expired": "Das Zertifikat ist abgelaufen.",

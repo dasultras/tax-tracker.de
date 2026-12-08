@@ -227,7 +227,7 @@ export function ElsterSubmission({
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <div className="flex flex-col gap-2">
-                <Label htmlFor="submission-pin">PIN des Zertifikats</Label>
+                <Label htmlFor="submission-pin">Passwort des Zertifikats</Label>
                 <Input
                   id="submission-pin"
                   type="password"

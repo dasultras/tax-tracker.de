@@ -5,7 +5,7 @@ const KLASSEN = [
     klasse: "A",
     titel: "Nie an die KI",
     icon: LockKeyhole,
-    angaben: ["ELSTER-Zertifikat (.pfx)", "PIN", "Schlüssel"],
+    angaben: ["ELSTER-Zertifikat (.pfx)", "Passwort", "Schlüssel"],
     beispiel: "elster_zertifikat_2025.pfx",
     verbleib: "Bleibt auf dem Server. Hochgeladen wird nur in der Web-App.",
   },

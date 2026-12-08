@@ -48,7 +48,7 @@ export function CertificateUpload() {
     const next: Errors = {};
     if (!datei || datei.size === 0 || datei.size > CERTIFICATE_MAX_BYTES)
       next.datei = "Wähle eine Zertifikatsdatei mit der Endung .pfx (höchstens 256 KiB) aus.";
-    if (!PIN_PATTERN.test(pin)) next.pin = "Gib die PIN ein, die du bei Mein ELSTER vergeben hast.";
+    if (!PIN_PATTERN.test(pin)) next.pin = "Gib das Passwort ein, das du bei Mein ELSTER vergeben hast.";
     setErrors(next);
     setFailure(null);
     if (!datei || next.datei || next.pin) return;
@@ -133,7 +133,7 @@ export function CertificateUpload() {
         </div>
 
         <div className="flex max-w-sm flex-col gap-2">
-          <Label htmlFor="zertifikat-pin">PIN des Zertifikats</Label>
+          <Label htmlFor="zertifikat-pin">Passwort des Zertifikats</Label>
           <Input
             id="zertifikat-pin"
             type="password"
@@ -153,7 +153,7 @@ export function CertificateUpload() {
             </p>
           ) : (
             <p id="zertifikat-pin-hilfe" className="text-sm text-muted-foreground">
-              Die PIN prüft nur das Zertifikat und wird nicht gespeichert. Du brauchst sie bei jeder Übermittlung.
+              Das Passwort prüft nur das Zertifikat und wird nicht gespeichert. Du brauchst es bei jeder Übermittlung.
             </p>
           )}
         </div>
