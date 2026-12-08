@@ -14,8 +14,9 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   await page.getByRole("navigation", { name: "Bereiche" }).getByRole("link", { name: "Profil" }).click();
   await expect(page).toHaveURL("/app/profil");
 
-  const land = page.getByRole("combobox", { name: "Bundesland / Landnummer" });
-  const landOption = page.getByRole("option", { name: /Nordrhein-Westfalen \(51\)/ });
+  const addressSearch = page.getByRole("combobox", { name: "Adresse suchen" });
+  const addressPreview = page.getByLabel("Anschrift im Profil");
+  const street = page.getByLabel("Straße", { exact: true });
   const office = page.getByRole("combobox", { name: "Finanzamt", exact: true });
   const religion = page.getByRole("combobox", { name: "Religion", exact: true });
   const taxNumber = page.getByLabel(/^13-stellige ELSTER-Steuernummer/);
@@ -25,13 +26,6 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   const firstName = page.getByLabel("Vorname", { exact: true });
   const lastName = page.getByLabel("Nachname", { exact: true });
   const birthday = page.getByLabel("Geburtsdatum", { exact: true });
-
-  await page.route("**/api/v1/profile/finanzaemter?land=51", (route) => route.abort(), { times: 1 });
-  await land.click();
-  await landOption.click();
-  await expect(page.getByLabel("Finanzamtsnummer", { exact: true })).toBeEditable();
-  await page.reload();
-  await expect(save).toHaveCount(0);
 
   await firstName.fill("Erika");
   await lastName.fill("Muster");
@@ -66,29 +60,70 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   await expect(lastName).toHaveValue("Muster");
   await expect(save).toHaveCount(0);
 
+  await expect(street).toHaveCount(0);
+  await addressSearch.fill("Ausfall 1");
+  await expect(
+    page.getByRole("status").filter({ hasText: "Die Adresssuche ist gerade nicht verfügbar." }),
+  ).toBeAttached();
+  await expect(street).toBeEditable();
+  await page.reload();
+  await expect(street).toHaveCount(0);
+
+  await addressSearch.fill("Hauptstraße 12a Dinsl");
+  await expect(page.getByRole("option", { name: /^Hauptstraße 12a/ })).toBeVisible();
+  await capturePrMedia(page, "profil-adresssuche");
+  await addressSearch.fill("Hauptstraße 1 Dinsl");
+  await addressSearch.press("Enter");
+  await expect(addressPreview).toHaveCount(0);
+  await expect(page.getByRole("option", { name: /^Hauptstraße 12a/ })).toBeVisible();
+  await addressSearch.press("Enter");
+  await expect(addressSearch).toHaveValue("");
+  await expect(addressPreview).toContainText("Hauptstraße 12a");
+  await expect(addressPreview).toContainText("46535 Dinslaken");
+  await expect(street).toHaveCount(0);
+  await expect(save).toBeVisible();
+  await page.getByRole("button", { name: "Adresse einzeln bearbeiten" }).click();
+  await expect(street).toBeFocused();
+  const address = [
+    ["Straße", "Hauptstraße"],
+    ["Hausnummer", "12"],
+    [/^Hausnummernzusatz/, "a"],
+    [/^Postleitzahl \(Deutschland\)/, "46535"],
+    ["Ort", "Dinslaken"],
+  ] as const;
+  await Promise.all(
+    address.map(([label, value]) => expect(page.getByLabel(label, { exact: true })).toHaveValue(value)),
+  );
+  await page.getByLabel(/^Adresszusatz/).fill("Hinterhaus");
+  await capturePrMedia(page, "profil-adresse-einzelfelder");
+
   const fields = [
     ["Vorname", "Erika"],
     ["Nachname", "Muster"],
     [/^Titel/, "Dr."],
     ["Geburtsdatum", "12.04.1990"],
     [/^Telefon/, "02064 123456"],
-    ["Straße", "Hauptstraße"],
-    ["Hausnummer", "12"],
-    [/^Hausnummernzusatz/, "a"],
-    [/^Adresszusatz/, "Hinterhaus"],
-    [/^Postleitzahl \(Deutschland\)/, "46535"],
-    ["Ort", "Dinslaken"],
   ] as const;
   await fields.reduce(
     (filled, [label, value]) => filled.then(() => page.getByLabel(label, { exact: true }).fill(value)),
     Promise.resolve(),
   );
 
-  await land.click();
-  await landOption.click();
-  await office.click();
-  await page.getByRole("option", { name: "Finanzamt Dinslaken" }).click();
-  await page.getByLabel("Steuernummer aus dem Bescheid").fill("101/1234/5678");
+  const bescheid = page.getByLabel("Steuernummer aus dem Bescheid");
+  await expect(bescheid).toHaveAttribute("placeholder", "z. B. 123/456/78901");
+  await office.fill("5201");
+  await expect(page.getByRole("option")).toHaveText([/^Finanzamt der Vorschau-Fixture/]);
+  await office.fill("dinsl");
+  await expect(page.getByRole("option", { name: /^Finanzamt Dinslaken/ })).toContainText(
+    "5101 · Nordrhein-Westfalen (51)",
+  );
+  await capturePrMedia(page, "profil-finanzamt-suche");
+  await page.getByRole("option", { name: /^Finanzamt Dinslaken/ }).click();
+  await expect(office).toHaveValue("Finanzamt Dinslaken");
+  await expect(page.getByText("Finanzamtsnummer 5101 · Nordrhein-Westfalen (51)")).toBeVisible();
+  await expect(bescheid).toHaveAttribute("placeholder", "z. B. 123/4567/8901");
+  await capturePrMedia(page, "profil-steuernummer-beispiel");
+  await bescheid.fill("101/1234/5678");
   const convert = page.getByRole("button", { name: "Aus Bescheid umrechnen" });
   await convert.click();
   await expect(taxNumber).toHaveValue("5101012345678");
@@ -142,8 +177,10 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
       expect(page.getByLabel(label, { exact: true })).toHaveValue(value),
     ),
   );
-  await expect(land).toContainText("Nordrhein-Westfalen (51)");
-  await expect(office).toContainText("Finanzamt Dinslaken");
+  await expect(addressPreview).toContainText("Hauptstraße 12a");
+  await expect(addressPreview).toContainText("Hinterhaus");
+  await expect(addressPreview).toContainText("46535 Dinslaken");
+  await expect(office).toHaveValue("Finanzamt Dinslaken");
   await expect(taxNumber).toHaveValue("5101012345678");
   await expect(iban).toHaveValue("DE89370400440532013000");
   await expect(page.getByLabel(/^BIC/)).toHaveValue("COBADEFFXXX");

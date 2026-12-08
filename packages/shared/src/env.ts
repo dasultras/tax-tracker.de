@@ -41,6 +41,7 @@ const envSchema = z
     ERIC_PORT: portSchema.default(3002),
     API_URL: httpUrlSchema.optional(),
     ERIC_URL: httpUrlSchema.optional(),
+    PHOTON_URL: httpUrlSchema.default("https://photon.komoot.io"),
     WEB_ORIGIN: httpUrlSchema.default("http://localhost:3000"),
     EXTRA_WEB_ORIGINS: originListSchema.default([]),
     DATABASE_PATH: z.string().min(1).optional(),

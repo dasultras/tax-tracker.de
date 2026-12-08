@@ -19,22 +19,14 @@ export default async function ProfilePage() {
     );
   }
   const profileRequest = profileApi.get().catch(() => null);
-  const landsRequest = profileApi.finanzaemter.get().catch(() => null);
-  const officesRequest = profileRequest.then((result) => {
-    const land = result?.data?.profile?.bufa?.slice(0, 2);
-    return land ? profileApi.finanzaemter.get({ query: { land } }).catch(() => null) : null;
-  });
-  const [result, lands, offices] = await Promise.all([profileRequest, landsRequest, officesRequest]);
+  const officesRequest = profileApi.finanzaemter.alle.get().catch(() => null);
+  const [result, offices] = await Promise.all([profileRequest, officesRequest]);
 
   return (
     <div className="mx-auto grid max-w-3xl gap-6 sm:gap-8">
       {header}
       {result?.data ? (
-        <ProfileForm
-          profile={result.data.profile}
-          lands={lands?.data?.landnummern ?? []}
-          initialOffices={offices?.data?.finanzaemter ?? []}
-        />
+        <ProfileForm profile={result.data.profile} offices={offices?.data?.finanzaemter ?? []} />
       ) : (
         <p role="alert" className="text-sm text-destructive-strong">
           Dein Profil konnte nicht geladen werden. Lade die Seite erneut.

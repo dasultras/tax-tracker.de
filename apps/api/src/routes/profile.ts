@@ -3,7 +3,8 @@ import { Elysia, t } from "elysia";
 import { authMacro } from "../auth";
 import { logEvent } from "../logger";
 import { requireEricNotice } from "../services/eric-notice";
-import { listFinanzaemter, listLandnummern, makeStnr13 } from "../services/eric";
+import { searchAddresses } from "../services/addresses";
+import { listAllFinanzaemter, listFinanzaemter, listLandnummern, makeStnr13 } from "../services/eric";
 import { checkProfile, getProfile, saveProfile } from "../services/profile";
 import { yearResponse } from "./tax-years";
 
@@ -39,6 +40,27 @@ export const profileRoutes = new Elysia({ prefix: "/api/v1/profile" })
         return finanzaemter ? { finanzaemter } : status(404, { error: "Unknown Finanzamt land number" });
       }),
     { auth: true, query: t.Object({ land: t.Optional(t.String({ pattern: "^[0-9]{2}$" })) }) },
+  )
+  .get(
+    "/finanzaemter/alle",
+    ({ user }) =>
+      yearResponse(async () => {
+        requireEricNotice(user.id);
+        return { finanzaemter: await listAllFinanzaemter() };
+      }),
+    { auth: true },
+  )
+  // WHY: POST keeps the typed address out of URLs and therefore out of proxy access logs
+  .post(
+    "/adressen",
+    ({ user, body: { q }, set, status }) =>
+      yearResponse(async () => {
+        requireEricNotice(user.id);
+        set.headers["cache-control"] = "no-store";
+        const adressen = await searchAddresses(q.trim());
+        return adressen ? { adressen } : status(502, { error: "Address search unavailable" });
+      }),
+    { auth: true, body: t.Object({ q: t.String({ minLength: 3, maxLength: 200 }) }) },
   )
   .post(
     "/steuernummer",
