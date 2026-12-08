@@ -1,0 +1,172 @@
+import { expect, test } from "bun:test";
+import type { Profile, ProfileDraft } from "@tax-tracker/shared/contracts/profile";
+import type { YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
+import { berechne } from "@tax-tracker/shared/steuer/berechne";
+import {
+  fromReligionRows,
+  normalizeValues,
+  ProfileValuesSchema,
+  toProfileValues,
+  toReligionRows,
+} from "./profile-values";
+
+const angaben: YearAngaben = {
+  beruf: "IT",
+  antraege: {},
+  elstam_freibetrag: false,
+  ergaenzend: "keine",
+  belege_nachgereicht: false,
+  kap: { guenstiger: false, ueberpruefung: false },
+  verlust: {
+    vortrag_festgestellt: false,
+    verzicht_ruecktrag_gesamt: false,
+    verzicht_ruecktrag_so22: false,
+    verzicht_ruecktrag_so23: false,
+  },
+};
+const profile: Profile = {
+  person: { name: "Muster", vorname: "Alex", geburtsdatum: "1990-01-01" },
+  adresse: { strasse: "Hauptstraße", hausnr: "1", plz: "46535", ort: "Dinslaken" },
+  bufa: "5101",
+  bank: { keine: true },
+  religion: [],
+  staetten: [],
+};
+const histories: Profile["religion"][] = [
+  [],
+  [{ ab: "2022-01-01", code: "11" }],
+  [
+    { ab: "2000-01-01", code: "03" },
+    { ab: "2025-03-02", code: "11" },
+  ],
+  [
+    { ab: "2000-01-01", code: "02" },
+    { ab: "2024-12-31", code: "11" },
+  ],
+  [
+    { ab: "2000-01-01", code: "03" },
+    { ab: "2025-03-05", code: "11" },
+    { ab: "2025-03-20", code: "03" },
+  ],
+  [
+    { ab: "2000-01-01", code: "11" },
+    { ab: "2025-01-15", code: "03" },
+  ],
+  [
+    { ab: "2000-01-01", code: "02" },
+    { ab: "2023-05-10", code: "11" },
+    { ab: "2024-02-01", code: "11" },
+  ],
+  [
+    { ab: "2000-01-01", code: "02" },
+    { ab: "2022-06-01", code: "03" },
+  ],
+  [
+    { ab: "2025-03-02", code: "11" },
+    { ab: "2000-01-01", code: "03" },
+  ],
+  [
+    { ab: "2025-03-01", code: "03" },
+    { ab: "2025-03-01", code: "11" },
+  ],
+  [
+    { ab: "2000-01-01", code: "03" },
+    { ab: "2023-01-10", code: "11" },
+    { ab: "2024-04-01", code: "02" },
+    { ab: "2025-07-31", code: "11" },
+  ],
+];
+
+const roundTrip = (religion: Profile["religion"]) => fromReligionRows(toReligionRows(religion));
+const calculate = (religion: Profile["religion"], bufa: string, jahr: 2022 | 2023 | 2024 | 2025) => {
+  const { eingaben, fehler, hinweise } = berechne(jahr, { ...profile, bufa, religion }, { angaben }, [], []);
+  return { religion: eingaben.religion, fehler, hinweise };
+};
+
+test("maps an exit after a membership to the membership row and back", () => {
+  expect(toReligionRows(histories[10]!)).toEqual([
+    { ab: "2000-01-01", code: "03", austritt: "2023-01-10" },
+    { ab: "2024-04-01", code: "02", austritt: "2025-07-31" },
+  ]);
+  expect(toReligionRows(histories[6]!)).toEqual([
+    { ab: "2000-01-01", code: "02", austritt: "2023-05-10" },
+    { ab: "2024-02-01", code: "11", austritt: null },
+  ]);
+  expect(toReligionRows(histories[5]!)).toEqual([
+    { ab: "2000-01-01", code: "11", austritt: null },
+    { ab: "2025-01-15", code: "03", austritt: null },
+  ]);
+});
+
+test("round-trips stored religion histories without changing berechne", () => {
+  for (const religion of histories) {
+    expect(roundTrip(religion)).toEqual(religion.toSorted((a, b) => a.ab.localeCompare(b.ab)));
+    for (const bufa of ["5101", "9101"])
+      for (const jahr of [2022, 2023, 2024, 2025] as const)
+        expect(calculate(roundTrip(religion), bufa, jahr)).toEqual(calculate(religion, bufa, jahr));
+  }
+});
+
+test("sorts an exit entered after a later membership into place", () => {
+  expect(
+    fromReligionRows([
+      { ab: "2024-04-01", code: "02", austritt: null },
+      { ab: "2000-01-01", code: "03", austritt: "2023-01-10" },
+    ]),
+  ).toEqual([
+    { ab: "2000-01-01", code: "03" },
+    { ab: "2023-01-10", code: "11" },
+    { ab: "2024-04-01", code: "02" },
+  ]);
+});
+
+test("rejects an exit before the membership and an empty exit field", () => {
+  const values = normalizeValues(
+    toProfileValues({ person: {}, adresse: {}, bank: { keine: true }, religion: [], staetten: [] }),
+  );
+  const withExit = (austritt: string) => ({ ...values, religion: [{ ab: "2020-05-01", code: "02", austritt }] });
+  expect(ProfileValuesSchema.safeParse(withExit("2020-04-30")).error?.issues).toMatchObject([
+    { path: ["religion", 0, "austritt"], message: "Der Austritt darf nicht vor „Gültig ab“ liegen." },
+  ]);
+  expect(ProfileValuesSchema.safeParse(withExit("")).error?.issues).toMatchObject([
+    { path: ["religion", 0, "austritt"] },
+  ]);
+  expect(ProfileValuesSchema.safeParse(withExit("2020-05-01")).success).toBe(true);
+});
+
+test("rejects an exit that would land after a later membership", () => {
+  const values = normalizeValues(
+    toProfileValues({ person: {}, adresse: {}, bank: { keine: true }, religion: [], staetten: [] }),
+  );
+  const religion = [
+    { ab: "2020-01-01", code: "03", austritt: "2025-03-10" },
+    { ab: "2025-02-01", code: "02", austritt: null },
+  ];
+  expect(ProfileValuesSchema.safeParse({ ...values, religion }).error?.issues).toMatchObject([
+    { path: ["religion", 0, "austritt"] },
+  ]);
+  const rejoined = [
+    { ab: "2020-01-01", code: "03", austritt: "2025-03-10" },
+    { ab: "2025-03-10", code: "02", austritt: null },
+  ];
+  expect(ProfileValuesSchema.safeParse({ ...values, religion: rejoined }).success).toBe(true);
+  expect(toReligionRows(fromReligionRows(rejoined))).toEqual(rejoined);
+});
+
+test("treats a cleared birth date and office as unset", () => {
+  const draft: ProfileDraft = {
+    person: { vorname: "Erika", geburtsdatum: "" },
+    adresse: {},
+    bufa: "",
+    bank: { keine: false },
+    religion: [],
+    staetten: [],
+  };
+  const values = toProfileValues({ ...draft, person: {}, bufa: undefined });
+  expect(values.person.geburtsdatum).toBe("");
+  expect(values.bufa).toBe("");
+  const normalized = normalizeValues(toProfileValues(draft));
+  expect(normalized.person.geburtsdatum).toBeUndefined();
+  expect(normalized.bufa).toBeUndefined();
+  expect(ProfileValuesSchema.safeParse(normalized).success).toBe(true);
+});
