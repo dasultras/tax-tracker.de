@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isCertificateExpired, type SubmitInput } from "@tax-tracker/shared/contracts/certificate";
-import type { Profile } from "@tax-tracker/shared/contracts/profile";
+import type { Profile, ProfileDraft } from "@tax-tracker/shared/contracts/profile";
 import { submissions } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
 import { berechne, eingabenSha256, type TaxRef } from "@tax-tracker/shared/steuer/berechne";
@@ -13,7 +13,7 @@ import { ownedCertificate } from "./certificates";
 import type { createDocumentService } from "./documents";
 import { requireEricNotice } from "./eric-notice";
 import { submitXml, validateXml, type EricMeldung } from "./eric";
-import { getProfile } from "./profile";
+import { getCompleteProfile } from "./profile";
 import {
   allArbeitsmittel,
   assertTaxYearWritable,
@@ -149,14 +149,14 @@ function profileStrings(value: unknown): string[] {
   return [];
 }
 
-export function profileRedactionValues(profile: Profile): string[] {
+export function profileRedactionValues(profile: ProfileDraft): string[] {
   const { staetten, ...rest } = profile;
   const staettenAddresses = staetten.map(({ strasse, plz, ort }) => ({ strasse, plz, ort }));
   const raw = [
     ...profileStrings(rest),
     ...profileStrings(staettenAddresses),
-    profile.person.geburtsdatum.split("-").toReversed().join("."),
-    profile.adresse.ort.slice(0, 20),
+    profile.person.geburtsdatum?.split("-").toReversed().join(".") ?? "",
+    profile.adresse.ort?.slice(0, 20) ?? "",
   ];
   return [
     ...new Set(
@@ -288,7 +288,7 @@ function serializeSubmission(row: typeof submissions.$inferSelect, currentHash: 
 }
 
 export async function getValidation(userId: string, jahr: SupportedTaxYear) {
-  return readValidation(userId, jahr, await getProfile(userId)).view;
+  return readValidation(userId, jahr, await getCompleteProfile(userId)).view;
 }
 
 async function runEric(jahr: SupportedTaxYear, xml: string, preview: boolean) {
@@ -305,8 +305,8 @@ async function runEric(jahr: SupportedTaxYear, xml: string, preview: boolean) {
 
 export async function validateTaxYear(userId: string, jahr: SupportedTaxYear) {
   requireEricNotice(userId);
-  const profile = await getProfile(userId);
-  if (!profile) throw new TaxYearError(422, "Speichere zuerst dein Steuerprofil.");
+  const profile = await getCompleteProfile(userId);
+  if (!profile) throw new TaxYearError(422, "Vervollständige zuerst dein Steuerprofil.");
   const year = ensureTaxYear(userId, jahr);
   const { eingaben, hash, view } = readValidation(userId, jahr, profile);
   const ticket = randomUUID().replaceAll("-", "");
@@ -321,7 +321,7 @@ export async function validateTaxYear(userId: string, jahr: SupportedTaxYear) {
     profile,
   );
 
-  const currentProfile = await getProfile(userId);
+  const currentProfile = await getCompleteProfile(userId);
   const row = database.transaction(
     (tx) => {
       if (findTaxYear(tx, userId, jahr)?.id !== year.id) {
@@ -363,8 +363,8 @@ export async function previewTaxYear(userId: string, jahr: SupportedTaxYear) {
     if (year && wasSent(database, year.id)) throw new ConflictError("Nutze das archivierte Übertragungsprotokoll.");
   }
 
-  const profile = await getProfile(userId);
-  if (!profile) throw new TaxYearError(422, "Speichere zuerst dein Steuerprofil.");
+  const profile = await getCompleteProfile(userId);
+  if (!profile) throw new TaxYearError(422, "Vervollständige zuerst dein Steuerprofil.");
   assertPreviewAvailable();
   const { eingaben, view } = readValidation(userId, jahr, profile);
   if (view.serverMeldungen.fehler.length) throw new TaxYearError(422, "Korrigiere zuerst die offenen Fehler.");
@@ -448,8 +448,8 @@ export async function submitTaxYear(
   documents: ReturnType<typeof createDocumentService>,
 ) {
   requireEricNotice(userId);
-  const profile = await getProfile(userId);
-  if (!profile) throw new TaxYearError(422, "Speichere zuerst dein Steuerprofil.");
+  const profile = await getCompleteProfile(userId);
+  if (!profile) throw new TaxYearError(422, "Vervollständige zuerst dein Steuerprofil.");
   const herstellerId = resolveHerstellerId();
   if (!herstellerId) throw new TaxYearError(503, "Die Übermittlung ist auf diesem Server noch nicht eingerichtet.");
   const certificate = ownedCertificate(userId, certificateId);

@@ -268,7 +268,7 @@ export function ErklaerungView({
           </div>
           {!hasProfile ? (
             <p className="mt-3 text-sm text-muted-foreground">
-              Speichere zuerst dein{" "}
+              Vervollständige zuerst dein{" "}
               <Link href="/app/profil" className="text-foreground underline underline-offset-4">
                 Steuerprofil
               </Link>
@@ -422,7 +422,7 @@ export function ErklaerungView({
           blocked={
             noticeRequired ??
             (!hasProfile
-              ? "Für die Vorschau brauchst du ein gespeichertes Steuerprofil."
+              ? "Für die Vorschau brauchst du ein vollständiges Steuerprofil."
               : hasErrors
                 ? "Korrigiere zuerst die offenen Fehler."
                 : null)
@@ -444,7 +444,7 @@ export function ErklaerungView({
             unconfirmedTransmission ??
             noticeRequired ??
             (!hasProfile
-              ? "Für die Übermittlung brauchst du ein gespeichertes Steuerprofil."
+              ? "Für die Übermittlung brauchst du ein vollständiges Steuerprofil."
               : hasErrors
                 ? "Korrigiere zuerst die offenen Fehler."
                 : null)

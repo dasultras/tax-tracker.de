@@ -10,7 +10,7 @@ import {
   type SupportedTaxYear,
 } from "@tax-tracker/shared/steuer/jahreswerte";
 import { database } from "../db";
-import { getProfile } from "./profile";
+import { getCompleteProfile } from "./profile";
 
 export class TaxYearError extends Error {
   constructor(
@@ -388,7 +388,7 @@ function yearDetails(db: YearReader, year: TaxYear, profile: Profile | null, equ
 
 export function getTaxYear(userId: string, jahr: number) {
   const year = requireTaxYear(database, userId, jahr);
-  return getProfile(userId).then((profile) =>
+  return getCompleteProfile(userId).then((profile) =>
     database.transaction((tx) =>
       yearDetails(tx, findTaxYear(tx, userId, jahr) ?? year, profile, allArbeitsmittel(tx, userId)),
     ),
@@ -396,7 +396,7 @@ export function getTaxYear(userId: string, jahr: number) {
 }
 
 export async function listTaxYears(userId: string) {
-  const profile = await getProfile(userId);
+  const profile = await getCompleteProfile(userId);
   return database.transaction((tx) => {
     const equipment = allArbeitsmittel(tx, userId);
     return tx.query.taxYears

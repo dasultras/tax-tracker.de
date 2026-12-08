@@ -13,7 +13,7 @@ import { auth, mcpResource } from "../auth";
 import { database } from "../db";
 import { acknowledgeEricNotice } from "../services/eric-notice";
 import { setEricFetcher } from "../services/eric";
-import { getProfileStatus } from "../services/profile";
+import { getCompleteProfile, getProfileStatus } from "../services/profile";
 
 const { API_URL, DATA_KEY } = parseEnv(process.env);
 const clientId = "profile-test-client";
@@ -229,10 +229,42 @@ describe("profile", () => {
     expect(output).not.toContain(invalidIban);
   });
 
-  test("requires an IBAN unless there is no bank account", async () => {
-    const response = await putProfile({ ...profile, bank: { keine: false } });
-    expect(response.status).toBe(422);
-    expect(await response.json()).toMatchObject({ errors: [{ path: "bank.iban" }] });
+  test("saves an incomplete draft but keeps it out of ELSTER validation", async () => {
+    const draft = {
+      person: { vorname: "Erika" },
+      adresse: {},
+      stnr13: profile.stnr13,
+      bank: { keine: false },
+      religion: [],
+      staetten: [],
+    };
+    try {
+      expect((await putProfile(draft)).status).toBe(200);
+      expect(await (await request("/api/v1/profile", { headers: { cookie } })).json()).toEqual({ profile: draft });
+      expect((await getProfileStatus(userId)).filled).toMatchObject({
+        person: false,
+        adresse: false,
+        bufa: false,
+        bank: false,
+        stnr13: true,
+      });
+      expect(await getCompleteProfile(userId)).toBeNull();
+      const validation = await request("/api/v1/years/2022/validate", { method: "POST", headers: { cookie } });
+      expect(validation.status).toBe(422);
+      expect(await validation.text()).toContain("Vervollständige zuerst dein Steuerprofil.");
+    } finally {
+      expect((await putProfile(profile)).status).toBe(200);
+    }
+    expect(await getCompleteProfile(userId)).toEqual(profile);
+  });
+
+  test("still checks the fields a draft fills in", async () => {
+    const draft = { person: {}, adresse: {}, bank: { keine: false }, religion: [], staetten: [] };
+    const iban = await putProfile({ ...draft, bank: { keine: false, iban: invalidIban } });
+    expect(iban.status).toBe(422);
+    expect(await iban.json()).toMatchObject({ errors: [{ path: "bank.iban" }] });
+    expect((await putProfile({ ...draft, person: { geburtsdatum: "2000-02-31" } })).status).toBe(422);
+    expect((await putProfile({ ...draft, bufa: "5301", stnr13: profile.stnr13 })).status).toBe(422);
   });
 
   test("rejects a bufa that does not match the tax number", async () => {

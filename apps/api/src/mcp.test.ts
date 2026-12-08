@@ -797,7 +797,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     acknowledgeEricNotice(other.id);
     expect(await call("validate_year", { jahr }, otherTokens.access_token)).toMatchObject({
       isError: true,
-      structuredContent: { status: 422, message: "Speichere zuerst dein Steuerprofil." },
+      structuredContent: { status: 422, message: "Vervollständige zuerst dein Steuerprofil." },
     });
     setEricFetcher(async () =>
       Response.json({
