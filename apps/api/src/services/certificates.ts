@@ -42,7 +42,7 @@ export async function uploadCertificate(userId: string, file: File | undefined, 
   if (!PIN_PATTERN.test(pin))
     throw new TaxYearError(
       422,
-      "Gib die PIN ein. Sie darf nur Buchstaben, Ziffern und Satzzeichen ohne Umlaute enthalten.",
+      "Gib das Passwort ein. Es darf nur Buchstaben, Ziffern und Satzzeichen ohne Umlaute enthalten.",
     );
   const pfx = Buffer.from(await file.arrayBuffer());
   try {

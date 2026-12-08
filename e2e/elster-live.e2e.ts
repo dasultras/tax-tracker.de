@@ -69,14 +69,14 @@ test("übermittelt eine Neuaufnahme ohne Steuernummer mit Testmerker an den ELST
   await page.goto("/app/zertifikate");
   await page.locator('input[type="file"]').setInputFiles(process.env.ELSTER_TEST_PFX!);
   await page.getByLabel("Bezeichnung (optional)").fill("ELSTER-Testzertifikat");
-  await page.getByLabel("PIN des Zertifikats").fill(testPin);
+  await page.getByLabel("Passwort des Zertifikats").fill(testPin);
   await page.getByRole("button", { name: "Zertifikat speichern" }).click();
   await expect(page.getByRole("row").filter({ hasText: "ELSTER-Testzertifikat" })).toContainText("Testzertifikat");
 
   await page.goto(`/app/erklaerung?jahr=${jahr}`);
   await page.getByLabel("Zertifikat", { exact: true }).selectOption({ label: "ELSTER-Testzertifikat (Test)" });
   await page.getByRole("button", { name: "Testübermittlung starten …" }).click();
-  await page.getByLabel("PIN des Zertifikats").fill(testPin);
+  await page.getByLabel("Passwort des Zertifikats").fill(testPin);
   await page.getByRole("button", { name: "Test senden" }).click();
   await expect(page.getByText("Letzte Testübermittlung", { exact: true })).toBeVisible({ timeout: 60_000 });
 

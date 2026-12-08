@@ -230,7 +230,7 @@ test("rejects a wrong PIN, an organisation certificate, invalid PINs and oversiz
   expect(sealRequests.length).toBe(before);
   expect(responses.map(({ status }) => status)).toEqual([422, 422, 422, 422, 422, 422, 422]);
   const bodies = await Promise.all(responses.map((response) => response.text()));
-  expect(JSON.parse(bodies[0]!)).toEqual({ message: "Zertifikat oder PIN stimmt nicht." });
+  expect(JSON.parse(bodies[0]!)).toEqual({ message: "Zertifikat oder Passwort stimmt nicht." });
   expect(JSON.parse(bodies[1]!).message).toContain("persönliches Software-Zertifikat");
   const output = logs.flatMap((log) => log.mock.calls.flat()).join("\n");
   for (const data of [...bodies, output]) {

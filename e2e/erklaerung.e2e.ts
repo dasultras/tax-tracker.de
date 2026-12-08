@@ -84,7 +84,7 @@ async function uploadCertificate(page: Page, fixture: string, label: string) {
     buffer: Buffer.from(fixture),
   });
   await page.getByLabel("Bezeichnung (optional)").fill(label);
-  await page.getByLabel("PIN des Zertifikats").fill(fixturePin);
+  await page.getByLabel("Passwort des Zertifikats").fill(fixturePin);
   await page.getByRole("button", { name: "Zertifikat speichern" }).click();
   await expect(page.getByRole("row").filter({ hasText: label })).toBeVisible();
 }
@@ -111,7 +111,7 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   await page.getByLabel("Zertifikat", { exact: true }).selectOption({ label: "ELSTER-Test (Test)" });
   await expect(page.getByRole("radio", { name: /Verbindlich an ELSTER senden/ })).toBeDisabled();
   await page.getByRole("button", { name: "Testübermittlung starten …" }).click();
-  await page.getByLabel("PIN des Zertifikats").fill(fixturePin);
+  await page.getByLabel("Passwort des Zertifikats").fill(fixturePin);
   await page.getByRole("button", { name: "Test senden" }).click();
   await expect(page.getByText("Letzte Testübermittlung", { exact: true })).toBeVisible();
   await expect(page.getByText(/^ettest[\da-f]+$/)).toBeVisible();
@@ -131,7 +131,7 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   await page.goto("/app/erklaerung?jahr=2024");
   await page.getByRole("radio", { name: /Verbindlich an ELSTER senden/ }).check();
   await page.getByRole("button", { name: "Verbindlich senden …" }).click();
-  await page.getByLabel("PIN des Zertifikats").fill(fixturePin);
+  await page.getByLabel("Passwort des Zertifikats").fill(fixturePin);
   await page.getByRole("alertdialog").getByRole("button", { name: "Verbindlich senden", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Übermittlungsbeleg" })).toBeVisible();
   await page.reload();

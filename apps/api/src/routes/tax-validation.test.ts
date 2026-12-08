@@ -574,7 +574,7 @@ test("maps a wrong PIN to a safe error without storing a submission", async () =
   mockSubmit(async () => Response.json({ error: "Invalid certificate or PIN" }, { status: 422 }));
   const response = await submit({ mode: "sende", certificateId: certificate.id, pin: "falsch", confirmed: true });
   expect(response.status).toBe(422);
-  expect(await response.json()).toEqual({ message: "Zertifikat oder PIN stimmt nicht." });
+  expect(await response.json()).toEqual({ message: "Zertifikat oder Passwort stimmt nicht." });
   expect(database.query.submissions.findMany().sync()).toEqual([]);
 });
 

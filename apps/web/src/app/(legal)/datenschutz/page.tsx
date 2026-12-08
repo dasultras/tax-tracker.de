@@ -132,9 +132,9 @@ export default async function DatenschutzPage() {
       <p>
         Erst wenn du eine Übermittlung in der Web-App separat bestätigst, sendet ERiC die Erklärung verschlüsselt an
         ELSTER. Eine Testübermittlung geht an den ELSTER-Testserver und gilt nicht als Abgabe. Dein hochgeladenes
-        ELSTER-Zertifikat wird verschlüsselt gespeichert. Die PIN verarbeitet der Dienst nur für den jeweiligen Vorgang
-        im Arbeitsspeicher. Nach der Übermittlung speichert Tax-Tracker die Vorgangskennung in der Datenbank und das
-        Übertragungsprotokoll als verschlüsseltes PDF.
+        ELSTER-Zertifikat wird verschlüsselt gespeichert. Das Passwort verarbeitet der Dienst nur für den jeweiligen
+        Vorgang im Arbeitsspeicher. Nach der Übermittlung speichert Tax-Tracker die Vorgangskennung in der Datenbank und
+        das Übertragungsprotokoll als verschlüsseltes PDF.
       </p>
       <p>
         Vor der ersten ERiC-Nutzung bestätigst du die Kenntnisnahme der folgenden Hinweise. Zu deinem Konto speichert
@@ -149,7 +149,7 @@ export default async function DatenschutzPage() {
         Registrierung des Clients, deine Freigabe und die ausgegebenen Tokens. Auf deine Anweisung gibt der Server an
         den Client nur Steuerdaten wie Beträge, Kategorien und Beleg-Metadaten heraus, auch Kirchensteuer,
         Gewerkschaftsbeiträge und Spenden (Art. 6 Abs. 1 lit. b, Art. 9 Abs. 2 lit. a DSGVO). Vom Profil erfährt der
-        Client nur, ob ein Feld gefüllt ist, sowie ID und Bezeichnung deiner Tätigkeitsstätten; Zertifikat, PIN und
+        Client nur, ob ein Feld gefüllt ist, sowie ID und Bezeichnung deiner Tätigkeitsstätten; Zertifikat, Passwort und
         weitere Profilwerte im Klartext gibt der Server nie heraus.
       </p>
       <p>
