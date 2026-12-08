@@ -11,6 +11,7 @@ import { makeSignature } from "better-auth/crypto";
 import { app } from "../app";
 import { auth, mcpResource } from "../auth";
 import { database } from "../db";
+import { setPhotonFetcher } from "../services/addresses";
 import { acknowledgeEricNotice } from "../services/eric-notice";
 import { setEricFetcher } from "../services/eric";
 import { getCompleteProfile, getProfileStatus } from "../services/profile";
@@ -34,6 +35,8 @@ const profile: Profile = {
 
 let userId = "";
 let cookie = "";
+let officeRequests = 0;
+let ericDown = false;
 
 function request(path: string, init?: RequestInit) {
   return app.handle(new Request(new URL(path, API_URL).href, init));
@@ -47,10 +50,26 @@ function putProfile(body: object, headers: Record<string, string> = { cookie }) 
   });
 }
 
+function listAllOffices() {
+  return request("/api/v1/profile/finanzaemter/alle", { headers: { cookie } });
+}
+
+function searchAddress(q: string, headers: Record<string, string> = { cookie }) {
+  return request("/api/v1/profile/adressen", {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify({ q }),
+  });
+}
+
 function captureLogs() {
   return (["log", "info", "warn", "error"] as const).map((method) =>
     spyOn(console, method).mockImplementation(() => {}),
   );
+}
+
+function logOutput(logs: ReturnType<typeof captureLogs>) {
+  return logs.flatMap((log) => log.mock.calls.flat()).join("\n");
 }
 
 async function accessToken(): Promise<string> {
@@ -90,7 +109,9 @@ beforeAll(async () => {
   migrateDatabase(database);
   setEricFetcher(async (incoming) => {
     const url = new URL(incoming.url);
+    if (ericDown) throw new TypeError("fetch failed");
     if (url.pathname === "/finanzaemter") {
+      officeRequests += 1;
       return url.searchParams.get("land") === "51"
         ? Response.json({ finanzaemter: [{ bufaNr: "5104", name: "Finanzamt Borken" }] })
         : url.searchParams.has("land")
@@ -319,6 +340,94 @@ describe("profile", () => {
       finanzaemter: [{ bufaNr: "5104", name: "Finanzamt Borken" }],
     });
     expect((await request("/api/v1/profile/finanzaemter?land=99", { headers: { cookie } })).status).toBe(404);
+  });
+
+  test("lists all Finanzämter with their Land once per process and retries after a failure", async () => {
+    const logs = captureLogs();
+    ericDown = true;
+    expect((await listAllOffices()).status).toBe(500);
+    ericDown = false;
+    logs.forEach((log) => log.mockRestore());
+
+    const before = officeRequests;
+    const expected = { finanzaemter: [{ bufaNr: "5104", name: "Finanzamt Borken", land: "Nordrhein-Westfalen (51)" }] };
+    expect(await (await listAllOffices()).json()).toEqual(expected);
+    expect(await (await listAllOffices()).json()).toEqual(expected);
+    expect(officeRequests - before).toBe(2);
+  });
+
+  describe("address search", () => {
+    const query = "Hauptstraße 20a Borken";
+
+    test("proxies Photon without caching or logging the address", async () => {
+      const upstream: URL[] = [];
+      setPhotonFetcher(async (incoming) => {
+        upstream.push(new URL(incoming.url));
+        return Response.json({
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              properties: {
+                type: "house",
+                street: "Hauptstraße",
+                housenumber: "20a",
+                postcode: "46325",
+                city: "Borken",
+                country: "Deutschland",
+                countrycode: "DE",
+              },
+            },
+          ],
+        });
+      });
+      const logs = captureLogs();
+      const response = await searchAddress(` ${query} `);
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(await response.json()).toEqual({
+        adressen: [{ strasse: "Hauptstraße", hausnr: "20", hausnr_zusatz: "a", plz: "46325", ort: "Borken" }],
+      });
+      expect(upstream).toHaveLength(1);
+      expect(upstream[0]?.searchParams.get("q")).toBe(query);
+      expect(upstream[0]?.searchParams.get("lang")).toBe("de");
+      expect(upstream[0]?.searchParams.getAll("layer")).toEqual(["house", "street"]);
+      expect(logOutput(logs)).not.toContain("Hauptstraße");
+    });
+
+    test.each([
+      ["an upstream error", async () => Response.json({ message: "busy" }, { status: 503 })],
+      ["an unexpected body", async () => Response.json({ message: query })],
+      [
+        "a network failure",
+        async () => {
+          throw new TypeError(`fetch failed for ${query}`);
+        },
+      ],
+    ])("answers 502 on %s without logging the address", async (_, fetcher) => {
+      setPhotonFetcher(fetcher);
+      const logs = captureLogs();
+      const response = await searchAddress(query);
+      const body = await response.text();
+
+      expect(response.status).toBe(502);
+      expect(body).not.toContain("Hauptstraße");
+      expect(logOutput(logs)).toContain("address_search_unavailable");
+      expect(logOutput(logs)).not.toContain("Hauptstraße");
+    });
+
+    test("rejects short queries and missing sessions without echoing the query", async () => {
+      setPhotonFetcher(async () => {
+        throw new Error("must not be called");
+      });
+      const logs = captureLogs();
+      const short = await searchAddress("Ha");
+      expect(short.status).toBe(422);
+      expect(await short.text()).not.toContain('Ha"');
+      expect((await searchAddress(query, {})).status).toBe(401);
+      expect(logOutput(logs)).not.toContain("Hauptstraße");
+    });
   });
 
   test("rejects MCP OAuth bearer tokens", async () => {

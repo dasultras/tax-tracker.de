@@ -4,14 +4,17 @@ import { TaxYearError } from "./tax-years";
 export type EricCheckKind = "idnr" | "iban" | "bic" | "bufa";
 export type Landnummer = { landNr: string; name: string };
 export type Finanzamt = { bufaNr: string; name: string };
+export type FinanzamtMitLand = Finanzamt & { land: string };
 type Fetcher = (request: Request) => Promise<Response>;
 
 const { ERIC_URL } = parseEnv(process.env);
 let fetcher: Fetcher = fetch;
+let allFinanzaemter: Promise<FinanzamtMitLand[]> | undefined;
 
 // WHY: unit tests run without the native ERiC process
 export function setEricFetcher(next: Fetcher): void {
   fetcher = next;
+  allFinanzaemter = undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -72,6 +75,24 @@ export async function listFinanzaemter(land: string): Promise<Finanzamt[] | null
   const body = await json(response);
   if (!isRecord(body) || !isNamedList(body.finanzaemter, "bufaNr")) throw unexpected();
   return body.finanzaemter;
+}
+
+async function loadAllFinanzaemter(): Promise<FinanzamtMitLand[]> {
+  const lists = await Promise.all(
+    (await listLandnummern()).map(async ({ landNr, name }) =>
+      ((await listFinanzaemter(landNr)) ?? []).map((finanzamt) => ({ ...finanzamt, land: name })),
+    ),
+  );
+  return lists.flat();
+}
+
+// PERF: the office list only changes with an ERiC release, so one fan-out per process is enough
+export function listAllFinanzaemter(): Promise<FinanzamtMitLand[]> {
+  allFinanzaemter ??= loadAllFinanzaemter().catch((error: unknown) => {
+    allFinanzaemter = undefined;
+    throw error;
+  });
+  return allFinanzaemter;
 }
 
 export type EricMeldung = {

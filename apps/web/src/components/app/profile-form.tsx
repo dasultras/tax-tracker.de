@@ -4,9 +4,10 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { missingProfileBlocks, ProfileDraftSchema, type ProfileDraft } from "@tax-tracker/shared/contracts/profile";
 import { formatGermanDate, parseGermanDate } from "@tax-tracker/shared/german-date";
 import { cn } from "cn";
-import { Plus, RotateCcw, Trash2, Undo2 } from "lucide-react";
+import { Pencil, Plus, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { type ComponentProps, useId, useState } from "react";
+import { type ComponentProps, useEffect, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   Controller,
   type FieldPath,
@@ -33,6 +34,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Combobox } from "@/components/ui/combobox";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -62,10 +64,48 @@ const religionOptions = [
   ["10", "Sonstige"],
 ] as const;
 
-type Office = { bufaNr: string; name: string };
+type Office = { bufaNr: string; name: string; land: string };
+type Adresse = ProfileDraft["adresse"];
 type ProfileField = FieldPath<ProfileDraft>;
 // WHY: react-hook-form compares list rows by index, so undo after removing a row would restore another row's value
 const listRow = /^(religion|staetten)\./;
+
+const searchedAddressKeys = ["strasse", "hausnr", "hausnr_zusatz", "plz", "plz_ausland", "ort", "staat"] as const;
+const fold = (value: string) =>
+  value
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase();
+
+function matchOffices(offices: Office[], query: string): Office[] {
+  const terms = fold(query).split(/\s+/).filter(Boolean);
+  return offices
+    .filter(({ bufaNr, name, land }) => {
+      const haystack = fold(`${name} ${bufaNr} ${land}`);
+      return terms.every((term) => haystack.includes(term));
+    })
+    .slice(0, 50);
+}
+
+function addressLines({ strasse, hausnr, hausnr_zusatz, ergaenzung, plz, plz_ausland, ort, staat }: Adresse) {
+  return [
+    [strasse, `${hausnr ?? ""}${hausnr_zusatz ?? ""}`].filter(Boolean).join(" "),
+    ergaenzung,
+    [plz ?? plz_ausland, ort].filter(Boolean).join(" "),
+    staat,
+  ].filter((line): line is string => Boolean(line));
+}
+
+// WHY: Bescheid formats differ per Land; the first BuFa digits identify it
+function bescheidExample(bufa: string): string {
+  const land = bufa.slice(0, 2);
+  if (bufa.startsWith("5")) return "123/4567/8901";
+  if (land === "28") return "12345/67890";
+  if (land === "26") return "012 345 67890";
+  if (["21", "24"].includes(land)) return "12 345 67890";
+  if (["11", "22", "23", "27"].includes(land)) return "12/345/67890";
+  return "123/456/78901";
+}
 
 function missingBlocks(profile: ProfileDraft): string[] {
   return [...missingProfileBlocks(profile)].map((block) => blockLabels[block] ?? block);
@@ -266,6 +306,223 @@ function ProfileSelect({
   );
 }
 
+function OfficeCombobox({ offices, onPick }: { offices: Office[]; onPick: () => void }) {
+  const id = useId();
+  const { control } = useFormContext<ProfileDraft>();
+  const {
+    field: { value, onChange, onBlur, ref, disabled },
+    fieldState: { error },
+  } = useController({ control, name: "bufa" });
+  const [query, setQuery] = useState<string | null>(null);
+  const selected = offices.find(({ bufaNr }) => bufaNr === value);
+  const errorText =
+    error?.type === "custom"
+      ? mismatchedOffice
+      : error?.type === "server"
+        ? error.message
+        : error
+          ? "Wähl dein Finanzamt aus."
+          : undefined;
+
+  return (
+    <Field data-invalid={Boolean(error)}>
+      <FieldHeader htmlFor={id} label="Finanzamt" name="bufa" />
+      <Combobox
+        id={id}
+        ref={ref}
+        disabled={disabled}
+        value={query ?? selected?.name ?? value ?? ""}
+        placeholder="z. B. Borken oder 5307"
+        options={query?.trim() ? matchOffices(offices, query) : []}
+        getKey={({ bufaNr }) => bufaNr}
+        message={query?.trim() ? "Kein Finanzamt gefunden. Prüf die Schreibweise oder die Nummer." : undefined}
+        renderOption={(office) => (
+          <>
+            <span className="block font-medium">{office.name}</span>
+            <span className="block text-xs text-muted-foreground">
+              <span className={mono}>{office.bufaNr}</span> · {office.land}
+            </span>
+          </>
+        )}
+        onChange={(event) => setQuery(event.target.value)}
+        onSelect={(office) => {
+          onChange(office.bufaNr);
+          setQuery(null);
+          onPick();
+        }}
+        onBlur={() => {
+          if (query?.trim() === "") onChange(undefined);
+          setQuery(null);
+          onBlur();
+        }}
+        aria-invalid={Boolean(error)}
+        aria-required
+        aria-describedby={error ? `${id}-error` : `${id}-description`}
+      />
+      <FieldDescription id={`${id}-description`}>
+        {selected ? (
+          <>
+            Finanzamtsnummer <span className={mono}>{selected.bufaNr}</span> · {selected.land}
+          </>
+        ) : value ? (
+          <>
+            Finanzamtsnummer <span className={mono}>{value}</span>
+          </>
+        ) : (
+          "Tippe den Ort oder die vierstellige Finanzamtsnummer."
+        )}
+      </FieldDescription>
+      <FieldError id={`${id}-error`}>{errorText}</FieldError>
+    </Field>
+  );
+}
+
+type SearchState = { status: "idle" | "loading" | "empty" | "failed"; results: Adresse[] };
+const searchMessages: Record<SearchState["status"], string | undefined> = {
+  idle: undefined,
+  loading: "Adressen werden gesucht …",
+  empty: "Keine Adresse gefunden. Gib sie unten einzeln ein.",
+  failed: "Die Adresssuche ist gerade nicht verfügbar. Gib die Adresse unten einzeln ein.",
+};
+
+function AddressSection() {
+  const searchId = useId();
+  const fieldsId = useId();
+  const { control, setValue, clearErrors, setFocus } = useFormContext<ProfileDraft>();
+  const adresse = useWatch({ control, name: "adresse" });
+  const { errors } = useFormState({ control, name: "adresse" });
+  const [manual, setManual] = useState(false);
+  const [query, setQuery] = useState("");
+  const [search, setSearch] = useState<SearchState>({ status: "idle", results: [] });
+  const pending = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const latest = useRef(0);
+  const lines = addressLines(adresse);
+  const showFields = manual || Boolean(errors.adresse);
+
+  useEffect(() => () => clearTimeout(pending.current), []);
+
+  function changeQuery(next: string) {
+    setQuery(next);
+    clearTimeout(pending.current);
+    const request = ++latest.current;
+    const q = next.trim();
+    if (q.length < 3) return setSearch({ status: "idle", results: [] });
+    setSearch((previous) => ({ ...previous, status: "loading" }));
+    pending.current = setTimeout(async () => {
+      let results: Adresse[] | null = null;
+      try {
+        const { data } = await getBrowserApi().api.v1.profile.adressen.post({ q });
+        results = data?.adressen ?? null;
+      } catch {}
+      if (request !== latest.current) return;
+      setSearch({ status: results === null ? "failed" : results.length ? "idle" : "empty", results: results ?? [] });
+      if (!results?.length) setManual(true);
+    }, 300);
+  }
+
+  function pick(suggestion: Adresse) {
+    for (const key of searchedAddressKeys) setValue(`adresse.${key}`, suggestion[key], { shouldDirty: true });
+    clearErrors("adresse");
+    changeQuery("");
+    if (!suggestion.hausnr) setManual(true);
+  }
+
+  function editFields() {
+    flushSync(() => setManual(true));
+    setFocus("adresse.strasse");
+  }
+
+  return (
+    <Surface className="grid gap-4">
+      <SurfaceTitle>Anschrift</SurfaceTitle>
+      <Field>
+        <FieldLabel htmlFor={searchId}>Adresse suchen</FieldLabel>
+        <Combobox
+          id={searchId}
+          value={query}
+          placeholder="Straße, Hausnummer, Ort"
+          options={search.results}
+          getKey={(suggestion) => JSON.stringify(suggestion)}
+          message={searchMessages[search.status]}
+          renderOption={(suggestion) => {
+            const [street, ...rest] = addressLines(suggestion);
+            return (
+              <>
+                <span className="block font-medium">{street}</span>
+                <span className="block text-xs text-muted-foreground">{rest.join(", ")}</span>
+              </>
+            );
+          }}
+          onChange={(event) => changeQuery(event.target.value)}
+          onSelect={pick}
+          aria-describedby={`${searchId}-description`}
+        />
+        <FieldDescription id={`${searchId}-description`}>
+          Die Suche läuft über diesen Server zu Photon (OpenStreetMap). Deine IP-Adresse wird nicht weitergegeben.
+        </FieldDescription>
+      </Field>
+      {showFields ? (
+        <div id={fieldsId} className="grid gap-4 border-t pt-4">
+          <div className={grid}>
+            <ProfileInput name="adresse.strasse" label="Straße" />
+            <ProfileInput
+              name="adresse.hausnr"
+              label="Hausnummer"
+              inputMode="numeric"
+              invalidMessage="Gib 1 bis 4 Ziffern ein. Buchstaben gehören in den Zusatz."
+            />
+            <ProfileInput name="adresse.hausnr_zusatz" label="Hausnummernzusatz" optional />
+            <ProfileInput name="adresse.ergaenzung" label="Adresszusatz" optional />
+            <ProfileInput
+              name="adresse.plz"
+              label="Postleitzahl (Deutschland)"
+              optional
+              inputMode="numeric"
+              invalidMessage="Gib eine deutsche Postleitzahl mit 5 Ziffern ein."
+            />
+            <ProfileInput name="adresse.ort" label="Ort" autoComplete="address-level2" />
+          </div>
+          <fieldset className="grid min-w-0 gap-3 border-t pt-4">
+            <legend className="sr-only">Auslandsanschrift</legend>
+            <p aria-hidden="true" className="text-sm font-semibold">
+              Auslandsanschrift
+            </p>
+            <div className={grid}>
+              <ProfileInput name="adresse.plz_ausland" label="Ausländische Postleitzahl" optional />
+              <ProfileInput name="adresse.staat" label="Staat" autoComplete="country-name" optional />
+            </div>
+          </fieldset>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-t pt-4">
+          {lines.length ? (
+            <address aria-label="Anschrift im Profil" className="text-sm leading-relaxed not-italic">
+              {lines.map((line) => (
+                <span key={line} className="block first:font-medium">
+                  {line}
+                </span>
+              ))}
+            </address>
+          ) : (
+            <p className="text-sm text-muted-foreground">Noch keine Anschrift hinterlegt.</p>
+          )}
+          <Button
+            type="button"
+            variant="link"
+            className="h-auto px-0 py-1 text-accent"
+            aria-expanded={false}
+            aria-controls={fieldsId}
+            onClick={editFields}
+          >
+            <Pencil aria-hidden="true" />
+            {lines.length ? "Adresse einzeln bearbeiten" : "Adresse manuell eingeben"}
+          </Button>
+        </div>
+      )}
+    </Surface>
+  );
+}
+
 function SavePill({
   saved,
   saving,
@@ -315,19 +572,8 @@ function SavePill({
   );
 }
 
-export function ProfileForm({
-  profile,
-  lands,
-  initialOffices,
-}: {
-  profile: ProfileDraft | null;
-  lands: { landNr: string; name: string }[];
-  initialOffices: Office[];
-}) {
+export function ProfileForm({ profile, offices }: { profile: ProfileDraft | null; offices: Office[] }) {
   const router = useRouter();
-  const [land, setLand] = useState(profile?.bufa?.slice(0, 2) ?? "");
-  const [offices, setOffices] = useState(initialOffices);
-  const [loadingOffices, setLoadingOffices] = useState(false);
   const [bescheid, setBescheid] = useState("");
   const [converting, setConverting] = useState(false);
   const [conversionError, setConversionError] = useState("");
@@ -346,37 +592,13 @@ export function ProfileForm({
   const religion = useFieldArray({ control, name: "religion" });
   const staetten = useFieldArray({ control, name: "staetten" });
   const canConvert = /^\d{4}$/.test(bufa) && bescheid.trim() !== "";
-  const busy = isSubmitting || loadingOffices || converting;
-
-  async function changeLand(next: string) {
-    setValue("bufa", undefined, { shouldDirty: true });
-    clearErrors("bufa");
-    setConversionError("");
-    await loadOffices(next);
-  }
+  const busy = isSubmitting || converting;
 
   function discardChanges() {
-    const savedLand = saved?.bufa?.slice(0, 2) ?? "";
     reset();
     setNoNumber(confirmedNoNumber(saved));
     setBescheid("");
     setConversionError("");
-    if (savedLand !== land) void loadOffices(savedLand);
-  }
-
-  async function loadOffices(next: string) {
-    setLand(next);
-    setOffices([]);
-    if (!next) return;
-    setLoadingOffices(true);
-    try {
-      const { data } = await getBrowserApi().api.v1.profile.finanzaemter.get({ query: { land: next } });
-      setOffices(data?.finanzaemter ?? []);
-    } catch {
-      setOffices([]);
-    } finally {
-      setLoadingOffices(false);
-    }
   }
 
   async function convertNumber() {
@@ -410,7 +632,7 @@ export function ProfileForm({
 
   const submit = handleSubmit(
     async (payload) => {
-      if (loadingOffices || converting) return;
+      if (converting) return;
       const missing = missingBlocks(payload);
       if (!payload.stnr13 && !noNumber && missing.length === 0) {
         setError(
@@ -473,97 +695,29 @@ export function ProfileForm({
             </div>
           </Surface>
 
-          <Surface className="grid gap-4">
-            <SurfaceTitle>Anschrift</SurfaceTitle>
-            <div className={grid}>
-              <ProfileInput name="adresse.strasse" label="Straße" />
-              <ProfileInput
-                name="adresse.hausnr"
-                label="Hausnummer"
-                inputMode="numeric"
-                invalidMessage="Gib 1 bis 4 Ziffern ein. Buchstaben gehören in den Zusatz."
-              />
-              <ProfileInput name="adresse.hausnr_zusatz" label="Hausnummernzusatz" optional />
-              <ProfileInput name="adresse.ergaenzung" label="Adresszusatz" optional />
-              <ProfileInput
-                name="adresse.plz"
-                label="Postleitzahl (Deutschland)"
-                optional
-                inputMode="numeric"
-                invalidMessage="Gib eine deutsche Postleitzahl mit 5 Ziffern ein."
-              />
-              <ProfileInput name="adresse.ort" label="Ort" autoComplete="address-level2" />
-            </div>
-            <fieldset className="grid min-w-0 gap-3 border-t pt-4">
-              <legend className="sr-only">Auslandsanschrift</legend>
-              <p aria-hidden="true" className="text-sm font-semibold">
-                Auslandsanschrift
-              </p>
-              <div className={grid}>
-                <ProfileInput name="adresse.plz_ausland" label="Ausländische Postleitzahl" optional />
-                <ProfileInput name="adresse.staat" label="Staat" autoComplete="country-name" optional />
-              </div>
-            </fieldset>
-          </Surface>
+          <AddressSection />
 
           <Surface className="grid gap-4">
             <SurfaceTitle>Finanzamt &amp; Steuernummer</SurfaceTitle>
             <fieldset disabled={converting} className="grid min-w-0 gap-4">
-              <div className={grid}>
-                {lands.length > 0 ? (
-                  <ProfileSelect
-                    label="Bundesland / Landnummer"
-                    value={land}
-                    options={lands.map(({ landNr, name }) => [landNr, name])}
-                    onValueChange={changeLand}
-                    disabled={loadingOffices || converting || isSubmitting}
-                  />
-                ) : null}
-                {loadingOffices ? (
-                  <p role="status" className="self-end py-2 text-sm text-muted-foreground">
-                    Finanzämter werden geladen …
-                  </p>
-                ) : offices.length > 0 ? (
-                  <Controller
-                    control={control}
-                    name="bufa"
-                    render={({ field, fieldState: { error } }) => (
-                      <ProfileSelect
-                        name="bufa"
-                        label="Finanzamt"
-                        value={field.value ?? ""}
-                        options={offices.map(({ bufaNr, name }) => [bufaNr, name])}
-                        onValueChange={field.onChange}
-                        fieldRef={field.ref}
-                        onBlur={field.onBlur}
-                        disabled={converting || isSubmitting}
-                        error={
-                          error?.type === "custom"
-                            ? mismatchedOffice
-                            : error?.type === "server"
-                              ? error.message
-                              : error
-                                ? "Wähl dein Finanzamt aus."
-                                : undefined
-                        }
-                      />
-                    )}
-                  />
-                ) : (
-                  <ProfileInput
-                    name="bufa"
-                    label="Finanzamtsnummer"
-                    description={
-                      !land && lands.length > 0
-                        ? "Wähl ein Bundesland oder gib die vierstellige Nummer direkt ein."
-                        : "Die Liste ist gerade nicht verfügbar. Du kannst die vierstellige Nummer direkt eingeben."
-                    }
-                    className={mono}
-                    inputMode="numeric"
-                    invalidMessage="Gib eine Finanzamtsnummer mit 4 Ziffern ein."
-                  />
-                )}
-              </div>
+              {offices.length > 0 ? (
+                <OfficeCombobox
+                  offices={offices}
+                  onPick={() => {
+                    clearErrors("bufa");
+                    setConversionError("");
+                  }}
+                />
+              ) : (
+                <ProfileInput
+                  name="bufa"
+                  label="Finanzamtsnummer"
+                  description="Die Liste ist gerade nicht verfügbar. Du kannst die vierstellige Nummer direkt eingeben."
+                  className={mono}
+                  inputMode="numeric"
+                  invalidMessage="Gib eine Finanzamtsnummer mit 4 Ziffern ein."
+                />
+              )}
 
               <div className="grid gap-2">
                 <ProfileInput
@@ -621,6 +775,7 @@ export function ProfileForm({
                   <Input
                     id={bescheidId}
                     className={cn("h-10 flex-1 basis-44", mono)}
+                    placeholder={`z. B. ${bescheidExample(bufa)}`}
                     value={bescheid}
                     onChange={(event) => {
                       setBescheid(event.target.value);
@@ -633,14 +788,17 @@ export function ProfileForm({
                     type="button"
                     className="h-10"
                     variant="outline"
-                    disabled={!canConvert || loadingOffices || converting}
+                    disabled={!canConvert || converting}
                     onClick={convertNumber}
                   >
                     {converting ? "Wird umgerechnet …" : "Aus Bescheid umrechnen"}
                   </Button>
                 </div>
                 <FieldDescription id={`${bescheidId}-info`}>
-                  Wähl zuerst dein Finanzamt oder gib seine Nummer ein.
+                  Steht im Kopf deines Steuerbescheids.{" "}
+                  {/^\d{4}$/.test(bufa)
+                    ? "Mit dem gewählten Finanzamt rechnen wir sie in die 13-stellige ELSTER-Steuernummer um."
+                    : "Wähl zuerst oben dein Finanzamt, dann rechnen wir sie in die 13-stellige ELSTER-Steuernummer um."}
                 </FieldDescription>
                 <FieldError id={`${bescheidId}-error`}>{conversionError}</FieldError>
               </Field>
