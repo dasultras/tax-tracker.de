@@ -83,7 +83,8 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   await page.getByRole("button", { name: "Arbeitsmonitor löschen" }).click();
   await expect(page.getByRole("row").filter({ hasText: "Arbeitsmonitor" })).toHaveCount(0);
 
-  await page.getByRole("link", { name: "2024", exact: true }).click();
+  await page.getByRole("combobox", { name: "Steuerjahr" }).click();
+  await page.getByRole("option", { name: "2024" }).click();
   await expect(page).toHaveURL("/app/belege?jahr=2024");
   await expect(page.getByText("Für dieses Steuerjahr sind noch keine Belege erfasst.")).toBeVisible();
 });

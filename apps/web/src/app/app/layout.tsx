@@ -4,6 +4,8 @@ import { Suspense, type ReactNode } from "react";
 import { AppNav } from "@/components/app/app-nav";
 import { ServerStatus, ServerStatusFallback } from "@/components/app/server-status";
 import { SignOutButton } from "@/components/app/sign-out-button";
+import { requestTaxYear } from "@/components/app/tax-year-data";
+import { TaxYearSelect } from "@/components/app/tax-year-select";
 import { LegalLinks } from "@/components/legal-links";
 import { TaxTrackerLogo, TaxTrackerMark } from "@/components/tax-tracker-logo";
 import { getMe } from "@/lib/api";
@@ -13,15 +15,18 @@ export const metadata: Metadata = {
 };
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
-  const me = await getMe();
+  const [me, taxYear] = await Promise.all([getMe(), requestTaxYear()]);
 
   return (
     <div className="flex min-h-svh flex-col">
       <header className="mx-auto flex h-[5.25rem] w-full max-w-[76rem] items-center justify-between gap-4 px-5 sm:px-8">
-        <Link href="/" aria-label="Tax-Tracker, zur Homepage" className="shrink-0 rounded-full">
-          <TaxTrackerMark size={24} aria-hidden="true" className="sm:hidden" />
-          <TaxTrackerLogo size="sm" className="max-sm:hidden" />
-        </Link>
+        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          <Link href="/" aria-label="Tax-Tracker, zur Homepage" className="rounded-full">
+            <TaxTrackerMark size={24} aria-hidden="true" className="sm:max-md:hidden lg:hidden" />
+            <TaxTrackerLogo size="sm" className="max-sm:hidden md:max-lg:hidden" />
+          </Link>
+          <TaxYearSelect cookieYear={taxYear} />
+        </div>
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <p className="max-w-[9rem] truncate text-sm font-semibold sm:max-w-48" title={me.email}>
             {me.name}

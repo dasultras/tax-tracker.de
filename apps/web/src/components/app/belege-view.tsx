@@ -51,7 +51,6 @@ export function BelegeView({
   jahr,
   filter,
   locked,
-  yearSwitcher,
   notice,
 }: {
   entries: readonly EntryRow[];
@@ -60,7 +59,6 @@ export function BelegeView({
   jahr: SupportedTaxYear;
   filter: BelegFilter;
   locked: boolean;
-  yearSwitcher: ReactNode;
   notice: ReactNode;
 }) {
   const router = useRouter();
@@ -121,21 +119,18 @@ export function BelegeView({
   return (
     <div className="flex flex-col gap-6">
       <ScreenHeader title="Belege" subtitle={`${plural(entries.length, "Eintrag", "Einträge")} für ${jahr}`}>
-        <div className="flex flex-wrap items-center gap-3">
-          {yearSwitcher}
-          <Button
-            variant="accent"
-            size="lg"
-            disabled={locked}
-            onClick={(event) => {
-              editorTrigger.current = event.currentTarget;
-              setEditor({});
-            }}
-          >
-            <Plus aria-hidden="true" />
-            Eintrag erfassen
-          </Button>
-        </div>
+        <Button
+          variant="accent"
+          size="lg"
+          disabled={locked}
+          onClick={(event) => {
+            editorTrigger.current = event.currentTarget;
+            setEditor({});
+          }}
+        >
+          <Plus aria-hidden="true" />
+          Eintrag erfassen
+        </Button>
       </ScreenHeader>
       {notice}
       <DocumentUpload documents={documents} />
