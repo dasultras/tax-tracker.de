@@ -11,7 +11,7 @@ import { makeSignature } from "better-auth/crypto";
 import { app } from "../app";
 import { auth, mcpResource } from "../auth";
 import { database } from "../db";
-import { setPhotonFetcher } from "../services/addresses";
+import { setAddressFetcher } from "../services/addresses";
 import { acknowledgeEricNotice } from "../services/eric-notice";
 import { setEricFetcher } from "../services/eric";
 import { getCompleteProfile, getProfileStatus } from "../services/profile";
@@ -358,45 +358,36 @@ describe("profile", () => {
 
   describe("address search", () => {
     const query = "Hauptstraße 20a Borken";
+    const photonBorken = {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          properties: {
+            type: "house",
+            street: "Hauptstraße",
+            housenumber: "20a",
+            postcode: "46325",
+            city: "Borken",
+            country: "Deutschland",
+            countrycode: "DE",
+          },
+        },
+      ],
+    };
+    type Upstream = () => Promise<Response>;
 
-    test("proxies Photon without caching or logging the address", async () => {
-      const upstream: URL[] = [];
-      setPhotonFetcher(async (incoming) => {
-        upstream.push(new URL(incoming.url));
-        return Response.json({
-          type: "FeatureCollection",
-          features: [
-            {
-              type: "Feature",
-              properties: {
-                type: "house",
-                street: "Hauptstraße",
-                housenumber: "20a",
-                postcode: "46325",
-                city: "Borken",
-                country: "Deutschland",
-                countrycode: "DE",
-              },
-            },
-          ],
-        });
+    function routeUpstreams(openPlz: Upstream, photon: Upstream) {
+      const calls: URL[] = [];
+      setAddressFetcher(async (incoming) => {
+        const url = new URL(incoming.url);
+        calls.push(url);
+        return url.pathname === "/de/FullTextSearch" ? openPlz() : photon();
       });
-      const logs = captureLogs();
-      const response = await searchAddress(` ${query} `);
+      return calls;
+    }
 
-      expect(response.status).toBe(200);
-      expect(response.headers.get("cache-control")).toBe("no-store");
-      expect(await response.json()).toEqual({
-        adressen: [{ strasse: "Hauptstraße", hausnr: "20", hausnr_zusatz: "a", plz: "46325", ort: "Borken" }],
-      });
-      expect(upstream).toHaveLength(1);
-      expect(upstream[0]?.searchParams.get("q")).toBe(query);
-      expect(upstream[0]?.searchParams.get("lang")).toBe("de");
-      expect(upstream[0]?.searchParams.getAll("layer")).toEqual(["house", "street"]);
-      expect(logOutput(logs)).not.toContain("Hauptstraße");
-    });
-
-    test.each([
+    const unavailable: [string, Upstream][] = [
       ["an upstream error", async () => Response.json({ message: "busy" }, { status: 503 })],
       ["an unexpected body", async () => Response.json({ message: query })],
       [
@@ -405,20 +396,85 @@ describe("profile", () => {
           throw new TypeError(`fetch failed for ${query}`);
         },
       ],
-    ])("answers 502 on %s without logging the address", async (_, fetcher) => {
-      setPhotonFetcher(fetcher);
-      const logs = captureLogs();
-      const response = await searchAddress(query);
-      const body = await response.text();
+      [
+        "a timeout",
+        async () => {
+          throw new DOMException(`timed out for ${query}`, "TimeoutError");
+        },
+      ],
+    ];
 
-      expect(response.status).toBe(502);
-      expect(body).not.toContain("Hauptstraße");
-      expect(logOutput(logs)).toContain("address_search_unavailable");
-      expect(logOutput(logs)).not.toContain("Hauptstraße");
+    test("answers from OpenPLZ without the house number, caching or logging the address", async () => {
+      const calls = routeUpstreams(
+        async () => Response.json([{ name: "Hauptstr.", postalCode: "46325", locality: "Borken" }]),
+        async () => {
+          throw new Error("must not be called");
+        },
+      );
+      const logs = captureLogs();
+      const response = await searchAddress(` ${query} `);
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(await response.json()).toEqual({
+        adressen: [{ strasse: "Hauptstr.", hausnr: "20", hausnr_zusatz: "a", plz: "46325", ort: "Borken" }],
+      });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.origin).toBe("https://openplzapi.org");
+      expect(calls[0]?.searchParams.get("searchTerm")).toBe("Hauptstr. Borken");
+      expect(logOutput(logs)).toBe("");
     });
 
+    test.each([["no match", async () => Response.json([])] as [string, Upstream], ...unavailable])(
+      "falls back to Photon when OpenPLZ returns %s",
+      async (_, openPlz) => {
+        const calls = routeUpstreams(openPlz, async () => Response.json(photonBorken));
+        const logs = captureLogs();
+        const response = await searchAddress(query);
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({
+          adressen: [{ strasse: "Hauptstraße", hausnr: "20", hausnr_zusatz: "a", plz: "46325", ort: "Borken" }],
+        });
+        expect(calls).toHaveLength(2);
+        expect(calls[1]?.searchParams.get("q")).toBe(query);
+        expect(calls[1]?.searchParams.get("lang")).toBe("de");
+        expect(calls[1]?.searchParams.getAll("layer")).toEqual(["house", "street"]);
+        expect(logOutput(logs)).not.toContain("Hauptstr");
+        expect(logOutput(logs)).not.toContain("Borken");
+      },
+    );
+
+    test.each(unavailable)("answers an empty list when OpenPLZ finds nothing and Photon has %s", async (_, photon) => {
+      routeUpstreams(async () => Response.json([]), photon);
+      const logs = captureLogs();
+      const response = await searchAddress(query);
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ adressen: [] });
+      expect(logOutput(logs)).toContain('"path":"/api/"');
+      expect(logOutput(logs)).not.toContain("Hauptstr");
+    });
+
+    test.each(unavailable)(
+      "answers 502 when both providers have %s without logging the address",
+      async (_, failure) => {
+        routeUpstreams(failure, failure);
+        const logs = captureLogs();
+        const response = await searchAddress(query);
+        const body = await response.text();
+
+        expect(response.status).toBe(502);
+        expect(body).not.toContain("Hauptstraße");
+        expect(logOutput(logs)).toContain('"event":"address_search_unavailable","path":"/de/FullTextSearch"');
+        expect(logOutput(logs)).toContain('"event":"address_search_unavailable","path":"/api/"');
+        expect(logOutput(logs)).not.toContain("Hauptstr");
+        expect(logOutput(logs)).not.toContain("Borken");
+      },
+    );
+
     test("rejects short queries and missing sessions without echoing the query", async () => {
-      setPhotonFetcher(async () => {
+      setAddressFetcher(async () => {
         throw new Error("must not be called");
       });
       const logs = captureLogs();
