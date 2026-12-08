@@ -78,6 +78,8 @@ function CorrectionLink({
   ));
 }
 
+const PREVIEW_FAILED = "Die PDF-Vorschau konnte nicht geladen werden. Versuch es erneut.";
+
 function PdfPreview({ jahr, blocked }: { jahr: SupportedTaxYear; blocked: string | null }) {
   const requestRef = useRef<AbortController>(null);
   const [pdfUrl, setPdfUrl] = useState<string>();
@@ -102,11 +104,13 @@ function PdfPreview({ jahr, blocked }: { jahr: SupportedTaxYear; blocked: string
           signal: controller.signal,
         });
         if (!response.ok || response.headers.get("content-type") !== "application/pdf") {
+          const body: unknown = await response.json().catch(() => null);
+          if (controller.signal.aborted) return;
           setPdfUrl(undefined);
           setError(
-            response.status === 422
-              ? "Prüfe die Erklärung mit ELSTER und korrigiere die offenen Fehler."
-              : "Die PDF-Vorschau konnte nicht geladen werden. Versuch es erneut.",
+            body && typeof body === "object" && "message" in body && typeof body.message === "string"
+              ? body.message
+              : PREVIEW_FAILED,
           );
           return;
         }
@@ -115,7 +119,7 @@ function PdfPreview({ jahr, blocked }: { jahr: SupportedTaxYear; blocked: string
       } catch {
         if (controller.signal.aborted) return;
         setPdfUrl(undefined);
-        setError("Die PDF-Vorschau konnte nicht geladen werden. Versuch es erneut.");
+        setError(PREVIEW_FAILED);
       }
     });
   }
@@ -425,7 +429,13 @@ export function ErklaerungView({
               ? "Für die Vorschau brauchst du ein vollständiges Steuerprofil."
               : hasErrors
                 ? "Korrigiere zuerst die offenen Fehler."
-                : null)
+                : !submission
+                  ? "Prüfe die Erklärung zuerst mit ELSTER, bevor du die PDF-Vorschau öffnest."
+                  : submission.stale
+                    ? "Du hast Angaben geändert. Prüfe die Erklärung erneut mit ELSTER, um die aktuelle PDF-Vorschau zu sehen."
+                    : !submission.valid
+                      ? "Die letzte ELSTER-Prüfung war nicht erfolgreich. Prüfe die Erklärung erneut."
+                      : null)
           }
         />
       ) : null}
