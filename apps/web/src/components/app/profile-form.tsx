@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { missingProfileBlocks, ProfileDraftSchema, type ProfileDraft } from "@tax-tracker/shared/contracts/profile";
+import { missingProfileBlocks, type ProfileDraft } from "@tax-tracker/shared/contracts/profile";
 import { formatGermanDate, parseGermanDate } from "@tax-tracker/shared/german-date";
 import { cn } from "cn";
 import { Pencil, Plus, RotateCcw, Trash2, Undo2 } from "lucide-react";
@@ -21,6 +21,15 @@ import {
   useWatch,
 } from "react-hook-form";
 import { toast } from "sonner";
+import { InfoHint } from "@/components/app/info-hint";
+import {
+  noReligion,
+  normalizeValues,
+  ProfileValuesSchema,
+  toProfileDraft,
+  toProfileValues,
+  type ProfileValues,
+} from "@/components/app/profile-values";
 import { Surface, SurfaceTitle } from "@/components/app/screen";
 import {
   AlertDialog,
@@ -48,8 +57,9 @@ const conversionUnavailable = "Die Umrechnung ist gerade nicht verfügbar. Versu
 const saveFailed = "Dein Profil konnte nicht gespeichert werden. Versuch es erneut.";
 const normalizeIban = (value: string) => value.replace(/\s/g, "").toUpperCase();
 const trim = (value: string) => value.trim();
-const resolveProfile = zodResolver(ProfileDraftSchema);
+const resolveProfile = zodResolver(ProfileValuesSchema);
 const emptyProfile: ProfileDraft = { person: {}, adresse: {}, bank: { keine: false }, religion: [], staetten: [] };
+const officeHint = "Dein aktuelles Wohnsitz-Finanzamt. Nach einem Umzug gilt das neue Finanzamt.";
 const blockLabels: Record<string, string> = {
   person: "Persönliche Daten",
   adresse: "Anschrift",
@@ -57,7 +67,7 @@ const blockLabels: Record<string, string> = {
   bank: "Bankverbindung",
 };
 const religionOptions = [
-  ["11", "Keine (nicht kirchensteuerpflichtig)"],
+  [noReligion, "Keine (nicht kirchensteuerpflichtig)"],
   ["02", "Evangelisch"],
   ["03", "Römisch-katholisch"],
   ["04", "Altkatholisch"],
@@ -66,7 +76,7 @@ const religionOptions = [
 
 type Office = { bufaNr: string; name: string; land: string };
 type Adresse = ProfileDraft["adresse"];
-type ProfileField = FieldPath<ProfileDraft>;
+type ProfileField = FieldPath<ProfileValues>;
 // WHY: react-hook-form compares list rows by index, so undo after removing a row would restore another row's value
 const listRow = /^(religion|staetten)\./;
 
@@ -124,7 +134,7 @@ function confirmedNoNumber(profile: ProfileDraft | undefined | null): boolean {
 }
 
 function UndoField({ name, label }: { name: ProfileField; label: string }) {
-  const { control, getFieldState, resetField, setFocus } = useFormContext<ProfileDraft>();
+  const { control, getFieldState, resetField, setFocus } = useFormContext<ProfileValues>();
   const state = useFormState({ control, name, exact: true });
   if (!getFieldState(name, state).isDirty) return null;
 
@@ -151,18 +161,23 @@ function FieldHeader({
   label,
   optional,
   name,
+  hint,
 }: {
   htmlFor: string;
   label: string;
   optional?: boolean;
   name?: ProfileField;
+  hint?: string;
 }) {
   return (
     <div className="flex items-center justify-between gap-2">
-      <FieldLabel htmlFor={htmlFor}>
-        {label}
-        {optional ? <span className="text-xs font-normal text-muted-foreground"> optional</span> : null}
-      </FieldLabel>
+      <div className="flex min-w-0 items-center gap-1">
+        <FieldLabel htmlFor={htmlFor}>
+          {label}
+          {optional ? <span className="text-xs font-normal text-muted-foreground"> optional</span> : null}
+        </FieldLabel>
+        {hint ? <InfoHint label={label}>{hint}</InfoHint> : null}
+      </div>
       {name && !listRow.test(name) ? <UndoField name={name} label={label} /> : null}
     </div>
   );
@@ -173,27 +188,29 @@ function ProfileInput({
   label,
   optional,
   description,
+  hint,
   invalidMessage = "Prüfe deine Eingabe.",
   normalize = trim,
   className,
   onChange,
   ...props
 }: Omit<ComponentProps<typeof Input>, "name"> & {
-  name: FieldPathByValue<ProfileDraft, string | undefined>;
+  name: FieldPathByValue<ProfileValues, string | undefined>;
   label: string;
   optional?: boolean;
   description?: string;
+  hint?: string;
   invalidMessage?: string;
   normalize?: (value: string) => string;
 }) {
   const id = useId();
-  const { control, register, getFieldState, getValues } = useFormContext<ProfileDraft>();
+  const { control, register, getFieldState, getValues } = useFormContext<ProfileValues>();
   const state = useFormState({ control, name, exact: true });
   const { error } = getFieldState(name, state);
 
   return (
     <Field data-invalid={Boolean(error)}>
-      <FieldHeader htmlFor={id} label={label} optional={optional} name={name} />
+      <FieldHeader htmlFor={id} label={label} optional={optional} name={name} hint={hint} />
       <Input
         {...register(name, {
           setValueAs: (value: string | undefined) => (value === undefined ? undefined : normalize(value) || undefined),
@@ -225,13 +242,15 @@ function ProfileDateInput({
   name,
   label,
   autoComplete,
+  hint,
 }: {
-  name: FieldPathByValue<ProfileDraft, string | undefined>;
+  name: FieldPathByValue<ProfileValues, string | null | undefined>;
   label: string;
   autoComplete?: string;
+  hint?: string;
 }) {
   const id = useId();
-  const { control } = useFormContext<ProfileDraft>();
+  const { control } = useFormContext<ProfileValues>();
   const {
     field: { value, onChange, ...field },
     fieldState: { error },
@@ -239,12 +258,12 @@ function ProfileDateInput({
 
   return (
     <Field data-invalid={Boolean(error)}>
-      <FieldHeader htmlFor={id} label={label} name={name} />
+      <FieldHeader htmlFor={id} label={label} name={name} hint={hint} />
       <Input
         {...field}
         id={id}
-        value={value === undefined ? "" : (formatGermanDate(value) ?? value)}
-        onChange={(event) => onChange(parseGermanDate(event.target.value) ?? (event.target.value || undefined))}
+        value={value ? (formatGermanDate(value) ?? value) : ""}
+        onChange={(event) => onChange(parseGermanDate(event.target.value) ?? event.target.value)}
         inputMode="numeric"
         autoComplete={autoComplete}
         maxLength={10}
@@ -256,7 +275,9 @@ function ProfileDateInput({
       <FieldDescription id={`${id}-description`}>TT.MM.JJJJ</FieldDescription>
       {error ? (
         <FieldError id={`${id}-error`}>
-          {error.type === "server" ? error.message : "Gib ein gültiges Datum als TT.MM.JJJJ ein."}
+          {error.type === "server" || error.type === "custom"
+            ? error.message
+            : "Gib ein gültiges Datum als TT.MM.JJJJ ein."}
         </FieldError>
       ) : null}
     </Field>
@@ -315,7 +336,7 @@ function ProfileSelect({
 
 function OfficeCombobox({ offices, onPick }: { offices: Office[]; onPick: () => void }) {
   const id = useId();
-  const { control } = useFormContext<ProfileDraft>();
+  const { control } = useFormContext<ProfileValues>();
   const {
     field: { value, onChange, onBlur, ref, disabled },
     fieldState: { error },
@@ -333,7 +354,7 @@ function OfficeCombobox({ offices, onPick }: { offices: Office[]; onPick: () => 
 
   return (
     <Field data-invalid={Boolean(error)}>
-      <FieldHeader htmlFor={id} label="Finanzamt" name="bufa" />
+      <FieldHeader htmlFor={id} label="Finanzamt" name="bufa" hint={officeHint} />
       <Combobox
         id={id}
         ref={ref}
@@ -358,7 +379,7 @@ function OfficeCombobox({ offices, onPick }: { offices: Office[]; onPick: () => 
           onPick();
         }}
         onBlur={() => {
-          if (query?.trim() === "") onChange(undefined);
+          if (query?.trim() === "") onChange("");
           setQuery(null);
           onBlur();
         }}
@@ -392,19 +413,20 @@ const searchMessages: Record<SearchState["status"], string | undefined> = {
   failed: "Die Adresssuche ist gerade nicht verfügbar. Gib die Adresse unten einzeln ein.",
 };
 
-function AddressSection() {
-  const searchId = useId();
-  const fieldsId = useId();
-  const { control, setValue, clearErrors, setFocus } = useFormContext<ProfileDraft>();
-  const adresse = useWatch({ control, name: "adresse" });
-  const { errors } = useFormState({ control, name: "adresse" });
-  const [manual, setManual] = useState(false);
+function AddressSearch({
+  label,
+  onPick,
+  onUnavailable,
+}: {
+  label: string;
+  onPick: (suggestion: Adresse) => void;
+  onUnavailable: () => void;
+}) {
+  const id = useId();
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState<SearchState>({ status: "idle", results: [] });
   const pending = useRef<ReturnType<typeof setTimeout>>(undefined);
   const latest = useRef(0);
-  const lines = addressLines(adresse);
-  const showFields = manual || Boolean(errors.adresse);
 
   useEffect(() => () => clearTimeout(pending.current), []);
 
@@ -423,15 +445,80 @@ function AddressSection() {
       } catch {}
       if (request !== latest.current) return;
       setSearch({ status: results === null ? "failed" : results.length ? "idle" : "empty", results: results ?? [] });
-      if (!results?.length) setManual(true);
+      if (!results?.length) onUnavailable();
     }, 300);
   }
+
+  return (
+    <Field>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <Combobox
+        id={id}
+        value={query}
+        placeholder="Straße, Hausnummer, Ort"
+        options={search.results}
+        getKey={(suggestion) => JSON.stringify(suggestion)}
+        message={searchMessages[search.status]}
+        renderOption={(suggestion) => {
+          const [street, ...rest] = addressLines(suggestion);
+          return (
+            <>
+              <span className="block font-medium">{street}</span>
+              <span className="block text-xs text-muted-foreground">{rest.join(", ")}</span>
+            </>
+          );
+        }}
+        onChange={(event) => changeQuery(event.target.value)}
+        onSelect={(suggestion) => {
+          onPick(suggestion);
+          changeQuery("");
+        }}
+        aria-describedby={`${id}-description`}
+      />
+      <FieldDescription id={`${id}-description`}>
+        Die Suche läuft über diesen Server zu Photon. Deine IP-Adresse wird nicht weitergegeben. Adressdaten ©{" "}
+        <a
+          href="https://www.openstreetmap.org/copyright"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline underline-offset-2 hover:text-accent"
+        >
+          OpenStreetMap-Mitwirkende
+        </a>
+      </FieldDescription>
+    </Field>
+  );
+}
+
+function EditAddressButton({ filled, controls, onClick }: { filled: boolean; controls: string; onClick: () => void }) {
+  return (
+    <Button
+      type="button"
+      variant="link"
+      className="h-auto px-0 py-1 text-accent"
+      aria-expanded={false}
+      aria-controls={controls}
+      onClick={onClick}
+    >
+      <Pencil aria-hidden="true" />
+      {filled ? "Adresse einzeln bearbeiten" : "Adresse manuell eingeben"}
+    </Button>
+  );
+}
+
+function AddressSection() {
+  const fieldsId = useId();
+  const { control, setValue, clearErrors, setFocus } = useFormContext<ProfileValues>();
+  const adresse = useWatch({ control, name: "adresse" });
+  const { errors } = useFormState({ control, name: "adresse" });
+  const [manual, setManual] = useState(false);
+  const lines = addressLines(adresse);
+  const showFields = manual || Boolean(errors.adresse);
 
   function pick(suggestion: Adresse) {
     for (const key of pickedAddressKeys) setValue(`adresse.${key}`, suggestion[key], { shouldDirty: true });
     clearErrors("adresse");
-    changeQuery("");
-    if (!suggestion.hausnr) setManual(true);
+    setManual(!suggestion.hausnr);
   }
 
   function editFields() {
@@ -442,32 +529,7 @@ function AddressSection() {
   return (
     <Surface className="grid gap-4">
       <SurfaceTitle>Anschrift</SurfaceTitle>
-      <Field>
-        <FieldLabel htmlFor={searchId}>Adresse suchen</FieldLabel>
-        <Combobox
-          id={searchId}
-          value={query}
-          placeholder="Straße, Hausnummer, Ort"
-          options={search.results}
-          getKey={(suggestion) => JSON.stringify(suggestion)}
-          message={searchMessages[search.status]}
-          renderOption={(suggestion) => {
-            const [street, ...rest] = addressLines(suggestion);
-            return (
-              <>
-                <span className="block font-medium">{street}</span>
-                <span className="block text-xs text-muted-foreground">{rest.join(", ")}</span>
-              </>
-            );
-          }}
-          onChange={(event) => changeQuery(event.target.value)}
-          onSelect={pick}
-          aria-describedby={`${searchId}-description`}
-        />
-        <FieldDescription id={`${searchId}-description`}>
-          Die Suche läuft über diesen Server zu Photon (OpenStreetMap). Deine IP-Adresse wird nicht weitergegeben.
-        </FieldDescription>
-      </Field>
+      <AddressSearch label="Adresse suchen" onPick={pick} onUnavailable={() => setManual(true)} />
       {showFields ? (
         <div id={fieldsId} className="grid gap-4 border-t pt-4">
           <div className={grid}>
@@ -513,20 +575,158 @@ function AddressSection() {
           ) : (
             <p className="text-sm text-muted-foreground">Noch keine Anschrift hinterlegt.</p>
           )}
-          <Button
-            type="button"
-            variant="link"
-            className="h-auto px-0 py-1 text-accent"
-            aria-expanded={false}
-            aria-controls={fieldsId}
-            onClick={editFields}
-          >
-            <Pencil aria-hidden="true" />
-            {lines.length ? "Adresse einzeln bearbeiten" : "Adresse manuell eingeben"}
-          </Button>
+          <EditAddressButton filled={lines.length > 0} controls={fieldsId} onClick={editFields} />
         </div>
       )}
     </Surface>
+  );
+}
+
+// WHY: a Tätigkeitsstätte stores street and house number in one xmlText(25) field
+function workplaceStreet({ strasse, hausnr, hausnr_zusatz }: Adresse): string {
+  const street = [strasse, `${hausnr ?? ""}${hausnr_zusatz ?? ""}`].filter(Boolean).join(" ");
+  return street.length > 25 ? street.replace(/([sS])traße(?!\p{L})/u, "$1tr.") : street;
+}
+
+function WorkplaceEntry({ index, onRemove }: { index: number; onRemove: () => void }) {
+  const fieldsId = useId();
+  const { control, setValue, clearErrors, setFocus } = useFormContext<ProfileValues>();
+  const [strasse, plz, ort] = useWatch({
+    control,
+    name: [`staetten.${index}.strasse`, `staetten.${index}.plz`, `staetten.${index}.ort`],
+  });
+  const { errors } = useFormState({ control, name: `staetten.${index}` });
+  const entryErrors = errors.staetten?.[index];
+  const [manual, setManual] = useState(false);
+  const lines = [strasse, [plz, ort].filter(Boolean).join(" ")].filter(Boolean);
+  const showFields = manual || Boolean(entryErrors?.strasse || entryErrors?.plz || entryErrors?.ort);
+
+  function pick(suggestion: Adresse) {
+    const street = workplaceStreet(suggestion);
+    setValue(`staetten.${index}.strasse`, street, { shouldDirty: true });
+    setValue(`staetten.${index}.plz`, suggestion.plz ?? "", { shouldDirty: true });
+    setValue(`staetten.${index}.ort`, suggestion.ort ?? "", { shouldDirty: true });
+    for (const key of ["strasse", "plz", "ort"] as const) clearErrors(`staetten.${index}.${key}`);
+    setManual(!suggestion.hausnr || !suggestion.plz || street.length > 25);
+  }
+
+  function editFields() {
+    flushSync(() => setManual(true));
+    setFocus(`staetten.${index}.strasse`);
+  }
+
+  return (
+    <fieldset className="grid min-w-0 gap-4 border-t pt-4">
+      <legend className="sr-only">Tätigkeitsstätte {index + 1}</legend>
+      <ProfileInput
+        name={`staetten.${index}.label`}
+        label="Bezeichnung"
+        hint="Freier Kurzname für den KI-Chat (z. B. ‚Arbeitgeber GmbH‘ oder ‚Uni Münster‘). Die KI sieht nur diese Bezeichnung, nie die Adresse."
+      />
+      <AddressSearch label="Adresse der Tätigkeitsstätte suchen" onPick={pick} onUnavailable={() => setManual(true)} />
+      {showFields ? (
+        <div id={fieldsId} className={grid}>
+          <ProfileInput name={`staetten.${index}.strasse`} label="Straße der Tätigkeitsstätte" />
+          <ProfileInput
+            name={`staetten.${index}.plz`}
+            label="Postleitzahl der Tätigkeitsstätte"
+            inputMode="numeric"
+            invalidMessage="Gib eine deutsche Postleitzahl mit 5 Ziffern ein."
+          />
+          <ProfileInput name={`staetten.${index}.ort`} label="Ort der Tätigkeitsstätte" />
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+          {lines.length ? (
+            <address aria-label="Adresse der Tätigkeitsstätte" className="text-sm leading-relaxed not-italic">
+              {lines.map((line) => (
+                <span key={line} className="block first:font-medium">
+                  {line}
+                </span>
+              ))}
+            </address>
+          ) : (
+            <p className="text-sm text-muted-foreground">Noch keine Adresse hinterlegt.</p>
+          )}
+          <EditAddressButton filled={lines.length > 0} controls={fieldsId} onClick={editFields} />
+        </div>
+      )}
+      <Button type="button" variant="ghost" className="h-auto w-fit whitespace-normal" onClick={onRemove}>
+        <Trash2 aria-hidden="true" /> Tätigkeitsstätte entfernen
+      </Button>
+    </fieldset>
+  );
+}
+
+function ReligionEntry({ index, onRemove }: { index: number; onRemove: () => void }) {
+  const { control, setValue, setFocus, formState } = useFormContext<ProfileValues>();
+  const [code, austritt] = useWatch({
+    control,
+    name: [`religion.${index}.code`, `religion.${index}.austritt`],
+  });
+  const member = Boolean(code) && code !== noReligion;
+
+  function addExit() {
+    flushSync(() => setValue(`religion.${index}.austritt`, "", { shouldDirty: true }));
+    setFocus(`religion.${index}.austritt`);
+  }
+
+  return (
+    <fieldset className="grid min-w-0 gap-4 border-t pt-4">
+      <legend className="sr-only">Religionszugehörigkeit {index + 1}</legend>
+      <div className={grid}>
+        <ProfileDateInput name={`religion.${index}.ab`} label="Gültig ab" />
+        <Controller
+          control={control}
+          name={`religion.${index}.code`}
+          render={({ field, fieldState: { error } }) => (
+            <ProfileSelect
+              name={`religion.${index}.code`}
+              label="Religion"
+              value={field.value}
+              options={religionOptions}
+              onValueChange={(next) => {
+                field.onChange(next);
+                if (next === noReligion) setValue(`religion.${index}.austritt`, null, { shouldDirty: true });
+              }}
+              fieldRef={field.ref}
+              onBlur={field.onBlur}
+              disabled={formState.isSubmitting}
+              error={
+                error?.type === "server" ? error.message : error ? "Wähl eine Religionszugehörigkeit aus." : undefined
+              }
+            />
+          )}
+        />
+        {member && austritt !== null ? (
+          <div className="grid gap-1">
+            <ProfileDateInput
+              name={`religion.${index}.austritt`}
+              label="Ausgetreten am"
+              hint="In NRW endet die Kirchensteuerpflicht mit Ablauf des Austrittsmonats (wirkt ab dem Folgemonat)."
+            />
+            <Button
+              type="button"
+              variant="link"
+              className="h-auto w-fit px-0 py-1 text-muted-foreground"
+              onClick={() => setValue(`religion.${index}.austritt`, null, { shouldDirty: true })}
+            >
+              Austritt entfernen
+            </Button>
+          </div>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap gap-x-4 gap-y-1">
+        {member && austritt === null ? (
+          <Button type="button" variant="link" className="h-auto px-0 py-1 text-accent" onClick={addExit}>
+            <Plus aria-hidden="true" /> Kirchenaustritt erfassen
+          </Button>
+        ) : null}
+        <Button type="button" variant="ghost" className="h-auto w-fit whitespace-normal" onClick={onRemove}>
+          <Trash2 aria-hidden="true" /> Religionszugehörigkeit entfernen
+        </Button>
+      </div>
+    </fieldset>
   );
 }
 
@@ -536,14 +736,15 @@ function SavePill({
   busy,
   onDiscard,
 }: {
-  saved: ProfileDraft;
+  saved: ProfileValues;
   saving: boolean;
   busy: boolean;
   onDiscard: () => void;
 }) {
   const labelId = useId();
-  const values = useWatch({ control: useFormContext<ProfileDraft>().control });
-  const dirty = JSON.stringify(values) !== JSON.stringify(saved);
+  const { control, getValues } = useFormContext<ProfileValues>();
+  useWatch({ control });
+  const dirty = JSON.stringify(normalizeValues(getValues())) !== JSON.stringify(normalizeValues(saved));
 
   return (
     <>
@@ -587,10 +788,9 @@ export function ProfileForm({ profile, offices }: { profile: ProfileDraft | null
   const [saved, setSaved] = useState(profile);
   const [noNumber, setNoNumber] = useState(confirmedNoNumber(profile));
   const bescheidId = useId();
-  const form = useForm<ProfileDraft>({
-    resolver: (values, context, options) =>
-      resolveProfile(values.bank.keine ? { ...values, bank: { keine: true } } : values, context, options),
-    defaultValues: profile ?? emptyProfile,
+  const form = useForm<ProfileValues>({
+    resolver: (values, context, options) => resolveProfile(normalizeValues(values), context, options),
+    defaultValues: toProfileValues(profile ?? emptyProfile),
   });
   const { control, register, handleSubmit, setValue, setError, clearErrors, getValues, reset, formState } = form;
   const { isSubmitting } = formState;
@@ -638,8 +838,9 @@ export function ProfileForm({ profile, offices }: { profile: ProfileDraft | null
   }
 
   const submit = handleSubmit(
-    async (payload) => {
+    async (values) => {
       if (converting) return;
+      const payload = toProfileDraft(values);
       const missing = missingBlocks(payload);
       if (!payload.stnr13 && !noNumber && missing.length === 0) {
         setError(
@@ -659,7 +860,7 @@ export function ProfileForm({ profile, offices }: { profile: ProfileDraft | null
           return;
         }
         if (data) {
-          reset(payload);
+          reset(toProfileValues(payload));
           setSaved(payload);
           toast.success(
             missing.length
@@ -696,6 +897,7 @@ export function ProfileForm({ profile, offices }: { profile: ProfileDraft | null
                 inputMode="numeric"
                 className={mono}
                 description="11 Ziffern"
+                hint="11-stellige persönliche Identifikationsnummer (lebenslang gleich, steht auf der Lohnsteuerbescheinigung oder dem Schreiben vom BZSt)."
                 invalidMessage="Gib eine Steuer-ID mit 11 Ziffern ein."
               />
               <ProfileInput name="telefon" label="Telefon" optional type="tel" autoComplete="tel" />
@@ -719,6 +921,7 @@ export function ProfileForm({ profile, offices }: { profile: ProfileDraft | null
                 <ProfileInput
                   name="bufa"
                   label="Finanzamtsnummer"
+                  hint={officeHint}
                   description="Die Liste ist gerade nicht verfügbar. Du kannst die vierstellige Nummer direkt eingeben."
                   className={mono}
                   inputMode="numeric"
@@ -731,6 +934,7 @@ export function ProfileForm({ profile, offices }: { profile: ProfileDraft | null
                   name="stnr13"
                   label="13-stellige ELSTER-Steuernummer"
                   optional
+                  hint="Wird vom Finanzamt vergeben. Wenn du nur die kürzere Nummer vom Bescheid kennst, nutz das Umrechnen-Feld darunter."
                   className={mono}
                   inputMode="numeric"
                   onChange={() => setNoNumber(false)}
@@ -844,7 +1048,12 @@ export function ProfileForm({ profile, offices }: { profile: ProfileDraft | null
                   normalize={normalizeIban}
                   invalidMessage="Prüf die Länderkennung und Ziffern deiner IBAN."
                 />
-                <ProfileInput name="bank.inhaber" label="Kontoinhaber" optional />
+                <ProfileInput
+                  name="bank.inhaber"
+                  label="Kontoinhaber"
+                  optional
+                  hint="Nur ausfüllen, wenn das Konto nicht auf deinen eigenen Namen läuft."
+                />
               </div>
             ) : null}
           </Surface>
@@ -855,49 +1064,13 @@ export function ProfileForm({ profile, offices }: { profile: ProfileDraft | null
               Freiwillige Angabe für die Kirchensteuer-Berechnung. Durch Entfernen widerrufst du sie jederzeit.
             </p>
             {religion.fields.map(({ id }, index) => (
-              <fieldset key={id} className="min-w-0 border-t pt-4">
-                <legend className="sr-only">Religionszugehörigkeit {index + 1}</legend>
-                <div className={grid}>
-                  <ProfileDateInput name={`religion.${index}.ab`} label="Gültig ab" />
-                  <Controller
-                    control={control}
-                    name={`religion.${index}.code`}
-                    render={({ field, fieldState: { error } }) => (
-                      <ProfileSelect
-                        name={`religion.${index}.code`}
-                        label="Religion"
-                        value={field.value}
-                        options={religionOptions}
-                        onValueChange={field.onChange}
-                        fieldRef={field.ref}
-                        onBlur={field.onBlur}
-                        disabled={isSubmitting}
-                        error={
-                          error?.type === "server"
-                            ? error.message
-                            : error
-                              ? "Wähl eine Religionszugehörigkeit aus."
-                              : undefined
-                        }
-                      />
-                    )}
-                  />
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="mt-2 h-auto whitespace-normal"
-                  onClick={() => religion.remove(index)}
-                >
-                  <Trash2 aria-hidden="true" /> Religionszugehörigkeit entfernen
-                </Button>
-              </fieldset>
+              <ReligionEntry key={id} index={index} onRemove={() => religion.remove(index)} />
             ))}
             <Button
               type="button"
               variant="outline"
               className="h-auto min-h-8 w-fit max-w-full text-left whitespace-normal"
-              onClick={() => religion.append({ ab: "", code: "" })}
+              onClick={() => religion.append({ ab: "", code: "", austritt: null })}
             >
               <Plus aria-hidden="true" /> Religionszugehörigkeit hinzufügen
             </Button>
@@ -911,28 +1084,7 @@ export function ProfileForm({ profile, offices }: { profile: ProfileDraft | null
               </FieldDescription>
             </div>
             {staetten.fields.map(({ id }, index) => (
-              <fieldset key={id} className="min-w-0 border-t pt-4">
-                <legend className="sr-only">Tätigkeitsstätte {index + 1}</legend>
-                <div className={grid}>
-                  <ProfileInput name={`staetten.${index}.label`} label="Bezeichnung" />
-                  <ProfileInput name={`staetten.${index}.strasse`} label="Straße der Tätigkeitsstätte" />
-                  <ProfileInput
-                    name={`staetten.${index}.plz`}
-                    label="Postleitzahl der Tätigkeitsstätte"
-                    inputMode="numeric"
-                    invalidMessage="Gib eine deutsche Postleitzahl mit 5 Ziffern ein."
-                  />
-                  <ProfileInput name={`staetten.${index}.ort`} label="Ort der Tätigkeitsstätte" />
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="mt-2 h-auto whitespace-normal"
-                  onClick={() => staetten.remove(index)}
-                >
-                  <Trash2 aria-hidden="true" /> Tätigkeitsstätte entfernen
-                </Button>
-              </fieldset>
+              <WorkplaceEntry key={id} index={index} onRemove={() => staetten.remove(index)} />
             ))}
             <Button
               type="button"
@@ -944,7 +1096,12 @@ export function ProfileForm({ profile, offices }: { profile: ProfileDraft | null
             </Button>
           </Surface>
 
-          <SavePill saved={saved ?? emptyProfile} saving={isSubmitting} busy={busy} onDiscard={discardChanges} />
+          <SavePill
+            saved={toProfileValues(saved ?? emptyProfile)}
+            saving={isSubmitting}
+            busy={busy}
+            onDiscard={discardChanges}
+          />
         </fieldset>
       </form>
     </FormProvider>
