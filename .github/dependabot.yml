@@ -8,9 +8,6 @@ updates:
       dependencies:
         update-types: [minor, patch]
     ignore:
-      # WHY: TypeScript 7 (tsgo) drops the JS compiler API required by ecosystem tooling
-      - dependency-name: typescript
-        versions: [">=7.0.0"]
       # UPSTREAM: https://github.com/oxc-project/oxc/issues/30164 (linux-x64 prebuilds require BMI2/AVX2)
       - dependency-name: oxlint
         versions: [">=1.95.0"]
