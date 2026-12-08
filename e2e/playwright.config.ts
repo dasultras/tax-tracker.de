@@ -55,6 +55,11 @@ export default defineConfig({
           env: { ERIC_PORT: "3002" },
         },
     {
+      command: "bun mock-photon.ts",
+      url: "http://127.0.0.1:3003/health",
+      env: { PHOTON_PORT: "3003" },
+    },
+    {
       command: "bun --no-env-file src/index.ts",
       cwd: "../apps/api",
       url: `${apiUrl}/health`,
@@ -68,6 +73,7 @@ export default defineConfig({
         OIDC_ISSUER: `http://127.0.0.1:${process.env.DEV_OIDC_PORT ?? "9090"}/dev-oidc`,
         DATA_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
         ERIC_URL: "http://127.0.0.1:3002",
+        PHOTON_URL: "http://127.0.0.1:3003",
         ERIC_HERSTELLER_ID: live ? (process.env.ERIC_HERSTELLER_ID ?? "") : "12345",
         ...documentStorage,
       },
