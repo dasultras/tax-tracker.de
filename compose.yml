@@ -71,7 +71,7 @@ services:
     networks:
       - eric
     healthcheck:
-      test: ["CMD", "bun", "-e", "process.exit((await fetch('http://127.0.0.1:3002/health')).ok ? 0 : 1)"]
+      test: ["CMD", "bun", "-e", "process.exit((await fetch('http://127.0.0.1:3002/finanzaemter')).ok ? 0 : 1)"]
       interval: 10s
       timeout: 5s
       retries: 3

@@ -8,6 +8,7 @@ Compose veröffentlicht nur den Port von `web`. Leite den HTTPS-Verkehr für die
 
 - Docker mit Compose v2
 - x86_64-Prozessor oder Docker mit amd64-Emulation auf einem ARM-Host
+- Ein veröffentlichtes Release-Image mit ERiC unter `ghcr.io/dasultras/tax-tracker.de:latest`
 - Bun ≥ 1.4.2 auf dem Host für `init-env`
 - Eine Domain mit TLS
 - Ein OpenID-Connect-Provider, zum Beispiel Pocket ID, Authentik, Keycloak oder Zitadel
@@ -56,7 +57,8 @@ Wenn dein GHCR-Paket nur mit Anmeldung erreichbar ist, nutze `docker login ghcr.
 docker compose up -d
 ```
 
-`docker compose ps` zeigt `web`, `api` und `eric` als `healthy`.
+`docker compose ps` zeigt `web`, `api` und `eric` als `healthy`. Der Healthcheck für `eric` ruft dazu die
+Liste der Finanzamts-Landesnummern über die nativen Bibliotheken ab.
 
 ## 5. Claude oder ChatGPT verbinden
 
@@ -77,8 +79,8 @@ variables from .env file** hoch. Compose liest die Werte aus `stack.env`.
 
 ## Update
 
-Beim Umstieg auf das gemeinsame Image entferne alte Compose-Overrides für ein eigenes ERiC-Image oder einen Mount
-nach `/opt/eric`.
+Warte beim Umstieg auf das erste [Release-Image mit ERiC](Elster/ERiC.md#gemeinsames-release-image) unter `:latest`.
+Entferne erst dann alte Compose-Overrides für ein eigenes ERiC-Image oder einen Mount nach `/opt/eric`.
 
 ```sh
 git pull
