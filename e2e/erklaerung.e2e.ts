@@ -48,17 +48,35 @@ test("prüft Anlage N, öffnet die PDF-Vorschau und zeigt Änderungen am Entwurf
     await expect(page.getByRole("heading", { name: "Anlage N" })).toBeVisible();
     await expect(page.getByText("Entwurf", { exact: true })).toBeVisible();
     await expect(page.getByText("1.200,00 €")).toBeVisible();
+    const previewButton = page.getByRole("button", { name: "PDF-Vorschau anzeigen" });
+    await expect(previewButton).toBeDisabled();
+    await expect(
+      page.getByText("Prüfe die Erklärung zuerst mit ELSTER, bevor du die PDF-Vorschau öffnest."),
+    ).toBeVisible();
+    await capturePrMedia(page, "pdf-vorschau-vor-pruefung");
     await page.getByRole("button", { name: "Jetzt mit ELSTER prüfen" }).click();
     await expect(page.getByText("Geprüft", { exact: true })).toBeVisible();
 
     const pdfRequest = page.waitForResponse((response) => response.url().endsWith(`${path}/preview.pdf`));
-    await page.getByRole("button", { name: "PDF-Vorschau anzeigen" }).click();
+    await previewButton.click();
     const pdf = await pdfRequest;
     expect(pdf.ok()).toBe(true);
     expect(pdf.headers()["content-type"]).toBe("application/pdf");
     expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
-    await expect(page.locator('iframe[title="PDF-Vorschau der Steuererklärung 2022"]')).toBeVisible();
+    const iframe = page.locator('iframe[title="PDF-Vorschau der Steuererklärung 2022"]');
+    await expect(iframe).toBeVisible();
+    await expect(iframe).toHaveAttribute("src", /^blob:/);
     await expect(page.getByRole("link", { name: "Herunterladen" })).toBeVisible();
+    await capturePrMedia(page, "pdf-vorschau-inline");
+
+    const rejection = "Prüfe die Erklärung mit ELSTER und korrigiere die gemeldeten Fehler.";
+    await page.route(`**${path}/preview.pdf`, (route) =>
+      route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ message: rejection }) }),
+    );
+    await page.getByRole("button", { name: "Vorschau neu laden" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: rejection })).toBeVisible();
+    await expect(iframe).toHaveCount(0);
+    await page.unroute(`**${path}/preview.pdf`);
 
     const updated = await page.request.put(`${path}/entries/${id}`, {
       data: {
@@ -70,6 +88,13 @@ test("prüft Anlage N, öffnet die PDF-Vorschau und zeigt Änderungen am Entwurf
     await page.reload();
     await expect(page.getByText("Entwurf", { exact: true })).toBeVisible();
     await expect(page.getByText("Seit der letzten Prüfung haben sich Angaben geändert.")).toBeVisible();
+    await expect(previewButton).toBeDisabled();
+    await expect(
+      page.getByText(
+        "Du hast Angaben geändert. Prüfe die Erklärung erneut mit ELSTER, um die aktuelle PDF-Vorschau zu sehen.",
+      ),
+    ).toBeVisible();
+    await capturePrMedia(page, "pdf-vorschau-veraltet");
   } finally {
     await page.request.delete(`${path}/entries/${id}`);
   }
