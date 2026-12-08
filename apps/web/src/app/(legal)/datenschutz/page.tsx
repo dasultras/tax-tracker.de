@@ -125,11 +125,13 @@ export default async function DatenschutzPage() {
 
       <h3>Adresssuche im Profil</h3>
       <p>
-        Nutzt du im Profil das Feld „Adresse suchen“, sendet der Server deine Eingabe an den öffentlichen
-        Geocoding-Dienst Photon von komoot (photon.komoot.io), der auf Daten von OpenStreetMap beruht, und zeigt dir
-        passende Anschriften als Vorschläge (Art. 6 Abs. 1 lit. b DSGVO). Komoot erhält dabei nur den Suchtext, nicht
-        deine IP-Adresse und keinen Bezug zu deinem Konto. Tax-Tracker speichert und protokolliert die Suchbegriffe
-        nicht. Die Suche ist freiwillig; du kannst deine Anschrift auch selbst eingeben.
+        Nutzt du im Profil das Feld „Adresse suchen“, sendet der Server deine Eingabe ohne Hausnummer an die OpenPLZ API
+        (openplzapi.org), ein offenes Straßen- und Postleitzahlenverzeichnis, und zeigt dir passende Anschriften als
+        Vorschläge (Art. 6 Abs. 1 lit. b DSGVO). Findet die OpenPLZ API nichts oder ist sie nicht erreichbar, sendet der
+        Server deine vollständige Eingabe an den öffentlichen Geocoding-Dienst Photon von komoot (photon.komoot.io), der
+        auf Daten von OpenStreetMap beruht. Beide Dienste erhalten nur den Suchtext, nicht deine IP-Adresse und keinen
+        Bezug zu deinem Konto. Tax-Tracker speichert und protokolliert die Suchbegriffe nicht. Die Suche ist freiwillig;
+        du kannst deine Anschrift auch selbst eingeben.
       </p>
 
       <h3>ELSTER-Prüfung und Übermittlung</h3>

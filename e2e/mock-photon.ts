@@ -22,8 +22,13 @@ const photon = Bun.serve({
       if (query.includes("ausfall")) return Response.json({ message: "unavailable" }, { status: 503 });
       return Response.json({ type: "FeatureCollection", features: query.includes("hauptstr") ? [HAUPTSTRASSE] : [] });
     },
+    "/de/FullTextSearch": (request) => {
+      const searchTerm = new URL(request.url).searchParams.get("searchTerm")?.toLowerCase() ?? "";
+      if (searchTerm.includes("ausfall")) return Response.json({ message: "unavailable" }, { status: 503 });
+      return Response.json([]);
+    },
   },
   fetch: () => Response.json({ error: "Not found" }, { status: 404 }),
 });
 
-console.log(`Mock Photon service listening on ${photon.url}`);
+console.log(`Mock Photon and OpenPLZ service listening on ${photon.url}`);
