@@ -20,7 +20,8 @@ RUN bun install --frozen-lockfile
 COPY tsconfig.base.json ./
 COPY apps ./apps
 COPY packages ./packages
-RUN bun run build
+ARG ERIC_HERSTELLER_ID=
+RUN BUILD_ERIC_HERSTELLER_ID="$ERIC_HERSTELLER_ID" bun run build
 
 FROM build-base AS prod
 RUN bun install --frozen-lockfile --production

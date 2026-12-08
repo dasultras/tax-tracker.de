@@ -44,6 +44,12 @@ wait_for_http() {
 
 wait_for_http "$web" http://127.0.0.1:3000/login
 wait_for_http "$api" http://127.0.0.1:3001/api/v1/health
+if [[ -n "${ERIC_HERSTELLER_ID:-}" ]]; then
+  if ! docker exec "$api" grep -Fq "\"$ERIC_HERSTELLER_ID\"" /app/apps/api/dist/index.js; then
+    echo "API bundle is missing the baked ERIC_HERSTELLER_ID" >&2
+    exit 1
+  fi
+fi
 wait_for_http "$eric" "$eric_url/health"
 get "$eric" "$eric_url/finanzaemter" | grep -q '"landNr":"'
 get "$eric" "$eric_url/health" | grep -q '"native":"ready"'

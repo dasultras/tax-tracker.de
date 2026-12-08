@@ -55,6 +55,14 @@ jobs:
           ref: ${{ matrix.sha }}
       - name: Attach a local ref for image metadata
         run: git switch --create image-build
+      - name: Check ERIC_HERSTELLER_ID
+        env:
+          ERIC_HERSTELLER_ID: ${{ vars.ERIC_HERSTELLER_ID }}
+        run: |
+          if [[ ! $ERIC_HERSTELLER_ID =~ ^[0-9]{5}$ || $ERIC_HERSTELLER_ID == 99999 || $ERIC_HERSTELLER_ID == 74931 ]]; then
+            echo '::error::Configure a valid 5-digit ERIC_HERSTELLER_ID variable (not 99999 or 74931)' >&2
+            exit 1
+          fi
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
@@ -118,11 +126,14 @@ jobs:
         with:
           context: .
           platforms: linux/amd64
+          build-args: ERIC_HERSTELLER_ID=${{ vars.ERIC_HERSTELLER_ID }}
           build-contexts: eric-sdk=${{ env.SDK_DIR }}
           load: true
           tags: tax-tracker:release-test
           cache-from: type=gha
       - name: Smoke test image
+        env:
+          ERIC_HERSTELLER_ID: ${{ vars.ERIC_HERSTELLER_ID }}
         run: scripts/eric-image-smoke.sh tax-tracker:release-test
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -135,6 +146,7 @@ jobs:
           context: .
           push: true
           platforms: linux/amd64
+          build-args: ERIC_HERSTELLER_ID=${{ vars.ERIC_HERSTELLER_ID }}
           build-contexts: eric-sdk=${{ env.SDK_DIR }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
