@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "bun --watch src/index.ts",
-    "build": "bun build src/index.ts --target=bun --packages=external --outdir=dist",
+    "build": "bun build.ts",
     "start": "bun run dist/index.js",
     "typecheck": "tsc --noEmit",
     "test": "DATABASE_PATH=:memory: AUTH_ALLOWED_EMAILS=alice@tax-tracker.local,mcp@tax-tracker.local DATA_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef bun test"

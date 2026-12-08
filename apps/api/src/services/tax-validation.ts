@@ -431,6 +431,16 @@ async function archiveProtocol(
   }
 }
 
+declare const BAKED_ERIC_HERSTELLER_ID: string | undefined;
+
+export function resolveHerstellerId(
+  env: Record<string, string | undefined> = process.env,
+  builtin: string | undefined = typeof BAKED_ERIC_HERSTELLER_ID === "string" ? BAKED_ERIC_HERSTELLER_ID : undefined,
+): string | undefined {
+  const id = parseEnv(env).ERIC_HERSTELLER_ID ?? (builtin || undefined);
+  return id && !BLOCKED_HERSTELLER_IDS.has(id) ? id : undefined;
+}
+
 export async function submitTaxYear(
   userId: string,
   jahr: SupportedTaxYear,
@@ -440,9 +450,8 @@ export async function submitTaxYear(
   requireEricNotice(userId);
   const profile = await getProfile(userId);
   if (!profile) throw new TaxYearError(422, "Speichere zuerst dein Steuerprofil.");
-  const { ERIC_HERSTELLER_ID: herstellerId } = parseEnv(process.env);
-  if (!herstellerId || BLOCKED_HERSTELLER_IDS.has(herstellerId))
-    throw new TaxYearError(503, "Die Übermittlung ist auf diesem Server noch nicht eingerichtet.");
+  const herstellerId = resolveHerstellerId();
+  if (!herstellerId) throw new TaxYearError(503, "Die Übermittlung ist auf diesem Server noch nicht eingerichtet.");
   const certificate = ownedCertificate(userId, certificateId);
   if (isCertificateExpired(certificate.validUntil)) throw new TaxYearError(422, "Das Zertifikat ist abgelaufen.");
   if (certificate.test && mode === "sende")
