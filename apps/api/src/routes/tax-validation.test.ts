@@ -14,6 +14,7 @@ import { acknowledgeEricNotice } from "../services/eric-notice";
 import type { DocumentStorage } from "../services/documents";
 import { setEricFetcher } from "../services/eric";
 import { saveProfile } from "../services/profile";
+import { resolveHerstellerId } from "../services/tax-validation";
 import { createDocumentRoutes } from "./documents";
 import { createTaxValidationRoutes } from "./tax-validation";
 
@@ -738,4 +739,14 @@ test("never persists, logs or returns the PIN, including through MCP", async () 
   const output = logs.flatMap((log) => log.mock.calls.flat()).join("\n");
   const stored = [...objects.values()].map((bytes) => Buffer.from(bytes).toString("latin1"));
   for (const data of [...responses, mcpText, dump, output, ...stored]) expect(data).not.toContain(pin);
+});
+
+test("resolves ERIC_HERSTELLER_ID from runtime env with baked-in fallback", () => {
+  expect(resolveHerstellerId({}, "12345")).toBe("12345");
+  expect(resolveHerstellerId({ ERIC_HERSTELLER_ID: "" }, "12345")).toBe("12345");
+  expect(resolveHerstellerId({ ERIC_HERSTELLER_ID: "54321" }, "12345")).toBe("54321");
+  expect(resolveHerstellerId({ ERIC_HERSTELLER_ID: "99999" }, "12345")).toBeUndefined();
+  expect(resolveHerstellerId({}, "99999")).toBeUndefined();
+  expect(resolveHerstellerId({}, "74931")).toBeUndefined();
+  expect(resolveHerstellerId({}, undefined)).toBeUndefined();
 });
