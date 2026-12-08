@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parsePhoton, splitHouseNumber } from "./addresses";
+import { parseOpenPlz, parseOpenPlzQuery, parsePhoton, splitHouseNumber } from "./addresses";
 
 const feature = (properties: Record<string, string>) => ({
   type: "Feature",
@@ -19,6 +19,44 @@ describe("splitHouseNumber", () => {
     ["A3", {}],
   ])("%p", (input, expected) => {
     expect(splitHouseNumber(input)).toEqual(expected);
+  });
+});
+
+describe("parseOpenPlzQuery", () => {
+  test.each([
+    ["Dingekamp 20a 46325", { searchTerm: "Dingekamp 46325", houseNumber: "20a" }],
+    ["Dingekamp 20 Borken", { searchTerm: "Dingekamp Borken", houseNumber: "20" }],
+    ["Dingekamp 20 a, 46325 Borken", { searchTerm: "Dingekamp 46325 Borken", houseNumber: "20a" }],
+    ["Hauptstraße 12-14 Dinslaken", { searchTerm: "Hauptstr. Dinslaken", houseNumber: "12-14" }],
+    ["Straße des 17. Juni 5 Berlin", { searchTerm: "Str. des 17. Juni Berlin", houseNumber: "5" }],
+    ["Straße des 17 Juni 5 Berlin", { searchTerm: "Str. des 17 Juni Berlin", houseNumber: "5" }],
+    ["Straße 101 12 Berlin", { searchTerm: "Str. 101 Berlin", houseNumber: "12" }],
+    ["20 Dingekamp 46325 Borken", { searchTerm: "Dingekamp 46325 Borken", houseNumber: "20" }],
+    ["Bahnhofstrasse 46535", { searchTerm: "Bahnhofstr. 46535" }],
+    ["Alexanderplatz Berlin", { searchTerm: "Alexanderplatz Berlin" }],
+    ["46325 Borken", { searchTerm: "46325 Borken" }],
+  ])("%p", (input, expected) => {
+    expect(parseOpenPlzQuery(input)).toEqual(expected);
+  });
+});
+
+describe("parseOpenPlz", () => {
+  const dingekamp = {
+    name: "Dingekamp",
+    postalCode: "46325",
+    locality: "Borken",
+    municipality: { key: "05554012", name: "Borken, Stadt", type: "Stadt" },
+  };
+
+  test("attaches the typed house number and skips incomplete streets", () => {
+    expect(parseOpenPlz([dingekamp, dingekamp, { name: "Markt", locality: "Borken" }, null], "20a")).toEqual([
+      { strasse: "Dingekamp", hausnr: "20", hausnr_zusatz: "a", plz: "46325", ort: "Borken" },
+    ]);
+    expect(parseOpenPlz([dingekamp])).toEqual([{ strasse: "Dingekamp", plz: "46325", ort: "Borken" }]);
+  });
+
+  test("rejects a response that is not a street list", () => {
+    expect(parseOpenPlz({ title: "Not Found", status: 404 })).toBeNull();
   });
 });
 
