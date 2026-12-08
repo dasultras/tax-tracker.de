@@ -213,6 +213,10 @@ Für den Release-Build:
    `ERIC_SDK_TOKEN` hinterlegen. Ein Fine-grained Token mit `Contents: read` für das SDK-Repo reicht.
 3. Den Release-Workflow auf `main` ausführen. Für GHCR verwendet er den `GITHUB_TOKEN` des App-Repos.
 
+Wenn `release-please` das GitHub-Release angelegt hat und der anschließende Job `publish` fehlschlägt, wähle nach
+der Korrektur **Re-run failed jobs** im ursprünglichen Actions-Lauf. Der Job übernimmt so die Release-Version
+aus dem erfolgreichen `release-please`-Job und veröffentlicht auch den Versions-Tag und `:latest`.
+
 ## Testzertifikate
 
 `Dokumentationen/Test_Zertifikate/`, PIN für alle: `123456`. Funktionieren nur
