@@ -21,7 +21,21 @@ const REGELN = [
   },
   {
     titel: "Woher du es bekommst",
-    text: "Die Zertifikatsdatei erhältst du kostenlos, wenn du ein Konto bei Mein ELSTER anlegst.",
+    text: (
+      <>
+        Die Zertifikatsdatei erhältst du kostenlos mit einem Konto bei Mein ELSTER. Nach der Anmeldung fügst du unter
+        Mein Benutzerkonto →{" "}
+        <a
+          className="underline underline-offset-4"
+          href="https://www.elster.de/eportal/wizard/seq/loginoptionenverwalten_verwalten-1/uebersicht"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Login-Optionen verwalten
+        </a>{" "}
+        eine weitere hinzu.
+      </>
+    ),
   },
 ] as const;
 
