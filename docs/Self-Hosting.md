@@ -7,22 +7,21 @@ Compose veröffentlicht nur den Port von `web`. Leite den HTTPS-Verkehr für die
 ## Voraussetzungen
 
 - Docker mit Compose v2
-- x86_64 Prozessor. ERiC gibt es nur für x86_64, auf ARM-Hosts läuft `eric` nur per Emulation.
-- Bun ≥ 1.4.2 auf dem Host, nur für `init-env` und `eric:extract`
+- x86_64-Prozessor oder Docker mit amd64-Emulation auf einem ARM-Host
+- Ein veröffentlichtes Release-Image mit ERiC unter `ghcr.io/dasultras/tax-tracker.de:latest`
+- Bun ≥ 1.4.2 auf dem Host für `init-env`
 - Eine Domain mit TLS
 - Ein OpenID-Connect-Provider, zum Beispiel Pocket ID, Authentik, Keycloak oder Zitadel
-- Zugang zum ELSTER-Entwicklerbereich für das ERiC-SDK
 
-## 1. Repository und ERiC-SDK
+## 1. Repository klonen
 
 ```sh
 git clone https://github.com/dasultras/tax-tracker.de.git
 cd tax-tracker.de
 ```
 
-Entpacke das Linux-x86_64-SDK wie in der [ERiC-Anleitung](../packages/eric/README.md#setup) beschrieben.
-Compose bindet das in [`ERIC_HOST_DIR`](../.env.example) konfigurierte Verzeichnis schreibgeschützt in `eric` ein.
-Ohne SDK starten alle Dienste, aber Finanzamtsuche, Validierung und PDF-Vorschau schlagen fehl.
+Web, API und ERiC starten aus demselben [Release-Image](Elster/ERiC.md#gemeinsames-release-image).
+Die ERiC-Bibliotheken und ihre Lizenz sind enthalten.
 
 ## 2. OIDC-Client anlegen
 
@@ -52,11 +51,14 @@ Danach in `.env` setzen:
 
 ## 4. Starten
 
+Wenn dein GHCR-Paket nur mit Anmeldung erreichbar ist, nutze `docker login ghcr.io` mit Leserechten für das Paket.
+
 ```sh
 docker compose up -d
 ```
 
-`docker compose ps` zeigt `web`, `api` und `eric` als `healthy`.
+`docker compose ps` zeigt `web`, `api` und `eric` als `healthy`. Der Healthcheck für `eric` ruft dazu die
+Liste der Finanzamts-Landesnummern über die nativen Bibliotheken ab.
 
 ## 5. Claude oder ChatGPT verbinden
 
@@ -73,10 +75,12 @@ Laufzeit; nach einer Änderung reicht `docker compose up -d`.
 ## Portainer
 
 Lege einen Stack mit dem Inhalt von `compose.yml` an und lade die mit `bun run init-env` erzeugte `.env` über **Load
-variables from .env file** hoch. Compose liest die Werte aus `stack.env`. `ERIC_HOST_DIR` muss auf das ERiC-SDK als
-absoluten Pfad auf dem Host zeigen.
+variables from .env file** hoch. Compose liest die Werte aus `stack.env`.
 
 ## Update
+
+Warte beim Umstieg auf das erste [Release-Image mit ERiC](Elster/ERiC.md#gemeinsames-release-image) unter `:latest`.
+Entferne erst dann alte Compose-Overrides für ein eigenes ERiC-Image oder einen Mount nach `/opt/eric`.
 
 ```sh
 git pull

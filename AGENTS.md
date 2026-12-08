@@ -13,7 +13,7 @@
 - `bun run dev:apps` starts only the apps
 - Schema changes: `bun run db:generate` & `bun run db:migrate`
 - Iterate with `bun test <path>`. Run `bun run check` and `bun run test` before pushing. `bun run test:native` requires the separately supplied ERiC SDK (`bun run eric:extract`)
-- CI runs `verify` (check, test, build), `docker` (build, ERiC library check, image smoke test), `e2e` (Playwright), and `pr-title` (PR title check). The ruleset requires `verify`, `docker`, and `e2e`; allows only squash merges, and keeps history linear; the PR title becomes the commit subject.
+- CI runs `verify` (check, test, build), `docker` (application build stages and Compose), `e2e` (Playwright), and `pr-title` (PR title check). The release workflow tests all three container entrypoints and native ERiC before publishing. The ruleset requires `verify`, `docker`, and `e2e`; allows only squash merges, and keeps history linear; the PR title becomes the commit subject.
 - The MCP tool catalog in `apps/api/src/__snapshots__/mcp.test.ts.snap` is a public contract. Removing or narrowing a tool or field is a breaking change (`!`).
 - Keep each PR to one logical change, excluding lockfiles, snapshots, and migrations. Keep unfinished work unreachable through navigation and MCP tool registration.
 - Use Conventional Commits for commits and PR titles. Follow `.github/pull_request_template.md` for the PR body.

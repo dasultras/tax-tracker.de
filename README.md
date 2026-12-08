@@ -45,7 +45,8 @@
 
 ## Self-hosting
 
-Run the web app and MCP server with Docker Compose and your OpenID Connect provider.
+Run the web app and MCP server with Docker Compose and your OpenID Connect provider. The release image contains
+the web app, API, ERiC service, and ELSTER runtime libraries.
 The [self-hosting guide](docs/Self-Hosting.md) covers setup, configuration, updates and backups (German).
 
 ## Development

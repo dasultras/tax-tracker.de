@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { crc32, inflateRawSync } from "node:zlib";
+import { SDK_VERSION } from "../packages/eric/src/ffi";
 
 const EOCD_SIG = 0x06054b50;
 const CD_SIG = 0x02014b50;
@@ -100,7 +101,12 @@ export async function extractEric(options: {
       name.endsWith(`.${options.libExt}`);
     const isPlugin =
       name.startsWith(pluginPrefix) && pluginGlobs.some((glob) => glob.match(name.slice(pluginPrefix.length)));
-    const isWanted = isLib || isPlugin || name.startsWith(includePrefix) || name.startsWith(examplePrefix);
+    const isWanted =
+      isLib ||
+      isPlugin ||
+      name === `${options.base}/lizenz.pdf` ||
+      name.startsWith(includePrefix) ||
+      name.startsWith(examplePrefix);
     if (!isWanted) continue;
 
     const dest = safeDest(resolvedOut, name);
@@ -144,11 +150,12 @@ export async function extractEric(options: {
     if (isPlugin) plugins++;
   }
 
+  if (libs === 0) throw new Error(`No ERiC libraries under ${libPrefix} in ${options.jarPath}`);
   return { libs, plugins, files };
 }
 
 async function main() {
-  const version = process.env.ERIC_VERSION || "44.3.6.0";
+  const version = process.env.ERIC_VERSION || SDK_VERSION;
   const jarDir = process.env.JAR_DIR || "docs/Elster";
   const outDir = process.env.OUT || "vendor/eric";
   const { platform, libExt } = resolveTarget(process.platform);

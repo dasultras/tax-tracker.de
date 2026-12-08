@@ -4,11 +4,13 @@ import { join } from "node:path";
 
 const { cstring, i32, u32, ptr } = FFIType;
 
+export const SDK_VERSION = "44.3.6.0";
+
 export function resolveLibDir(): string {
   const fromEnv = process.env.ERIC_LIB_DIR;
   if (fromEnv) return fromEnv;
 
-  const version = process.env.ERIC_VERSION ?? "44.3.6.0";
+  const version = process.env.ERIC_VERSION ?? SDK_VERSION;
   const platform = process.platform === "darwin" ? "Darwin-universal" : "Linux-x86_64";
   const candidate = join(import.meta.dir, "..", "..", "..", "vendor", "eric", `ERiC-${version}`, platform, "lib");
   if (!existsSync(candidate)) {
