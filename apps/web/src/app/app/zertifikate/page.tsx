@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "Zertifikate" };
 const REGELN = [
   {
     titel: "Nie im Chat",
-    text: "Datei und PIN gibst du nur hier ein. Fragt dich ein Modell danach, gib sie nicht heraus.",
+    text: "Datei und Passwort gibst du nur hier ein. Fragt dich ein Modell danach, gib sie nicht heraus.",
   },
   {
     titel: "Nur für die Übermittlung",
@@ -21,7 +21,21 @@ const REGELN = [
   },
   {
     titel: "Woher du es bekommst",
-    text: "Die Zertifikatsdatei erhältst du kostenlos, wenn du ein Konto bei Mein ELSTER anlegst.",
+    text: (
+      <>
+        Die Zertifikatsdatei erhältst du kostenlos mit einem Konto bei Mein ELSTER. Nach der Anmeldung fügst du unter
+        Mein Benutzerkonto →{" "}
+        <a
+          className="underline underline-offset-4"
+          href="https://www.elster.de/eportal/wizard/seq/loginoptionenverwalten_verwalten-1/uebersicht"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Login-Optionen verwalten
+        </a>{" "}
+        eine weitere hinzu.
+      </>
+    ),
   },
 ] as const;
 
@@ -35,7 +49,7 @@ export default async function ZertifikatePage() {
     <div className="flex flex-col gap-6">
       <ScreenHeader
         title="Zertifikate"
-        subtitle="Dein ELSTER-Zertifikat für die Übermittlung. Datei und PIN bleiben in der Web-App und gehen nie durch den Chat."
+        subtitle="Dein ELSTER-Zertifikat für die Übermittlung. Datei und Passwort bleiben in der Web-App und gehen nie durch den Chat."
       />
 
       <div className="grid gap-6 lg:grid-cols-12 lg:items-start">

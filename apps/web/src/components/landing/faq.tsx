@@ -19,7 +19,7 @@ const FRAGEN = [
   {
     frage: "Was sieht das KI-Modell von mir?",
     antwort:
-      "Über MCP Beträge und Kategorien, auch Angaben wie Kirchensteuer oder Gewerkschaftsbeiträge, sowie die Metadaten deiner Belege, damit es zuordnen kann. Steuernummer, Identifikationsnummer, Adresse und IBAN trägst du selbst in der Web-App ein; das Modell erfährt nur, ob das Feld gefüllt ist. Zertifikat und PIN gehen nie durch den Chat. Was du im Chat schreibst oder anhängst, verarbeitet dein Modellanbieter.",
+      "Über MCP Beträge und Kategorien, auch Angaben wie Kirchensteuer oder Gewerkschaftsbeiträge, sowie die Metadaten deiner Belege, damit es zuordnen kann. Steuernummer, Identifikationsnummer, Adresse und IBAN trägst du selbst in der Web-App ein; das Modell erfährt nur, ob das Feld gefüllt ist. Zertifikat und Passwort gehen nie durch den Chat. Was du im Chat schreibst oder anhängst, verarbeitet dein Modellanbieter.",
   },
   {
     frage: "Was passiert, wenn sich das Modell irrt?",
