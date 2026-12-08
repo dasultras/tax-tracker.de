@@ -39,10 +39,10 @@ test("bestätigt die ELSTER-Datenschutzhinweise vor der ersten ERiC-Nutzung", as
   const notice = page.getByRole("region", { name: "ELSTER-Datenschutzhinweise" });
   await expect(notice.getByRole("link", { name: "Informationsschreiben der Steuerverwaltung (PDF)" })).toBeVisible();
   await expect(notice.getByText("Datenschutzhinweis der Finanzverwaltung")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Profil speichern" })).toHaveCount(0);
+  await expect(page.getByLabel("Vorname", { exact: true })).toHaveCount(0);
   await capturePrMedia(page, "elster-datenschutzhinweise");
   await notice.getByRole("button", { name: "Kenntnisnahme bestätigen" }).click();
-  await expect(page.getByRole("button", { name: "Profil speichern" })).toBeVisible();
+  await expect(page.getByLabel("Vorname", { exact: true })).toBeVisible();
   await page.reload();
   await expect(notice).toHaveCount(0);
   expect((await page.request.get("/api/v1/profile/finanzaemter")).ok()).toBe(true);

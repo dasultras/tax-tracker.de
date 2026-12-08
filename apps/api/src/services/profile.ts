@@ -1,4 +1,11 @@
-import { ProfileSchema, type Profile, type ProfileStatus } from "@tax-tracker/shared/contracts/profile";
+import {
+  missingProfileBlocks,
+  ProfileDraftSchema,
+  ProfileSchema,
+  type Profile,
+  type ProfileDraft,
+  type ProfileStatus,
+} from "@tax-tracker/shared/contracts/profile";
 import { open, seal } from "@tax-tracker/shared/crypto";
 import { profiles } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
@@ -25,13 +32,17 @@ function aad(userId: string): string {
   return `profiles:${userId}`;
 }
 
-export async function getProfile(userId: string): Promise<Profile | null> {
+export async function getProfile(userId: string): Promise<ProfileDraft | null> {
   const row = await database.query.profiles.findFirst({ where: (profile, { eq }) => eq(profile.userId, userId) });
   if (!row) return null;
-  return ProfileSchema.parse(JSON.parse(Buffer.from(open(row.dataEnc, dataKey(), aad(userId))).toString("utf8")));
+  return ProfileDraftSchema.parse(JSON.parse(Buffer.from(open(row.dataEnc, dataKey(), aad(userId))).toString("utf8")));
 }
 
-export async function checkProfile({ bufa, person, bank }: Profile): Promise<FieldError[]> {
+export async function getCompleteProfile(userId: string): Promise<Profile | null> {
+  return ProfileSchema.safeParse(await getProfile(userId)).data ?? null;
+}
+
+export async function checkProfile({ bufa, person, bank }: ProfileDraft): Promise<FieldError[]> {
   const checks: Array<[path: string, kind: EricCheckKind, value: string | undefined]> = [
     ["bufa", "bufa", bufa],
     ["person.idnr", "idnr", person.idnr],
@@ -48,14 +59,10 @@ export async function checkProfile({ bufa, person, bank }: Profile): Promise<Fie
       value === undefined || (await checkValue(kind, value)) ? [] : [{ path, message: CHECK_MESSAGES[kind] }],
     ),
   );
-  const errors = results.flat();
-  if (!bank.keine && !bank.iban && !bank.iban_ausland) {
-    errors.push({ path: "bank.iban", message: "Gib eine IBAN an oder wähle „Keine Bankverbindung“." });
-  }
-  return errors;
+  return results.flat();
 }
 
-export function saveProfile(userId: string, profile: Profile): Profile {
+export function saveProfile(userId: string, profile: ProfileDraft): ProfileDraft {
   const stored = profile.bank.keine ? { ...profile, bank: { keine: true } } : profile;
   const dataEnc = seal(JSON.stringify(stored), dataKey(), aad(userId));
   database
@@ -68,16 +75,17 @@ export function saveProfile(userId: string, profile: Profile): Profile {
 
 export async function getProfileStatus(userId: string): Promise<ProfileStatus> {
   const profile = await getProfile(userId);
-  const filled = profile !== null;
+  const missing = profile ? missingProfileBlocks(profile) : new Set<string>();
+  const complete = (block: string) => profile !== null && !missing.has(block);
   return {
     filled: {
-      person: filled,
-      adresse: filled,
-      bufa: filled,
+      person: complete("person"),
+      adresse: complete("adresse"),
+      bufa: complete("bufa"),
       "person.idnr": profile?.person.idnr !== undefined,
       telefon: profile?.telefon !== undefined,
       stnr13: profile?.stnr13 !== undefined,
-      bank: profile !== null && (profile.bank.keine || Boolean(profile.bank.iban ?? profile.bank.iban_ausland)),
+      bank: complete("bank"),
       religion: (profile?.religion.length ?? 0) > 0,
       staetten: (profile?.staetten.length ?? 0) > 0,
     },

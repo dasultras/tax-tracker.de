@@ -1,9 +1,10 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ProfileSchema, type Profile } from "@tax-tracker/shared/contracts/profile";
+import { missingProfileBlocks, ProfileDraftSchema, type ProfileDraft } from "@tax-tracker/shared/contracts/profile";
+import { formatGermanDate, parseGermanDate } from "@tax-tracker/shared/german-date";
 import { cn } from "cn";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type ComponentProps, useId, useState } from "react";
 import {
@@ -12,6 +13,7 @@ import {
   type FieldPathByValue,
   FormProvider,
   useFieldArray,
+  useController,
   useForm,
   useFormContext,
   useFormState,
@@ -44,7 +46,14 @@ const conversionUnavailable = "Die Umrechnung ist gerade nicht verfügbar. Versu
 const saveFailed = "Dein Profil konnte nicht gespeichert werden. Versuch es erneut.";
 const normalizeIban = (value: string) => value.replace(/\s/g, "").toUpperCase();
 const trim = (value: string) => value.trim();
-const resolveProfile = zodResolver(ProfileSchema);
+const resolveProfile = zodResolver(ProfileDraftSchema);
+const emptyProfile: ProfileDraft = { person: {}, adresse: {}, bank: { keine: false }, religion: [], staetten: [] };
+const blockLabels: Record<string, string> = {
+  person: "Persönliche Daten",
+  adresse: "Anschrift",
+  bufa: "Finanzamt",
+  bank: "Bankverbindung",
+};
 const religionOptions = [
   ["11", "Keine (nicht kirchensteuerpflichtig)"],
   ["02", "Evangelisch"],
@@ -54,6 +63,63 @@ const religionOptions = [
 ] as const;
 
 type Office = { bufaNr: string; name: string };
+type ProfileField = FieldPath<ProfileDraft>;
+// WHY: react-hook-form compares list rows by index, so undo after removing a row would restore another row's value
+const listRow = /^(religion|staetten)\./;
+
+function missingBlocks(profile: ProfileDraft): string[] {
+  return [...missingProfileBlocks(profile)].map((block) => blockLabels[block] ?? block);
+}
+
+// WHY: a complete profile without stnr13 can only have been saved after the explicit confirmation
+function confirmedNoNumber(profile: ProfileDraft | undefined | null): boolean {
+  return Boolean(profile && !profile.stnr13 && missingProfileBlocks(profile).size === 0);
+}
+
+function UndoField({ name, label }: { name: ProfileField; label: string }) {
+  const { control, getFieldState, resetField, setFocus } = useFormContext<ProfileDraft>();
+  const state = useFormState({ control, name, exact: true });
+  if (!getFieldState(name, state).isDirty) return null;
+
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-xs"
+      className="-my-1 text-muted-foreground hover:text-accent"
+      title="Änderung verwerfen"
+      aria-label={`Änderung an „${label}“ verwerfen`}
+      onClick={() => {
+        resetField(name);
+        setFocus(name);
+      }}
+    >
+      <Undo2 aria-hidden="true" />
+    </Button>
+  );
+}
+
+function FieldHeader({
+  htmlFor,
+  label,
+  optional,
+  name,
+}: {
+  htmlFor: string;
+  label: string;
+  optional?: boolean;
+  name?: ProfileField;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <FieldLabel htmlFor={htmlFor}>
+        {label}
+        {optional ? <span className="text-xs font-normal text-muted-foreground"> optional</span> : null}
+      </FieldLabel>
+      {name && !listRow.test(name) ? <UndoField name={name} label={label} /> : null}
+    </div>
+  );
+}
 
 function ProfileInput({
   name,
@@ -66,7 +132,7 @@ function ProfileInput({
   onChange,
   ...props
 }: Omit<ComponentProps<typeof Input>, "name"> & {
-  name: FieldPathByValue<Profile, string | undefined>;
+  name: FieldPathByValue<ProfileDraft, string | undefined>;
   label: string;
   optional?: boolean;
   description?: string;
@@ -74,20 +140,16 @@ function ProfileInput({
   normalize?: (value: string) => string;
 }) {
   const id = useId();
-  const { control, register, getFieldState, getValues } = useFormContext<Profile>();
+  const { control, register, getFieldState, getValues } = useFormContext<ProfileDraft>();
   const state = useFormState({ control, name, exact: true });
   const { error } = getFieldState(name, state);
 
   return (
     <Field data-invalid={Boolean(error)}>
-      <FieldLabel htmlFor={id}>
-        {label}
-        {optional ? <span className="text-xs font-normal text-muted-foreground"> optional</span> : null}
-      </FieldLabel>
+      <FieldHeader htmlFor={id} label={label} optional={optional} name={name} />
       <Input
         {...register(name, {
-          setValueAs: (value: string | undefined) =>
-            value === undefined ? undefined : normalize(value) || (optional ? undefined : ""),
+          setValueAs: (value: string | undefined) => (value === undefined ? undefined : normalize(value) || undefined),
           onChange,
         })}
         {...props}
@@ -112,7 +174,50 @@ function ProfileInput({
   );
 }
 
+function ProfileDateInput({
+  name,
+  label,
+  autoComplete,
+}: {
+  name: FieldPathByValue<ProfileDraft, string | undefined>;
+  label: string;
+  autoComplete?: string;
+}) {
+  const id = useId();
+  const { control } = useFormContext<ProfileDraft>();
+  const {
+    field: { value, onChange, ...field },
+    fieldState: { error },
+  } = useController({ control, name });
+
+  return (
+    <Field data-invalid={Boolean(error)}>
+      <FieldHeader htmlFor={id} label={label} name={name} />
+      <Input
+        {...field}
+        id={id}
+        value={value === undefined ? "" : (formatGermanDate(value) ?? value)}
+        onChange={(event) => onChange(parseGermanDate(event.target.value) ?? (event.target.value || undefined))}
+        inputMode="numeric"
+        autoComplete={autoComplete}
+        maxLength={10}
+        className="h-10"
+        aria-invalid={Boolean(error)}
+        aria-required
+        aria-describedby={error ? `${id}-error` : `${id}-description`}
+      />
+      <FieldDescription id={`${id}-description`}>TT.MM.JJJJ</FieldDescription>
+      {error ? (
+        <FieldError id={`${id}-error`}>
+          {error.type === "server" ? error.message : "Gib ein gültiges Datum als TT.MM.JJJJ ein."}
+        </FieldError>
+      ) : null}
+    </Field>
+  );
+}
+
 function ProfileSelect({
+  name,
   label,
   options,
   value,
@@ -122,6 +227,7 @@ function ProfileSelect({
   disabled,
   error,
 }: {
+  name?: ProfileField;
   label: string;
   options: ReadonlyArray<readonly [string, string]>;
   value: string;
@@ -134,7 +240,7 @@ function ProfileSelect({
   const id = useId();
   return (
     <Field data-invalid={Boolean(error)}>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <FieldHeader htmlFor={id} label={label} name={name} />
       <Select value={value} onValueChange={onValueChange} disabled={disabled}>
         <SelectTrigger
           ref={fieldRef}
@@ -148,9 +254,9 @@ function ProfileSelect({
         </SelectTrigger>
         <SelectContent position="popper" align="start" className="max-w-[calc(100vw-2rem)]">
           {value && !options.some(([key]) => key === value) ? <SelectItem value={value}>{value}</SelectItem> : null}
-          {options.map(([key, name]) => (
+          {options.map(([key, optionLabel]) => (
             <SelectItem key={key} value={key}>
-              {name}
+              {optionLabel}
             </SelectItem>
           ))}
         </SelectContent>
@@ -160,50 +266,108 @@ function ProfileSelect({
   );
 }
 
+function SavePill({
+  saved,
+  saving,
+  busy,
+  onDiscard,
+}: {
+  saved: ProfileDraft;
+  saving: boolean;
+  busy: boolean;
+  onDiscard: () => void;
+}) {
+  const labelId = useId();
+  const values = useWatch({ control: useFormContext<ProfileDraft>().control });
+  const dirty = JSON.stringify(values) !== JSON.stringify(saved);
+
+  return (
+    <>
+      <p role="status" className="sr-only">
+        {dirty ? "Du hast ungespeicherte Änderungen." : ""}
+      </p>
+      {dirty ? (
+        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+4.75rem)] z-40 flex justify-center px-3 md:bottom-[max(1.25rem,env(safe-area-inset-bottom))]">
+          <div
+            role="group"
+            aria-labelledby={labelId}
+            className="pointer-events-auto flex max-w-full animate-in items-center gap-1 rounded-full bg-card/85 p-1.5 shadow-[0_10px_30px_-12px_rgb(34_11_30/0.4)] backdrop-blur-md duration-200 fade-in-0 slide-in-from-bottom-3 motion-reduce:animate-none"
+          >
+            <p id={labelId} className="pr-2 pl-3 text-sm font-medium text-muted-foreground max-sm:sr-only">
+              Ungespeicherte Änderungen
+            </p>
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-10 rounded-full px-3 sm:px-4"
+              disabled={busy}
+              onClick={onDiscard}
+            >
+              <RotateCcw aria-hidden="true" /> Alle verwerfen
+            </Button>
+            <Button type="submit" variant="accent" className="h-10 rounded-full px-4 sm:px-5" disabled={busy}>
+              {saving ? "Wird gespeichert …" : "Speichern"}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 export function ProfileForm({
   profile,
   lands,
   initialOffices,
 }: {
-  profile: Profile | null;
+  profile: ProfileDraft | null;
   lands: { landNr: string; name: string }[];
   initialOffices: Office[];
 }) {
   const router = useRouter();
-  const [land, setLand] = useState(profile?.bufa.slice(0, 2) ?? "");
+  const [land, setLand] = useState(profile?.bufa?.slice(0, 2) ?? "");
   const [offices, setOffices] = useState(initialOffices);
   const [loadingOffices, setLoadingOffices] = useState(false);
   const [bescheid, setBescheid] = useState("");
   const [converting, setConverting] = useState(false);
   const [conversionError, setConversionError] = useState("");
-  const [noNumber, setNoNumber] = useState(profile !== null && !profile.stnr13);
+  const [saved, setSaved] = useState(profile);
+  const [noNumber, setNoNumber] = useState(confirmedNoNumber(profile));
   const bescheidId = useId();
-  const form = useForm<Profile>({
+  const form = useForm<ProfileDraft>({
     resolver: (values, context, options) =>
       resolveProfile(values.bank.keine ? { ...values, bank: { keine: true } } : values, context, options),
-    defaultValues: profile ?? {
-      person: { vorname: "", name: "", geburtsdatum: "" },
-      adresse: { strasse: "", hausnr: "", ort: "" },
-      bufa: "",
-      bank: { keine: false },
-      religion: [],
-      staetten: [],
-    },
+    defaultValues: profile ?? emptyProfile,
   });
   const { control, register, handleSubmit, setValue, setError, clearErrors, getValues, reset, formState } = form;
   const { isSubmitting } = formState;
   const noBank = useWatch({ control, name: "bank.keine" });
-  const bufa = useWatch({ control, name: "bufa" });
+  const bufa = useWatch({ control, name: "bufa" }) ?? "";
   const religion = useFieldArray({ control, name: "religion" });
   const staetten = useFieldArray({ control, name: "staetten" });
   const canConvert = /^\d{4}$/.test(bufa) && bescheid.trim() !== "";
+  const busy = isSubmitting || loadingOffices || converting;
 
   async function changeLand(next: string) {
-    setLand(next);
-    setValue("bufa", "", { shouldDirty: true });
+    setValue("bufa", undefined, { shouldDirty: true });
     clearErrors("bufa");
     setConversionError("");
+    await loadOffices(next);
+  }
+
+  function discardChanges() {
+    const savedLand = saved?.bufa?.slice(0, 2) ?? "";
+    reset();
+    setNoNumber(confirmedNoNumber(saved));
+    setBescheid("");
+    setConversionError("");
+    if (savedLand !== land) void loadOffices(savedLand);
+  }
+
+  async function loadOffices(next: string) {
+    setLand(next);
     setOffices([]);
+    if (!next) return;
     setLoadingOffices(true);
     try {
       const { data } = await getBrowserApi().api.v1.profile.finanzaemter.get({ query: { land: next } });
@@ -217,7 +381,7 @@ export function ProfileForm({
 
   async function convertNumber() {
     const steuernummerBescheid = bescheid.trim();
-    const bufaNr = getValues("bufa");
+    const bufaNr = getValues("bufa") ?? "";
     setConversionError("");
     setConverting(true);
     try {
@@ -247,7 +411,8 @@ export function ProfileForm({
   const submit = handleSubmit(
     async (payload) => {
       if (loadingOffices || converting) return;
-      if (!payload.stnr13 && !noNumber) {
+      const missing = missingBlocks(payload);
+      if (!payload.stnr13 && !noNumber && missing.length === 0) {
         setError(
           "stnr13",
           { type: "server", message: "Gib deine Steuernummer ein oder bestätige, dass du noch keine hast." },
@@ -260,13 +425,18 @@ export function ProfileForm({
         const { data, error } = await getBrowserApi().api.v1.profile.put(payload);
         if (error?.status === 422 && error.value && "errors" in error.value) {
           for (const { path, message } of error.value.errors)
-            setError(path as FieldPath<Profile>, { type: "server", message });
+            setError(path as ProfileField, { type: "server", message });
           toast.error("Prüf die markierten Felder.");
           return;
         }
         if (data) {
           reset(payload);
-          toast.success("Profil gespeichert.");
+          setSaved(payload);
+          toast.success(
+            missing.length
+              ? `Profil gespeichert. Für ELSTER fehlen noch: ${missing.join(", ")}.`
+              : "Profil gespeichert.",
+          );
           router.refresh();
           return;
         }
@@ -281,7 +451,7 @@ export function ProfileForm({
 
   return (
     <FormProvider {...form}>
-      <form noValidate onSubmit={submit}>
+      <form noValidate onSubmit={submit} className="pb-24">
         <fieldset disabled={isSubmitting} className="grid min-w-0 gap-5">
           <Surface className="grid gap-4">
             <SurfaceTitle>Persönliche Daten</SurfaceTitle>
@@ -289,7 +459,7 @@ export function ProfileForm({
               <ProfileInput name="person.vorname" label="Vorname" autoComplete="given-name" />
               <ProfileInput name="person.name" label="Nachname" autoComplete="family-name" />
               <ProfileInput name="person.titel" label="Titel" autoComplete="honorific-prefix" optional />
-              <ProfileInput name="person.geburtsdatum" label="Geburtsdatum" type="date" autoComplete="bday" />
+              <ProfileDateInput name="person.geburtsdatum" label="Geburtsdatum" autoComplete="bday" />
               <ProfileInput
                 name="person.idnr"
                 label="Steuer-ID"
@@ -359,8 +529,9 @@ export function ProfileForm({
                     name="bufa"
                     render={({ field, fieldState: { error } }) => (
                       <ProfileSelect
+                        name="bufa"
                         label="Finanzamt"
-                        value={field.value}
+                        value={field.value ?? ""}
                         options={offices.map(({ bufaNr, name }) => [bufaNr, name])}
                         onValueChange={field.onChange}
                         fieldRef={field.ref}
@@ -432,7 +603,7 @@ export function ProfileForm({
                       <AlertDialogAction
                         type="button"
                         onClick={() => {
-                          setValue("stnr13", "", { shouldDirty: true });
+                          setValue("stnr13", undefined, { shouldDirty: true });
                           clearErrors("stnr13");
                           setNoNumber(true);
                         }}
@@ -522,12 +693,13 @@ export function ProfileForm({
               <fieldset key={id} className="min-w-0 border-t pt-4">
                 <legend className="sr-only">Religionszugehörigkeit {index + 1}</legend>
                 <div className={grid}>
-                  <ProfileInput name={`religion.${index}.ab`} label="Gültig ab" type="date" />
+                  <ProfileDateInput name={`religion.${index}.ab`} label="Gültig ab" />
                   <Controller
                     control={control}
                     name={`religion.${index}.code`}
                     render={({ field, fieldState: { error } }) => (
                       <ProfileSelect
+                        name={`religion.${index}.code`}
                         label="Religion"
                         value={field.value}
                         options={religionOptions}
@@ -607,17 +779,7 @@ export function ProfileForm({
             </Button>
           </Surface>
 
-          <div className="flex justify-end">
-            <Button
-              type="submit"
-              variant="accent"
-              size="xl"
-              className="w-full sm:w-auto"
-              disabled={isSubmitting || loadingOffices || converting}
-            >
-              {isSubmitting ? "Wird gespeichert …" : "Profil speichern"}
-            </Button>
-          </div>
+          <SavePill saved={saved ?? emptyProfile} saving={isSubmitting} busy={busy} onDiscard={discardChanges} />
         </fieldset>
       </form>
     </FormProvider>
