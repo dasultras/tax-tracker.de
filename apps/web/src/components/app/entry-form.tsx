@@ -20,7 +20,7 @@ import {
 } from "@/components/app/entry-fields";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { SheetClose } from "@/components/ui/sheet";
+import { DialogClose } from "@/components/ui/dialog";
 import { getBrowserApi } from "@/lib/api-client";
 
 const resolveEntry: Resolver<Entry> = zodResolver(EntrySchema);
@@ -250,11 +250,11 @@ export function EntryForm({
         ) : null}
         <FieldError className="basis-full">{errors.root?.message}</FieldError>
         <div className="ml-auto flex flex-wrap justify-end gap-2">
-          <SheetClose asChild>
+          <DialogClose asChild>
             <Button type="button" variant="outline" disabled={isSubmitting}>
               Abbrechen
             </Button>
-          </SheetClose>
+          </DialogClose>
           {nav?.next ? (
             <Button type="button" variant="outline" disabled={isSubmitting} onClick={submit(true)}>
               Speichern &amp; weiter

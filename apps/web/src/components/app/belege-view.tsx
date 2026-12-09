@@ -36,7 +36,7 @@ import { Amount, HerkunftMark } from "@/components/data-marks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getBrowserApi } from "@/lib/api-client";
@@ -471,27 +471,27 @@ export function BelegeView({
         )}
       </div>
 
-      <Sheet
+      <Dialog
         open={editor !== null && !locked}
         onOpenChange={(isOpen) => {
           if (!isOpen) setEditor(null);
         }}
       >
-        <SheetContent
-          className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-7xl data-[side=right]:lg:w-[92vw]"
+        <DialogContent
+          className="h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-7xl gap-0"
           onCloseAutoFocus={(event) => {
             if (!editorTrigger.current?.isConnected) return;
             event.preventDefault();
             editorTrigger.current.focus();
           }}
         >
-          <SheetHeader className="border-b px-5 py-4 pr-12">
+          <DialogHeader className="border-b px-5 py-4 pr-12">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <SheetTitle className={cn("text-lg font-semibold", !editor?.entry && editorDocument && "font-mono")}>
+              <DialogTitle className={cn("text-lg font-semibold", !editor?.entry && editorDocument && "font-mono")}>
                 {editor?.entry?.titel ??
                   editorDocument?.filename ??
                   (editor?.documentId ? "Belegdatei" : "Eintrag erfassen")}
-              </SheetTitle>
+              </DialogTitle>
               {editor?.entry ? (
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-0.5">
                   <HerkunftMark herkunft={editor.entry.herkunft} className="text-xs" />
@@ -504,15 +504,15 @@ export function BelegeView({
                 </span>
               ) : null}
             </div>
-            <SheetDescription>
+            <DialogDescription>
               Steuerjahr {jahr} ·{" "}
               {editor?.entry
                 ? ENTRY_LABELS[editor.entry.kind]
                 : editor?.documentId
                   ? "Noch ohne Eintrag"
                   : "Neuer Eintrag"}
-            </SheetDescription>
-          </SheetHeader>
+            </DialogDescription>
+          </DialogHeader>
           {editor === null ? null : editor.entry || !editor.documentId ? (
             entryForm(editor.entry, editor.documentId)
           ) : (
@@ -543,8 +543,8 @@ export function BelegeView({
               </TabsContent>
             </Tabs>
           )}
-        </SheetContent>
-      </Sheet>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
