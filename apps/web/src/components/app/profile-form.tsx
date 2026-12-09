@@ -5,7 +5,7 @@ import { missingProfileBlocks, ProfileSchema, type ProfileDraft } from "@tax-tra
 import { formatGermanDate, parseGermanDate } from "@tax-tracker/shared/german-date";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { cn } from "cn";
-import { Pencil, Plus, RotateCcw, Trash2, Undo2 } from "lucide-react";
+import { ChevronUp, Pencil, Plus, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type ComponentProps, createContext, useContext, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -428,26 +428,35 @@ const searchMessages: Record<SearchState["status"], string | undefined> = {
 
 function AddressSearch({
   label,
+  display,
+  fieldsId,
+  fieldsOpen,
+  onToggle,
   onPick,
   onUnavailable,
 }: {
   label: string;
+  display: string;
+  fieldsId: string;
+  fieldsOpen: boolean;
+  onToggle?: () => void;
   onPick: (suggestion: Adresse) => void;
   onUnavailable: () => void;
 }) {
   const id = useId();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState<string | null>(null);
   const [search, setSearch] = useState<SearchState>({ status: "idle", results: [] });
   const pending = useRef<ReturnType<typeof setTimeout>>(undefined);
   const latest = useRef(0);
+  const toggleText = fieldsOpen ? "Felder schließen" : display ? "Einzeln bearbeiten" : "Manuell eingeben";
 
   useEffect(() => () => clearTimeout(pending.current), []);
 
-  function changeQuery(next: string) {
+  function changeQuery(next: string | null) {
     setQuery(next);
     clearTimeout(pending.current);
     const request = ++latest.current;
-    const q = next.trim();
+    const q = next?.trim() ?? "";
     if (q.length < 3) return setSearch({ status: "idle", results: [] });
     setSearch({ status: "loading", results: [] });
     pending.current = setTimeout(async () => {
@@ -464,14 +473,30 @@ function AddressSearch({
 
   return (
     <Field>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <FieldLabel htmlFor={id}>{label}</FieldLabel>
+        {onToggle ? (
+          <Button
+            type="button"
+            variant="link"
+            className="h-auto px-0 py-1 text-accent"
+            aria-label={`${label}: ${toggleText}`}
+            aria-expanded={fieldsOpen}
+            aria-controls={fieldsId}
+            onClick={onToggle}
+          >
+            {fieldsOpen ? <ChevronUp aria-hidden="true" /> : <Pencil aria-hidden="true" />}
+            {toggleText}
+          </Button>
+        ) : null}
+      </div>
       <Combobox
         id={id}
-        value={query}
+        value={query ?? display}
         placeholder="Straße, Hausnummer, Ort"
-        options={search.results}
+        options={query === null ? [] : search.results}
         getKey={(suggestion) => JSON.stringify(suggestion)}
-        message={searchMessages[search.status]}
+        message={query === null ? undefined : searchMessages[search.status]}
         renderOption={(suggestion) => {
           const [street, ...rest] = addressLines(suggestion);
           return (
@@ -484,38 +509,27 @@ function AddressSearch({
         onChange={(event) => changeQuery(event.target.value)}
         onSelect={(suggestion) => {
           onPick(suggestion);
-          changeQuery("");
+          changeQuery(null);
         }}
-        aria-describedby={`${id}-description`}
+        onBlur={() => setQuery(null)}
       />
-      <FieldDescription id={`${id}-description`}>
-        Die Suche läuft über diesen Server zu Photon. Deine IP-Adresse wird nicht weitergegeben. Adressdaten ©{" "}
-        <a
-          href="https://www.openstreetmap.org/copyright"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="underline underline-offset-2 hover:text-accent"
-        >
-          OpenStreetMap-Mitwirkende
-        </a>
-      </FieldDescription>
     </Field>
   );
 }
 
-function EditAddressButton({ filled, controls, onClick }: { filled: boolean; controls: string; onClick: () => void }) {
+function AddressSource() {
   return (
-    <Button
-      type="button"
-      variant="link"
-      className="h-auto px-0 py-1 text-accent"
-      aria-expanded={false}
-      aria-controls={controls}
-      onClick={onClick}
-    >
-      <Pencil aria-hidden="true" />
-      {filled ? "Adresse einzeln bearbeiten" : "Adresse manuell eingeben"}
-    </Button>
+    <p className="text-xs text-muted-foreground">
+      Die Adresssuche läuft über diesen Server. Deine IP-Adresse wird nicht weitergegeben. Adressdaten ©{" "}
+      <a
+        href="https://www.openstreetmap.org/copyright"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="underline underline-offset-2 hover:text-accent"
+      >
+        OpenStreetMap-Mitwirkende
+      </a>
+    </p>
   );
 }
 
@@ -527,7 +541,8 @@ function AddressSection({ open }: { open: boolean }) {
   const lines = addressLines(adresse);
   const [manual, setManual] = useState(lines.length > 0 && !ProfileSchema.shape.adresse.safeParse(adresse).success);
   const [abroad, setAbroad] = useState(adresse.staat !== undefined || adresse.plz_ausland !== undefined);
-  const showFields = manual || open || Boolean(errors.adresse);
+  const forced = open || Boolean(errors.adresse);
+  const showFields = manual || forced;
 
   function pick(suggestion: Adresse) {
     for (const key of pickedAddressKeys) setValue(`adresse.${key}`, suggestion[key], { shouldDirty: true });
@@ -546,7 +561,8 @@ function AddressSection({ open }: { open: boolean }) {
       setValue(`adresse.${key}`, undefined, { shouldDirty: true });
   }
 
-  function editFields() {
+  function toggleFields() {
+    if (showFields) return setManual(false);
     flushSync(() => setManual(true));
     setFocus("adresse.strasse");
   }
@@ -554,75 +570,67 @@ function AddressSection({ open }: { open: boolean }) {
   return (
     <Surface className="grid gap-4">
       <SurfaceTitle>Anschrift</SurfaceTitle>
-      <AddressSearch label="Adresse suchen" onPick={pick} onUnavailable={() => setManual(true)} />
-      {showFields ? (
-        <div id={fieldsId} className="grid gap-4 border-t pt-4">
-          <FieldSet className="gap-1">
-            <FieldLegend className="mb-1 text-sm font-medium">Wohnsitz</FieldLegend>
-            <div className="flex flex-wrap gap-x-5">
-              <FieldLabel className="w-fit gap-2 py-1">
-                <input
-                  type="radio"
-                  name={`${fieldsId}-wohnsitz`}
-                  className="size-4 accent-accent"
-                  checked={!abroad}
-                  onChange={() => chooseAbroad(false)}
-                />
-                In Deutschland
-              </FieldLabel>
-              <FieldLabel className="w-fit gap-2 py-1">
-                <input
-                  type="radio"
-                  name={`${fieldsId}-wohnsitz`}
-                  className="size-4 accent-accent"
-                  checked={abroad}
-                  onChange={() => chooseAbroad(true)}
-                />
-                Im Ausland
-              </FieldLabel>
-            </div>
-          </FieldSet>
-          <div className={grid}>
-            <ProfileInput name="adresse.strasse" label="Straße" />
-            <ProfileInput
-              name="adresse.hausnr"
-              label="Hausnummer"
-              inputMode="numeric"
-              invalidMessage="Gib 1 bis 4 Ziffern ein. Buchstaben gehören in den Zusatz."
-            />
-            <ProfileInput name="adresse.hausnr_zusatz" label="Hausnummernzusatz" optional />
-            <ProfileInput name="adresse.ergaenzung" label="Adresszusatz" optional />
-            {abroad ? (
-              <ProfileInput key="plz_ausland" name="adresse.plz_ausland" label="Postleitzahl" optional />
-            ) : (
-              <ProfileInput
-                key="plz"
-                name="adresse.plz"
-                label="Postleitzahl"
-                inputMode="numeric"
-                invalidMessage="Gib eine deutsche Postleitzahl mit 5 Ziffern ein."
+      <AddressSearch
+        label="Adresse"
+        display={lines.join(", ")}
+        fieldsId={fieldsId}
+        fieldsOpen={showFields}
+        onToggle={forced ? undefined : toggleFields}
+        onPick={pick}
+        onUnavailable={() => setManual(true)}
+      />
+      <div id={fieldsId} hidden={!showFields} className="grid gap-4 border-t pt-4">
+        <FieldSet className="gap-1">
+          <FieldLegend className="mb-1 text-sm font-medium">Wohnsitz</FieldLegend>
+          <div className="flex flex-wrap gap-x-5">
+            <FieldLabel className="w-fit gap-2 py-1">
+              <input
+                type="radio"
+                name={`${fieldsId}-wohnsitz`}
+                className="size-4 accent-accent"
+                checked={!abroad}
+                onChange={() => chooseAbroad(false)}
               />
-            )}
-            <ProfileInput name="adresse.ort" label="Ort" autoComplete="address-level2" />
-            {abroad ? <ProfileInput name="adresse.staat" label="Staat" autoComplete="country-name" /> : null}
+              In Deutschland
+            </FieldLabel>
+            <FieldLabel className="w-fit gap-2 py-1">
+              <input
+                type="radio"
+                name={`${fieldsId}-wohnsitz`}
+                className="size-4 accent-accent"
+                checked={abroad}
+                onChange={() => chooseAbroad(true)}
+              />
+              Im Ausland
+            </FieldLabel>
           </div>
-        </div>
-      ) : (
-        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-t pt-4">
-          {lines.length ? (
-            <address aria-label="Anschrift im Profil" className="text-sm leading-relaxed not-italic">
-              {lines.map((line) => (
-                <span key={line} className="block first:font-medium">
-                  {line}
-                </span>
-              ))}
-            </address>
+        </FieldSet>
+        <div className={grid}>
+          <ProfileInput name="adresse.strasse" label="Straße" />
+          <ProfileInput
+            name="adresse.hausnr"
+            label="Hausnummer"
+            inputMode="numeric"
+            invalidMessage="Gib 1 bis 4 Ziffern ein. Buchstaben gehören in den Zusatz."
+          />
+          <ProfileInput name="adresse.hausnr_zusatz" label="Hausnummernzusatz" optional />
+          <ProfileInput name="adresse.ergaenzung" label="Adresszusatz" optional />
+          {abroad ? (
+            <ProfileInput key="plz_ausland" name="adresse.plz_ausland" label="Postleitzahl" optional />
           ) : (
-            <p className="text-sm text-muted-foreground">Noch keine Anschrift hinterlegt.</p>
+            <ProfileInput
+              key="plz"
+              name="adresse.plz"
+              label="Postleitzahl"
+              inputMode="numeric"
+              invalidMessage="Gib eine deutsche Postleitzahl mit 5 Ziffern ein."
+            />
           )}
-          <EditAddressButton filled={lines.length > 0} controls={fieldsId} onClick={editFields} />
+          <ProfileInput name="adresse.ort" label="Ort" autoComplete="address-level2" />
+          {abroad ? <ProfileInput name="adresse.staat" label="Staat" autoComplete="country-name" /> : null}
         </div>
-      )}
+      </div>
+      <AddressSource />
     </Surface>
   );
 }
@@ -643,8 +651,8 @@ function WorkplaceEntry({ index, onRemove }: { index: number; onRemove: () => vo
   const { errors } = useFormState({ control, name: `staetten.${index}` });
   const entryErrors = errors.staetten?.[index];
   const [manual, setManual] = useState(false);
-  const lines = [strasse, [plz, ort].filter(Boolean).join(" ")].filter(Boolean);
-  const showFields = manual || Boolean(entryErrors?.strasse || entryErrors?.plz || entryErrors?.ort);
+  const forced = Boolean(entryErrors?.strasse || entryErrors?.plz || entryErrors?.ort);
+  const showFields = manual || forced;
 
   function pick(suggestion: Adresse) {
     const street = workplaceStreet(suggestion);
@@ -655,7 +663,8 @@ function WorkplaceEntry({ index, onRemove }: { index: number; onRemove: () => vo
     setManual(!suggestion.hausnr || !suggestion.plz || street.length > 25);
   }
 
-  function editFields() {
+  function toggleFields() {
+    if (showFields) return setManual(false);
     flushSync(() => setManual(true));
     setFocus(`staetten.${index}.strasse`);
   }
@@ -668,34 +677,25 @@ function WorkplaceEntry({ index, onRemove }: { index: number; onRemove: () => vo
         label="Bezeichnung"
         hint="Freier Kurzname für den KI-Chat (z. B. ‚Arbeitgeber GmbH‘ oder ‚Uni Münster‘). Die KI sieht nur diese Bezeichnung, nie die Adresse."
       />
-      <AddressSearch label="Adresse der Tätigkeitsstätte suchen" onPick={pick} onUnavailable={() => setManual(true)} />
-      {showFields ? (
-        <div id={fieldsId} className={grid}>
-          <ProfileInput name={`staetten.${index}.strasse`} label="Straße der Tätigkeitsstätte" />
-          <ProfileInput
-            name={`staetten.${index}.plz`}
-            label="Postleitzahl der Tätigkeitsstätte"
-            inputMode="numeric"
-            invalidMessage="Gib eine deutsche Postleitzahl mit 5 Ziffern ein."
-          />
-          <ProfileInput name={`staetten.${index}.ort`} label="Ort der Tätigkeitsstätte" />
-        </div>
-      ) : (
-        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-          {lines.length ? (
-            <address aria-label="Adresse der Tätigkeitsstätte" className="text-sm leading-relaxed not-italic">
-              {lines.map((line) => (
-                <span key={line} className="block first:font-medium">
-                  {line}
-                </span>
-              ))}
-            </address>
-          ) : (
-            <p className="text-sm text-muted-foreground">Noch keine Adresse hinterlegt.</p>
-          )}
-          <EditAddressButton filled={lines.length > 0} controls={fieldsId} onClick={editFields} />
-        </div>
-      )}
+      <AddressSearch
+        label="Adresse der Tätigkeitsstätte"
+        display={[strasse, [plz, ort].filter(Boolean).join(" ")].filter(Boolean).join(", ")}
+        fieldsId={fieldsId}
+        fieldsOpen={showFields}
+        onToggle={forced ? undefined : toggleFields}
+        onPick={pick}
+        onUnavailable={() => setManual(true)}
+      />
+      <div id={fieldsId} hidden={!showFields} className={grid}>
+        <ProfileInput name={`staetten.${index}.strasse`} label="Straße der Tätigkeitsstätte" />
+        <ProfileInput
+          name={`staetten.${index}.plz`}
+          label="Postleitzahl der Tätigkeitsstätte"
+          inputMode="numeric"
+          invalidMessage="Gib eine deutsche Postleitzahl mit 5 Ziffern ein."
+        />
+        <ProfileInput name={`staetten.${index}.ort`} label="Ort der Tätigkeitsstätte" />
+      </div>
       <Button type="button" variant="ghost" className="h-auto w-fit whitespace-normal" onClick={onRemove}>
         <Trash2 aria-hidden="true" /> Tätigkeitsstätte entfernen
       </Button>
@@ -1205,6 +1205,7 @@ function ProfileEditor({ profile, offices, jahr, focus }: ProfileFormProps) {
             >
               <Plus aria-hidden="true" /> Tätigkeitsstätte hinzufügen
             </Button>
+            {staetten.fields.length > 0 ? <AddressSource /> : null}
           </Surface>
 
           <SavePill

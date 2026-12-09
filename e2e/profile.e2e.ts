@@ -19,8 +19,7 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   await page.getByRole("menuitem", { name: "Profil" }).click();
   await expect(page).toHaveURL("/app/profil");
 
-  const addressSearch = page.getByRole("combobox", { name: "Adresse suchen" });
-  const addressPreview = page.getByLabel("Anschrift im Profil");
+  const addressSearch = page.getByRole("combobox", { name: "Adresse", exact: true });
   const street = page.getByLabel("Straße", { exact: true });
   const office = page.getByRole("combobox", { name: "Finanzamt", exact: true });
   const religion = page.getByRole("combobox", { name: "Religion", exact: true });
@@ -65,29 +64,28 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   await expect(lastName).toHaveValue("Muster");
   await expect(save).toHaveCount(0);
 
-  await expect(street).toHaveCount(0);
+  await expect(street).toBeHidden();
   await addressSearch.fill("Ausfall 1");
   await expect(
     page.getByRole("status").filter({ hasText: "Die Adresssuche ist gerade nicht verfügbar." }),
   ).toBeAttached();
   await expect(street).toBeEditable();
   await page.reload();
-  await expect(street).toHaveCount(0);
+  await expect(street).toBeHidden();
 
   await addressSearch.fill("Hauptstraße 12a Dinsl");
   await expect(page.getByRole("option", { name: /^Hauptstraße 12a/ })).toBeVisible();
   await capturePrMedia(page, "profil-adresssuche");
   await addressSearch.fill("Hauptstraße 1 Dinsl");
   await addressSearch.press("Enter");
-  await expect(addressPreview).toHaveCount(0);
+  await expect(addressSearch).toHaveValue("Hauptstraße 1 Dinsl");
   await expect(page.getByRole("option", { name: /^Hauptstraße 12a/ })).toBeVisible();
   await addressSearch.press("Enter");
-  await expect(addressSearch).toHaveValue("");
-  await expect(addressPreview).toContainText("Hauptstraße 12a");
-  await expect(addressPreview).toContainText("46535 Dinslaken");
-  await expect(street).toHaveCount(0);
+  await expect(addressSearch).toHaveValue("Hauptstraße 12a, 46535 Dinslaken");
+  await expect(street).toBeHidden();
   await expect(save).toBeVisible();
-  await page.getByRole("button", { name: "Adresse einzeln bearbeiten" }).click();
+  await capturePrMedia(page, "profil-adresse-im-feld");
+  await page.getByRole("button", { name: "Adresse: Einzeln bearbeiten" }).click();
   await expect(street).toBeFocused();
   const address = [
     ["Straße", "Hauptstraße"],
@@ -100,7 +98,10 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
     address.map(([label, value]) => expect(page.getByLabel(label, { exact: true })).toHaveValue(value)),
   );
   await page.getByLabel(/^Adresszusatz/).fill("Hinterhaus");
+  await expect(addressSearch).toHaveValue("Hauptstraße 12a, Hinterhaus, 46535 Dinslaken");
   await capturePrMedia(page, "profil-adresse-einzelfelder");
+  await page.getByRole("button", { name: "Adresse: Felder schließen" }).click();
+  await expect(street).toBeHidden();
 
   const fields = [
     ["Vorname", "Erika"],
@@ -175,8 +176,7 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
 
   await page.getByRole("button", { name: "Tätigkeitsstätte hinzufügen" }).click();
   await page.getByLabel("Bezeichnung", { exact: true }).fill("Büro Dinslaken");
-  const workplaceSearch = page.getByRole("combobox", { name: "Adresse der Tätigkeitsstätte suchen" });
-  const workplaceAddress = page.getByLabel("Adresse der Tätigkeitsstätte", { exact: true });
+  const workplaceSearch = page.getByRole("combobox", { name: "Adresse der Tätigkeitsstätte", exact: true });
   await workplaceSearch.fill("Hauptstraße 12a Dinsl");
   await expect(page.getByRole("option", { name: /^Hauptstraße 12a/ })).toBeVisible();
   await expect(page.getByRole("link", { name: "OpenStreetMap-Mitwirkende" }).last()).toHaveAttribute(
@@ -185,9 +185,8 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   );
   await capturePrMedia(page, "profil-taetigkeitsstaette-suche");
   await page.getByRole("option", { name: /^Hauptstraße 12a/ }).click();
-  await expect(workplaceAddress).toContainText("Hauptstraße 12a");
-  await expect(workplaceAddress).toContainText("46535 Dinslaken");
-  await expect(page.getByLabel("Straße der Tätigkeitsstätte")).toHaveCount(0);
+  await expect(workplaceSearch).toHaveValue("Hauptstraße 12a, 46535 Dinslaken");
+  await expect(page.getByLabel("Straße der Tätigkeitsstätte")).toBeHidden();
   expect(await page.evaluate("document.documentElement.scrollWidth")).toBe(320);
 
   await iban.fill("DE89 3704 0044 0532 0130 01");
@@ -211,17 +210,15 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.reload();
   await Promise.all(fields.map(([label, value]) => expect(page.getByLabel(label, { exact: true })).toHaveValue(value)));
-  await expect(addressPreview).toContainText("Hauptstraße 12a");
-  await expect(addressPreview).toContainText("Hinterhaus");
-  await expect(addressPreview).toContainText("46535 Dinslaken");
+  await expect(addressSearch).toHaveValue("Hauptstraße 12a, Hinterhaus, 46535 Dinslaken");
   await expect(office).toHaveValue("Finanzamt Dinslaken");
   await expect(taxNumber).toHaveValue("5101012345678");
   await expect(iban).toHaveValue("DE89370400440532013000");
   await expect(page.getByLabel(/^BIC/)).toHaveValue("COBADEFFXXX");
   await expect(page.getByLabel(/^Kontoinhaber/)).toHaveValue("Erika Muster");
   await expect(page.getByLabel("Bezeichnung", { exact: true })).toHaveValue("Büro Dinslaken");
-  await expect(workplaceAddress).toContainText("Hauptstraße 12a");
-  await page.getByRole("button", { name: "Adresse einzeln bearbeiten" }).last().click();
+  await expect(workplaceSearch).toHaveValue("Hauptstraße 12a, 46535 Dinslaken");
+  await page.getByRole("button", { name: "Adresse der Tätigkeitsstätte: Einzeln bearbeiten" }).click();
   await expect(page.getByLabel("Straße der Tätigkeitsstätte")).toBeFocused();
   await expect(page.getByLabel("Straße der Tätigkeitsstätte")).toHaveValue("Hauptstraße 12a");
   await expect(page.getByLabel("Gültig ab")).toHaveValue("01.01.2000");
@@ -261,7 +258,7 @@ test("verlangt eine Postleitzahl oder bei Wohnsitz im Ausland den Staat", async 
   const inland = page.getByLabel("In Deutschland", { exact: true });
   const abroad = page.getByLabel("Im Ausland", { exact: true });
   const save = page.getByRole("button", { name: "Speichern", exact: true });
-  const addressPreview = page.getByLabel("Anschrift im Profil");
+  const addressSearch = page.getByRole("combobox", { name: "Adresse", exact: true });
   await expect(postcode).toHaveValue("");
   await expect(postcode).toHaveAttribute("aria-required", "true");
   await expect(inland).toBeChecked();
@@ -274,10 +271,9 @@ test("verlangt eine Postleitzahl oder bei Wohnsitz im Ausland den Staat", async 
   await save.click();
   await expect(page.getByText("Profil gespeichert.", { exact: true })).toBeVisible();
   await page.reload();
-  await expect(addressPreview).toContainText("1010 Dinslaken");
-  await expect(addressPreview).toContainText("Österreich");
+  await expect(addressSearch).toHaveValue("Feldweg 3, 1010 Dinslaken, Österreich");
 
-  await page.getByRole("combobox", { name: "Adresse suchen" }).fill("Feldweg 3");
+  await addressSearch.fill("Feldweg 3");
   await page.getByRole("option", { name: /^Feldweg 3/ }).click();
   await expect(inland).toBeChecked();
   await expect(postcode).toBeFocused();
