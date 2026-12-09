@@ -122,13 +122,13 @@ for (const jahr of [2022, 2023, 2024, 2025] as const) {
     expect(xml).not.toContain("<E0206303>");
     expect(xml.includes("<Sammelp>")).toBe(jahr === 2022);
     expect(xml.includes("<E0203003>2</E0203003>")).toBe(jahr !== 2022);
-    expect(trace["/Vorsatz[1]/ID[1]"]).toEqual({ klasse: "B", ref: { profile: "person.idnr" } });
-    expect(trace["/N[1]/Wk[1]/Weitere_Wk[1]/Sonst[2]/E0205406[1]"]).toEqual({
+    expect(trace["/Vorsatz[1]/ID[1]"]).toEqual({ klasse: "B", ref: { profile: "person.idnr" }, label: "Steuer-ID" });
+    expect(trace["/N[1]/Wk[1]/Weitere_Wk[1]/Sonst[2]/E0205406[1]"]).toMatchObject({
       klasse: "C",
       ref: { entryIds: ["cost-b"] },
     });
-    expect(trace.E0205406).toEqual({ klasse: "C", ref: { entryIds: ["cost-a", "cost-b"] } });
-    expect(trace[jahr === 2022 ? "E0203319" : "E0203501"]).toEqual({ klasse: "B", ref: { profile: "staetten" } });
+    expect(trace.E0205406).toMatchObject({ klasse: "C", ref: { entryIds: ["cost-a", "cost-b"] } });
+    expect(trace[jahr === 2022 ? "E0203319" : "E0203501"]).toMatchObject({ klasse: "B", ref: { profile: "staetten" } });
     if (jahr === 2024) {
       expect(xml).not.toContain("E0100402");
       expect(xml).toContain("<E0101105>1</E0101105>");
@@ -149,7 +149,7 @@ test("sets the test marker only in test send mode and supports a known tax numbe
   expect(xml).toContain('<Empfaenger id="F">9181</Empfaenger>');
   expect(xml).toContain("<OrdNrArt>S</OrdNrArt>");
   expect(xml).toContain("<StNr>9181081508155</StNr>");
-  expect(trace.StNr).toEqual({ klasse: "B", ref: { profile: "stnr13" } });
+  expect(trace.StNr).toMatchObject({ klasse: "B", ref: { profile: "stnr13" } });
   expect(buildEst(2025, eingaben, ticket, "sende", "12345").xml).not.toContain("<Testmerker>");
 });
 
@@ -320,11 +320,11 @@ test("writes KAP after Anlage N with summed certificates, per-origin rounding an
       "</St_Abz_Betr_Inl_u_Inv_Ert></KAP><SO>",
   );
   expect(xml).toContain("</Priv_VA_G></SO><VOR>");
-  expect(trace["/KAP[1]/St_Abz_Betr_Inl_u_Inv_Ert[1]/E1905101[1]"]).toEqual({
+  expect(trace["/KAP[1]/St_Abz_Betr_Inl_u_Inv_Ert[1]/E1905101[1]"]).toMatchObject({
     klasse: "C",
     ref: { entryIds: ["tr", "revolut"] },
   });
-  expect(trace.E1900401).toEqual({ klasse: "C", ref: { angabe: "kap.guenstiger" } });
+  expect(trace.E1900401).toMatchObject({ klasse: "C", ref: { angabe: "kap.guenstiger" } });
 
   const kapOhneAbzug = (
     [
@@ -371,7 +371,7 @@ test("writes Anlage SO with 2022 And_WG and Leist/Einz and 2023+ crypto blocks i
       "<E0304309>28.02.2022</E0304309><E0304310>28.02.2023</E0304310><E0304403>5000</E0304403>",
   );
   expect(xml).toContain("<E0304703>-400</E0304703></Einz></Virt_Waehr></Priv_VA_G></SO>");
-  expect(trace["/SO[1]/Priv_VA_G[1]/Virt_Waehr[1]/Einz[2]/E0304703[1]"]).toEqual({
+  expect(trace["/SO[1]/Priv_VA_G[1]/Virt_Waehr[1]/Einz[2]/E0304703[1]"]).toMatchObject({
     klasse: "C",
     ref: { entryIds: ["eth"] },
   });

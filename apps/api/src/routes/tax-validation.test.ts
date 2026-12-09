@@ -276,12 +276,18 @@ test("never emits raw ERiC free text (including formatted Class B values on Clas
           vordruckZeilennummer: "31",
           text: `Original Bank ${secrets}`,
         },
-        { art: "fehler", fehlerId: "ungueltigeSteuernummer", text: `Original Vorsatz ${secrets}` },
+        {
+          art: "fehler",
+          feldidentifikator: "/Vorsatz[1]/StNr[1]",
+          fehlerId: "ungueltigeSteuernummer",
+          text: `Original Vorsatz ${secrets}`,
+        },
         {
           art: "fehler",
           feldidentifikator: "/N[0]/Wk[0]/Weitere_Wk[0]/Sonst[0]/E0205406[0]",
           text: `Original Weitere Werbungskosten ${secrets}`,
         },
+        { art: "fehler", fehlerId: "10010", text: `Original Steuernummer ${secrets}` },
         { art: "fehler", text: `Original Unbekannt ${secrets}` },
       ],
       hinweise: [],
@@ -331,9 +337,19 @@ test("never emits raw ERiC free text (including formatted Class B values on Clas
     status: "entwurf",
     submission: {
       meldungen: [
-        { fehlerId: "ungueltigeIBAN", ref: { profile: "bank.iban" } },
-        { ref: { profile: "stnr13" } },
+        {
+          fehlerId: "ungueltigeIBAN",
+          text: "ELSTER meldet einen Fehler zu „IBAN“ (ungueltigeIBAN) in Zeile 31.",
+          ref: { profile: "bank.iban" },
+          label: "IBAN",
+        },
+        {
+          fehlerId: "ungueltigeSteuernummer",
+          text: "ELSTER meldet einen Fehler zu „Steuernummer“ (ungueltigeSteuernummer).",
+          ref: { profile: "stnr13" },
+        },
         { ref: { entryIds: [id] } },
+        { text: "ELSTER meldet einen Fehler zu „Steuernummer“ (10010).", ref: { profile: "stnr13" } },
         { ref: null },
       ],
     },
