@@ -269,8 +269,8 @@ test("verlangt eine Postleitzahl oder bei Wohnsitz im Ausland den Staat", async 
 
   await abroad.check();
   await expect(postcode).toHaveAttribute("aria-required", "false");
-  await postcode.fill("1010");
-  await country.fill("Österreich");
+  await postcode.pressSequentially("1010");
+  await country.pressSequentially("Österreich");
   await save.click();
   await expect(page.getByText("Profil gespeichert.", { exact: true })).toBeVisible();
   await page.reload();
@@ -283,7 +283,7 @@ test("verlangt eine Postleitzahl oder bei Wohnsitz im Ausland den Staat", async 
   await expect(postcode).toBeFocused();
   await expect(page.getByRole("alert").filter({ hasText: "kennt die Suche keine Postleitzahl" })).toBeVisible();
   await capturePrMedia(page, "profil-adresse-ohne-postleitzahl");
-  await postcode.fill("46535");
+  await postcode.pressSequentially("46535");
   await save.click();
   await expect(page.getByText("Profil gespeichert.", { exact: true })).toBeVisible();
   const stored = await (await page.request.get("/api/v1/profile")).json();

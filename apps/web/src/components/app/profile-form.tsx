@@ -512,11 +512,10 @@ function AddressSection() {
   const { control, setValue, setError, clearErrors, setFocus } = useFormContext<ProfileValues>();
   const adresse = useWatch({ control, name: "adresse" });
   const { errors } = useFormState({ control, name: "adresse" });
-  const [manual, setManual] = useState(false);
-  const [abroad, setAbroad] = useState(adresse.staat !== undefined || adresse.plz_ausland !== undefined);
   const lines = addressLines(adresse);
-  const incomplete = lines.length > 0 && !ProfileSchema.shape.adresse.safeParse(adresse).success;
-  const showFields = manual || incomplete || Boolean(errors.adresse);
+  const [manual, setManual] = useState(lines.length > 0 && !ProfileSchema.shape.adresse.safeParse(adresse).success);
+  const [abroad, setAbroad] = useState(adresse.staat !== undefined || adresse.plz_ausland !== undefined);
+  const showFields = manual || Boolean(errors.adresse);
 
   function pick(suggestion: Adresse) {
     for (const key of pickedAddressKeys) setValue(`adresse.${key}`, suggestion[key], { shouldDirty: true });
@@ -524,7 +523,10 @@ function AddressSection() {
     setAbroad(suggestion.staat !== undefined);
     setManual(!suggestion.hausnr);
     if (suggestion.plz || suggestion.staat) return;
-    flushSync(() => setError("adresse.plz", { type: "server", message: unknownPostcode }));
+    flushSync(() => {
+      setManual(true);
+      setError("adresse.plz", { type: "server", message: unknownPostcode });
+    });
     setFocus("adresse.plz");
   }
 
