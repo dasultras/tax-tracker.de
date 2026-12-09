@@ -52,7 +52,7 @@ export function TaxYearSelect({ cookieYear }: { cookieYear: SupportedTaxYear }) 
       <SelectPrimitive.Trigger
         aria-label="Steuerjahr"
         aria-busy={pending}
-        className="flex w-full flex-col items-center gap-1 rounded-full bg-background/70 px-1 py-2 text-[10px] leading-[1.3] font-semibold text-muted-foreground ring-1 ring-border transition-[opacity,background-color] outline-none ring-inset hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 aria-busy:opacity-60 data-[state=open]:bg-muted sm:text-[11px]"
+        className="flex w-full flex-col items-center gap-1 rounded-full px-1 py-2 text-[10px] leading-[1.3] font-semibold text-muted-foreground transition-[opacity,background-color] outline-none hover:bg-muted focus-visible:bg-muted aria-busy:opacity-60 data-[state=open]:bg-muted sm:text-[11px]"
       >
         <span className="flex h-5 items-center gap-0.5 font-mono text-sm text-foreground tabular-nums">
           <SelectValue />
@@ -60,7 +60,12 @@ export function TaxYearSelect({ cookieYear }: { cookieYear: SupportedTaxYear }) 
         </span>
         Steuerjahr
       </SelectPrimitive.Trigger>
-      <SelectContent position="popper" align="end" sideOffset={10} className="min-w-32 bg-card/85 backdrop-blur-md">
+      <SelectContent
+        position="popper"
+        align="end"
+        sideOffset={10}
+        className="min-w-32 bg-card/65 backdrop-blur-xl backdrop-saturate-150"
+      >
         {YEARS.map((option) => (
           <SelectItem key={option} value={String(option)} className="py-2 font-mono font-semibold tabular-nums">
             {option}
