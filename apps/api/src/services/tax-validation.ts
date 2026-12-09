@@ -34,6 +34,7 @@ import {
 
 type Meldung = Pick<EricMeldung, "art" | "fehlerId" | "feldkennung" | "vordruckZeilennummer" | "text"> & {
   ref: TaxRef | null;
+  label?: string;
 };
 
 type HerleitungPosten = {
@@ -198,6 +199,7 @@ export function redactMeldungen(meldungen: readonly EricMeldung[], trace: EstTra
       vordruckZeilennummer,
       text,
       ref: target?.ref ?? null,
+      label: fieldLabel,
     };
   });
 }

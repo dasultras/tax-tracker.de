@@ -32,6 +32,7 @@ import {
   type ProfileValues,
 } from "@/components/app/profile-values";
 import { Surface, SurfaceTitle } from "@/components/app/screen";
+import type { ElsterError } from "@/components/app/tax-year-data";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -79,7 +80,7 @@ const religionOptions = [
 type Office = { bufaNr: string; name: string; land: string };
 type Adresse = ProfileDraft["adresse"];
 type ProfileField = FieldPath<ProfileValues>;
-const ElsterErrors = createContext<Record<string, string>>({});
+const ElsterErrors = createContext<Record<string, ElsterError>>({});
 // WHY: react-hook-form compares list rows by index, so undo after removing a row would restore another row's value
 const listRow = /^(religion|staetten)\./;
 
@@ -210,7 +211,7 @@ function ProfileInput({
   const { control, register, getFieldState, getValues } = useFormContext<ProfileValues>();
   const state = useFormState({ control, name, exact: true });
   const { error, isDirty } = getFieldState(name, state);
-  const elsterError = useContext(ElsterErrors)[name];
+  const elsterError = useContext(ElsterErrors)[name]?.text;
   const message = error
     ? error.type === "server"
       ? error.message
@@ -260,7 +261,7 @@ function ProfileDateInput({
     field: { value, onChange, ...field },
     fieldState: { error, isDirty },
   } = useController({ control, name });
-  const elsterError = useContext(ElsterErrors)[name];
+  const elsterError = useContext(ElsterErrors)[name]?.text;
   const message = error
     ? error.type === "server" || error.type === "custom"
       ? error.message
@@ -348,7 +349,7 @@ function OfficeCombobox({ offices, onPick }: { offices: Office[]; onPick: () => 
     field: { value, onChange, onBlur, ref, disabled },
     fieldState: { error, isDirty },
   } = useController({ control, name: "bufa" });
-  const elsterError = useContext(ElsterErrors).bufa;
+  const elsterError = useContext(ElsterErrors).bufa?.text;
   const [query, setQuery] = useState<string | null>(null);
   const selected = offices.find(({ bufaNr }) => bufaNr === value);
   const errorText =
@@ -825,21 +826,25 @@ function SavePill({
 function ElsterSummary() {
   const elsterErrors = useContext(ElsterErrors);
   const { dirtyFields } = useFormState<ProfileValues>();
-  const messages = [
-    ...new Set(Object.entries(elsterErrors).flatMap(([name, message]) => (get(dirtyFields, name) ? [] : [message]))),
+  const summaries = [
+    ...new Set(
+      Object.entries(elsterErrors).flatMap(([name, { summary }]) => (get(dirtyFields, name) ? [] : [summary])),
+    ),
   ];
-  if (!messages.length) return null;
+  if (!summaries.length) return null;
   return (
     <Surface
       id="elster-profilfehler"
       tabIndex={-1}
       aria-labelledby="elster-profilfehler-titel"
-      className="grid gap-2 border-destructive-strong/40"
+      className="grid gap-1 border-destructive-strong/30 bg-destructive-strong/15 py-3 sm:py-3"
     >
-      <SurfaceTitle id="elster-profilfehler-titel">Fehler aus der letzten Prüfung</SurfaceTitle>
-      <ul className="grid list-disc gap-1 pl-5 text-sm text-destructive-strong">
-        {messages.map((message) => (
-          <li key={message}>{message}</li>
+      <h2 id="elster-profilfehler-titel" className="text-sm font-semibold text-destructive-strong">
+        Fehler aus der letzten Prüfung
+      </h2>
+      <ul className="grid list-disc gap-0.5 pl-5 text-sm">
+        {summaries.map((summary) => (
+          <li key={summary}>{summary}</li>
         ))}
       </ul>
     </Surface>
@@ -848,7 +853,10 @@ function ElsterSummary() {
 
 type ProfileFormProps = { profile: ProfileDraft | null; offices: Office[]; focus?: string };
 
-export function ProfileForm({ elsterErrors, ...props }: ProfileFormProps & { elsterErrors: Record<string, string> }) {
+export function ProfileForm({
+  elsterErrors,
+  ...props
+}: ProfileFormProps & { elsterErrors: Record<string, ElsterError> }) {
   return (
     <ElsterErrors value={elsterErrors}>
       <ProfileEditor {...props} />
@@ -873,7 +881,7 @@ function ProfileEditor({ profile, offices, focus }: ProfileFormProps) {
   });
   const { control, register, handleSubmit, setValue, setError, clearErrors, getValues, reset, formState } = form;
   const { isSubmitting } = formState;
-  const bankKeineError = get(formState.dirtyFields, "bank.keine") ? undefined : elsterErrors["bank.keine"];
+  const bankKeineError = get(formState.dirtyFields, "bank.keine") ? undefined : elsterErrors["bank.keine"]?.text;
   const addressTarget = /^adresse(\.|$)/;
   const noBank = useWatch({ control, name: "bank.keine" });
   const bufa = useWatch({ control, name: "bufa" }) ?? "";

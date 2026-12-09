@@ -341,6 +341,7 @@ test("never emits raw ERiC free text (including formatted Class B values on Clas
           fehlerId: "ungueltigeIBAN",
           text: "ELSTER meldet einen Fehler zu „IBAN“ (ungueltigeIBAN) in Zeile 31.",
           ref: { profile: "bank.iban" },
+          label: "IBAN",
         },
         {
           fehlerId: "ungueltigeSteuernummer",

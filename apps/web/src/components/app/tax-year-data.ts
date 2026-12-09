@@ -23,18 +23,28 @@ export async function requestTaxYear(query?: string | string[]): Promise<Support
   return selectedTaxYear(query, (await cookies()).get(TAX_YEAR_COOKIE)?.value);
 }
 
+export type ElsterError = { text: string; summary: string };
+
 export async function loadElsterErrors(
   jahr: SupportedTaxYear,
   fieldOf: (ref: TaxRef) => string | undefined,
-): Promise<Record<string, string>> {
+): Promise<Record<string, ElsterError>> {
   const { data } = await yearApi.api.v1.years({ jahr }).validation.get();
   if (!data) return {};
   const ericErrors =
     data.submission?.stale === false ? data.submission.meldungen.filter(({ art }) => art === "fehler") : [];
-  const errors: Record<string, string> = {};
-  for (const { text, ref } of [...data.serverMeldungen.fehler, ...ericErrors]) {
-    const field = ref ? fieldOf(ref) : undefined;
-    if (field) errors[field] = errors[field] ? `${errors[field]} ${text}` : text;
+  const errors: Record<string, ElsterError> = {};
+  for (const meldung of [...data.serverMeldungen.fehler, ...ericErrors]) {
+    const field = meldung.ref ? fieldOf(meldung.ref) : undefined;
+    if (!field) continue;
+    const summary = ("label" in meldung ? meldung.label : undefined) ?? meldung.text;
+    const previous = errors[field];
+    errors[field] = previous
+      ? {
+          text: `${previous.text} ${meldung.text}`,
+          summary: previous.summary === summary ? summary : `${previous.summary} ${summary}`,
+        }
+      : { text: meldung.text, summary };
   }
   return errors;
 }

@@ -130,7 +130,7 @@ test("zeigt ELSTER-Fehler mit Feldnamen und direkt am Feld in Profil und Jahresa
     await expect(title).toHaveAttribute("aria-invalid", "true");
     await expect(page.getByRole("alert").filter({ hasText: titleMessage })).toBeVisible();
     const summary = page.getByRole("region", { name: "Fehler aus der letzten Prüfung" });
-    await expect(summary).toContainText(titleMessage);
+    await expect(summary.getByRole("listitem")).toHaveText(["Titel"]);
     await capturePrMedia(page, "elster-fehler-am-profilfeld");
     await title.fill("Dr.");
     await expect(page.getByRole("alert").filter({ hasText: titleMessage })).toHaveCount(0);

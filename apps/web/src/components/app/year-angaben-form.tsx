@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { getBrowserApi } from "@/lib/api-client";
 import { formatAmount } from "@/lib/format";
 import { SELECT_CLASS } from "./entry-fields";
+import type { ElsterError } from "./tax-year-data";
 
 const ergaenzendOptions = {
   keine: "Keine",
@@ -83,7 +84,7 @@ export function YearAngabenForm({
   jahr: SupportedTaxYear;
   angaben: YearAngaben;
   locked: boolean;
-  elsterErrors: Record<string, string>;
+  elsterErrors: Record<string, ElsterError>;
   focus?: string;
 }) {
   const berufId = useId();
@@ -100,7 +101,8 @@ export function YearAngabenForm({
     setFocus,
     formState: { errors, dirtyFields, isDirty, isSubmitting },
   } = useForm({ defaultValues: angaben, resolver: zodResolver(YearAngabenSchema) });
-  const elsterError = (name: string): string | undefined => (get(dirtyFields, name) ? undefined : elsterErrors[name]);
+  const elsterError = (name: string): string | undefined =>
+    get(dirtyFields, name) ? undefined : elsterErrors[name]?.text;
   const berufError = errors.beruf ? "Gib deinen Beruf in einer Zeile ein." : elsterError("beruf");
   const ergaenzendTextError = errors.ergaenzend_text
     ? "Gib eine Erläuterung in einer Zeile ein."
