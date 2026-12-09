@@ -4,9 +4,10 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import type { DocumentList } from "@tax-tracker/shared/contracts/document";
 import { EntrySchema, HERKUNFT, type Entry } from "@tax-tracker/shared/contracts/entry";
 import { arbeitsmittelGwg, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { cn } from "cn";
+import { CalendarRange, ChevronDown, CircleCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { type Resolver, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { DocumentPane } from "@/components/app/beleg-inspector";
@@ -14,15 +15,15 @@ import {
   ENTRY_FIELDS,
   ENTRY_LABELS,
   EntryField,
+  type EntryFieldSpec,
   SELECT_CLASS,
   TRAVEL_FIELDS,
   type StaettenOptions,
 } from "@/components/app/entry-fields";
 import { Button } from "@/components/ui/button";
-import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { DialogClose } from "@/components/ui/dialog";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { getBrowserApi } from "@/lib/api-client";
-import { formatEuro } from "@/lib/format";
+import { formatEuro, plural } from "@/lib/format";
 
 const resolveEntry: Resolver<Entry> = zodResolver(EntrySchema);
 const sources = { beleg: "Vom Beleg", nutzer: "Von dir", geschaetzt: "Geschätzt" } as const;
@@ -39,6 +40,7 @@ export function EntryForm({
   initialKind,
   nav,
   onSaved,
+  onUnsavedChange,
 }: {
   jahr: SupportedTaxYear;
   entry?: Entry & { id: string };
@@ -48,6 +50,7 @@ export function EntryForm({
   initialKind: Entry["kind"];
   nav?: EntryNav;
   onSaved: (kind: Entry["kind"], next: boolean) => void;
+  onUnsavedChange?: (unsaved: boolean) => void;
 }) {
   const router = useRouter();
   const travelModeId = useId();
@@ -62,6 +65,9 @@ export function EntryForm({
     setError,
     setValue,
     clearErrors,
+    getValues,
+    getFieldState,
+    reset,
     formState: { errors, isSubmitting, dirtyFields },
   } = useForm<Entry>({
     defaultValues: entry
@@ -102,11 +108,20 @@ export function EntryForm({
     typeof betragCent === "number" &&
     Number.isFinite(betragCent) &&
     typeof ustPct === "number"
-      ? arbeitsmittelGwg(jahr, datum, { betrag_cent: betragCent, ust_pct: ustPct, ist_computer: istComputer === true })
+      ? {
+          ...arbeitsmittelGwg(jahr, datum, {
+            betrag_cent: betragCent,
+            ust_pct: ustPct,
+            ist_computer: istComputer === true,
+          }),
+          bruttoCent: betragCent,
+        }
       : undefined;
-  const unsaved =
-    Object.keys(dirtyFields).length > 0 ||
-    (entry !== undefined && documentId !== undefined && documentId !== entry.documentId);
+  const dirtyCount = countDirty(dirtyFields);
+  const changed =
+    dirtyCount + (entry !== undefined && documentId !== undefined && documentId !== entry.documentId ? 1 : 0);
+  const unsaved = changed > 0;
+  useEffect(() => onUnsavedChange?.(unsaved), [onUnsavedChange, unsaved]);
   const documentOptions = documents?.map(({ id, filename }) => [id, filename] as const) ?? [];
   if (currentDocumentId && !documentOptions.some(([id]) => id === currentDocumentId)) {
     documentOptions.push([currentDocumentId, "Verknüpfte Belegdatei"]);
@@ -132,6 +147,26 @@ export function EntryForm({
       () => setError("root", { message: "Prüfe die markierten Felder." }),
     );
 
+  const fields = [
+    ...(kind === "n.reise" && !firmenwagen ? TRAVEL_FIELDS[travelMode] : []),
+    ...ENTRY_FIELDS[kind].filter((spec) => !(jahr === 2022 && spec.name === "payload.kein_anderer_arbeitsplatz")),
+  ];
+  const sections: { title: string; specs: EntryFieldSpec[] }[] = [];
+  for (const spec of fields) {
+    const title = spec.section ?? "Angaben";
+    const last = sections.at(-1);
+    if (last?.title === title) last.specs.push(spec);
+    else sections.push({ title, specs: [spec] });
+  }
+  const field = (spec: EntryFieldSpec) => (
+    <EntryField
+      key={spec.name}
+      control={control}
+      spec={spec}
+      staetten={spec.name === "payload.staette_id" ? staetten : undefined}
+    />
+  );
+
   return (
     <form
       noValidate
@@ -149,7 +184,7 @@ export function EntryForm({
       }}
       className="flex min-h-0 flex-1 flex-col"
     >
-      <div className="grid min-h-0 flex-1 overflow-y-auto lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:overflow-hidden">
+      <div className="grid min-h-0 flex-1 overflow-y-auto lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:overflow-hidden">
         <div className="order-last flex flex-col border-t lg:order-first lg:overflow-y-auto lg:border-t-0 lg:border-r">
           <DocumentPane
             documentId={currentDocumentId}
@@ -158,8 +193,8 @@ export function EntryForm({
             onChange={(id) => setValue("documentId", id, { shouldDirty: true })}
           />
         </div>
-        <fieldset disabled={isSubmitting} className="min-w-0 px-5 py-4 lg:overflow-y-auto">
-          <FieldGroup className="xl:grid-cols-2">
+        <fieldset disabled={isSubmitting} className="flex min-w-0 flex-col gap-6 px-6 py-5 lg:overflow-y-auto">
+          <FormSection title="Eintrag">
             <EntryField
               control={control}
               spec={{
@@ -200,90 +235,156 @@ export function EntryForm({
                 }}
               />
             ) : null}
-            {kind === "n.reise" && !firmenwagen ? (
-              <Field>
-                <FieldLabel htmlFor={travelModeId}>Fahrt erfassen nach</FieldLabel>
-                <select
-                  id={travelModeId}
-                  className={SELECT_CLASS}
-                  value={travelMode}
-                  onChange={(event) => {
-                    clearErrors();
-                    setTravelMode(event.target.value === "kilometer" ? "kilometer" : "kosten");
-                  }}
-                >
-                  <option value="kosten">Fahrtkosten</option>
-                  <option value="kilometer">Gefahrenen Kilometern</option>
-                </select>
-              </Field>
-            ) : null}
-            {kind === "n.reise" && !firmenwagen
-              ? TRAVEL_FIELDS[travelMode].map((spec) => <EntryField key={spec.name} control={control} spec={spec} />)
-              : null}
-            {ENTRY_FIELDS[kind]
-              .filter((spec) => !(jahr === 2022 && spec.name === "payload.kein_anderer_arbeitsplatz"))
-              .map((spec) => (
-                <EntryField
-                  key={spec.name}
-                  control={control}
-                  spec={spec}
-                  staetten={spec.name === "payload.staette_id" ? staetten : undefined}
-                />
-              ))}
-            {gwg ? (
-              <p role="status" className="text-sm text-muted-foreground xl:col-span-2">
-                {istComputer === true
-                  ? "Computer, Zubehör oder Software → Sofortabzug im Kaufjahr."
-                  : `Netto ${formatEuro(gwg.nettoCent / 100)} ${gwg.sofort ? "≤" : ">"} GWG-Grenze ${formatEuro(gwg.grenzeCent / 100)} → ${gwg.sofort ? "Sofortabzug im Kaufjahr" : "Abschreibung über die Nutzungsdauer"}.`}
-              </p>
-            ) : null}
-          </FieldGroup>
+          </FormSection>
+          {kind === "n.reise" && !firmenwagen ? (
+            <Field>
+              <FieldLabel htmlFor={travelModeId}>Fahrt erfassen nach</FieldLabel>
+              <select
+                id={travelModeId}
+                className={SELECT_CLASS}
+                value={travelMode}
+                onChange={(event) => {
+                  clearErrors();
+                  setTravelMode(event.target.value === "kilometer" ? "kilometer" : "kosten");
+                }}
+              >
+                <option value="kosten">Fahrtkosten</option>
+                <option value="kilometer">Gefahrenen Kilometern</option>
+              </select>
+            </Field>
+          ) : null}
+          {sections.map(({ title, specs }) =>
+            title !== "Angaben" && specs.every((spec) => spec.optional) ? (
+              <details
+                key={title}
+                open={specs.some((spec) => getValues(spec.name) !== undefined || getFieldState(spec.name).invalid)}
+                className="group rounded-xl border border-dashed border-muted-foreground/50"
+              >
+                <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3.5 text-sm font-semibold text-muted-foreground">
+                  <span>
+                    {title} · <span className="font-mono font-medium">{specs.map((spec) => spec.nr).join(", ")}</span>
+                  </span>
+                  <ChevronDown aria-hidden="true" className="size-4 transition-transform group-open:rotate-180" />
+                </summary>
+                <div className={cn(SECTION_GRID, "px-3.5 pb-3.5")}>{specs.map(field)}</div>
+              </details>
+            ) : (
+              <FormSection key={title} title={title}>
+                {specs.map(field)}
+              </FormSection>
+            ),
+          )}
+          {gwg ? (
+            <div
+              role="status"
+              aria-label="GWG-Prüfung"
+              className="flex flex-col gap-2 rounded-xl border bg-muted/40 px-4 py-3.5 text-sm"
+            >
+              {istComputer === true ? null : (
+                <>
+                  <div className="flex justify-between gap-3">
+                    <span className="text-muted-foreground">Netto (ohne {ustPct} % USt)</span>
+                    <span className="font-mono tabular-nums">{formatEuro(gwg.nettoCent / 100)}</span>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <span className="text-muted-foreground">GWG-Grenze netto</span>
+                    <span className="font-mono tabular-nums">{formatEuro(gwg.grenzeCent / 100)}</span>
+                  </div>
+                </>
+              )}
+              <div
+                className={cn(
+                  "flex justify-between gap-3 font-bold",
+                  istComputer !== true && "border-t pt-2",
+                  gwg.sofort ? "text-success" : "text-warning",
+                )}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  {gwg.sofort ? (
+                    <CircleCheck aria-hidden="true" className="size-4" />
+                  ) : (
+                    <CalendarRange aria-hidden="true" className="size-4" />
+                  )}
+                  {istComputer === true
+                    ? "Computer oder Software: Sofortabzug im Kaufjahr"
+                    : gwg.sofort
+                      ? "Sofortabzug im Kaufjahr"
+                      : "Abschreibung über die Nutzungsdauer"}
+                </span>
+                {gwg.sofort ? <span className="font-mono tabular-nums">{formatEuro(gwg.bruttoCent / 100)}</span> : null}
+              </div>
+            </div>
+          ) : null}
         </fieldset>
       </div>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t px-5 py-3">
-        {nav ? (
-          <div className="flex items-center gap-1">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="Vorheriger Beleg (Alt+↑)"
-              disabled={!nav.prev || unsaved}
-              onClick={nav.prev}
-            >
-              <ChevronLeft aria-hidden="true" />
-            </Button>
-            <span className="font-mono text-xs tabular-nums">{nav.position}</span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="Nächster Beleg (Alt+↓)"
-              disabled={!nav.next || unsaved}
-              onClick={nav.next}
-            >
-              <ChevronRight aria-hidden="true" />
-            </Button>
-            {unsaved ? <span className="text-xs text-muted-foreground">Erst speichern oder abbrechen</span> : null}
-          </div>
-        ) : null}
+      <div
+        className={cn(
+          "flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-5 py-3 transition-colors",
+          unsaved && "border-foreground bg-foreground text-background",
+        )}
+      >
+        {unsaved ? (
+          <p role="status" className="flex min-w-48 flex-1 items-center gap-2.5 text-sm">
+            <span aria-hidden="true" className="size-2 rounded-full bg-accent-subtle" />
+            <span className="font-semibold">{plural(changed, "Feld", "Felder")} geändert</span>
+          </p>
+        ) : (
+          <p className="min-w-48 flex-1 text-xs text-muted-foreground">
+            Gespeichert wird erst beim Speichern · <kbd className="font-mono">Strg+Enter</kbd>
+          </p>
+        )}
         <FieldError className="basis-full">{errors.root?.message}</FieldError>
         <div className="ml-auto flex flex-wrap justify-end gap-2">
-          <DialogClose asChild>
-            <Button type="button" variant="outline" disabled={isSubmitting}>
-              Abbrechen
-            </Button>
-          </DialogClose>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={isSubmitting || dirtyCount === 0}
+            className={cn(unsaved && "text-background hover:bg-background/15 hover:text-background")}
+            onClick={() => reset()}
+          >
+            Verwerfen
+          </Button>
           {nav?.next ? (
-            <Button type="button" variant="outline" disabled={isSubmitting} onClick={submit(true)}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isSubmitting}
+              className={cn(
+                unsaved &&
+                  "border-background/30 bg-transparent text-background hover:bg-background/15 hover:text-background",
+              )}
+              onClick={submit(true)}
+            >
               Speichern &amp; weiter
             </Button>
           ) : null}
-          <Button type="submit" variant="accent" disabled={isSubmitting}>
+          <Button
+            type="submit"
+            variant="accent"
+            disabled={isSubmitting}
+            className={cn(unsaved && "bg-background text-foreground hover:bg-background/90")}
+          >
             {isSubmitting ? "Wird gespeichert …" : "Eintrag speichern"}
           </Button>
         </div>
       </div>
     </form>
   );
+}
+
+const SECTION_GRID = "grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-x-4 gap-y-3";
+
+function FormSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section>
+      <h3 className="mb-2.5 text-[11px] font-bold tracking-[0.06em] text-muted-foreground uppercase">{title}</h3>
+      <div className={SECTION_GRID}>{children}</div>
+    </section>
+  );
+}
+
+function countDirty(value: unknown): number {
+  if (value === true) return 1;
+  if (value === null || typeof value !== "object") return 0;
+  return Object.values(value).reduce((count: number, child) => count + countDirty(child), 0);
 }

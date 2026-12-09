@@ -8,6 +8,8 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  ChevronLeft,
+  ChevronRight,
   CircleAlert,
   FileText,
   Image as ImageIcon,
@@ -68,6 +70,8 @@ const uploadDateFormat = new Intl.DateTimeFormat("de-DE", {
 });
 
 const viaLabel = (via: string) => (via === "web" ? "Web" : "KI-Chat");
+const HEADER_CHIP =
+  "inline-flex h-6 items-center rounded-full border bg-muted/40 px-2.5 text-[11px] font-semibold text-muted-foreground";
 const lacksDocument = (entry: Pick<Entry, "herkunft" | "documentId">) =>
   entry.herkunft === "beleg" && !entry.documentId;
 const rowId = (row: Row) => (row.entry ? row.entry.id : row.document.id);
@@ -103,6 +107,7 @@ export function BelegeView({
   const needle = useDeferredValue(query).trim().toLowerCase();
   const [sort, setSort] = useState<{ key: SortKey; descending: boolean }>({ key: "datum", descending: true });
   const [editor, setEditor] = useState<Editor | null>(null);
+  const [editorUnsaved, setEditorUnsaved] = useState(false);
   const [deleting, startDelete] = useTransition();
   const editorTrigger = useRef<HTMLElement | null>(null);
   const documentsById = new Map(documents?.map((document) => [document.id, document]));
@@ -219,6 +224,7 @@ export function BelegeView({
       staetten={staetten}
       initialKind={initialKind}
       nav={nav}
+      onUnsavedChange={setEditorUnsaved}
       onSaved={(kind, next) => {
         if (next && following) {
           setEditor(editorOf(following));
@@ -485,33 +491,75 @@ export function BelegeView({
             editorTrigger.current.focus();
           }}
         >
-          <DialogHeader className="border-b px-5 py-4 pr-12">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <DialogTitle className={cn("text-lg font-semibold", !editor?.entry && editorDocument && "font-mono")}>
+          <DialogHeader className="flex-row flex-wrap items-center gap-x-4 gap-y-3 border-b px-5 py-3.5 pr-14">
+            {nav ? (
+              <div
+                role="group"
+                aria-label="Blättern"
+                title={editorUnsaved ? "Erst speichern oder verwerfen" : undefined}
+                className="inline-flex items-center rounded-lg border"
+              >
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Vorheriger Beleg (Alt+↑)"
+                  disabled={!nav.prev || editorUnsaved}
+                  onClick={nav.prev}
+                >
+                  <ChevronLeft aria-hidden="true" />
+                </Button>
+                <span className="px-1 font-mono text-sm font-semibold tabular-nums">{nav.position}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Nächster Beleg (Alt+↓)"
+                  disabled={!nav.next || editorUnsaved}
+                  onClick={nav.next}
+                >
+                  <ChevronRight aria-hidden="true" />
+                </Button>
+              </div>
+            ) : null}
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1.5">
+              <DialogTitle
+                className={cn(
+                  "text-lg leading-tight font-bold tracking-tight wrap-anywhere",
+                  !editor?.entry && editorDocument && "font-mono",
+                )}
+              >
                 {editor?.entry?.titel ??
                   editorDocument?.filename ??
                   (editor?.documentId ? "Belegdatei" : "Eintrag erfassen")}
               </DialogTitle>
-              {editor?.entry ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-0.5">
-                  <HerkunftMark herkunft={editor.entry.herkunft} className="text-xs" />
-                  <span className="text-xs text-muted-foreground">· {viaLabel(editor.entry.via)}</span>
-                </span>
-              ) : editorDocument ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-0.5 text-xs text-muted-foreground">
-                  <Upload aria-hidden="true" className="size-3.5" />
-                  Hochgeladen · {viaLabel(editorDocument.via)} · {klasseLabel(editorDocument.klasse)}
-                </span>
-              ) : null}
+              <DialogDescription asChild>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className={HEADER_CHIP}>
+                    {editor?.entry
+                      ? ENTRY_LABELS[editor.entry.kind]
+                      : editor?.documentId
+                        ? "Noch ohne Eintrag"
+                        : "Neuer Eintrag"}
+                  </span>
+                  <span className={HEADER_CHIP}>VZ {jahr}</span>
+                  {editor?.entry ? (
+                    <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-accent-subtle px-3 text-xs font-bold text-accent-subtle-foreground">
+                      <HerkunftMark herkunft={editor.entry.herkunft} className="text-xs text-inherit" />
+                      <span className="font-medium">· {viaLabel(editor.entry.via)}</span>
+                    </span>
+                  ) : editorDocument ? (
+                    <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-accent-subtle px-3 text-xs font-bold text-accent-subtle-foreground">
+                      <Upload aria-hidden="true" className="size-3.5" />
+                      Hochgeladen
+                      <span className="font-medium">
+                        · {viaLabel(editorDocument.via)} · {klasseLabel(editorDocument.klasse)}
+                      </span>
+                    </span>
+                  ) : null}
+                </div>
+              </DialogDescription>
             </div>
-            <DialogDescription>
-              Steuerjahr {jahr} ·{" "}
-              {editor?.entry
-                ? ENTRY_LABELS[editor.entry.kind]
-                : editor?.documentId
-                  ? "Noch ohne Eintrag"
-                  : "Neuer Eintrag"}
-            </DialogDescription>
           </DialogHeader>
           {editor === null ? null : editor.entry || !editor.documentId ? (
             entryForm(editor.entry, editor.documentId)
@@ -530,7 +578,7 @@ export function BelegeView({
               </TabsContent>
               <TabsContent
                 value="zuordnen"
-                className="grid min-h-0 overflow-y-auto lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:overflow-hidden"
+                className="grid min-h-0 overflow-y-auto lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:overflow-hidden"
               >
                 <div className="flex flex-col border-b lg:border-r lg:border-b-0">
                   <DocumentPreview documentId={editor.documentId} document={editorDocument} />

@@ -31,6 +31,7 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   await fillZero("Krankenversicherung (Arbeitnehmeranteil)");
   await fillZero("Pflegeversicherung (Arbeitnehmeranteil)");
   await fillZero("Arbeitslosenversicherung (Arbeitnehmeranteil)");
+  await capturePrMedia(page, "inspector-lstb");
   await saveEntry("Jahresbescheinigung Example");
 
   await openEditor();
@@ -53,14 +54,17 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   await entry.getByLabel("Kaufdatum").fill("2025-04-02");
   await entry.getByLabel("Kaufpreis (brutto)").fill("249,50");
   await entry.getByLabel("Umsatzsteuersatz").selectOption("19");
-  const gwg = entry.getByRole("status");
-  await expect(gwg).toHaveText("Netto 209,66 € ≤ GWG-Grenze 800,00 € → Sofortabzug im Kaufjahr.");
+  const gwg = entry.getByRole("status", { name: "GWG-Prüfung" });
+  await expect(gwg).toContainText("Netto (ohne 19 % USt)209,66 €");
+  await expect(gwg).toContainText("Sofortabzug im Kaufjahr249,50 €");
   await entry.getByLabel("Kaufpreis (brutto)").fill("1.190,00");
-  await expect(gwg).toHaveText("Netto 1.000,00 € > GWG-Grenze 800,00 € → Abschreibung über die Nutzungsdauer.");
+  await expect(gwg).toContainText("Netto (ohne 19 % USt)1.000,00 €");
+  await expect(gwg).toContainText("Abschreibung über die Nutzungsdauer");
+  await expect(entry.getByRole("status").filter({ hasText: "Felder geändert" })).toBeVisible();
   await capturePrMedia(page, "gwg-live-hinweis");
   await entry.getByLabel("Kaufpreis (brutto)").fill("249,50");
   await entry.getByLabel("Computer, Zubehör oder Software").check();
-  await expect(gwg).toHaveText("Computer, Zubehör oder Software → Sofortabzug im Kaufjahr.");
+  await expect(gwg).toHaveText("Computer oder Software: Sofortabzug im Kaufjahr249,50 €");
   await saveEntry("Monitor fürs Büro");
 
   await page.goto("/app");

@@ -60,7 +60,7 @@ test("lädt einen Beleg hoch, ordnet ihn im Inspector zu und lädt ihn byte-iden
   const download = await downloadEvent;
   expect(download.suggestedFilename()).toBe(filename);
   expect(await readFile(await download.path())).toEqual(pdf);
-  await editor.getByRole("button", { name: "Abbrechen" }).click();
+  await editor.getByRole("button", { name: "Schließen" }).click();
 
   await upload();
   const duplicate = page.getByRole("status").filter({ hasText: "Diese Datei ist bereits" });

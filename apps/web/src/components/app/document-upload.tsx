@@ -26,6 +26,7 @@ const mimeLabels = {
   "image/jpeg": "JPEG",
   "image/webp": "WebP",
 };
+const formats = "PDF, PNG, JPEG oder WebP · bis 25 MiB";
 const numberFormat = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 1 });
 
 export function documentContentHref(id: string, inline = false): string {
@@ -49,10 +50,12 @@ export function DocumentUpload({
   onOpen,
   autoOpen = false,
   documents,
+  hero,
 }: {
   onOpen: (id: string) => void;
   autoOpen?: boolean;
   documents?: readonly DocumentItem[] | null;
+  hero?: { title: string; text: string; warning: boolean };
 }) {
   const router = useRouter();
   const id = useId();
@@ -104,19 +107,41 @@ export function DocumentUpload({
         onDragLeave={() => setDragging(false)}
         onDrop={drop}
         className={cn(
-          "flex flex-wrap items-center gap-3 rounded-lg border border-dashed bg-card p-3 sm:px-4",
+          hero
+            ? "flex min-h-80 flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed bg-card p-7 text-center"
+            : "flex flex-wrap items-center gap-3 rounded-lg border border-dashed bg-card p-3 sm:px-4",
+          hero?.warning && "border-warning",
           dragging && "border-accent bg-accent-subtle",
         )}
       >
-        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-accent-subtle text-accent">
+        <span
+          className={cn(
+            "grid shrink-0 place-items-center",
+            hero
+              ? cn("size-13 rounded-full border bg-muted/40", hero.warning ? "text-warning" : "text-accent")
+              : "size-10 rounded-lg bg-accent-subtle text-accent",
+          )}
+        >
           <Upload aria-hidden="true" className="size-5" />
         </span>
-        <div className="min-w-48 flex-1">
-          <h2 id={`${id}-heading`} className="text-sm font-semibold">
-            {uploading ? "Wird hochgeladen …" : "Belegdatei ablegen oder auswählen"}
+        <div className={cn("flex flex-col gap-1", !hero && "min-w-48 flex-1 gap-0")}>
+          <h2
+            id={`${id}-heading`}
+            className={cn(
+              hero ? "text-[17px] font-bold" : "text-sm font-semibold",
+              hero?.warning && !uploading && "text-warning",
+            )}
+          >
+            {uploading ? "Wird hochgeladen …" : (hero?.title ?? "Belegdatei ablegen oder auswählen")}
           </h2>
-          <p className="text-xs text-muted-foreground">PDF, PNG, JPEG oder WebP · bis 25 MiB</p>
+          {hero ? <p className="max-w-sm text-sm text-muted-foreground">{hero.text}</p> : null}
+          {hero ? null : <p className="text-xs text-muted-foreground">{formats}</p>}
         </div>
+        {hero ? (
+          <Button type="button" disabled={uploading} onClick={() => input.current?.click()}>
+            Datei auswählen
+          </Button>
+        ) : null}
         <label className="flex items-center gap-2 text-xs text-muted-foreground">
           Datenklasse
           <select
@@ -136,9 +161,13 @@ export function DocumentUpload({
           accept={DOCUMENT_MIME_TYPES.join(",")}
           onChange={(event) => upload(event.target.files?.[0])}
         />
-        <Button type="button" variant="outline" disabled={uploading} onClick={() => input.current?.click()}>
-          Datei auswählen
-        </Button>
+        {hero ? (
+          <p className="text-xs text-muted-foreground">{formats}</p>
+        ) : (
+          <Button type="button" variant="outline" disabled={uploading} onClick={() => input.current?.click()}>
+            Datei auswählen
+          </Button>
+        )}
       </div>
       {error ? (
         <p role="alert" className="text-sm text-destructive">
