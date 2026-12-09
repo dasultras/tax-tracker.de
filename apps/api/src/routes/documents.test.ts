@@ -208,6 +208,10 @@ test("encrypts receipts, returns linked entries on duplicates and protects conte
   expect(content.headers.get("cache-control")).toBe("no-store");
   expect(content.headers.get("x-content-type-options")).toBe("nosniff");
   expect(await content.bytes()).toEqual(new TextEncoder().encode(pdf));
+  const inline = await request(`${path}/content?inline=1`);
+  expect(inline.headers.get("content-disposition")).toStartWith("inline; ");
+  expect(inline.headers.get("x-content-type-options")).toBe("nosniff");
+  expect((await request(`${path}/content?inline=yes`)).status).toBe(422);
   expect((await request(`${path}/content`, {}, "Bob")).status).toBe(403);
   expect((await request(path, { method: "DELETE" }, "Bob")).status).toBe(403);
 
