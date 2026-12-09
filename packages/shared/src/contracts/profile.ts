@@ -43,7 +43,11 @@ const bufaSchema = z.string().regex(/^\d{4}$/);
 
 const profileShape = {
   person: personSchema,
-  adresse: adresseSchema,
+  // UPSTREAM: ERiC rule 101100053 rejects an address without postcode unless a country is given
+  adresse: adresseSchema.refine(({ plz, staat }) => plz !== undefined || staat !== undefined, {
+    message: "plz is required unless staat is set",
+    path: ["plz"],
+  }),
   telefon: xmlText(25).optional(),
   bufa: bufaSchema,
   stnr13: z

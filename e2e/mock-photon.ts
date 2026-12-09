@@ -12,6 +12,19 @@ const HAUPTSTRASSE = {
   },
 };
 
+const FELDWEG = {
+  type: "Feature",
+  geometry: { type: "Point", coordinates: [6.74, 51.57] },
+  properties: {
+    type: "house",
+    street: "Feldweg",
+    housenumber: "3",
+    city: "Dinslaken",
+    country: "Deutschland",
+    countrycode: "DE",
+  },
+};
+
 const photon = Bun.serve({
   hostname: "127.0.0.1",
   port: Number(process.env.PHOTON_PORT ?? 3003),
@@ -20,7 +33,10 @@ const photon = Bun.serve({
     "/api/": (request) => {
       const query = new URL(request.url).searchParams.get("q")?.toLowerCase() ?? "";
       if (query.includes("ausfall")) return Response.json({ message: "unavailable" }, { status: 503 });
-      return Response.json({ type: "FeatureCollection", features: query.includes("hauptstr") ? [HAUPTSTRASSE] : [] });
+      return Response.json({
+        type: "FeatureCollection",
+        features: query.includes("hauptstr") ? [HAUPTSTRASSE] : query.includes("feldweg") ? [FELDWEG] : [],
+      });
     },
     "/de/FullTextSearch": (request) => {
       const searchTerm = new URL(request.url).searchParams.get("searchTerm")?.toLowerCase() ?? "";
