@@ -4,7 +4,7 @@ import type { Entry } from "../contracts/entry";
 import type { Profile } from "../contracts/profile";
 import type { YearAngaben } from "../contracts/tax-year";
 import type { RoundingMode } from "./felder";
-import { JAHRESWERTE, supportedTaxYearSchema, type Jahreswerte, type SupportedTaxYear } from "./jahreswerte";
+import { arbeitsmittelGwg, JAHRESWERTE, type Jahreswerte, type SupportedTaxYear } from "./jahreswerte";
 
 export type TaxEntry<K extends Entry["kind"] = Entry["kind"]> = Extract<Entry, { kind: K }> & { id: string };
 // WHY: previously validated PDFs omit fields introduced by the current mapping.
@@ -120,10 +120,7 @@ export function tripFare(payload: TaxEntry<"n.reise">["payload"]) {
 function afa(jahr: SupportedTaxYear, { datum, payload }: Arbeitsmittel): { cent: number; missingDuration: boolean } {
   const purchase = parseISO(datum);
   const purchaseYear = getYear(purchase);
-  const netto = Math.round(payload.betrag_cent / (1 + payload.ust_pct / 100));
-  const supportedPurchaseYear = supportedTaxYearSchema.safeParse(purchaseYear);
-  const gwg = JAHRESWERTE[supportedPurchaseYear.success ? supportedPurchaseYear.data : jahr].gwg_netto_cent;
-  if (payload.ist_computer || netto <= gwg) {
+  if (arbeitsmittelGwg(jahr, datum, payload).sofort) {
     return { cent: purchaseYear === jahr ? payload.betrag_cent : 0, missingDuration: false };
   }
   if (payload.nutzungsdauer_jahre === undefined) return { cent: 0, missingDuration: purchaseYear <= jahr };

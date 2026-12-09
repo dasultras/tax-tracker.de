@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { documentDownloadHref } from "@/components/app/document-upload";
+import { documentContentHref } from "@/components/app/document-upload";
 import { SELECT_CLASS } from "@/components/app/entry-fields";
 import type { Validation } from "@/components/app/erklaerung-view";
 import { Surface, SurfaceTitle } from "@/components/app/screen";
@@ -68,7 +68,7 @@ export function TransmissionReceipt({ transmission, title }: { transmission: Tra
       ) : null}
       {protokollDocumentId ? (
         <Button asChild variant="outline" size="lg">
-          <a href={documentDownloadHref(protokollDocumentId)} download>
+          <a href={documentContentHref(protokollDocumentId)} download>
             <Download aria-hidden="true" />
             Übertragungsprotokoll (PDF)
           </a>

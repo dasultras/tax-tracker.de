@@ -34,7 +34,7 @@ export function createDocumentRoutes(storage?: DocumentStorage) {
     )
     .get(
       "/:id/content",
-      ({ user, params }) =>
+      ({ user, params, query }) =>
         yearResponse(async () => {
           const { bytes, mime, filename } = await documents.getDocumentContent(user.id, params.id);
           const fallback = filename.replace(/[^a-zA-Z0-9._ -]/g, "_");
@@ -45,13 +45,13 @@ export function createDocumentRoutes(storage?: DocumentStorage) {
           return new Response(Buffer.from(bytes), {
             headers: {
               "content-type": mime,
-              "content-disposition": `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`,
+              "content-disposition": `${query.inline ? "inline" : "attachment"}; filename="${fallback}"; filename*=UTF-8''${encoded}`,
               "cache-control": "no-store",
               "x-content-type-options": "nosniff",
             },
           });
         }),
-      { auth: true },
+      { auth: true, query: t.Object({ inline: t.Optional(t.Literal("1")) }) },
     )
     .delete(
       "/:id",

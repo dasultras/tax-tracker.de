@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { DATENART, JAHRESWERTE, supportedTaxYearSchema } from "./jahreswerte";
+import { arbeitsmittelGwg, DATENART, JAHRESWERTE, supportedTaxYearSchema } from "./jahreswerte";
 
 test.each([2022, 2023, 2024, 2025] as const)("supports %i", (jahr) => {
   expect(supportedTaxYearSchema.parse(jahr)).toBe(jahr);
@@ -22,4 +22,16 @@ test("tracks the legal changes between 2022 and 2025", () => {
   expect(JAHRESWERTE[2023].freigrenze_23_cent).toBe(60_000);
   expect(JAHRESWERTE[2024].freigrenze_23_cent).toBe(100_000);
   expect(JAHRESWERTE[2025].grundfreibetrag_cent).toBe(1_209_600);
+});
+
+test("checks the GWG limit on the net price", () => {
+  expect(arbeitsmittelGwg(2025, "2025-03-01", { betrag_cent: 95_200, ust_pct: 19 })).toEqual({
+    nettoCent: 80_000,
+    grenzeCent: 80_000,
+    sofort: true,
+  });
+  expect(arbeitsmittelGwg(2025, undefined, { betrag_cent: 95_201, ust_pct: 19 }).sofort).toBe(false);
+  expect(arbeitsmittelGwg(2025, "2025-03-01", { betrag_cent: 200_000, ust_pct: 19, ist_computer: true }).sofort).toBe(
+    true,
+  );
 });
