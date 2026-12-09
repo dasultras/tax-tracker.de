@@ -37,10 +37,15 @@ export function eingabenSha256(
     rows
       .map(({ id, kind, titel, datum, payload }) => [id, kind, titel, datum ?? null, payload])
       .toSorted(([a], [b]) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0));
+  // WHY: the KI name and the employment period never reach the ELSTER XML.
+  const elsterProfile = profile && {
+    ...profile,
+    staetten: profile.staetten.map(({ ki_name: _kiName, von: _von, bis: _bis, ...staette }) => staette),
+  };
   return createHash("sha256")
     .update(
       JSON.stringify(
-        canonical([EST_MAPPING_VERSION, jahr, profile, angaben, content(entries), content(allArbeitsmittel)]),
+        canonical([EST_MAPPING_VERSION, jahr, elsterProfile, angaben, content(entries), content(allArbeitsmittel)]),
       ),
     )
     .digest("hex");

@@ -24,7 +24,9 @@ const profile: Profile = {
   bufa: "5101",
   bank: { keine: true },
   religion: [{ ab: "2022-01-01", code: "11" }],
-  staetten: [{ id: "office", label: "Büro", strasse: "Beispielweg", plz: "46535", ort: "Dinslaken" }],
+  staetten: [
+    { id: "office", label: "Büro", strasse: "Beispielweg", plz: "46535", ort: "Dinslaken", von: "2020-01-01" },
+  ],
 };
 const meta = { titel: "Test", herkunft: "nutzer", via: "test" } as const;
 const device: TaxEntry<"n.arbeitsmittel"> = {
@@ -257,11 +259,13 @@ test("returns server plausibilities and handles leap years, 2022 homeoffice flag
   ).toEqual(["wege-km"]);
 });
 
-test("hashes canonical tax input and invalidates after a profile, year or cross-year equipment change", () => {
+test("hashes canonical tax input and invalidates after an ELSTER-relevant profile, year or cross-year equipment change", () => {
   const hash = eingabenSha256(2025, profile, angaben, [route, home], [device]);
   const { bufa, ...rest } = profile;
   expect(eingabenSha256(2025, { ...rest, bufa }, angaben, [home, route], [device])).toBe(hash);
   expect(eingabenSha256(2025, { ...profile, telefon: "012345" }, angaben, [route, home], [device])).not.toBe(hash);
+  const relabeled = profile.staetten.map((staette) => ({ ...staette, ki_name: "Hauptjob", bis: "2025-12-31" }));
+  expect(eingabenSha256(2025, { ...profile, staetten: relabeled }, angaben, [route, home], [device])).toBe(hash);
   expect(eingabenSha256(2025, profile, { ...angaben, beruf: "Entwicklung" }, [route, home], [device])).not.toBe(hash);
   expect(eingabenSha256(2025, profile, angaben, [route, home], [{ ...device, datum: "2022-11-01" }])).not.toBe(hash);
 });

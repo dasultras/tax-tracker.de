@@ -153,14 +153,14 @@ test("rejects an exit that would land after a later membership", () => {
   expect(toReligionRows(fromReligionRows(rejoined))).toEqual(rejoined);
 });
 
-test("treats a cleared birth date and office as unset", () => {
+test("treats a cleared birth date, office and KI name as unset", () => {
   const draft: ProfileDraft = {
     person: { vorname: "Erika", geburtsdatum: "" },
     adresse: {},
     bufa: "",
     bank: { keine: false },
     religion: [],
-    staetten: [],
+    staetten: [{ id: "s1", label: "Werk", strasse: "Werkstraße 1", plz: "46325", ort: "Borken", ki_name: "" }],
   };
   const values = toProfileValues({ ...draft, person: {}, bufa: undefined });
   expect(values.person.geburtsdatum).toBe("");
@@ -168,5 +168,6 @@ test("treats a cleared birth date and office as unset", () => {
   const normalized = normalizeValues(toProfileValues(draft));
   expect(normalized.person.geburtsdatum).toBeUndefined();
   expect(normalized.bufa).toBeUndefined();
+  expect(normalized.staetten[0]?.ki_name).toBeUndefined();
   expect(ProfileValuesSchema.safeParse(normalized).success).toBe(true);
 });

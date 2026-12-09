@@ -175,7 +175,7 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   await page.keyboard.press("Escape");
 
   await page.getByRole("button", { name: "Tätigkeitsstätte hinzufügen" }).click();
-  await page.getByLabel("Bezeichnung", { exact: true }).fill("Büro Dinslaken");
+  await page.getByLabel("Name", { exact: true }).fill("Büro Dinslaken");
   const workplaceSearch = page.getByRole("combobox", { name: "Adresse der Tätigkeitsstätte", exact: true });
   await workplaceSearch.fill("Hauptstraße 12a Dinsl");
   await expect(page.getByRole("option", { name: /^Hauptstraße 12a/ })).toBeVisible();
@@ -187,6 +187,9 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   await page.getByRole("option", { name: /^Hauptstraße 12a/ }).click();
   await expect(workplaceSearch).toHaveValue("Hauptstraße 12a, 46535 Dinslaken");
   await expect(page.getByLabel("Straße der Tätigkeitsstätte")).toBeHidden();
+  await page.getByLabel("Beschäftigt seit", { exact: true }).fill("01.06.2025");
+  await page.getByLabel(/^Name für die KI/).fill("Hauptjob");
+  await expect(page.getByRole("img", { name: "Büro Dinslaken seit 01.06.2025" })).toBeVisible();
   expect(await page.evaluate("document.documentElement.scrollWidth")).toBe(320);
 
   await iban.fill("DE89 3704 0044 0532 0130 01");
@@ -204,7 +207,14 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
     { ab: "2023-03-15", code: "11" },
   ]);
   expect(stored.profile.staetten).toMatchObject([
-    { label: "Büro Dinslaken", strasse: "Hauptstraße 12a", plz: "46535", ort: "Dinslaken" },
+    {
+      label: "Büro Dinslaken",
+      strasse: "Hauptstraße 12a",
+      plz: "46535",
+      ort: "Dinslaken",
+      von: "2025-06-01",
+      ki_name: "Hauptjob",
+    },
   ]);
 
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -216,7 +226,8 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   await expect(iban).toHaveValue("DE89370400440532013000");
   await expect(page.getByLabel(/^BIC/)).toHaveValue("COBADEFFXXX");
   await expect(page.getByLabel(/^Kontoinhaber/)).toHaveValue("Erika Muster");
-  await expect(page.getByLabel("Bezeichnung", { exact: true })).toHaveValue("Büro Dinslaken");
+  await page.getByRole("button", { name: /^Büro Dinslaken seit 01\.06\.2025/ }).click();
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Büro Dinslaken");
   await expect(workplaceSearch).toHaveValue("Hauptstraße 12a, 46535 Dinslaken");
   await page.getByRole("button", { name: "Adresse der Tätigkeitsstätte: Einzeln bearbeiten" }).click();
   await expect(page.getByLabel("Straße der Tätigkeitsstätte")).toBeFocused();
@@ -319,4 +330,55 @@ test("leert ein gespeichertes Geburtsdatum dauerhaft", async ({ page }) => {
   expect(stored.profile.person).toEqual({ vorname: "Erika" });
   await page.reload();
   await expect(birthday).toHaveValue("");
+});
+
+test("zeigt Arbeitsverhältnisse auf dem Zeitstrahl und klappt beendete Stätten ein", async ({ page }) => {
+  await signIn(page);
+  const workplace = { strasse: "Werkstraße 1", plz: "46325", ort: "Borken" };
+  const draft = {
+    person: {},
+    adresse: {},
+    bank: { keine: false },
+    religion: [],
+    staetten: [
+      {
+        id: "alt",
+        label: "Beispielwerk GmbH",
+        ...workplace,
+        von: "2021-09-01",
+        bis: "2025-05-31",
+        ki_name: "Erster Job",
+      },
+      { id: "neu", label: "Nordbau AG", ...workplace, von: "2025-06-01" },
+    ],
+  };
+  expect((await page.request.put("/api/v1/profile", { data: draft })).ok()).toBe(true);
+  await page.goto("/app/profil?jahr=2025");
+
+  await expect(
+    page.getByRole("img", {
+      name: "Beispielwerk GmbH 01.09.2021 bis 31.05.2025, Nordbau AG seit 01.06.2025",
+    }),
+  ).toBeVisible();
+  const ended = page.getByRole("button", { name: "Beendet · 1" });
+  await expect(ended).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("button", { name: /^Beispielwerk GmbH/ })).toBeHidden();
+  await ended.click();
+  await capturePrMedia(page, "profil-taetigkeitsstaetten-zeitstrahl");
+
+  await page.getByRole("button", { name: /^Nordbau AG seit 01\.06\.2025/ }).click();
+  const nordbauBis = page.getByRole("group", { name: "Nordbau AG" }).getByLabel(/^bis/);
+  await nordbauBis.fill("31.05.2025");
+  await page.getByRole("button", { name: "Speichern", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Das Ende darf nicht vor dem Beginn liegen." })).toBeVisible();
+
+  await nordbauBis.clear();
+  await nordbauBis.pressSequentially("31.1");
+  await expect(page.getByRole("button", { name: /^Nordbau AG Zeitraum unvollständig/ })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Beispielwerk GmbH 01.09.2021 bis 31.05.2025" })).toBeVisible();
+  await nordbauBis.pressSequentially("2.2025");
+  await expect(nordbauBis).toBeFocused();
+  await expect(page.getByRole("button", { name: "Beendet · 1" })).toBeVisible();
+  await page.getByRole("button", { name: "Speichern", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Beendet · 2" })).toBeVisible();
 });

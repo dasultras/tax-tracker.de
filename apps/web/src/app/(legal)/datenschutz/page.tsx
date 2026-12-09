@@ -160,8 +160,8 @@ export default async function DatenschutzPage() {
         Registrierung des Clients, deine Freigabe und die ausgegebenen Tokens. Auf deine Anweisung gibt der Server an
         den Client nur Steuerdaten wie Beträge, Kategorien und Beleg-Metadaten heraus, auch Kirchensteuer,
         Gewerkschaftsbeiträge und Spenden (Art. 6 Abs. 1 lit. b, Art. 9 Abs. 2 lit. a DSGVO). Vom Profil erfährt der
-        Client nur, ob ein Feld gefüllt ist, sowie ID und Bezeichnung deiner Tätigkeitsstätten; Zertifikat, Passwort und
-        weitere Profilwerte im Klartext gibt der Server nie heraus.
+        Client nur, ob ein Feld gefüllt ist, sowie ID, KI-Namen und Beschäftigungszeitraum deiner Tätigkeitsstätten;
+        Zertifikat, Passwort und weitere Profilwerte wie Name und Adresse einer Stätte gibt der Server nie heraus.
       </p>
       <p>
         Was der Client abruft und was du im Chat schreibst oder als Datei anhängst, verarbeitet der Anbieter des
