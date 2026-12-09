@@ -4,20 +4,21 @@ import {
   DOCUMENT_MAX_BYTES,
   DOCUMENT_MIME_TYPES,
   DocumentKlasseSchema,
+  type DocumentKlasse,
   type DocumentList,
   type DocumentUploadResponse,
 } from "@tax-tracker/shared/contracts/document";
-import { Download, Trash2, Upload } from "lucide-react";
+import { cn } from "cn";
+import { Upload } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useState, useTransition } from "react";
-import { toast } from "sonner";
+import { type DragEvent, useId, useRef, useState, useTransition } from "react";
 import { SELECT_CLASS } from "@/components/app/entry-fields";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import { getBrowserApi } from "@/lib/api-client";
+
+export type DocumentItem = DocumentList["documents"][number];
 
 const mimeLabels = {
   "application/pdf": "PDF",
@@ -26,54 +27,52 @@ const mimeLabels = {
   "image/webp": "WebP",
 };
 const numberFormat = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 1 });
-const uploadDateFormat = new Intl.DateTimeFormat("de-DE", {
-  day: "2-digit",
-  month: "2-digit",
-  year: "numeric",
-  timeZone: "Europe/Berlin",
-});
 
-export function documentDownloadHref(id: string): string {
-  return `/api/v1/documents/${encodeURIComponent(id)}/content`;
+export function documentContentHref(id: string, inline = false): string {
+  return `/api/v1/documents/${encodeURIComponent(id)}/content${inline ? "?inline=1" : ""}`;
 }
 
-function LinkedEntries({ entries }: { entries: DocumentUploadResponse["linkedEntries"] }) {
-  return (
-    <ul className="flex flex-wrap gap-1.5">
-      {entries.map(({ id, jahr, titel }) => (
-        <li key={id} className="min-w-0">
-          <Badge asChild variant="outline" className="h-auto max-w-full whitespace-normal">
-            <Link href={`/app/belege?jahr=${jahr}#entry-${id}`} className="wrap-anywhere">
-              {titel} · {jahr}
-            </Link>
-          </Badge>
-        </li>
-      ))}
-    </ul>
-  );
+export function klasseLabel(klasse: DocumentKlasse): string {
+  return klasse === "B" ? "Vertraulich (B)" : "Beleg (C)";
 }
 
-export function DocumentUpload({ documents }: { documents: DocumentList["documents"] | null }) {
+export function documentMeta({ mime, size }: Pick<DocumentItem, "mime" | "size">): string {
+  const kib = size / 1024;
+  return `${mimeLabels[mime]} · ${kib < 1024 ? `${numberFormat.format(kib)} KiB` : `${numberFormat.format(kib / 1024)} MiB`}`;
+}
+
+export function isLoose(document: DocumentItem): boolean {
+  return document.linkedEntries.length === 0 && !document.linkedSubmission;
+}
+
+export function DocumentUpload({
+  onOpen,
+  autoOpen = false,
+  documents,
+}: {
+  onOpen: (id: string) => void;
+  autoOpen?: boolean;
+  documents?: readonly DocumentItem[] | null;
+}) {
   const router = useRouter();
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [klasse, setKlasse] = useState<DocumentKlasse>("C");
+  const [dragging, setDragging] = useState(false);
   const [result, setResult] = useState<DocumentUploadResponse | null>(null);
   const [error, setError] = useState("");
   const [uploading, startUpload] = useTransition();
-  const [deleting, startDelete] = useTransition();
 
-  function upload(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    const file = data.get("file");
-    const klasse = DocumentKlasseSchema.safeParse(data.get("klasse"));
+  function upload(file: File | undefined) {
     setError("");
     setResult(null);
-    if (!(file instanceof File) || file.size === 0 || file.size > DOCUMENT_MAX_BYTES || !klasse.success) {
+    if (!file || file.size === 0 || file.size > DOCUMENT_MAX_BYTES) {
       setError("Wähle eine Datei mit Inhalt und höchstens 25 MiB.");
       return;
     }
     startUpload(async () => {
-      const response = await getBrowserApi().api.v1.documents.post({ file, klasse: klasse.data });
+      const response = await getBrowserApi().api.v1.documents.post({ file, klasse });
+      if (input.current) input.current.value = "";
       if (response.error || !response.data) {
         const details = response.error?.value;
         setError(
@@ -83,138 +82,100 @@ export function DocumentUpload({ documents }: { documents: DocumentList["documen
         );
         return;
       }
-      setResult(response.data);
-      form.reset();
+      if (autoOpen) onOpen(response.data.document.id);
+      else setResult(response.data);
       router.refresh();
     });
   }
 
-  function remove({ id, filename }: DocumentList["documents"][number]) {
-    if (!window.confirm(`„${filename}“ endgültig löschen?`)) return;
-    startDelete(async () => {
-      const { error: deleteError } = await getBrowserApi().api.v1.documents({ id }).delete();
-      if (deleteError) {
-        toast.error(
-          deleteError.status === 409
-            ? "Der Beleg ist noch verknüpft und kann nicht gelöscht werden."
-            : "Löschen fehlgeschlagen.",
-        );
-      } else {
-        if (result?.document.id === id) setResult(null);
-        toast.success("Belegdatei gelöscht.");
-      }
-      router.refresh();
-    });
+  function drop(event: DragEvent) {
+    event.preventDefault();
+    setDragging(false);
+    if (!uploading) upload(event.dataTransfer.files[0]);
   }
 
   return (
-    <section aria-labelledby="document-heading" className="rounded-lg border bg-card">
-      <div className="space-y-4 p-4 sm:p-5">
-        <h2 id="document-heading" className="font-semibold">
-          Belegdateien
-        </h2>
-        <form onSubmit={upload}>
-          <fieldset disabled={uploading} className="grid items-start gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
-            <Field className="gap-1.5">
-              <FieldLabel htmlFor="document-file">Datei</FieldLabel>
-              <Input
-                id="document-file"
-                name="file"
-                type="file"
-                className="h-9"
-                accept={DOCUMENT_MIME_TYPES.join(",")}
-                aria-describedby="document-formats"
-                required
-              />
-              <FieldDescription id="document-formats">PDF, PNG, JPEG oder WebP · bis 25 MiB</FieldDescription>
-            </Field>
-            <Field className="gap-1.5">
-              <FieldLabel htmlFor="document-class">Datenklasse</FieldLabel>
-              <select id="document-class" name="klasse" defaultValue="C" className={SELECT_CLASS}>
-                <option value="C">Beleg (C)</option>
-                <option value="B">Vertraulich: LStB &amp; Bescheid (B)</option>
-              </select>
-            </Field>
-            <Button type="submit" size="lg" variant="outline" className="justify-self-start sm:mt-[1.625rem]">
-              <Upload aria-hidden="true" />
-              {uploading ? "Wird hochgeladen …" : "Datei hochladen"}
-            </Button>
-          </fieldset>
-        </form>
-        {error ? (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        ) : null}
-        {result ? (
-          <div
-            role="status"
-            className="space-y-2 rounded-lg bg-accent-subtle p-3 text-sm text-accent-subtle-foreground"
+    <section aria-labelledby={`${id}-heading`} className="flex flex-col gap-2">
+      <div
+        onDragOver={(event) => {
+          event.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={drop}
+        className={cn(
+          "flex flex-wrap items-center gap-3 rounded-lg border border-dashed bg-card p-3 sm:px-4",
+          dragging && "border-accent bg-accent-subtle",
+        )}
+      >
+        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-accent-subtle text-accent">
+          <Upload aria-hidden="true" className="size-5" />
+        </span>
+        <div className="min-w-48 flex-1">
+          <h2 id={`${id}-heading`} className="text-sm font-semibold">
+            {uploading ? "Wird hochgeladen …" : "Belegdatei ablegen oder auswählen"}
+          </h2>
+          <p className="text-xs text-muted-foreground">PDF, PNG, JPEG oder WebP · bis 25 MiB</p>
+        </div>
+        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+          Datenklasse
+          <select
+            className={cn(SELECT_CLASS, "w-auto")}
+            value={klasse}
+            disabled={uploading}
+            onChange={(event) => setKlasse(DocumentKlasseSchema.parse(event.target.value))}
           >
-            {result.duplicate ? (
-              <>
-                <p>Diese Datei ist bereits als „{result.document.filename}“ gespeichert.</p>
-                {result.linkedEntries.length ? <LinkedEntries entries={result.linkedEntries} /> : null}
-              </>
-            ) : (
-              <p>Datei hochgeladen. Du kannst sie jetzt in einem Eintrag auswählen.</p>
-            )}
-          </div>
-        ) : null}
+            <option value="C">Beleg (C)</option>
+            <option value="B">Vertraulich: LStB &amp; Bescheid (B)</option>
+          </select>
+        </label>
+        <input
+          ref={input}
+          type="file"
+          hidden
+          accept={DOCUMENT_MIME_TYPES.join(",")}
+          onChange={(event) => upload(event.target.files?.[0])}
+        />
+        <Button type="button" variant="outline" disabled={uploading} onClick={() => input.current?.click()}>
+          Datei auswählen
+        </Button>
       </div>
-      {documents?.length ? (
-        <ul className="divide-y border-t">
-          {documents.map((document) => {
-            const { id, filename, mime, size, klasse, createdAt, linkedEntries, linkedSubmission } = document;
-            const linked = linkedEntries.length > 0 || linkedSubmission;
-            return (
-              <li
-                key={id}
-                className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-start sm:justify-between sm:px-5"
-              >
-                <div className="min-w-0 space-y-1.5">
-                  <p className="font-mono text-sm font-medium wrap-anywhere">{filename}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {mimeLabels[mime]} · {numberFormat.format(size / 1024)} KiB ·{" "}
-                    {klasse === "B" ? "Vertraulich (B)" : "Beleg (C)"} · {uploadDateFormat.format(new Date(createdAt))}
-                  </p>
-                  {linkedEntries.length ? <LinkedEntries entries={linkedEntries} /> : null}
-                  {linked ? (
-                    <p id={`document-link-${id}`} className="text-xs text-muted-foreground">
-                      {linkedSubmission
-                        ? "Mit einem Übermittlungsprotokoll verknüpft."
-                        : "Löse die Verknüpfung im Eintrag, um die Datei zu löschen."}
-                    </p>
-                  ) : null}
-                </div>
-                <div className="flex gap-1">
-                  <Button asChild size="icon-lg" variant="ghost">
-                    <a href={documentDownloadHref(id)} download aria-label={`${filename} herunterladen`}>
-                      <Download aria-hidden="true" />
-                    </a>
-                  </Button>
-                  <Button
-                    size="icon-lg"
-                    variant="ghost"
-                    aria-label={`${filename} löschen`}
-                    aria-describedby={linked ? `document-link-${id}` : undefined}
-                    disabled={linked || deleting}
-                    onClick={() => remove(document)}
-                  >
-                    <Trash2 aria-hidden="true" />
-                  </Button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p className="border-t px-4 py-3 text-sm text-muted-foreground sm:px-5">
-          {documents
-            ? "Lade eine Belegdatei hoch, um sie mit einem Eintrag zu verknüpfen."
-            : "Belegdateien konnten nicht geladen werden."}
+      {error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
         </p>
-      )}
+      ) : null}
+      {result ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-accent-subtle px-3 py-2 text-sm text-accent-subtle-foreground"
+        >
+          <p className="min-w-0 flex-1 wrap-anywhere">
+            {result.duplicate ? "Diese Datei ist bereits als " : null}
+            <span className="font-mono font-medium">{result.document.filename}</span>
+            {result.duplicate ? " gespeichert." : " hochgeladen."}
+          </p>
+          {result.linkedEntries.length ? (
+            <ul className="flex flex-wrap gap-1.5">
+              {result.linkedEntries.map(({ id: entryId, jahr, titel }) => (
+                <li key={entryId} className="min-w-0">
+                  <Badge asChild variant="outline" className="h-auto max-w-full whitespace-normal">
+                    <Link href={`/app/belege?jahr=${jahr}#entry-${entryId}`} className="wrap-anywhere">
+                      {titel} · {jahr}
+                    </Link>
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            documents?.some((document) => document.id === result.document.id && isLoose(document)) && (
+              <Button type="button" variant="accent" size="sm" onClick={() => onOpen(result.document.id)}>
+                Ansehen &amp; zuordnen →
+              </Button>
+            )
+          )}
+        </div>
+      ) : null}
     </section>
   );
 }
