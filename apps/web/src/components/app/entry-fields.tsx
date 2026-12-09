@@ -32,6 +32,8 @@ export const ENTRY_LABELS = {
 export type EntryFieldSpec = {
   name: FieldPath<Entry>;
   label: string;
+  nr?: string;
+  section?: string;
   optional?: boolean;
   defaultValue?: string | number;
 } & (
@@ -41,12 +43,16 @@ export type EntryFieldSpec = {
 
 export type StaettenOptions = readonly Pick<Profile["staetten"][number], "id" | "label">[];
 
-const euro = (name: FieldPath<Entry>, label: string, optional = false): EntryFieldSpec => ({
+const euro = (name: FieldPath<Entry>, label: string, optional = false, nr?: string): EntryFieldSpec => ({
   name,
   label,
   type: "euro",
   optional,
+  nr,
 });
+
+const inSection = (section: string, specs: EntryFieldSpec[]): EntryFieldSpec[] =>
+  specs.map((spec) => ({ ...spec, section }));
 
 const number = (name: FieldPath<Entry>, label: string, defaultValue?: number): EntryFieldSpec => ({
   name,
@@ -57,27 +63,37 @@ const number = (name: FieldPath<Entry>, label: string, defaultValue?: number): E
 
 export const ENTRY_FIELDS = {
   lstb: [
-    { name: "payload.arbeitgeber_label", label: "Arbeitgeber", type: "text" },
-    {
-      name: "payload.steuerklasse",
-      label: "Steuerklasse",
-      type: "select",
-      options: [1, 2, 3, 4, 5, 6].map((klasse) => [klasse, String(klasse)] as const),
-    },
-    euro("payload.brutto_cent", "Bruttoarbeitslohn"),
-    euro("payload.lohnsteuer_cent", "Einbehaltene Lohnsteuer"),
-    euro("payload.soli_cent", "Solidaritätszuschlag"),
-    euro("payload.kist_cent", "Kirchensteuer"),
-    euro("payload.rv_an_cent", "Rentenversicherung (Arbeitnehmeranteil)"),
-    euro("payload.rv_ag_cent", "Rentenversicherung (Arbeitgeberanteil)"),
-    euro("payload.kv_an_cent", "Krankenversicherung (Arbeitnehmeranteil)"),
-    euro("payload.pv_an_cent", "Pflegeversicherung (Arbeitnehmeranteil)"),
-    euro("payload.av_an_cent", "Arbeitslosenversicherung (Arbeitnehmeranteil)"),
-    euro("payload.ag_fahrt_stfrei_cent", "Steuerfreie Fahrtkostenzuschüsse", true),
-    euro("payload.ag_fahrt_pausch_cent", "Pauschal besteuerte Fahrtkostenzuschüsse", true),
-    euro("payload.kv_zuschuss_24a_cent", "Arbeitgeberzuschuss Nr. 24a", true),
-    euro("payload.kv_zuschuss_24b_cent", "Arbeitgeberzuschuss Nr. 24b", true),
-    euro("payload.kv_zuschuss_24c_cent", "Arbeitgeberzuschuss Nr. 24c", true),
+    ...inSection("Arbeitgeber & Steuerklasse", [
+      { name: "payload.arbeitgeber_label", label: "Arbeitgeber", type: "text" },
+      {
+        name: "payload.steuerklasse",
+        label: "Steuerklasse",
+        type: "select",
+        options: [1, 2, 3, 4, 5, 6].map((klasse) => [klasse, String(klasse)] as const),
+      },
+    ]),
+    ...inSection("Lohn & Steuerabzug", [
+      euro("payload.brutto_cent", "Bruttoarbeitslohn", false, "3"),
+      euro("payload.lohnsteuer_cent", "Einbehaltene Lohnsteuer", false, "4"),
+      euro("payload.soli_cent", "Solidaritätszuschlag", false, "5"),
+      euro("payload.kist_cent", "Kirchensteuer", false, "6"),
+    ]),
+    ...inSection("Rentenversicherung", [
+      euro("payload.rv_ag_cent", "Rentenversicherung (Arbeitgeberanteil)", false, "22a"),
+      euro("payload.rv_an_cent", "Rentenversicherung (Arbeitnehmeranteil)", false, "23a"),
+    ]),
+    ...inSection("Kranken-, Pflege- und Arbeitslosenversicherung", [
+      euro("payload.kv_an_cent", "Krankenversicherung (Arbeitnehmeranteil)", false, "25"),
+      euro("payload.pv_an_cent", "Pflegeversicherung (Arbeitnehmeranteil)", false, "26"),
+      euro("payload.av_an_cent", "Arbeitslosenversicherung (Arbeitnehmeranteil)", false, "27"),
+    ]),
+    ...inSection("Zuschüsse & Fahrtkosten", [
+      euro("payload.ag_fahrt_stfrei_cent", "Steuerfreie Fahrtkostenzuschüsse", true, "17"),
+      euro("payload.ag_fahrt_pausch_cent", "Pauschal besteuerte Fahrtkostenzuschüsse", true, "18"),
+      euro("payload.kv_zuschuss_24a_cent", "AG-Zuschuss gesetzliche Krankenversicherung", true, "24a"),
+      euro("payload.kv_zuschuss_24b_cent", "AG-Zuschuss private Kranken- und Pflegeversicherung", true, "24b"),
+      euro("payload.kv_zuschuss_24c_cent", "AG-Zuschuss gesetzliche Pflegeversicherung", true, "24c"),
+    ]),
   ],
   "n.wege": [
     {
@@ -352,11 +368,21 @@ export function EntryField({
 
   return (
     <Field data-invalid={Boolean(error)}>
-      <FieldLabel htmlFor={id}>
-        {spec.label}
-        {spec.type === "euro" ? " (€)" : ""}
-        {spec.optional ? <span className="text-xs font-normal text-muted-foreground">optional</span> : null}
-      </FieldLabel>
+      <div className="flex items-center gap-2">
+        {spec.nr ? (
+          <span
+            aria-hidden="true"
+            className="inline-flex h-5 min-w-8 shrink-0 items-center justify-center rounded-md bg-accent-subtle px-1 font-mono text-[11px] font-semibold text-accent-subtle-foreground"
+          >
+            {spec.nr}
+          </span>
+        ) : null}
+        <FieldLabel htmlFor={id}>
+          {spec.label}
+          {spec.type === "euro" ? " (€)" : ""}
+          {spec.optional ? <span className="text-xs font-normal text-muted-foreground">optional</span> : null}
+        </FieldLabel>
+      </div>
       {spec.type === "select" ? (
         <select
           {...input}
@@ -385,7 +411,7 @@ export function EntryField({
           {...accessibility}
           aria-required={!spec.optional}
           inputMode="decimal"
-          className="h-9 font-mono tabular-nums"
+          className="h-9 text-right font-mono tabular-nums"
           value={euroInput}
           placeholder="0,00"
           onChange={(event) => {

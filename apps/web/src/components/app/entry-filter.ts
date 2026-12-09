@@ -9,9 +9,19 @@ export const entryGroupDefaults = {
   est1a: "est1a.lohnersatz",
 } as const satisfies Record<string, Entry["kind"]>;
 
+export const nachweisFilters = {
+  "ohne-eintrag": "Ohne Eintrag",
+  "belegdatei-fehlt": "Belegdatei fehlt",
+} as const;
+
 export type EntryGroup = keyof typeof entryGroupDefaults;
-export type BelegFilter = "alle" | EntryGroup | Entry["kind"];
+export type NachweisFilter = keyof typeof nachweisFilters;
+export type BelegFilter = "alle" | EntryGroup | NachweisFilter | Entry["kind"];
 
 export function isEntryGroup(value: unknown): value is EntryGroup {
   return typeof value === "string" && Object.hasOwn(entryGroupDefaults, value);
+}
+
+export function isNachweisFilter(value: unknown): value is NachweisFilter {
+  return typeof value === "string" && Object.hasOwn(nachweisFilters, value);
 }

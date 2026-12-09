@@ -95,3 +95,14 @@ export const DATENART = {
   2024: "ESt_2024",
   2025: "ESt_2025",
 } as const satisfies Record<SupportedTaxYear, `ESt_${SupportedTaxYear}`>;
+
+export function arbeitsmittelGwg(
+  jahr: SupportedTaxYear,
+  datum: string | undefined,
+  { betrag_cent, ust_pct, ist_computer }: { betrag_cent: number; ust_pct: number; ist_computer?: boolean },
+) {
+  const nettoCent = Math.round(betrag_cent / (1 + ust_pct / 100));
+  const kaufjahr = supportedTaxYearSchema.safeParse(datum ? Number(datum.slice(0, 4)) : jahr);
+  const grenzeCent = JAHRESWERTE[kaufjahr.success ? kaufjahr.data : jahr].gwg_netto_cent;
+  return { nettoCent, grenzeCent, sofort: ist_computer === true || nettoCent <= grenzeCent };
+}

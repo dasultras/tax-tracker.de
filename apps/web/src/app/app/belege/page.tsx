@@ -1,6 +1,6 @@
 import { EntrySchema } from "@tax-tracker/shared/contracts/entry";
 import type { Metadata } from "next";
-import { isEntryGroup } from "@/components/app/entry-filter";
+import { isEntryGroup, isNachweisFilter } from "@/components/app/entry-filter";
 import { BelegeView } from "@/components/app/belege-view";
 import { profileApi } from "@/components/app/profile-data";
 import { TransmittedNotice } from "@/components/app/tax-year";
@@ -17,7 +17,7 @@ export default async function BelegePage({
   const params = await searchParams;
   const jahr = await requestTaxYear(params.jahr);
   const kind = EntrySchema.options.find((schema) => schema.shape.kind.value === params.filter)?.shape.kind.value;
-  const filter = isEntryGroup(params.filter) ? params.filter : (kind ?? "alle");
+  const filter = isEntryGroup(params.filter) || isNachweisFilter(params.filter) ? params.filter : (kind ?? "alle");
   const [year, profileResult, documentResult] = await Promise.all([
     loadTaxYear(jahr),
     profileApi.get().catch(() => null),
