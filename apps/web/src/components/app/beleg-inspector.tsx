@@ -133,10 +133,6 @@ export function DocumentPreview({
           />
         )}
       </div>
-      <p className="flex items-center gap-2 border-t bg-card px-4 py-2 text-xs text-muted-foreground">
-        <Lock aria-hidden="true" className="size-3.5 shrink-0" />
-        Vorschau nur im Browser · Dateiinhalte gehen nie an MCP
-      </p>
     </div>
   );
 }
