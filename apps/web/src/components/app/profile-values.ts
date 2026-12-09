@@ -74,5 +74,11 @@ export function normalizeValues(values: ProfileValues): ProfileValues {
     person: { ...values.person, geburtsdatum: values.person.geburtsdatum || undefined },
     bufa: values.bufa || undefined,
     bank: values.bank.keine ? { keine: true } : values.bank,
+    staetten: values.staetten.map(({ von, bis, ki_name, ...staette }) => ({
+      ...staette,
+      von: von || undefined,
+      bis: bis || undefined,
+      ki_name: ki_name || undefined,
+    })),
   };
 }

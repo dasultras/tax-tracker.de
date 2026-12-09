@@ -265,7 +265,9 @@ try {
         { ab: "1990-01-01", code: "03" },
         { ab: `${jahr}-06-15`, code: "11" },
       ],
-      staetten: [{ id: "office", label: "Büro", strasse: "Beispielweg 2", plz: "46535", ort: "Dinslaken" }],
+      staetten: [
+        { id: "office", label: "Büro", strasse: "Beispielweg 2", plz: "46535", ort: "Dinslaken", von: "2020-01-01" },
+      ],
     };
     const angaben = {
       beruf: "Ingenieur",

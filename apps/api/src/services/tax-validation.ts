@@ -150,10 +150,10 @@ function profileStrings(value: unknown): string[] {
 
 export function profileRedactionValues(profile: ProfileDraft): string[] {
   const { staetten, ...rest } = profile;
-  const staettenAddresses = staetten.map(({ strasse, plz, ort }) => ({ strasse, plz, ort }));
+  const staettenPrivate = staetten.map(({ label, strasse, plz, ort }) => ({ label, strasse, plz, ort }));
   const raw = [
     ...profileStrings(rest),
-    ...profileStrings(staettenAddresses),
+    ...profileStrings(staettenPrivate),
     profile.person.geburtsdatum?.split("-").toReversed().join(".") ?? "",
     profile.adresse.ort?.slice(0, 20) ?? "",
   ];

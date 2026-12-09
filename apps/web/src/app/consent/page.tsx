@@ -60,9 +60,9 @@ export default async function ConsentPage({
           </ul>
           <p className="mb-6 text-sm text-muted-foreground">
             Mit der Freigabe willigst du ausdrücklich ein, dass die Anwendung im Rahmen der gewählten Berechtigungen
-            auch Bezeichnungen deiner Tätigkeitsstätten sowie sensible Steuerangaben (z. B. Kirchensteuer,
-            Gewerkschaftsbeiträge, Parteispenden) verarbeiten darf. Was die Anwendung abruft, verarbeitet ihr Anbieter
-            in eigener Verantwortung
+            auch KI-Namen und Beschäftigungszeiträume deiner Tätigkeitsstätten sowie sensible Steuerangaben (z. B.
+            Kirchensteuer, Gewerkschaftsbeiträge, Parteispenden) verarbeiten darf. Was die Anwendung abruft, verarbeitet
+            ihr Anbieter in eigener Verantwortung
             {legal.status !== "unconfigured" && (
               <>
                 {" "}

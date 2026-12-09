@@ -5,9 +5,18 @@ import { missingProfileBlocks, ProfileSchema, type ProfileDraft } from "@tax-tra
 import { formatGermanDate, parseGermanDate } from "@tax-tracker/shared/german-date";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { cn } from "cn";
-import { ChevronUp, Pencil, Plus, RotateCcw, Trash2, Undo2 } from "lucide-react";
+import { ChevronDown, ChevronUp, EyeOff, Pencil, Plus, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { type ComponentProps, createContext, useContext, useEffect, useId, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 import {
   Controller,
@@ -46,6 +55,8 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { StaettenTimeline } from "@/components/app/staetten-timeline";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
 import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
@@ -70,6 +81,7 @@ const blockLabels: Record<string, string> = {
   adresse: "Anschrift",
   bufa: "Finanzamt",
   bank: "Bankverbindung",
+  staetten: "Tätigkeitsstätten",
 };
 const religionOptions = [
   [noReligion, "Keine (nicht kirchensteuerpflichtig)"],
@@ -168,12 +180,14 @@ function FieldHeader({
   optional,
   name,
   hint,
+  marker,
 }: {
   htmlFor: string;
   label: string;
   optional?: boolean;
   name?: ProfileField;
   hint?: string;
+  marker?: ReactNode;
 }) {
   return (
     <div className="flex items-center justify-between gap-2">
@@ -184,6 +198,7 @@ function FieldHeader({
         </FieldLabel>
         {hint ? <InfoHint label={label}>{hint}</InfoHint> : null}
       </div>
+      {marker}
       {name && !listRow.test(name) ? <UndoField name={name} label={label} /> : null}
     </div>
   );
@@ -195,6 +210,7 @@ function ProfileInput({
   optional,
   description,
   hint,
+  marker,
   invalidMessage = "Prüfe deine Eingabe.",
   normalize = trim,
   className,
@@ -206,6 +222,7 @@ function ProfileInput({
   optional?: boolean;
   description?: string;
   hint?: string;
+  marker?: ReactNode;
   invalidMessage?: string;
   normalize?: (value: string) => string;
 }) {
@@ -226,7 +243,7 @@ function ProfileInput({
 
   return (
     <Field data-invalid={Boolean(message)}>
-      <FieldHeader htmlFor={id} label={label} optional={optional} name={name} hint={hint} />
+      <FieldHeader htmlFor={id} label={label} optional={optional} name={name} hint={hint} marker={marker} />
       <Input
         {...register(name, {
           setValueAs: (value: string | undefined) => (value === undefined ? undefined : normalize(value) || undefined),
@@ -251,11 +268,15 @@ function ProfileDateInput({
   label,
   autoComplete,
   hint,
+  optional,
+  customMessage,
 }: {
   name: FieldPathByValue<ProfileValues, string | null | undefined>;
   label: string;
   autoComplete?: string;
   hint?: string;
+  optional?: boolean;
+  customMessage?: string;
 }) {
   const id = useId();
   const { control } = useFormContext<ProfileValues>();
@@ -265,16 +286,18 @@ function ProfileDateInput({
   } = useController({ control, name });
   const elsterError = useContext(ElsterErrors)[name]?.text;
   const message = error
-    ? error.type === "server" || error.type === "custom"
-      ? error.message
-      : "Gib ein gültiges Datum als TT.MM.JJJJ ein."
+    ? error.type === "custom" && customMessage
+      ? customMessage
+      : error.type === "server" || error.type === "custom"
+        ? error.message
+        : "Gib ein gültiges Datum als TT.MM.JJJJ ein."
     : isDirty
       ? undefined
       : elsterError;
 
   return (
     <Field data-invalid={Boolean(message)}>
-      <FieldHeader htmlFor={id} label={label} name={name} hint={hint} />
+      <FieldHeader htmlFor={id} label={label} optional={optional} name={name} hint={hint} />
       <Input
         {...field}
         id={id}
@@ -285,7 +308,7 @@ function ProfileDateInput({
         maxLength={10}
         className="h-10"
         aria-invalid={Boolean(message)}
-        aria-required
+        aria-required={!optional}
         aria-describedby={message ? `${id}-error` : `${id}-description`}
       />
       <FieldDescription id={`${id}-description`}>TT.MM.JJJJ</FieldDescription>
@@ -641,18 +664,44 @@ function workplaceStreet({ strasse, hausnr, hausnr_zusatz }: Adresse): string {
   return street.length > 25 ? street.replace(/([sS])traße(?!\p{L})/u, "$1tr.") : street;
 }
 
-function WorkplaceEntry({ index, onRemove }: { index: number; onRemove: () => void }) {
+function validPeriod(von: string | undefined, bis: string | undefined): { von: string; bis?: string } | undefined {
+  if (!von || !formatGermanDate(von)) return undefined;
+  if (!bis) return { von };
+  return formatGermanDate(bis) && bis >= von ? { von, bis } : undefined;
+}
+
+function periodText(von: string | undefined, bis: string | undefined): string {
+  if (!von) return "Zeitraum fehlt";
+  const period = validPeriod(von, bis);
+  if (!period) return "Zeitraum unvollständig";
+  return period.bis
+    ? `${formatGermanDate(period.von)} – ${formatGermanDate(period.bis)}`
+    : `seit ${formatGermanDate(period.von)}`;
+}
+
+function WorkplaceEntry({ index, ended, onRemove }: { index: number; ended: boolean; onRemove: () => void }) {
   const fieldsId = useId();
-  const { control, setValue, clearErrors, setFocus } = useFormContext<ProfileValues>();
-  const [strasse, plz, ort] = useWatch({
+  const bodyId = useId();
+  const { control, getValues, setValue, clearErrors, setFocus } = useFormContext<ProfileValues>();
+  const [label, strasse, plz, ort, von, bis] = useWatch({
     control,
-    name: [`staetten.${index}.strasse`, `staetten.${index}.plz`, `staetten.${index}.ort`],
+    name: [
+      `staetten.${index}.label`,
+      `staetten.${index}.strasse`,
+      `staetten.${index}.plz`,
+      `staetten.${index}.ort`,
+      `staetten.${index}.von`,
+      `staetten.${index}.bis`,
+    ],
   });
   const { errors } = useFormState({ control, name: `staetten.${index}` });
   const entryErrors = errors.staetten?.[index];
+  const [expanded, setExpanded] = useState(() => !getValues(`staetten.${index}.label`));
   const [manual, setManual] = useState(false);
   const forced = Boolean(entryErrors?.strasse || entryErrors?.plz || entryErrors?.ort);
   const showFields = manual || forced;
+  const open = expanded || Boolean(entryErrors);
+  const address = [strasse, [plz, ort].filter(Boolean).join(" ")].filter(Boolean).join(", ");
 
   function pick(suggestion: Adresse) {
     const street = workplaceStreet(suggestion);
@@ -670,36 +719,156 @@ function WorkplaceEntry({ index, onRemove }: { index: number; onRemove: () => vo
   }
 
   return (
-    <fieldset className="grid min-w-0 gap-4 border-t pt-4">
-      <legend className="sr-only">Tätigkeitsstätte {index + 1}</legend>
-      <ProfileInput
-        name={`staetten.${index}.label`}
-        label="Bezeichnung"
-        hint="Freier Kurzname für den KI-Chat (z. B. ‚Arbeitgeber GmbH‘ oder ‚Uni Münster‘). Die KI sieht nur diese Bezeichnung, nie die Adresse."
-      />
-      <AddressSearch
-        label="Adresse der Tätigkeitsstätte"
-        display={[strasse, [plz, ort].filter(Boolean).join(" ")].filter(Boolean).join(", ")}
-        fieldsId={fieldsId}
-        fieldsOpen={showFields}
-        onToggle={forced ? undefined : toggleFields}
-        onPick={pick}
-        onUnavailable={() => setManual(true)}
-      />
-      <div id={fieldsId} hidden={!showFields} className={grid}>
-        <ProfileInput name={`staetten.${index}.strasse`} label="Straße der Tätigkeitsstätte" />
+    <article className={cn("min-w-0 rounded-lg border", ended && "bg-background")}>
+      <button
+        type="button"
+        className="flex w-full min-w-0 items-center gap-3 rounded-lg px-4 py-3 text-left"
+        aria-expanded={open}
+        aria-controls={bodyId}
+        onClick={() => setExpanded(!open)}
+      >
+        <span className="grid min-w-0 flex-1 gap-0.5">
+          <span
+            className={cn(
+              "flex flex-wrap items-center gap-2 font-semibold break-words",
+              ended && "text-muted-foreground",
+            )}
+          >
+            {label || `Tätigkeitsstätte ${index + 1}`}
+            <Badge
+              variant="secondary"
+              className={cn(
+                ended ? "bg-background ring-1 ring-border" : "bg-accent-subtle text-accent-subtle-foreground",
+              )}
+            >
+              {periodText(von, bis)}
+            </Badge>
+          </span>
+          {address ? <span className="text-sm break-words text-muted-foreground">{address}</span> : null}
+        </span>
+        {open ? (
+          <ChevronUp aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        ) : (
+          <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        )}
+      </button>
+      <fieldset id={bodyId} hidden={!open} className="grid min-w-0 gap-4 border-t p-4">
+        <legend className="sr-only">{label || `Tätigkeitsstätte ${index + 1}`}</legend>
         <ProfileInput
-          name={`staetten.${index}.plz`}
-          label="Postleitzahl der Tätigkeitsstätte"
-          inputMode="numeric"
-          invalidMessage="Gib eine deutsche Postleitzahl mit 5 Ziffern ein."
+          name={`staetten.${index}.label`}
+          label="Name"
+          marker={
+            <span className="inline-flex items-center gap-1 text-xs whitespace-nowrap text-muted-foreground">
+              <EyeOff aria-hidden="true" className="size-3.5" /> nur für dich
+            </span>
+          }
         />
-        <ProfileInput name={`staetten.${index}.ort`} label="Ort der Tätigkeitsstätte" />
+        <AddressSearch
+          label="Adresse der Tätigkeitsstätte"
+          display={address}
+          fieldsId={fieldsId}
+          fieldsOpen={showFields}
+          onToggle={forced ? undefined : toggleFields}
+          onPick={pick}
+          onUnavailable={() => setManual(true)}
+        />
+        <div id={fieldsId} hidden={!showFields} className={grid}>
+          <ProfileInput name={`staetten.${index}.strasse`} label="Straße der Tätigkeitsstätte" />
+          <ProfileInput
+            name={`staetten.${index}.plz`}
+            label="Postleitzahl der Tätigkeitsstätte"
+            inputMode="numeric"
+            invalidMessage="Gib eine deutsche Postleitzahl mit 5 Ziffern ein."
+          />
+          <ProfileInput name={`staetten.${index}.ort`} label="Ort der Tätigkeitsstätte" />
+        </div>
+        <div className={grid}>
+          <ProfileDateInput name={`staetten.${index}.von`} label="Beschäftigt seit" />
+          <ProfileDateInput
+            name={`staetten.${index}.bis`}
+            label="bis"
+            optional
+            customMessage="Das Ende darf nicht vor dem Beginn liegen."
+          />
+        </div>
+        <ProfileInput
+          name={`staetten.${index}.ki_name`}
+          label="Name für die KI"
+          optional
+          placeholder={`z. B. Hauptjob, sonst „Stätte ${index + 1}“`}
+        />
+        <Button type="button" variant="ghost" className="h-auto w-fit whitespace-normal" onClick={onRemove}>
+          <Trash2 aria-hidden="true" /> Tätigkeitsstätte entfernen
+        </Button>
+      </fieldset>
+    </article>
+  );
+}
+
+function WorkplacesSection({ jahr }: { jahr: SupportedTaxYear }) {
+  const endedId = useId();
+  const { control } = useFormContext<ProfileValues>();
+  const staetten = useFieldArray({ control, name: "staetten" });
+  const values = useWatch({ control, name: "staetten" });
+  const { errors, defaultValues } = useFormState({ control, name: "staetten" });
+  const [today] = useState(() => new Date().toLocaleDateString("sv-SE"));
+  const [showEnded, setShowEnded] = useState(false);
+  const rows = staetten.fields.map(({ id: key }, index) => {
+    const saved = defaultValues?.staetten?.find((staette) => staette?.id === values[index]?.id);
+    return { key, index, ended: Boolean(saved?.bis && saved.bis < today) };
+  });
+  const ended = rows.filter((row) => row.ended);
+  const endedOpen = showEnded || ended.some(({ index }) => Boolean(errors.staetten?.[index]));
+  const entry = ({ key, index, ended: isEnded }: (typeof rows)[number]) => (
+    <WorkplaceEntry key={key} index={index} ended={isEnded} onRemove={() => staetten.remove(index)} />
+  );
+
+  return (
+    <Surface className="grid gap-4">
+      <div className="grid gap-1">
+        <SurfaceTitle>Erste Tätigkeitsstätten</SurfaceTitle>
+        <FieldDescription>Eine Stätte je Arbeitsverhältnis, mit Beschäftigungszeitraum.</FieldDescription>
       </div>
-      <Button type="button" variant="ghost" className="h-auto w-fit whitespace-normal" onClick={onRemove}>
-        <Trash2 aria-hidden="true" /> Tätigkeitsstätte entfernen
+      <StaettenTimeline
+        jahr={jahr}
+        today={today}
+        lanes={values.flatMap(({ id, label, von, bis }) => {
+          const period = validPeriod(von, bis);
+          return period ? [{ id, label, ...period }] : [];
+        })}
+      />
+      <div className="grid gap-2">{rows.filter((row) => !row.ended).map(entry)}</div>
+      {ended.length ? (
+        <>
+          <button
+            type="button"
+            className="flex items-center gap-3 border-t pt-3 text-left text-sm font-semibold text-muted-foreground"
+            aria-expanded={endedOpen}
+            aria-controls={endedId}
+            onClick={() => setShowEnded(!endedOpen)}
+          >
+            <span className="flex-1">Beendet · {ended.length}</span>
+            {endedOpen ? (
+              <ChevronUp aria-hidden="true" className="size-4" />
+            ) : (
+              <ChevronDown aria-hidden="true" className="size-4" />
+            )}
+          </button>
+          <div id={endedId} hidden={!endedOpen} className="grid gap-2">
+            {ended.map(entry)}
+          </div>
+        </>
+      ) : null}
+      <Button
+        type="button"
+        variant="outline"
+        className="w-fit"
+        onClick={() => staetten.append({ id: crypto.randomUUID(), label: "", strasse: "", plz: "", ort: "", von: "" })}
+      >
+        <Plus aria-hidden="true" /> Tätigkeitsstätte hinzufügen
       </Button>
-    </fieldset>
+      {staetten.fields.length > 0 ? <AddressSource /> : null}
+    </Surface>
   );
 }
 
@@ -888,7 +1057,6 @@ function ProfileEditor({ profile, offices, jahr, focus }: ProfileFormProps) {
   const noBank = useWatch({ control, name: "bank.keine" });
   const bufa = useWatch({ control, name: "bufa" }) ?? "";
   const religion = useFieldArray({ control, name: "religion" });
-  const staetten = useFieldArray({ control, name: "staetten" });
   const canConvert = /^\d{4}$/.test(bufa) && bescheid.trim() !== "";
   const busy = isSubmitting || converting;
 
@@ -1187,26 +1355,7 @@ function ProfileEditor({ profile, offices, jahr, focus }: ProfileFormProps) {
             </Button>
           </Surface>
 
-          <Surface className="grid gap-4">
-            <div className="grid gap-1">
-              <SurfaceTitle>Erste Tätigkeitsstätten</SurfaceTitle>
-              <FieldDescription>
-                Im KI-Chat ist nur die Bezeichnung sichtbar. Die Adresse bleibt im Web-Profil.
-              </FieldDescription>
-            </div>
-            {staetten.fields.map(({ id }, index) => (
-              <WorkplaceEntry key={id} index={index} onRemove={() => staetten.remove(index)} />
-            ))}
-            <Button
-              type="button"
-              variant="outline"
-              className="w-fit"
-              onClick={() => staetten.append({ id: crypto.randomUUID(), label: "", strasse: "", plz: "", ort: "" })}
-            >
-              <Plus aria-hidden="true" /> Tätigkeitsstätte hinzufügen
-            </Button>
-            {staetten.fields.length > 0 ? <AddressSource /> : null}
-          </Surface>
+          <WorkplacesSection jahr={jahr} />
 
           <SavePill
             saved={toProfileValues(saved ?? emptyProfile)}

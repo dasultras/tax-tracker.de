@@ -2,6 +2,7 @@ import {
   missingProfileBlocks,
   ProfileDraftSchema,
   ProfileSchema,
+  staetteKiName,
   type Profile,
   type ProfileDraft,
   type ProfileStatus,
@@ -87,8 +88,14 @@ export async function getProfileStatus(userId: string): Promise<ProfileStatus> {
       stnr13: profile?.stnr13 !== undefined,
       bank: complete("bank"),
       religion: (profile?.religion.length ?? 0) > 0,
-      staetten: (profile?.staetten.length ?? 0) > 0,
+      staetten: complete("staetten") && (profile?.staetten.length ?? 0) > 0,
     },
-    staetten: profile?.staetten.map(({ id, label }) => ({ id, label })) ?? [],
+    staetten:
+      profile?.staetten.map((staette, index) => ({
+        id: staette.id,
+        name: staetteKiName(staette, index),
+        von: staette.von,
+        bis: staette.bis,
+      })) ?? [],
   };
 }

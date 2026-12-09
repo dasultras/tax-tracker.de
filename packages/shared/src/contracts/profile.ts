@@ -41,6 +41,26 @@ const bankSchema = z.strictObject({
 
 const bufaSchema = z.string().regex(/^\d{4}$/);
 
+const staetteSchema = z.strictObject({
+  id: z.string().min(1),
+  label: xmlText(999),
+  plz: plzSchema,
+  ort: xmlText(25),
+  strasse: xmlText(25),
+  von: z.iso.date(),
+  bis: z.iso.date().optional(),
+  ki_name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(40)
+    .regex(/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u, "must be single-line text")
+    .optional(),
+});
+
+const staettePeriodValid = ({ von, bis }: { von?: string; bis?: string }) => !von || !bis || von <= bis;
+const staettePeriodInvalid = { message: "bis must not be before von", path: ["bis"] };
+
 const profileShape = {
   person: personSchema,
   // UPSTREAM: ERiC rule 101100053 rejects an address without postcode unless a country is given
@@ -60,15 +80,7 @@ const profileShape = {
     path: ["iban"],
   }),
   religion: z.array(z.strictObject({ ab: z.iso.date(), code: z.string().regex(/^\d{2}$/) })),
-  staetten: z.array(
-    z.strictObject({
-      id: z.string().min(1),
-      label: xmlText(999),
-      plz: plzSchema,
-      ort: xmlText(25),
-      strasse: xmlText(25),
-    }),
-  ),
+  staetten: z.array(staetteSchema.refine(staettePeriodValid, staettePeriodInvalid)),
 };
 
 const bufaMatchesStnr13 = (profile: { bufa?: string; stnr13?: string }) =>
@@ -86,6 +98,7 @@ export const ProfileDraftSchema = z
     adresse: adresseSchema.partial({ strasse: true, hausnr: true, ort: true }),
     bufa: bufaSchema.optional(),
     bank: bankSchema,
+    staetten: z.array(staetteSchema.partial({ von: true }).refine(staettePeriodValid, staettePeriodInvalid)),
   })
   .refine(bufaMatchesStnr13, bufaMismatch);
 
@@ -97,7 +110,13 @@ export function missingProfileBlocks(profile: ProfileDraft): Set<string> {
 
 export const ProfileStatusSchema = z.object({
   filled: z.record(z.string(), z.boolean()),
-  staetten: z.array(z.object({ id: z.string(), label: z.string() })),
+  staetten: z.array(
+    z.object({ id: z.string(), name: z.string(), von: z.iso.date().optional(), bis: z.iso.date().optional() }),
+  ),
 });
+
+export function staetteKiName(staette: { ki_name?: string }, index: number): string {
+  return staette.ki_name ?? `Stätte ${index + 1}`;
+}
 
 export type ProfileStatus = z.infer<typeof ProfileStatusSchema>;

@@ -21,6 +21,7 @@ import { auth, mcpResource, oauthIssuer } from "./auth";
 import { database } from "./db";
 import { acknowledgeEricNotice } from "./services/eric-notice";
 import { setEricFetcher } from "./services/eric";
+import { createEntry, listEntries } from "./services/entries";
 import { saveProfile } from "./services/profile";
 import { defaultAngaben, getTaxYear, upsertTaxYear } from "./services/tax-years";
 
@@ -367,15 +368,23 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     bank: { iban: "DE71210501700013784926", bic: "ZXCVDE2AXYZ", keine: false, inhaber: "Geheimkontoinhaber" },
     religion: [{ ab: "2021-03-18", code: "63" }],
     staetten: [
-      { id: "reference-workplace", label: "Büro", strasse: "Geheimarbeitsweg", plz: "47361", ort: "Geheimarbeitsort" },
+      {
+        id: "reference-workplace",
+        label: "Werk Geheimhausen",
+        strasse: "Geheimarbeitsweg",
+        plz: "47361",
+        ort: "Geheimarbeitsort",
+        von: "2020-01-01",
+      },
+      { id: "short-workplace", label: "VW", strasse: "Kurzweg", plz: "38440", ort: "Wolfsburg", von: "2024-01-01" },
     ],
   } satisfies Profile;
-  const { id: _staetteId, label: _staetteLabel, ...staetteAddress } = profile.staetten[0]!;
+  const { id: _staetteId, von: _staetteVon, ...staettePrivate } = profile.staetten[0]!;
   const spacedValues = ["DE71 2105 0170 0013 7849 26", "86 427 513 908", "5938 0 4739 2816", "21.06.1987"];
   const privateValues = [
     ...Object.values(profile.person),
     ...Object.values(profile.adresse),
-    ...Object.values(staetteAddress),
+    ...Object.values(staettePrivate),
     ...Object.values(profile.bank).filter((value) => typeof value === "string"),
     profile.telefon,
     profile.bufa,
@@ -442,7 +451,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
         sha256: "b".repeat(64),
         mime: "application/pdf",
         size: 512,
-        filename: `Rechnung_${profile.person.name}_Monitor.pdf`,
+        filename: `Rechnung_${profile.person.name}_${profile.staetten[0]!.label}_VW2023_Monitor.pdf`,
         klasse: "C",
         via: "web",
       },
@@ -501,7 +510,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
           }),
           expect.objectContaining({
             id: classCDocId,
-            filename: "Rechnung_[geschwärzt]_Monitor.pdf",
+            filename: "Rechnung_[geschwärzt]_[geschwärzt]_[geschwärzt]2023_Monitor.pdf",
             klasse: "C",
           }),
           expect.objectContaining({
@@ -521,7 +530,10 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     expect(await call("get_profile_status")).toMatchObject({
       structuredContent: {
         filled: { person: true, "person.idnr": true, bank: true },
-        staetten: [{ id: "reference-workplace", label: "Büro" }],
+        staetten: [
+          { id: "reference-workplace", name: "Stätte 1", von: "2020-01-01" },
+          { id: "short-workplace", name: "Stätte 2", von: "2024-01-01" },
+        ],
       },
     });
     expect(await call("get_jahreswerte")).toMatchObject({
@@ -540,6 +552,40 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       },
     });
     expect(await call("list_entries", { jahr })).toMatchObject({ structuredContent: { entries: [] } });
+    const workplaceEntry = createEntry(owner.id, 2024, {
+      kind: entry.kind,
+      payload: entry.payload,
+      herkunft: entry.herkunft,
+      via: "web",
+      datum: "2024-05-03",
+      titel: `Parkplatz ${profile.staetten[0]!.label} und vw2024`,
+      documentId: classCDocId,
+    });
+    expect(await call("list_entries", { jahr: 2024 })).toMatchObject({
+      structuredContent: { entries: [{ titel: "Parkplatz [geschwärzt] und [geschwärzt]2024" }] },
+    });
+    expect(
+      await call("update_entry", {
+        jahr: 2024,
+        id: workplaceEntry.id,
+        kind: entry.kind,
+        titel: "Parkplatz [geschwärzt] und [geschwärzt]2024",
+        datum: "2024-05-03",
+        payload: { ...entry.payload, betrag_cent: 18_999 },
+        herkunft: entry.herkunft,
+      }),
+    ).toMatchObject({ structuredContent: { titel: "Parkplatz [geschwärzt] und [geschwärzt]2024" } });
+    expect(listEntries(owner.id, 2024)[0]?.titel).toBe(workplaceEntry.titel);
+    expect(await call("list_documents")).toMatchObject({
+      structuredContent: {
+        documents: expect.arrayContaining([
+          expect.objectContaining({
+            id: classCDocId,
+            linkedEntries: [expect.objectContaining({ titel: "Parkplatz [geschwärzt] und [geschwärzt]2024" })],
+          }),
+        ]),
+      },
+    });
 
     expect(await call("add_entry", { ...entry, via: profile.person.vorname, userId: other.id })).toMatchObject({
       isError: true,
@@ -876,7 +922,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       "delete from submissions where tax_year_id in (select id from tax_years where user_id = ? and jahr in (?, 2022))",
       [owner.id, jahr],
     );
-    database.$client.run("delete from tax_years where user_id = ? and jahr in (?, 2022)", [owner.id, jahr]);
+    database.$client.run("delete from tax_years where user_id = ? and jahr in (?, 2022, 2024)", [owner.id, jahr]);
     database.$client.run("delete from documents where id in (?, ?, ?)", [classBDocId, classCDocId, classCIbanDocId]);
     database.$client.run("delete from profiles where user_id = ?", [owner.id]);
   }
