@@ -12,7 +12,7 @@ import { FELDER } from "./felder";
 import type { SupportedTaxYear } from "./jahreswerte";
 
 export type EstMode = "validiere" | "sende" | "sende_test";
-export type TraceTarget = { klasse: "B" | "C"; ref: TaxRef | null };
+export type TraceTarget = { klasse: "B" | "C"; ref: TaxRef | null; label?: string };
 export type EstTrace = Record<string, TraceTarget>;
 type FieldKey = keyof typeof FELDER;
 
@@ -111,18 +111,18 @@ export function buildEst(
     index = 1,
     allowZero = false,
   ) {
-    const { xmlPfad, kennung, format: fieldFormat, klasse, jahre, round } = FELDER[key];
+    const { xmlPfad, kennung, label, format: fieldFormat, klasse, jahre, round } = FELDER[key];
     if ((jahre?.ab && jahr < jahre.ab) || (jahre?.bis && jahr > jahre.bis)) return;
     const segments = xmlPfad
       .split("/")
       .map((segment) => (segment.endsWith("[]") ? `${segment.slice(0, -2)}[${index}]` : `${segment}[1]`));
-    trace[`/${segments.join("/")}`] = { klasse, ref };
+    trace[`/${segments.join("/")}`] = { klasse, ref, label };
     const previous = trace[kennung];
     let fallbackRef = ref;
     if (previous?.ref && ref && "entryIds" in previous.ref && "entryIds" in ref) {
       fallbackRef = { entryIds: [...new Set([...previous.ref.entryIds, ...ref.entryIds])] };
     }
-    trace[kennung] = { klasse, ref: fallbackRef };
+    trace[kennung] = { klasse, ref: fallbackRef, label };
 
     if (value === undefined || value === false || value === "" || (value === 0 && !allowZero)) return;
     if (fieldFormat === "int") {
@@ -709,7 +709,7 @@ export function buildEst(
     "/DatenTeil[1]/Nutzdatenblock[1]/NutzdatenHeader[1]/Empfaenger[1]",
     "/NutzdatenHeader[1]/Empfaenger[1]",
   ]) {
-    trace[path] = { klasse: "B", ref: { profile: "bufa" } };
+    trace[path] = { klasse: "B", ref: { profile: "bufa" }, label: "Finanzamt" };
   }
 
   const testmerker = mode === "sende_test" ? "<Testmerker>700000004</Testmerker>" : "";

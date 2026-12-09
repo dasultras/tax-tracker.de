@@ -53,13 +53,19 @@ function CorrectionLink({
   if (!refTarget) return null;
   if ("profile" in refTarget)
     return (
-      <Link className="underline underline-offset-4" href="/app/profil">
+      <Link
+        className="underline underline-offset-4"
+        href={{ pathname: "/app/profil", query: { jahr, feld: refTarget.profile } }}
+      >
         Zum Profil
       </Link>
     );
   if ("angabe" in refTarget) {
     return (
-      <Link className="underline underline-offset-4" href={`/app?jahr=${jahr}`}>
+      <Link
+        className="underline underline-offset-4"
+        href={{ pathname: "/app", query: { jahr, feld: refTarget.angabe } }}
+      >
         Zu den Jahresangaben
       </Link>
     );

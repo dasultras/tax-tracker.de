@@ -3,16 +3,18 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { missingProfileBlocks, ProfileSchema, type ProfileDraft } from "@tax-tracker/shared/contracts/profile";
 import { formatGermanDate, parseGermanDate } from "@tax-tracker/shared/german-date";
+import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { cn } from "cn";
 import { Pencil, Plus, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { type ComponentProps, useEffect, useId, useRef, useState } from "react";
+import { type ComponentProps, createContext, useContext, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
   Controller,
   type FieldPath,
   type FieldPathByValue,
   FormProvider,
+  get,
   useFieldArray,
   useController,
   useForm,
@@ -31,6 +33,8 @@ import {
   type ProfileValues,
 } from "@/components/app/profile-values";
 import { Surface, SurfaceTitle } from "@/components/app/screen";
+import { recheckElster } from "@/components/app/elster-recheck";
+import type { ElsterError } from "@/components/app/tax-year-data";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -78,6 +82,7 @@ const religionOptions = [
 type Office = { bufaNr: string; name: string; land: string };
 type Adresse = ProfileDraft["adresse"];
 type ProfileField = FieldPath<ProfileValues>;
+const ElsterErrors = createContext<Record<string, ElsterError>>({});
 // WHY: react-hook-form compares list rows by index, so undo after removing a row would restore another row's value
 const listRow = /^(religion|staetten)\./;
 
@@ -207,10 +212,20 @@ function ProfileInput({
   const id = useId();
   const { control, register, getFieldState, getValues } = useFormContext<ProfileValues>();
   const state = useFormState({ control, name, exact: true });
-  const { error } = getFieldState(name, state);
+  const { error, isDirty } = getFieldState(name, state);
+  const elsterError = useContext(ElsterErrors)[name]?.text;
+  const message = error
+    ? error.type === "server"
+      ? error.message
+      : error.type === "custom" && name === "bufa"
+        ? mismatchedOffice
+        : invalidMessage
+    : isDirty
+      ? undefined
+      : elsterError;
 
   return (
-    <Field data-invalid={Boolean(error)}>
+    <Field data-invalid={Boolean(message)}>
       <FieldHeader htmlFor={id} label={label} optional={optional} name={name} hint={hint} />
       <Input
         {...register(name, {
@@ -221,20 +236,12 @@ function ProfileInput({
         defaultValue={getValues(name) ?? ""}
         id={id}
         className={cn("h-10", className)}
-        aria-invalid={Boolean(error)}
+        aria-invalid={Boolean(message)}
         aria-required={!optional}
-        aria-describedby={error ? `${id}-error` : description ? `${id}-description` : undefined}
+        aria-describedby={message ? `${id}-error` : description ? `${id}-description` : undefined}
       />
       {description ? <FieldDescription id={`${id}-description`}>{description}</FieldDescription> : null}
-      {error ? (
-        <FieldError id={`${id}-error`}>
-          {error.type === "server"
-            ? error.message
-            : error.type === "custom" && name === "bufa"
-              ? mismatchedOffice
-              : invalidMessage}
-        </FieldError>
-      ) : null}
+      {message ? <FieldError id={`${id}-error`}>{message}</FieldError> : null}
     </Field>
   );
 }
@@ -254,11 +261,19 @@ function ProfileDateInput({
   const { control } = useFormContext<ProfileValues>();
   const {
     field: { value, onChange, ...field },
-    fieldState: { error },
+    fieldState: { error, isDirty },
   } = useController({ control, name });
+  const elsterError = useContext(ElsterErrors)[name]?.text;
+  const message = error
+    ? error.type === "server" || error.type === "custom"
+      ? error.message
+      : "Gib ein gültiges Datum als TT.MM.JJJJ ein."
+    : isDirty
+      ? undefined
+      : elsterError;
 
   return (
-    <Field data-invalid={Boolean(error)}>
+    <Field data-invalid={Boolean(message)}>
       <FieldHeader htmlFor={id} label={label} name={name} hint={hint} />
       <Input
         {...field}
@@ -269,18 +284,12 @@ function ProfileDateInput({
         autoComplete={autoComplete}
         maxLength={10}
         className="h-10"
-        aria-invalid={Boolean(error)}
+        aria-invalid={Boolean(message)}
         aria-required
-        aria-describedby={error ? `${id}-error` : `${id}-description`}
+        aria-describedby={message ? `${id}-error` : `${id}-description`}
       />
       <FieldDescription id={`${id}-description`}>TT.MM.JJJJ</FieldDescription>
-      {error ? (
-        <FieldError id={`${id}-error`}>
-          {error.type === "server" || error.type === "custom"
-            ? error.message
-            : "Gib ein gültiges Datum als TT.MM.JJJJ ein."}
-        </FieldError>
-      ) : null}
+      {message ? <FieldError id={`${id}-error`}>{message}</FieldError> : null}
     </Field>
   );
 }
@@ -340,8 +349,9 @@ function OfficeCombobox({ offices, onPick }: { offices: Office[]; onPick: () => 
   const { control } = useFormContext<ProfileValues>();
   const {
     field: { value, onChange, onBlur, ref, disabled },
-    fieldState: { error },
+    fieldState: { error, isDirty },
   } = useController({ control, name: "bufa" });
+  const elsterError = useContext(ElsterErrors).bufa?.text;
   const [query, setQuery] = useState<string | null>(null);
   const selected = offices.find(({ bufaNr }) => bufaNr === value);
   const errorText =
@@ -351,10 +361,12 @@ function OfficeCombobox({ offices, onPick }: { offices: Office[]; onPick: () => 
         ? error.message
         : error
           ? "Wähl dein Finanzamt aus."
-          : undefined;
+          : isDirty
+            ? undefined
+            : elsterError;
 
   return (
-    <Field data-invalid={Boolean(error)}>
+    <Field data-invalid={Boolean(errorText)}>
       <FieldHeader htmlFor={id} label="Finanzamt" name="bufa" hint={officeHint} />
       <Combobox
         id={id}
@@ -384,9 +396,9 @@ function OfficeCombobox({ offices, onPick }: { offices: Office[]; onPick: () => 
           setQuery(null);
           onBlur();
         }}
-        aria-invalid={Boolean(error)}
+        aria-invalid={Boolean(errorText)}
         aria-required
-        aria-describedby={error ? `${id}-error` : `${id}-description`}
+        aria-describedby={errorText ? `${id}-error` : `${id}-description`}
       />
       <FieldDescription id={`${id}-description`}>
         {selected ? (
@@ -507,7 +519,7 @@ function EditAddressButton({ filled, controls, onClick }: { filled: boolean; con
   );
 }
 
-function AddressSection() {
+function AddressSection({ open }: { open: boolean }) {
   const fieldsId = useId();
   const { control, setValue, setError, clearErrors, setFocus } = useFormContext<ProfileValues>();
   const adresse = useWatch({ control, name: "adresse" });
@@ -515,7 +527,7 @@ function AddressSection() {
   const lines = addressLines(adresse);
   const [manual, setManual] = useState(lines.length > 0 && !ProfileSchema.shape.adresse.safeParse(adresse).success);
   const [abroad, setAbroad] = useState(adresse.staat !== undefined || adresse.plz_ausland !== undefined);
-  const showFields = manual || Boolean(errors.adresse);
+  const showFields = manual || open || Boolean(errors.adresse);
 
   function pick(suggestion: Adresse) {
     for (const key of pickedAddressKeys) setValue(`adresse.${key}`, suggestion[key], { shouldDirty: true });
@@ -813,7 +825,48 @@ function SavePill({
   );
 }
 
-export function ProfileForm({ profile, offices }: { profile: ProfileDraft | null; offices: Office[] }) {
+function ElsterSummary() {
+  const elsterErrors = useContext(ElsterErrors);
+  const { dirtyFields } = useFormState<ProfileValues>();
+  const summaries = [
+    ...new Set(
+      Object.entries(elsterErrors).flatMap(([name, { summary }]) => (get(dirtyFields, name) ? [] : [summary])),
+    ),
+  ];
+  if (!summaries.length) return null;
+  return (
+    <Surface
+      id="elster-profilfehler"
+      tabIndex={-1}
+      aria-labelledby="elster-profilfehler-titel"
+      className="grid gap-1 border-[hsl(359_100%_94%)] bg-[hsl(359_100%_97%)] py-3 sm:py-3"
+    >
+      <h2 id="elster-profilfehler-titel" className="text-sm font-semibold text-[hsl(360_100%_45%)]">
+        Fehler aus der letzten Prüfung
+      </h2>
+      <ul className="grid list-disc gap-0.5 pl-5 text-sm">
+        {summaries.map((summary) => (
+          <li key={summary}>{summary}</li>
+        ))}
+      </ul>
+    </Surface>
+  );
+}
+
+type ProfileFormProps = { profile: ProfileDraft | null; offices: Office[]; jahr: SupportedTaxYear; focus?: string };
+
+export function ProfileForm({
+  elsterErrors,
+  ...props
+}: ProfileFormProps & { elsterErrors: Record<string, ElsterError> }) {
+  return (
+    <ElsterErrors value={elsterErrors}>
+      <ProfileEditor {...props} />
+    </ElsterErrors>
+  );
+}
+
+function ProfileEditor({ profile, offices, jahr, focus }: ProfileFormProps) {
   const router = useRouter();
   const [bescheid, setBescheid] = useState("");
   const [converting, setConverting] = useState(false);
@@ -822,18 +875,29 @@ export function ProfileForm({ profile, offices }: { profile: ProfileDraft | null
   const [noNumber, setNoNumber] = useState(confirmedNoNumber(profile));
   const [discards, setDiscards] = useState(0);
   const bescheidId = useId();
+  const bankKeineId = useId();
+  const elsterErrors = useContext(ElsterErrors);
   const form = useForm<ProfileValues>({
     resolver: (values, context, options) => resolveProfile(normalizeValues(values), context, options),
     defaultValues: toProfileValues(profile ?? emptyProfile),
   });
   const { control, register, handleSubmit, setValue, setError, clearErrors, getValues, reset, formState } = form;
   const { isSubmitting } = formState;
+  const bankKeineError = get(formState.dirtyFields, "bank.keine") ? undefined : elsterErrors["bank.keine"]?.text;
+  const addressTarget = /^adresse(\.|$)/;
   const noBank = useWatch({ control, name: "bank.keine" });
   const bufa = useWatch({ control, name: "bufa" }) ?? "";
   const religion = useFieldArray({ control, name: "religion" });
   const staetten = useFieldArray({ control, name: "staetten" });
   const canConvert = /^\d{4}$/.test(bufa) && bescheid.trim() !== "";
   const busy = isSubmitting || converting;
+
+  useEffect(() => {
+    if (!focus) return;
+    form.setFocus(focus as ProfileField);
+    // WHY: group refs like religion have no single input, so setFocus leaves the focus unchanged
+    if (document.activeElement === document.body) document.getElementById("elster-profilfehler")?.focus();
+  }, [focus, form]);
 
   function discardChanges() {
     reset();
@@ -902,6 +966,7 @@ export function ProfileForm({ profile, offices }: { profile: ProfileDraft | null
               ? `Profil gespeichert. Für ELSTER fehlen noch: ${missing.join(", ")}.`
               : "Profil gespeichert.",
           );
+          if (Object.values(elsterErrors).some(({ eric }) => eric)) await recheckElster(jahr);
           router.refresh();
           return;
         }
@@ -918,6 +983,7 @@ export function ProfileForm({ profile, offices }: { profile: ProfileDraft | null
     <FormProvider {...form}>
       <form noValidate onSubmit={submit} className="pb-24">
         <fieldset disabled={isSubmitting} className="grid min-w-0 gap-5">
+          <ElsterSummary />
           <Surface className="grid gap-4">
             <SurfaceTitle>Persönliche Daten</SurfaceTitle>
             <div className={grid}>
@@ -939,7 +1005,10 @@ export function ProfileForm({ profile, offices }: { profile: ProfileDraft | null
             </div>
           </Surface>
 
-          <AddressSection key={discards} />
+          <AddressSection
+            key={discards}
+            open={addressTarget.test(focus ?? "") || Object.keys(elsterErrors).some((name) => addressTarget.test(name))}
+          />
 
           <Surface className="grid gap-4">
             <SurfaceTitle>Finanzamt &amp; Steuernummer</SurfaceTitle>
@@ -1054,9 +1123,16 @@ export function ProfileForm({ profile, offices }: { profile: ProfileDraft | null
           <Surface className="grid gap-4">
             <SurfaceTitle>Bankverbindung</SurfaceTitle>
             <FieldLabel className="w-fit gap-2 py-1">
-              <input type="checkbox" className="size-4 accent-accent" {...register("bank.keine")} />
+              <input
+                type="checkbox"
+                className="size-4 accent-accent"
+                aria-invalid={Boolean(bankKeineError)}
+                aria-describedby={bankKeineError ? `${bankKeineId}-error` : undefined}
+                {...register("bank.keine")}
+              />
               Keine Bankverbindung
             </FieldLabel>
+            <FieldError id={`${bankKeineId}-error`}>{bankKeineError}</FieldError>
             {!noBank ? (
               <div className={grid}>
                 <ProfileInput

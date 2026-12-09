@@ -1,6 +1,7 @@
 import { treaty } from "@elysia/eden";
 import type { App } from "@tax-tracker/api";
 import { parseEnv } from "@tax-tracker/shared/env";
+import type { TaxRef } from "@tax-tracker/shared/steuer/berechne";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -20,4 +21,34 @@ export async function loadTaxYear(jahr: SupportedTaxYear) {
 
 export async function requestTaxYear(query?: string | string[]): Promise<SupportedTaxYear> {
   return selectedTaxYear(query, (await cookies()).get(TAX_YEAR_COOKIE)?.value);
+}
+
+export type ElsterError = { text: string; summary: string; eric: boolean };
+
+export async function loadElsterErrors(
+  jahr: SupportedTaxYear,
+  fieldOf: (ref: TaxRef) => string | undefined,
+): Promise<Record<string, ElsterError>> {
+  const { data } = await yearApi.api.v1.years({ jahr }).validation.get();
+  if (!data) return {};
+  const ericErrors =
+    data.submission?.stale === false ? data.submission.meldungen.filter(({ art }) => art === "fehler") : [];
+  const errors: Record<string, ElsterError> = {};
+  for (const [meldung, eric] of [
+    ...data.serverMeldungen.fehler.map((serverMeldung) => [serverMeldung, false] as const),
+    ...ericErrors.map((ericMeldung) => [ericMeldung, true] as const),
+  ]) {
+    const field = meldung.ref ? fieldOf(meldung.ref) : undefined;
+    if (!field) continue;
+    const summary = ("label" in meldung ? meldung.label : undefined) ?? meldung.text;
+    const previous = errors[field];
+    errors[field] = previous
+      ? {
+          text: `${previous.text} ${meldung.text}`,
+          summary: previous.summary === summary ? summary : `${previous.summary} ${summary}`,
+          eric: previous.eric || eric,
+        }
+      : { text: meldung.text, summary, eric };
+  }
+  return errors;
 }

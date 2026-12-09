@@ -101,6 +101,84 @@ test("prüft Anlage N, öffnet die PDF-Vorschau und zeigt Änderungen am Entwurf
   }
 });
 
+async function recheckResponse(page: Page): Promise<string[]> {
+  const response = await page.waitForResponse(
+    (candidate) => candidate.request().method() === "POST" && candidate.url().endsWith("/api/v1/years/2025/validate"),
+  );
+  const { submission } = await response.json();
+  return submission.meldungen.flatMap(({ fehlerId }: { fehlerId?: string }) =>
+    fehlerId?.startsWith("mock") ? [fehlerId] : [],
+  );
+}
+
+test("zeigt ELSTER-Fehler mit Feldnamen und direkt am Feld in Profil und Jahresangaben", async ({ page }) => {
+  await loginWithProfile(page);
+  const path = "/api/v1/years/2025";
+  const { profile } = await (await page.request.get("/api/v1/profile")).json();
+  const created = await page.request.post(`${path}/entries`, { data: entry });
+  expect(created.ok()).toBe(true);
+  const { id } = await created.json();
+  const { angaben } = await (await page.request.get(path)).json();
+  try {
+    const withTitle = { ...profile, person: { ...profile.person, titel: "Mockfehler" } };
+    expect((await page.request.put("/api/v1/profile", { data: withTitle })).ok()).toBe(true);
+    expect((await page.request.put(path, { data: { ...angaben, beruf: "Mockfehler" } })).ok()).toBe(true);
+
+    await page.goto("/app/erklaerung?jahr=2025");
+    await page.getByRole("button", { name: "Jetzt mit ELSTER prüfen" }).click();
+    const titleMessage = "ELSTER meldet einen Fehler zu „Titel“ (mockTitel) in Zeile 5.";
+    const jobMessage = "ELSTER meldet einen Fehler zu „Beruf“ (mockBeruf) in Zeile 11.";
+    await expect(page.getByText(titleMessage)).toBeVisible();
+    await expect(page.getByText(jobMessage)).toBeVisible();
+    await expect(page.getByText("Rohtext")).toHaveCount(0);
+    await capturePrMedia(page, "elster-fehler-mit-feldname");
+
+    await page.getByRole("link", { name: "Zum Profil" }).click();
+    await expect(page).toHaveURL("/app/profil?jahr=2025&feld=person.titel");
+    const title = page.getByLabel(/^Titel/);
+    await expect(title).toBeFocused();
+    await expect(title).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByRole("alert").filter({ hasText: titleMessage })).toBeVisible();
+    const summary = page.getByRole("region", { name: "Fehler aus der letzten Prüfung" });
+    await expect(summary.getByRole("listitem")).toHaveText(["Titel"]);
+    await capturePrMedia(page, "elster-fehler-am-profilfeld");
+    await title.fill("Dr.");
+    await expect(page.getByRole("alert").filter({ hasText: titleMessage })).toHaveCount(0);
+    await expect(summary).toHaveCount(0);
+    await page.goto("/app/profil?jahr=2025&feld=religion");
+    await expect(summary).toBeFocused();
+    await page.goto("/app/profil?jahr=2025&feld=adresse.strasse");
+    await expect(page.getByLabel(/^Straße/)).toBeFocused();
+    await title.fill("Dr.");
+    const profileRecheck = recheckResponse(page);
+    await page.getByRole("button", { name: "Speichern", exact: true }).click();
+    expect(await profileRecheck).toEqual(["mockBeruf"]);
+    await expect(summary).toHaveCount(0);
+    await expect(title).toHaveAttribute("aria-invalid", "false");
+
+    await page.goto("/app/erklaerung?jahr=2025");
+    await page.getByRole("link", { name: "Zu den Jahresangaben" }).click();
+    await expect(page).toHaveURL("/app?jahr=2025&feld=beruf");
+    const job = page.getByLabel("Beruf", { exact: true });
+    await expect(job).toBeFocused();
+    await expect(job).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByRole("alert").filter({ hasText: jobMessage })).toBeVisible();
+    await capturePrMedia(page, "elster-fehler-an-jahresangabe");
+    await job.fill("Entwickler");
+    const yearRecheck = recheckResponse(page);
+    await page.getByRole("button", { name: "Jahresangaben speichern" }).click();
+    expect(await yearRecheck).toEqual([]);
+    await expect(job).toHaveAttribute("aria-invalid", "false");
+
+    await page.goto("/app?jahr=2025&feld=kap.sparer_pb_nicht_erklaert_cent");
+    await expect(page.getByLabel(/^Genutzter Sparer-Pauschbetrag/)).toBeFocused();
+  } finally {
+    await page.request.put("/api/v1/profile", { data: profile });
+    await page.request.put(path, { data: angaben });
+    await page.request.delete(`${path}/entries/${id}`);
+  }
+});
+
 const fixturePin = "123456";
 
 async function uploadCertificate(page: Page, fixture: string, label: string) {
