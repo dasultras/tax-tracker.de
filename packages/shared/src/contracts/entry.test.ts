@@ -6,9 +6,6 @@ import { mcpAddEntryInput } from "./mcp";
 const meta = { titel: "Fahrten zum Betrieb", herkunft: "nutzer", via: "web" } as const;
 const wege = {
   staette_id: "s1",
-  von: "2024-01-01",
-  bis: "2024-12-31",
-  tage: 200,
   km: 22,
   km_pkw: 20,
   km_sammel: 0,
@@ -21,15 +18,11 @@ test("accepts n.wege when the km split adds up", () => {
   expect(EntrySchema.parse({ ...meta, kind: "n.wege", payload: wege }).payload).toEqual(wege);
 });
 
-test("rejects n.wege when the km split does not add up or von > bis", () => {
+test("rejects n.wege when the km split does not add up or days come from the entry", () => {
   const result = EntrySchema.safeParse({ ...meta, kind: "n.wege", payload: { ...wege, km_oepnv: 3 } });
   expect(result.error?.issues[0]?.path).toEqual(["payload", "km"]);
-  const reversed = EntrySchema.safeParse({
-    ...meta,
-    kind: "n.wege",
-    payload: { ...wege, von: "2024-06-01", bis: "2024-05-01" },
-  });
-  expect(reversed.error?.issues[0]?.path).toEqual(["payload", "bis"]);
+  expect(EntrySchema.safeParse({ ...meta, kind: "n.wege", payload: { ...wege, tage: 200 } }).success).toBe(false);
+  expect(EntrySchema.safeParse({ ...meta, kind: "n.homeoffice", payload: { tage: 20 } }).success).toBe(false);
 });
 
 test("requires datum and nutzungsdauer_jahre above GWG for non-computer n.arbeitsmittel", () => {

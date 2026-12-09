@@ -102,9 +102,6 @@ export const ENTRY_FIELDS = {
       type: "text",
       defaultValue: "hauptstaette",
     },
-    { name: "payload.von", label: "Zeitraum von", type: "date" },
-    { name: "payload.bis", label: "Zeitraum bis", type: "date" },
-    number("payload.tage", "Arbeitstage vor Ort"),
     number("payload.km", "Einfache Entfernung (km)"),
     number("payload.km_pkw", "Davon mit dem Pkw (km)", 0),
     number("payload.km_sammel", "Davon mit Sammelbeförderung (km)", 0),
@@ -122,7 +119,6 @@ export const ENTRY_FIELDS = {
     },
   ],
   "n.homeoffice": [
-    number("payload.tage", "Homeoffice-Tage"),
     { name: "payload.kein_anderer_arbeitsplatz", label: "Kein anderer Arbeitsplatz verfügbar", type: "checkbox" },
   ],
   "n.arbeitsmittel": [
@@ -282,7 +278,6 @@ export const ENTRY_FIELDS = {
 const CUSTOM_ERRORS: Partial<Record<FieldPath<Entry>, string>> = {
   "payload.ohne_krankengeld_cent": "Der Anteil ohne Krankengeld darf den Basis-KV-Beitrag nicht übersteigen.",
   "payload.km": "Die Teilstrecken müssen zusammen die einfache Entfernung ergeben.",
-  "payload.bis": "Das Enddatum darf nicht vor dem Startdatum liegen.",
   "payload.nutzungsdauer_jahre": "Über 800 € netto braucht dieses Arbeitsmittel eine Nutzungsdauer in Jahren.",
   "payload.veraeussert_am": "Der Verkauf darf nicht vor der Anschaffung liegen.",
   "payload.angeschafft_am": "Nach mehr als einem Jahr ist der Verkauf steuerfrei und gehört nicht in die Anlage SO.",

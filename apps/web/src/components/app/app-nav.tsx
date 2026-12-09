@@ -2,13 +2,14 @@
 
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { cn } from "cn";
-import { FileCheck2, LayoutDashboard, ReceiptText } from "lucide-react";
+import { CalendarDays, FileCheck2, LayoutDashboard, ReceiptText } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { TaxYearSelect } from "@/components/app/tax-year-select";
 
 const TABS = [
   { href: "/app", label: "Übersicht", icon: LayoutDashboard },
+  { href: "/app/kalender", label: "Kalender", icon: CalendarDays },
   { href: "/app/belege", label: "Belege", icon: ReceiptText },
   { href: "/app/erklaerung", label: "Erklärung", icon: FileCheck2 },
 ] as const;

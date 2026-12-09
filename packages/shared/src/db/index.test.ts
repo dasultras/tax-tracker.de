@@ -87,6 +87,40 @@ test("clears legacy session IP addresses on migrate", () => {
   }
 });
 
+test("drops calendar-derived days from stored commute and homeoffice payloads", () => {
+  const folder = mkdtempSync(join(tmpdir(), "tax-tracker-migrations-"));
+  cpSync(migrationsDirectory, folder, { recursive: true });
+  const journalPath = join(folder, "meta", "_journal.json");
+  const journal = JSON.parse(readFileSync(journalPath, "utf8")) as Journal;
+  journal.entries = journal.entries.filter(({ tag }) => tag !== "0006_kalender_payloads");
+  writeFileSync(journalPath, JSON.stringify(journal));
+  const database = createDatabase(":memory:");
+  const client = database.$client;
+
+  try {
+    migrateDatabase(database, folder);
+    client.run("insert into user (id, name, email) values ('u1', 'Max', 'max@example.com')");
+    client.run("insert into tax_years (id, user_id, jahr, angaben) values ('y1', 'u1', 2025, '{}')");
+    const insert = (id: string, kind: string, payload: object) =>
+      client.run(
+        "insert into entries (id, tax_year_id, kind, titel, payload, herkunft, via) values (?, 'y1', ?, 'T', ?, 'nutzer', 'web')",
+        [id, kind, JSON.stringify(payload)],
+      );
+    insert("w", "n.wege", { staette_id: "s1", von: "2025-01-01", bis: "2025-12-31", tage: 200, km: 5 });
+    insert("h", "n.homeoffice", { tage: 40, kein_anderer_arbeitsplatz: true });
+    insert("r", "n.reise", { tage: 2 });
+
+    migrateDatabase(database);
+    const payload = (id: string) => database.get<[string]>(sql`select payload from entries where id = ${id}`)?.[0];
+    expect(JSON.parse(payload("w") ?? "")).toEqual({ staette_id: "s1", km: 5 });
+    expect(JSON.parse(payload("h") ?? "")).toEqual({ kein_anderer_arbeitsplatz: true });
+    expect(JSON.parse(payload("r") ?? "")).toEqual({ tage: 2 });
+  } finally {
+    client.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
 test("keeps child rows when a migration recreates a parent table", () => {
   const database = createDatabase(":memory:");
   const folder = migrationsWith(`PRAGMA foreign_keys=OFF;--> statement-breakpoint

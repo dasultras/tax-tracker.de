@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { supportedTaxYearSchema } from "../steuer/jahreswerte";
 import { EntrySchema, HERKUNFT } from "./entry";
+import { AusnahmeSchema, TagesregelSchema } from "./kalender";
 import { xmlText } from "./xml-text";
 
 const supportedYears = [...supportedTaxYearSchema.values].toSorted((a, b) => a - b);
@@ -52,6 +53,9 @@ export const mcpUpdateEntryInput = z.strictObject({
     .describe("updatedAt aus list_entries zur Erkennung paralleler Änderungen"),
 });
 export const mcpDeleteEntryInput = z.strictObject({ jahr, id });
+export const mcpAddTagesregelInput = TagesregelSchema;
+export const mcpAddAusnahmeInput = AusnahmeSchema;
+export const mcpKalenderIdInput = z.strictObject({ id: z.string().min(1).describe("ID aus get_kalender") });
 export const mcpUpdateYearAngabenInput = z.strictObject({
   jahr,
   beruf: xmlText(25).optional().describe("Ausgeübter Beruf (max. 25 Zeichen)"),

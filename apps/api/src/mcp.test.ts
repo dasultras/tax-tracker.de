@@ -230,6 +230,13 @@ describe("MCP OAuth", () => {
     expect(missingReadScope.status).toBe(403);
     expect(missingReadScope.headers.get("www-authenticate")).toContain("insufficient_scope");
     expect(missingReadScope.headers.get("www-authenticate")).toContain(mcpTaxReadScope);
+    const missingKalenderScope = await postMcp(
+      "tools/call",
+      { name: "get_kalender", arguments: { jahr: 2025 } },
+      tokens.access_token,
+    );
+    expect(missingKalenderScope.status).toBe(403);
+    expect(missingKalenderScope.headers.get("www-authenticate")).toContain(mcpTaxReadScope);
 
     const missingWriteScope = await postMcp("tools/call", { name: "add_entry", arguments: {} }, tokens.access_token);
     expect(missingWriteScope.status).toBe(403);
@@ -250,9 +257,17 @@ describe("MCP OAuth", () => {
       },
     });
     const deniedWrites = await Promise.all(
-      ["add_entry", "update_entry", "delete_entry", "update_year_angaben", "validate_year"].map((writeTool) =>
-        postMcp("tools/call", { name: writeTool, arguments: {} }, readOnlyTokens.access_token),
-      ),
+      [
+        "add_entry",
+        "update_entry",
+        "delete_entry",
+        "update_year_angaben",
+        "validate_year",
+        "add_tagesregel",
+        "delete_tagesregel",
+        "add_ausnahme",
+        "delete_ausnahme",
+      ].map((writeTool) => postMcp("tools/call", { name: writeTool, arguments: {} }, readOnlyTokens.access_token)),
     );
     for (const denied of deniedWrites) {
       expect(denied.status).toBe(403);
@@ -340,6 +355,12 @@ describe("MCP OAuth", () => {
     }
   });
 });
+
+function resultId(response: unknown): string {
+  const value = (response as { structuredContent?: { id?: unknown } } | null)?.structuredContent?.id;
+  if (typeof value !== "string") throw new Error("Missing ID");
+  return value;
+}
 
 test("isolates account data and keeps Class B plaintext out of every MCP tool response", async () => {
   const taxScopes = [mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope];
@@ -535,6 +556,37 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
           { id: "short-workplace", name: "Stätte 2", von: "2024-01-01" },
         ],
       },
+    });
+    const regelId = resultId(
+      await call("add_tagesregel", {
+        art: "fahrt",
+        staette_id: "reference-workplace",
+        wochentage: [1, 2, 3],
+        alle_n_wochen: 1,
+        ab: `${jahr}-01-02`,
+      }),
+    );
+    const urlaubId = resultId(await call("add_ausnahme", { art: "urlaub", ab: `${jahr}-08-07`, bis: `${jahr}-08-11` }));
+    const kalender = await call("get_kalender", { jahr });
+    expect(kalender).toMatchObject({
+      structuredContent: {
+        jahr,
+        regeln: [{ id: regelId, art: "fahrt" }],
+        ausnahmen: [{ id: urlaubId, art: "urlaub" }],
+        fahrten: { "reference-workplace": { von: `${jahr}-01-02`, tage: expect.any(Number) } },
+        homeofficeTage: 0,
+      },
+    });
+    expect(JSON.stringify(kalender)).not.toContain("feiertag");
+    expect(await call("delete_ausnahme", { id: urlaubId }, otherTokens.access_token)).toMatchObject({
+      isError: true,
+      structuredContent: { status: 404 },
+    });
+    expect(await call("delete_ausnahme", { id: urlaubId })).toMatchObject({
+      structuredContent: { deleted: true },
+    });
+    expect(await call("delete_tagesregel", { id: regelId })).toMatchObject({
+      structuredContent: { deleted: true },
     });
     expect(await call("get_jahreswerte")).toMatchObject({
       structuredContent: { 2023: { an_pauschbetrag_cent: 123_000 } },

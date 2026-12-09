@@ -37,6 +37,36 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
       "openWorldHint": false,
       "readOnlyHint": true,
     },
+    "description": "Zeigt Tagesregeln, Ausnahmen und die daraus berechneten Fahrtage je Tätigkeitsstätte (mit erstem und letztem Fahrtag) sowie die Homeoffice-Tage eines Jahres.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "jahr": {
+          "description": "Steuerjahr als Zahl (2022 bis 2025)",
+          "enum": [
+            2022,
+            2023,
+            2024,
+            2025,
+          ],
+          "type": "number",
+        },
+      },
+      "required": [
+        "jahr",
+      ],
+      "type": "object",
+    },
+    "name": "get_kalender",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
     "description": "Zeigt ausgefüllte Profilbereiche und je Tätigkeitsstätte ID, KI-Namen und Beschäftigungszeitraum. Fehlende Stammdaten in der Web-App ergänzen.",
     "inputSchema": {
       "properties": {},
@@ -343,11 +373,6 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
             {
               "additionalProperties": false,
               "properties": {
-                "bis": {
-                  "format": "date",
-                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
-                  "type": "string",
-                },
                 "km": {
                   "description": "Einfache Entfernung Wohnung–erste Tätigkeitsstätte in ganzen km (nicht Hin- und Rückweg)",
                   "exclusiveMinimum": 0,
@@ -375,18 +400,8 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
                   "type": "integer",
                 },
                 "staette_id": {
+                  "description": "Tätigkeitsstätte; Fahrtage und Zeitraum kommen aus dem Kalender",
                   "minLength": 1,
-                  "type": "string",
-                },
-                "tage": {
-                  "description": "Arbeitstage mit tatsächlicher Fahrt zur ersten Tätigkeitsstätte im Zeitraum",
-                  "exclusiveMinimum": 0,
-                  "maximum": 366,
-                  "type": "integer",
-                },
-                "von": {
-                  "format": "date",
-                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                   "type": "string",
                 },
                 "ziel": {
@@ -399,9 +414,6 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
               },
               "required": [
                 "staette_id",
-                "von",
-                "bis",
-                "tage",
                 "km",
                 "km_pkw",
                 "km_sammel",
@@ -412,19 +424,12 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
             },
             {
               "additionalProperties": false,
+              "description": "Homeoffice-Tage kommen aus dem Kalender",
               "properties": {
                 "kein_anderer_arbeitsplatz": {
                   "type": "boolean",
                 },
-                "tage": {
-                  "exclusiveMinimum": 0,
-                  "maximum": 366,
-                  "type": "integer",
-                },
               },
-              "required": [
-                "tage",
-              ],
               "title": "n.homeoffice",
               "type": "object",
             },
@@ -1296,11 +1301,6 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
             {
               "additionalProperties": false,
               "properties": {
-                "bis": {
-                  "format": "date",
-                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
-                  "type": "string",
-                },
                 "km": {
                   "description": "Einfache Entfernung Wohnung–erste Tätigkeitsstätte in ganzen km (nicht Hin- und Rückweg)",
                   "exclusiveMinimum": 0,
@@ -1328,18 +1328,8 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
                   "type": "integer",
                 },
                 "staette_id": {
+                  "description": "Tätigkeitsstätte; Fahrtage und Zeitraum kommen aus dem Kalender",
                   "minLength": 1,
-                  "type": "string",
-                },
-                "tage": {
-                  "description": "Arbeitstage mit tatsächlicher Fahrt zur ersten Tätigkeitsstätte im Zeitraum",
-                  "exclusiveMinimum": 0,
-                  "maximum": 366,
-                  "type": "integer",
-                },
-                "von": {
-                  "format": "date",
-                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
                   "type": "string",
                 },
                 "ziel": {
@@ -1352,9 +1342,6 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
               },
               "required": [
                 "staette_id",
-                "von",
-                "bis",
-                "tage",
                 "km",
                 "km_pkw",
                 "km_sammel",
@@ -1365,19 +1352,12 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
             },
             {
               "additionalProperties": false,
+              "description": "Homeoffice-Tage kommen aus dem Kalender",
               "properties": {
                 "kein_anderer_arbeitsplatz": {
                   "type": "boolean",
                 },
-                "tage": {
-                  "exclusiveMinimum": 0,
-                  "maximum": 366,
-                  "type": "integer",
-                },
               },
-              "required": [
-                "tage",
-              ],
               "title": "n.homeoffice",
               "type": "object",
             },
@@ -2090,6 +2070,163 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
       "type": "object",
     },
     "name": "delete_entry",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Legt eine wiederkehrende Tagesregel an: Fahrt zu einer Tätigkeitsstätte (staette_id aus get_profile_status) oder Homeoffice an festen Wochentagen ab einem Datum, optional nur jede n-te Woche. Feiertage und Ausnahmen haben Vorrang.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "ab": {
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+          "type": "string",
+        },
+        "alle_n_wochen": {
+          "description": "1 = jede Woche, 2 = jede zweite Woche ab dem Startdatum",
+          "maximum": 52,
+          "minimum": 1,
+          "type": "integer",
+        },
+        "art": {
+          "enum": [
+            "fahrt",
+            "homeoffice",
+          ],
+          "type": "string",
+        },
+        "bis": {
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+          "type": "string",
+        },
+        "staette_id": {
+          "minLength": 1,
+          "type": "string",
+        },
+        "wochentage": {
+          "description": "ISO-Wochentage, 1 = Montag bis 7 = Sonntag",
+          "items": {
+            "maximum": 7,
+            "minimum": 1,
+            "type": "integer",
+          },
+          "maxItems": 7,
+          "minItems": 1,
+          "type": "array",
+        },
+      },
+      "required": [
+        "art",
+        "wochentage",
+        "alle_n_wochen",
+        "ab",
+      ],
+      "type": "object",
+    },
+    "name": "add_tagesregel",
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Löscht eine Tagesregel (ID aus get_kalender). Lass die Löschung vorher vom Nutzer bestätigen.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "ID aus get_kalender",
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "id",
+      ],
+      "type": "object",
+    },
+    "name": "delete_tagesregel",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Überschreibt die Tagesregeln für einen Zeitraum: Urlaub, Krankheit, Dienstreise, Homeoffice oder Fahrt zu einer Tätigkeitsstätte (dann mit staette_id). Für einen einzelnen Tag ab und bis gleich setzen.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "ab": {
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+          "type": "string",
+        },
+        "art": {
+          "enum": [
+            "fahrt",
+            "homeoffice",
+            "dienstreise",
+            "urlaub",
+            "krank",
+          ],
+          "type": "string",
+        },
+        "bis": {
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
+          "type": "string",
+        },
+        "staette_id": {
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "art",
+        "ab",
+        "bis",
+      ],
+      "type": "object",
+    },
+    "name": "add_ausnahme",
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Löscht eine Ausnahme (ID aus get_kalender). Lass die Löschung vorher vom Nutzer bestätigen.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "ID aus get_kalender",
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "id",
+      ],
+      "type": "object",
+    },
+    "name": "delete_ausnahme",
   },
   {
     "annotations": {

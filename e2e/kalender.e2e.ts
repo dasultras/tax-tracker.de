@@ -1,0 +1,114 @@
+import { expect, test, type Page } from "@playwright/test";
+import { acknowledgeEricNotice } from "./eric-notice";
+import { capturePrMedia } from "./pr-media";
+
+async function signIn(page: Page) {
+  await page.goto("/login");
+  await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
+  await page.getByRole("button", { name: /^Alice/ }).click();
+  await expect(page).toHaveURL("/app");
+  await acknowledgeEricNotice(page);
+}
+
+async function clearKalender(page: Page) {
+  const response = await page.request.get("/api/v1/kalender/2025");
+  const { regeln, ausnahmen } = (await response.json()) as { regeln: { id: string }[]; ausnahmen: { id: string }[] };
+  await Promise.all([
+    ...regeln.map(({ id }) => page.request.delete(`/api/v1/kalender/regeln/${id}`)),
+    ...ausnahmen.map(({ id }) => page.request.delete(`/api/v1/kalender/ausnahmen/${id}`)),
+  ]);
+}
+
+test("leitet Fahrtage aus Regeln, Feiertagen und Ausnahmen ab", async ({ page }) => {
+  await signIn(page);
+  const draft = {
+    person: { name: "Muster", vorname: "Alex", geburtsdatum: "1990-01-01" },
+    adresse: { strasse: "Musterstraße", hausnr: "1", plz: "46535", ort: "Dinslaken" },
+    bufa: "5201",
+    bank: { keine: false, iban: "DE89370400440532013000" },
+    religion: [],
+    staetten: [
+      { id: "werk", label: "Nordbau AG", strasse: "Werkstraße 1", plz: "46325", ort: "Borken", von: "2025-01-01" },
+    ],
+  };
+  expect((await page.request.put("/api/v1/profile", { data: draft })).ok()).toBe(true);
+  await clearKalender(page);
+  await page.goto("/app/kalender?jahr=2025");
+
+  const days = (label: string, count: number) =>
+    expect(page.getByRole("listitem").filter({ hasText: new RegExp(`^${label}\\s*\\d+$`) })).toHaveText(
+      new RegExp(`^${label}\\s*${count}$`),
+    );
+  await expect(page.getByRole("button", { name: "01.01.2025: Neujahr" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Hinzufügen", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Regel/ }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Regel speichern" }).click();
+  await expect(dialog.getByText("Wähl mindestens einen Wochentag.")).toBeVisible();
+  await dialog.getByText("Mo", { exact: true }).click();
+  await dialog.getByText("Di", { exact: true }).click();
+  await dialog.getByText("Do", { exact: true }).click();
+  await Promise.all(["Mo", "Di", "Do"].map((day) => expect(dialog.getByLabel(day, { exact: true })).toBeChecked()));
+  await dialog.getByRole("button", { name: "Regel speichern" }).click();
+  await expect(dialog).toBeHidden();
+  await days("Fahrt · Nordbau AG", 13);
+  await expect(page.getByRole("listitem").filter({ hasText: "Mo, Di, Do jede Woche · ab 01.01.2025" })).toBeVisible();
+
+  await page.getByRole("button", { name: "06.01.2025: Fahrt zu Nordbau AG" }).click();
+  await page.getByRole("button", { name: "Krank", exact: true }).click();
+  await expect(page.getByRole("button", { name: "06.01.2025: Krank (Ausnahme)" })).toBeVisible();
+  await days("Fahrt · Nordbau AG", 12);
+
+  await page.getByRole("button", { name: "Hinzufügen", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Ausnahme/ }).click();
+  await dialog.getByLabel("Art").selectOption("urlaub");
+  await dialog.getByLabel("Von").fill("2025-01-13");
+  await dialog.getByLabel("Bis").fill("2025-01-17");
+  await dialog.getByRole("button", { name: "Ausnahme speichern" }).click();
+  await expect(dialog).toBeHidden();
+  await days("Fahrt · Nordbau AG", 9);
+  await days("Urlaub", 5);
+  await capturePrMedia(page, "kalender-monat");
+
+  await page.getByRole("button", { name: "06.01.2025: Krank (Ausnahme)" }).click();
+  await page.getByRole("button", { name: "Homeoffice", exact: true }).click();
+  await expect(page.getByRole("button", { name: "06.01.2025: Homeoffice (Ausnahme)" })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: /^Krank · / })).toHaveCount(0);
+  await page.getByRole("button", { name: "06.01.2025: Homeoffice (Ausnahme)" }).click();
+  await page.getByRole("button", { name: "Ausnahme am 06.01.2025 entfernen" }).click();
+  await expect(page.getByRole("button", { name: "06.01.2025: Fahrt zu Nordbau AG" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Jahr", exact: true }).click();
+  await expect(page.getByRole("button", { name: "19.06.2025: Fronleichnam" })).toBeVisible();
+  await days("Fahrt · Nordbau AG", 147);
+  await capturePrMedia(page, "kalender-jahr");
+
+  await page.getByRole("button", { name: "Regel beenden" }).click();
+  await dialog.getByLabel("Letzter Tag").fill("2025-01-23");
+  await dialog.getByRole("button", { name: "Regel beenden" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(
+    page.getByRole("listitem").filter({ hasText: "Mo, Di, Do jede Woche · 01.01.2025 – 23.01.2025" }),
+  ).toBeVisible();
+  await days("Fahrt · Nordbau AG", 7);
+
+  await clearKalender(page);
+  expect((await page.request.put("/api/v1/profile", { data: { ...draft, staetten: [] } })).ok()).toBe(true);
+});
+
+test("legt einen Homeoffice-Eintrag für 2022 ohne Tagesfelder an", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/app/belege?jahr=2022");
+  await page.getByRole("button", { name: "Eintrag erfassen" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Eintragsart").selectOption("n.homeoffice");
+  await dialog.getByLabel("Titel", { exact: true }).fill("Homeoffice 2022");
+  await dialog.getByRole("button", { name: "Eintrag speichern" }).click();
+  await expect(dialog).toBeHidden();
+  const response = await page.request.get("/api/v1/years/2022/entries?kind=n.homeoffice");
+  const entries = (await response.json()) as { id: string; titel: string; payload: object }[];
+  const created = entries.find(({ titel }) => titel === "Homeoffice 2022");
+  expect(created?.payload).toEqual({});
+  expect((await page.request.delete(`/api/v1/years/2022/entries/${created!.id}`)).ok()).toBe(true);
+});

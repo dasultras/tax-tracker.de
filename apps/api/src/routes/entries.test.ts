@@ -2,12 +2,13 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Entry } from "@tax-tracker/shared/contracts/entry";
 import type { YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
 import { migrateDatabase } from "@tax-tracker/shared/db";
-import { documents, submissions } from "@tax-tracker/shared/db/schema";
+import { documents, kalenderAusnahmen, submissions } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
 import { makeSignature } from "better-auth/crypto";
 import { app } from "../app";
 import { auth } from "../auth";
 import { database } from "../db";
+import { saveProfile } from "../services/profile";
 
 const { API_URL, DATABASE_PATH } = parseEnv(process.env);
 const prefix = "/api/v1/years";
@@ -39,9 +40,6 @@ const wege = {
   kind: "n.wege",
   payload: {
     staette_id: "hauptstaette",
-    von: "2025-01-01",
-    bis: "2025-12-31",
-    tage: 80,
     km: 25,
     km_pkw: 20,
     km_sammel: 0,
@@ -101,6 +99,8 @@ afterAll(() => {
       userId,
     ]);
     database.$client.run("delete from tax_years where user_id = ?", [userId]);
+    database.$client.run("delete from kalender_ausnahmen where user_id = ?", [userId]);
+    database.$client.run("delete from profiles where user_id = ?", [userId]);
     database.$client.run("delete from documents where user_id = ? and via = 'entries-test'", [userId]);
     database.$client.run("delete from session where id = ?", [sessionId]);
     if (created) database.$client.run("delete from user where id = ?", [userId]);
@@ -161,12 +161,29 @@ describe("tax years and entries", () => {
   });
 
   test("captures all M2 kinds, filters by kind and calculates previews", async () => {
+    const userId = sessions.get("Alice")!.userId;
+    saveProfile(userId, {
+      person: {},
+      adresse: {},
+      bank: { keine: true },
+      religion: [],
+      staetten: [
+        { id: "hauptstaette", label: "Büro", strasse: "Bürostraße 1", plz: "10115", ort: "Berlin", von: "2025-01-01" },
+      ],
+    });
+    database
+      .insert(kalenderAusnahmen)
+      .values([
+        { userId, ausnahme: { art: "fahrt", staette_id: "hauptstaette", ab: "2025-01-01", bis: "2025-03-21" } },
+        { userId, ausnahme: { art: "homeoffice", ab: "2025-04-01", bis: "2025-04-02" } },
+      ])
+      .run();
     const examples = [
       lstb,
       wege,
       arbeitsmittel,
       offen,
-      { ...meta, kind: "n.homeoffice", payload: { tage: 2 } },
+      { ...meta, kind: "n.homeoffice", payload: {} },
       { ...meta, kind: "n.berufsverband", payload: { betrag_cent: 1000, gewerkschaft: false } },
       { ...meta, kind: "n.fortbildung", payload: { betrag_cent: 2000, zuschuss_cent: 1000 } },
       { ...meta, kind: "n.reise", payload: { tage: 1, km_gefahren: 100, fahrzeug: "pkw" } },
@@ -220,7 +237,9 @@ describe("tax years and entries", () => {
     expect(original.status).toBe(200);
     expect(replay.status).toBe(200);
     expect(await replay.json()).toEqual(await original.json());
-    expect((await request(path, "POST", { ...entry, payload: { ...entry.payload, tage: 81 } })).status).toBe(409);
+    expect(
+      (await request(path, "POST", { ...entry, payload: { ...entry.payload, oepnv_kosten_cent: 100 } })).status,
+    ).toBe(409);
     expect(await (await request(path)).json()).toHaveLength(1);
     expect((await request("/2024", "DELETE")).status).toBe(204);
   });

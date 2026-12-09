@@ -80,7 +80,7 @@ export function EntryForm({
       if (values.kind === "n.arbeitsmittel") {
         input = { ...values, ...meta, payload: { ...values.payload, beruflicher_anteil_pct: 100 as const } };
       } else if (values.kind === "n.homeoffice" && jahr === 2022) {
-        const { kein_anderer_arbeitsplatz: _, ...payload } = values.payload;
+        const { kein_anderer_arbeitsplatz: _, ...payload } = values.payload ?? {};
         input = { ...values, ...meta, payload };
       } else if (values.kind === "n.reise" && values.payload?.firmenwagen) {
         const { tage, uebernachtung_cent, reisenebenkosten_cent, erstattung_cent } = values.payload;
@@ -118,7 +118,7 @@ export function EntryForm({
           bruttoCent: betragCent,
         }
       : undefined;
-  const fields = [
+  const fields: EntryFieldSpec[] = [
     ...(kind === "n.reise" && !firmenwagen ? TRAVEL_FIELDS[travelMode] : []),
     ...ENTRY_FIELDS[kind].filter((spec) => !(jahr === 2022 && spec.name === "payload.kein_anderer_arbeitsplatz")),
   ];
