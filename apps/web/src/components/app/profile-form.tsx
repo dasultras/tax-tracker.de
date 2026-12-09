@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { missingProfileBlocks, type ProfileDraft } from "@tax-tracker/shared/contracts/profile";
+import { missingProfileBlocks, ProfileSchema, type ProfileDraft } from "@tax-tracker/shared/contracts/profile";
 import { formatGermanDate, parseGermanDate } from "@tax-tracker/shared/german-date";
 import { cn } from "cn";
 import { Pencil, Plus, RotateCcw, Trash2, Undo2 } from "lucide-react";
@@ -44,7 +44,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Combobox } from "@/components/ui/combobox";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { getBrowserApi } from "@/lib/api-client";
@@ -55,6 +55,7 @@ const confirmNoNumber = "Ich habe noch keine Steuernummer";
 const mismatchedOffice = "Finanzamtsnummer und Steuernummer müssen zusammenpassen.";
 const conversionUnavailable = "Die Umrechnung ist gerade nicht verfügbar. Versuch es erneut.";
 const saveFailed = "Dein Profil konnte nicht gespeichert werden. Versuch es erneut.";
+const unknownPostcode = "Für diese Adresse kennt die Suche keine Postleitzahl. Ergänze sie hier.";
 const normalizeIban = (value: string) => value.replace(/\s/g, "").toUpperCase();
 const trim = (value: string) => value.trim();
 const resolveProfile = zodResolver(ProfileValuesSchema);
@@ -508,17 +509,30 @@ function EditAddressButton({ filled, controls, onClick }: { filled: boolean; con
 
 function AddressSection() {
   const fieldsId = useId();
-  const { control, setValue, clearErrors, setFocus } = useFormContext<ProfileValues>();
+  const { control, setValue, setError, clearErrors, setFocus } = useFormContext<ProfileValues>();
   const adresse = useWatch({ control, name: "adresse" });
   const { errors } = useFormState({ control, name: "adresse" });
   const [manual, setManual] = useState(false);
+  const [abroad, setAbroad] = useState(adresse.staat !== undefined || adresse.plz_ausland !== undefined);
   const lines = addressLines(adresse);
-  const showFields = manual || Boolean(errors.adresse);
+  const incomplete = lines.length > 0 && !ProfileSchema.shape.adresse.safeParse(adresse).success;
+  const showFields = manual || incomplete || Boolean(errors.adresse);
 
   function pick(suggestion: Adresse) {
     for (const key of pickedAddressKeys) setValue(`adresse.${key}`, suggestion[key], { shouldDirty: true });
     clearErrors("adresse");
+    setAbroad(suggestion.staat !== undefined);
     setManual(!suggestion.hausnr);
+    if (suggestion.plz || suggestion.staat) return;
+    flushSync(() => setError("adresse.plz", { type: "server", message: unknownPostcode }));
+    setFocus("adresse.plz");
+  }
+
+  function chooseAbroad(next: boolean) {
+    setAbroad(next);
+    clearErrors("adresse.plz");
+    for (const key of next ? (["plz"] as const) : (["plz_ausland", "staat"] as const))
+      setValue(`adresse.${key}`, undefined, { shouldDirty: true });
   }
 
   function editFields() {
@@ -532,6 +546,31 @@ function AddressSection() {
       <AddressSearch label="Adresse suchen" onPick={pick} onUnavailable={() => setManual(true)} />
       {showFields ? (
         <div id={fieldsId} className="grid gap-4 border-t pt-4">
+          <FieldSet className="gap-1">
+            <FieldLegend className="mb-1 text-sm font-medium">Wohnsitz</FieldLegend>
+            <div className="flex flex-wrap gap-x-5">
+              <FieldLabel className="w-fit gap-2 py-1">
+                <input
+                  type="radio"
+                  name={`${fieldsId}-wohnsitz`}
+                  className="size-4 accent-accent"
+                  checked={!abroad}
+                  onChange={() => chooseAbroad(false)}
+                />
+                In Deutschland
+              </FieldLabel>
+              <FieldLabel className="w-fit gap-2 py-1">
+                <input
+                  type="radio"
+                  name={`${fieldsId}-wohnsitz`}
+                  className="size-4 accent-accent"
+                  checked={abroad}
+                  onChange={() => chooseAbroad(true)}
+                />
+                Im Ausland
+              </FieldLabel>
+            </div>
+          </FieldSet>
           <div className={grid}>
             <ProfileInput name="adresse.strasse" label="Straße" />
             <ProfileInput
@@ -542,25 +581,20 @@ function AddressSection() {
             />
             <ProfileInput name="adresse.hausnr_zusatz" label="Hausnummernzusatz" optional />
             <ProfileInput name="adresse.ergaenzung" label="Adresszusatz" optional />
-            <ProfileInput
-              name="adresse.plz"
-              label="Postleitzahl (Deutschland)"
-              optional
-              inputMode="numeric"
-              invalidMessage="Gib eine deutsche Postleitzahl mit 5 Ziffern ein."
-            />
+            {abroad ? (
+              <ProfileInput key="plz_ausland" name="adresse.plz_ausland" label="Postleitzahl" optional />
+            ) : (
+              <ProfileInput
+                key="plz"
+                name="adresse.plz"
+                label="Postleitzahl"
+                inputMode="numeric"
+                invalidMessage="Gib eine deutsche Postleitzahl mit 5 Ziffern ein."
+              />
+            )}
             <ProfileInput name="adresse.ort" label="Ort" autoComplete="address-level2" />
+            {abroad ? <ProfileInput name="adresse.staat" label="Staat" autoComplete="country-name" /> : null}
           </div>
-          <fieldset className="grid min-w-0 gap-3 border-t pt-4">
-            <legend className="sr-only">Auslandsanschrift</legend>
-            <p aria-hidden="true" className="text-sm font-semibold">
-              Auslandsanschrift
-            </p>
-            <div className={grid}>
-              <ProfileInput name="adresse.plz_ausland" label="Ausländische Postleitzahl" optional />
-              <ProfileInput name="adresse.staat" label="Staat" autoComplete="country-name" optional />
-            </div>
-          </fieldset>
         </div>
       ) : (
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-t pt-4">
@@ -787,6 +821,7 @@ export function ProfileForm({ profile, offices }: { profile: ProfileDraft | null
   const [conversionError, setConversionError] = useState("");
   const [saved, setSaved] = useState(profile);
   const [noNumber, setNoNumber] = useState(confirmedNoNumber(profile));
+  const [discards, setDiscards] = useState(0);
   const bescheidId = useId();
   const form = useForm<ProfileValues>({
     resolver: (values, context, options) => resolveProfile(normalizeValues(values), context, options),
@@ -803,6 +838,7 @@ export function ProfileForm({ profile, offices }: { profile: ProfileDraft | null
 
   function discardChanges() {
     reset();
+    setDiscards((count) => count + 1);
     setNoNumber(confirmedNoNumber(saved));
     setBescheid("");
     setConversionError("");
@@ -904,7 +940,7 @@ export function ProfileForm({ profile, offices }: { profile: ProfileDraft | null
             </div>
           </Surface>
 
-          <AddressSection />
+          <AddressSection key={discards} />
 
           <Surface className="grid gap-4">
             <SurfaceTitle>Finanzamt &amp; Steuernummer</SurfaceTitle>

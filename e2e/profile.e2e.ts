@@ -93,7 +93,7 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
     ["Straße", "Hauptstraße"],
     ["Hausnummer", "12"],
     [/^Hausnummernzusatz/, "a"],
-    [/^Postleitzahl \(Deutschland\)/, "46535"],
+    ["Postleitzahl", "46535"],
     ["Ort", "Dinslaken"],
   ] as const;
   await Promise.all(
@@ -240,6 +240,54 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   const workplaceSelect = editor.getByLabel("Tätigkeitsstätte", { exact: true });
   await workplaceSelect.selectOption({ label: "Büro Dinslaken" });
   await expect(workplaceSelect).toHaveValue(/^[a-f0-9-]{36}$/);
+});
+
+test("verlangt eine Postleitzahl oder bei Wohnsitz im Ausland den Staat", async ({ page }) => {
+  await signIn(page);
+  const profile = {
+    person: { name: "Muster", vorname: "Erika", geburtsdatum: "1990-04-12" },
+    adresse: { strasse: "Feldweg", hausnr: "3", ort: "Dinslaken" },
+    bufa: "5101",
+    stnr13: "5101012345678",
+    bank: { keine: false, iban: "DE89370400440532013000" },
+    religion: [],
+    staetten: [],
+  };
+  expect((await page.request.put("/api/v1/profile", { data: profile })).ok()).toBe(true);
+  await page.goto("/app/profil");
+
+  const postcode = page.getByLabel(/^Postleitzahl/);
+  const country = page.getByLabel("Staat", { exact: true });
+  const inland = page.getByLabel("In Deutschland", { exact: true });
+  const abroad = page.getByLabel("Im Ausland", { exact: true });
+  const save = page.getByRole("button", { name: "Speichern", exact: true });
+  const addressPreview = page.getByLabel("Anschrift im Profil");
+  await expect(postcode).toHaveValue("");
+  await expect(postcode).toHaveAttribute("aria-required", "true");
+  await expect(inland).toBeChecked();
+  await expect(country).toHaveCount(0);
+
+  await abroad.check();
+  await expect(postcode).toHaveAttribute("aria-required", "false");
+  await postcode.fill("1010");
+  await country.fill("Österreich");
+  await save.click();
+  await expect(page.getByText("Profil gespeichert.", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(addressPreview).toContainText("1010 Dinslaken");
+  await expect(addressPreview).toContainText("Österreich");
+
+  await page.getByRole("combobox", { name: "Adresse suchen" }).fill("Feldweg 3");
+  await page.getByRole("option", { name: /^Feldweg 3/ }).click();
+  await expect(inland).toBeChecked();
+  await expect(postcode).toBeFocused();
+  await expect(page.getByRole("alert").filter({ hasText: "kennt die Suche keine Postleitzahl" })).toBeVisible();
+  await capturePrMedia(page, "profil-adresse-ohne-postleitzahl");
+  await postcode.fill("46535");
+  await save.click();
+  await expect(page.getByText("Profil gespeichert.", { exact: true })).toBeVisible();
+  const stored = await (await page.request.get("/api/v1/profile")).json();
+  expect(stored.profile.adresse).toEqual({ strasse: "Feldweg", hausnr: "3", plz: "46535", ort: "Dinslaken" });
 });
 
 test("leert ein gespeichertes Geburtsdatum dauerhaft", async ({ page }) => {
