@@ -15,7 +15,7 @@ const profile: Profile = {
     { ab: "1990-01-01", code: "03" },
     { ab: "2024-03-15", code: "11" },
   ],
-  staetten: [{ id: "office", label: "Büro", strasse: "Bürostraße", plz: "46537", ort: "Hiesfeld" }],
+  staetten: [{ id: "office", label: "Büro", strasse: "Bürostraße", plz: "46537", ort: "Hiesfeld", von: "2020-01-01" }],
 };
 const angaben: YearAngaben = {
   beruf: "Entwicklung",

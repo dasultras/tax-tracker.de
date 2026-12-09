@@ -30,7 +30,16 @@ const profile: Profile = {
   stnr13: "5104012345678",
   bank: { iban: "DE89370400440532013000", bic: "COBADEFFXXX", keine: false },
   religion: [{ ab: "2022-01-01", code: "11" }],
-  staetten: [{ id: "staette-1", label: "Betrieb Borken", plz: "46325", ort: "Borken", strasse: "Werkstraße 1" }],
+  staetten: [
+    {
+      id: "staette-1",
+      label: "Betrieb Borken",
+      plz: "46325",
+      ort: "Borken",
+      strasse: "Werkstraße 1",
+      von: "2020-01-01",
+    },
+  ],
 };
 
 let userId = "";
@@ -299,7 +308,7 @@ describe("profile", () => {
     expect(logs.flatMap((log) => log.mock.calls.flat()).join("\n")).not.toContain(profile.stnr13);
   });
 
-  test("exposes only filled flags and Tätigkeitsstätte labels as status", async () => {
+  test("exposes only filled flags and the KI name and period of each Tätigkeitsstätte as status", async () => {
     expect(await getProfileStatus(userId)).toEqual({
       filled: {
         person: true,
@@ -312,7 +321,7 @@ describe("profile", () => {
         religion: true,
         staetten: true,
       },
-      staetten: [{ id: "staette-1", label: "Betrieb Borken" }],
+      staetten: [{ id: "staette-1", name: "Stätte 1", von: "2020-01-01" }],
     });
   });
 

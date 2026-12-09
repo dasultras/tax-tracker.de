@@ -93,7 +93,7 @@ export function updateEntry(
   jahr: number,
   id: string,
   input: unknown,
-  options?: { expectedUpdatedAt?: string; preserveDocumentId?: boolean },
+  options?: { expectedUpdatedAt?: string; preserveDocumentId?: boolean; redactTitel?: (titel: string) => string },
 ) {
   const entry = parseEntry(input);
   return database.transaction(
@@ -109,7 +109,8 @@ export function updateEntry(
       if (entry.idempotencyKey !== undefined && entry.idempotencyKey !== existing.idempotencyKey) {
         throw new ConflictError("Der Idempotenzschlüssel eines Eintrags kann nicht geändert werden.");
       }
-      const content = entryContent({ ...entry, documentId: resolvedDocumentId });
+      const titel = options?.redactTitel?.(existing.titel) === entry.titel ? existing.titel : entry.titel;
+      const content = entryContent({ ...entry, titel, documentId: resolvedDocumentId });
       const now = Date.now();
       const updatedAt = new Date(now > existing.updatedAt.getTime() ? now : existing.updatedAt.getTime() + 1);
       database.$client.run(

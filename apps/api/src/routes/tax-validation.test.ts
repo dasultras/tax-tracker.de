@@ -31,7 +31,16 @@ const profile: Profile = {
   stnr13: "5101012345678",
   bank: { iban: invalidIban, keine: false },
   religion: [],
-  staetten: [{ id: "reference-workplace", label: "Testbüro", strasse: "Probeweg 13", plz: "46537", ort: "Hiesfeld" }],
+  staetten: [
+    {
+      id: "reference-workplace",
+      label: "Testbüro",
+      strasse: "Probeweg 13",
+      plz: "46537",
+      ort: "Hiesfeld",
+      von: "2020-01-01",
+    },
+  ],
 };
 const profilePlaintext = [
   invalidIban,
