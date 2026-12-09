@@ -164,3 +164,8 @@
     animation: none;
   }
 }
+
+/* Schwebende Glas-Container der App-Kopfzeile, Navigation und ihrer Menüs. */
+@utility glass {
+  @apply bg-card/65 shadow-[0_10px_30px_-12px_rgb(34_11_30/0.4)] ring-1 ring-white/70 backdrop-blur-xl backdrop-saturate-150;
+}
