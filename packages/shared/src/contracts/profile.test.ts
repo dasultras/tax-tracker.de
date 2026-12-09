@@ -45,6 +45,19 @@ test("requires an IBAN in a complete profile unless there is no bank account", (
   expect(missingProfileBlocks({ ...profile, bank: { keine: true } })).toEqual(new Set());
 });
 
+test("requires a postcode unless the address is abroad", () => {
+  const { plz: _, ...withoutPlz } = profile.adresse;
+  expect(missingProfileBlocks({ ...profile, adresse: withoutPlz })).toEqual(new Set(["adresse"]));
+  expect(ProfileSchema.safeParse({ ...profile, adresse: withoutPlz }).error?.issues[0]?.path).toEqual([
+    "adresse",
+    "plz",
+  ]);
+  expect(
+    missingProfileBlocks({ ...profile, adresse: { ...withoutPlz, plz_ausland: "1010", staat: "Österreich" } }),
+  ).toEqual(new Set());
+  expect(ProfileDraftSchema.safeParse({ ...profile, adresse: withoutPlz }).success).toBe(true);
+});
+
 test("accepts a draft that misses ELSTER-mandatory fields", () => {
   const draft = { person: { vorname: "Max" }, adresse: {}, bank: { keine: false }, religion: [], staetten: [] };
   expect(ProfileDraftSchema.parse(draft)).toEqual(draft);
