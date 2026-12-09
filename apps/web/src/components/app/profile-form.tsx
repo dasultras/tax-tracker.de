@@ -521,12 +521,9 @@ function AddressSection() {
     for (const key of pickedAddressKeys) setValue(`adresse.${key}`, suggestion[key], { shouldDirty: true });
     clearErrors("adresse");
     setAbroad(suggestion.staat !== undefined);
-    setManual(!suggestion.hausnr);
+    setManual(!ProfileSchema.shape.adresse.safeParse(suggestion).success);
     if (suggestion.plz || suggestion.staat) return;
-    flushSync(() => {
-      setManual(true);
-      setError("adresse.plz", { type: "server", message: unknownPostcode });
-    });
+    flushSync(() => setError("adresse.plz", { type: "server", message: unknownPostcode }));
     setFocus("adresse.plz");
   }
 
