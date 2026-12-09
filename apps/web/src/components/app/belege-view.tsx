@@ -11,6 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleAlert,
+  Download,
   FileText,
   Image as ImageIcon,
   Plus,
@@ -253,7 +254,7 @@ export function BelegeView({
         </Button>
       </ScreenHeader>
       {notice}
-      <DocumentUpload documents={documents} onOpen={(documentId) => open({ documentId })} />
+      <DocumentUpload documents={locked ? null : documents} onOpen={(documentId) => open({ documentId })} />
       <div className="flex flex-col gap-3">
         <nav aria-label="Belege filtern" className="flex flex-wrap items-center gap-1.5">
           {filters.map(({ value, label }) => (
@@ -391,6 +392,15 @@ export function BelegeView({
                     <TableCell className="text-right text-muted-foreground">–</TableCell>
                     <TableCell className="pr-3">
                       <div className="relative z-10 flex justify-end">
+                        <Button asChild variant="ghost" size="icon">
+                          <a
+                            href={documentContentHref(document.id)}
+                            download
+                            aria-label={`${document.filename} herunterladen`}
+                          >
+                            <Download aria-hidden="true" />
+                          </a>
+                        </Button>
                         <Button
                           aria-label={`${document.filename} löschen`}
                           variant="ghost"
@@ -586,7 +596,10 @@ export function BelegeView({
                 <AssignList
                   entries={entries}
                   documents={documents}
-                  onPick={(entry) => setEditor({ entry, documentId: editor.documentId })}
+                  onPick={(entry) => {
+                    if (editorUnsaved && !window.confirm("Den angefangenen neuen Eintrag verwerfen?")) return;
+                    setEditor({ entry, documentId: editor.documentId });
+                  }}
                 />
               </TabsContent>
             </Tabs>

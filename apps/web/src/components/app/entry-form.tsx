@@ -7,8 +7,8 @@ import { arbeitsmittelGwg, type SupportedTaxYear } from "@tax-tracker/shared/ste
 import { cn } from "cn";
 import { CalendarRange, ChevronDown, CircleCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useEffect, useId, useState } from "react";
-import { type Resolver, useForm, useWatch } from "react-hook-form";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { get, type Resolver, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { DocumentPane } from "@/components/app/beleg-inspector";
 import {
@@ -27,6 +27,7 @@ import { formatEuro, plural } from "@/lib/format";
 
 const resolveEntry: Resolver<Entry> = zodResolver(EntrySchema);
 const sources = { beleg: "Vom Beleg", nutzer: "Von dir", geschaetzt: "Geschätzt" } as const;
+const ENTRY_HEAD_FIELDS = ["kind", "titel", "datum", "herkunft", "documentId"] as const;
 const kinds = EntrySchema.options.map((schema) => schema.shape.kind.value);
 
 export type EntryNav = { position: string; prev?: () => void; next?: () => void };
@@ -55,9 +56,11 @@ export function EntryForm({
   const router = useRouter();
   const travelModeId = useId();
   const [requestKey] = useState(() => (entry ? entry.idempotencyKey : crypto.randomUUID()));
-  const [travelMode, setTravelMode] = useState<keyof typeof TRAVEL_FIELDS>(
+  const [initialTravelMode] = useState<keyof typeof TRAVEL_FIELDS>(
     entry?.kind === "n.reise" && "km_gefahren" in entry.payload ? "kilometer" : "kosten",
   );
+  const [travelMode, setTravelMode] = useState(initialTravelMode);
+  const [resetKey, setResetKey] = useState(0);
 
   const {
     control,
@@ -70,9 +73,7 @@ export function EntryForm({
     reset,
     formState: { errors, isSubmitting, dirtyFields },
   } = useForm<Entry>({
-    defaultValues: entry
-      ? { ...entry, documentId: documentId ?? entry.documentId }
-      : { kind: initialKind, herkunft: documentId ? "beleg" : "nutzer", documentId },
+    defaultValues: entry ? entry : { kind: initialKind, herkunft: documentId ? "beleg" : "nutzer", documentId },
     resolver: (values, context, options) => {
       const meta = { via: entry?.via ?? "web", idempotencyKey: requestKey };
       let input: unknown = { ...values, ...meta };
@@ -117,10 +118,20 @@ export function EntryForm({
           bruttoCent: betragCent,
         }
       : undefined;
-  const dirtyCount = countDirty(dirtyFields);
+  const fields = [
+    ...(kind === "n.reise" && !firmenwagen ? TRAVEL_FIELDS[travelMode] : []),
+    ...ENTRY_FIELDS[kind].filter((spec) => !(jahr === 2022 && spec.name === "payload.kein_anderer_arbeitsplatz")),
+  ];
   const changed =
-    dirtyCount + (entry !== undefined && documentId !== undefined && documentId !== entry.documentId ? 1 : 0);
+    [...ENTRY_HEAD_FIELDS, ...fields.map((spec) => spec.name)].filter((name) => get(dirtyFields, name) === true)
+      .length + (travelMode === initialTravelMode ? 0 : 1);
   const unsaved = changed > 0;
+  const assigned = useRef(false);
+  useEffect(() => {
+    if (assigned.current || !entry || !documentId || documentId === entry.documentId) return;
+    assigned.current = true;
+    setValue("documentId", documentId, { shouldDirty: true });
+  }, [entry, documentId, setValue]);
   useEffect(() => onUnsavedChange?.(unsaved), [onUnsavedChange, unsaved]);
   const documentOptions = documents?.map(({ id, filename }) => [id, filename] as const) ?? [];
   if (currentDocumentId && !documentOptions.some(([id]) => id === currentDocumentId)) {
@@ -147,10 +158,6 @@ export function EntryForm({
       () => setError("root", { message: "Prüfe die markierten Felder." }),
     );
 
-  const fields = [
-    ...(kind === "n.reise" && !firmenwagen ? TRAVEL_FIELDS[travelMode] : []),
-    ...ENTRY_FIELDS[kind].filter((spec) => !(jahr === 2022 && spec.name === "payload.kein_anderer_arbeitsplatz")),
-  ];
   const sections: { title: string; specs: EntryFieldSpec[] }[] = [];
   for (const spec of fields) {
     const title = spec.section ?? "Angaben";
@@ -193,7 +200,11 @@ export function EntryForm({
             onChange={(id) => setValue("documentId", id, { shouldDirty: true })}
           />
         </div>
-        <fieldset disabled={isSubmitting} className="flex min-w-0 flex-col gap-6 px-6 py-5 lg:overflow-y-auto">
+        <fieldset
+          key={resetKey}
+          disabled={isSubmitting}
+          className="flex min-w-0 flex-col gap-6 px-6 py-5 lg:overflow-y-auto"
+        >
           <FormSection title="Eintrag">
             <EntryField
               control={control}
@@ -338,9 +349,13 @@ export function EntryForm({
           <Button
             type="button"
             variant="ghost"
-            disabled={isSubmitting || dirtyCount === 0}
+            disabled={isSubmitting || !unsaved}
             className={cn(unsaved && "text-background hover:bg-background/15 hover:text-background")}
-            onClick={() => reset()}
+            onClick={() => {
+              reset();
+              setTravelMode(initialTravelMode);
+              setResetKey(resetKey + 1);
+            }}
           >
             Verwerfen
           </Button>
@@ -381,10 +396,4 @@ function FormSection({ title, children }: { title: string; children: ReactNode }
       <div className={SECTION_GRID}>{children}</div>
     </section>
   );
-}
-
-function countDirty(value: unknown): number {
-  if (value === true) return 1;
-  if (value === null || typeof value !== "object") return 0;
-  return Object.values(value).reduce((count: number, child) => count + countDirty(child), 0);
 }

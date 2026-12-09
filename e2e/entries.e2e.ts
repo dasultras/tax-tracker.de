@@ -67,6 +67,15 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   await expect(gwg).toHaveText("Computer oder Software: Sofortabzug im Kaufjahr249,50 €");
   await saveEntry("Monitor fürs Büro");
 
+  await page.getByRole("button", { name: "Monitor fürs Büro bearbeiten" }).click();
+  const price = entry.getByLabel("Kaufpreis (brutto)");
+  await price.fill("999,00");
+  await expect(entry.getByRole("status").filter({ hasText: "1 Feld geändert" })).toBeVisible();
+  await entry.getByRole("button", { name: "Verwerfen" }).click();
+  await expect(price).toHaveValue("249,50");
+  await expect(entry.getByRole("button", { name: "Verwerfen" })).toBeDisabled();
+  await entry.getByRole("button", { name: "Schließen" }).click();
+
   await page.goto("/app");
   await expect(page.getByText("3 erfasste Einträge")).toBeVisible();
   await expect(page.getByText("2 Positionen · Vorschau")).toBeVisible();
