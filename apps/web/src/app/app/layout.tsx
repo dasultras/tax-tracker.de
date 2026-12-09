@@ -1,13 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
+import { AccountMenu } from "@/components/app/account-menu";
 import { AppNav } from "@/components/app/app-nav";
 import { ServerStatus, ServerStatusFallback } from "@/components/app/server-status";
-import { SignOutButton } from "@/components/app/sign-out-button";
 import { requestTaxYear } from "@/components/app/tax-year-data";
-import { TaxYearSelect } from "@/components/app/tax-year-select";
 import { LegalLinks } from "@/components/legal-links";
-import { TaxTrackerLogo, TaxTrackerMark } from "@/components/tax-tracker-logo";
+import { TaxTrackerMark } from "@/components/tax-tracker-logo";
 import { getMe } from "@/lib/api";
 
 export const metadata: Metadata = {
@@ -19,23 +18,23 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-svh flex-col">
-      <header className="mx-auto flex h-[5.25rem] w-full max-w-[76rem] items-center justify-between gap-4 px-5 sm:px-8">
-        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-          <Link href="/" aria-label="Tax-Tracker, zur Homepage" className="rounded-full">
-            <TaxTrackerMark size={24} aria-hidden="true" className="sm:max-md:hidden lg:hidden" />
-            <TaxTrackerLogo size="sm" className="max-sm:hidden md:max-lg:hidden" />
-          </Link>
-          <TaxYearSelect cookieYear={taxYear} />
-        </div>
-        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-          <p className="max-w-[9rem] truncate text-sm font-semibold sm:max-w-48" title={me.email}>
-            {me.name}
-          </p>
-          <SignOutButton />
-        </div>
+      <header className="mx-auto flex h-[5.25rem] w-full max-w-[76rem] items-center justify-between gap-3 px-5 sm:px-8">
+        <Link
+          href="/"
+          aria-label="Tax-Tracker, zur Homepage"
+          className="flex shrink-0 items-center gap-2.5 rounded-full glass p-1 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          <span className="flex size-8 items-center justify-center rounded-full bg-accent-subtle">
+            <TaxTrackerMark size={20} aria-hidden="true" />
+          </span>
+          <span className="pr-3 text-[15px] leading-none font-extrabold tracking-[-0.03em] max-[24rem]:hidden md:max-lg:hidden">
+            Tax-Tracker
+          </span>
+        </Link>
+        <AccountMenu name={me.name} email={me.email} />
       </header>
 
-      <AppNav />
+      <AppNav cookieYear={taxYear} />
 
       <main className="mx-auto w-full max-w-[76rem] flex-1 px-5 pt-4 pb-12 sm:px-8 md:pt-8">{children}</main>
 

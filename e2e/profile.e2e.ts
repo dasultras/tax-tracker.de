@@ -15,7 +15,8 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   await signIn(page);
   const emptyDraft = { person: {}, adresse: {}, bank: { keine: false }, religion: [], staetten: [] };
   expect((await page.request.put("/api/v1/profile", { data: emptyDraft })).ok()).toBe(true);
-  await page.getByRole("navigation", { name: "Bereiche" }).getByRole("link", { name: "Profil" }).click();
+  await page.getByRole("button", { name: "Konto von Alice Example" }).click();
+  await page.getByRole("menuitem", { name: "Profil" }).click();
   await expect(page).toHaveURL("/app/profil");
 
   const addressSearch = page.getByRole("combobox", { name: "Adresse suchen" });
