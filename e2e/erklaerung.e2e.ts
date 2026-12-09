@@ -101,6 +101,16 @@ test("prüft Anlage N, öffnet die PDF-Vorschau und zeigt Änderungen am Entwurf
   }
 });
 
+async function recheckResponse(page: Page): Promise<string[]> {
+  const response = await page.waitForResponse(
+    (candidate) => candidate.request().method() === "POST" && candidate.url().endsWith("/api/v1/years/2025/validate"),
+  );
+  const { submission } = await response.json();
+  return submission.meldungen.flatMap(({ fehlerId }: { fehlerId?: string }) =>
+    fehlerId?.startsWith("mock") ? [fehlerId] : [],
+  );
+}
+
 test("zeigt ELSTER-Fehler mit Feldnamen und direkt am Feld in Profil und Jahresangaben", async ({ page }) => {
   await loginWithProfile(page);
   const path = "/api/v1/years/2025";
@@ -140,8 +150,9 @@ test("zeigt ELSTER-Fehler mit Feldnamen und direkt am Feld in Profil und Jahresa
     await page.goto("/app/profil?jahr=2025&feld=adresse.strasse");
     await expect(page.getByLabel(/^Straße/)).toBeFocused();
     await title.fill("Dr.");
+    const profileRecheck = recheckResponse(page);
     await page.getByRole("button", { name: "Speichern", exact: true }).click();
-    await expect(page.getByText("Die Prüfung hat offene Fehler gefunden.")).toBeVisible();
+    expect(await profileRecheck).toEqual(["mockBeruf"]);
     await expect(summary).toHaveCount(0);
     await expect(title).toHaveAttribute("aria-invalid", "false");
 
@@ -154,8 +165,9 @@ test("zeigt ELSTER-Fehler mit Feldnamen und direkt am Feld in Profil und Jahresa
     await expect(page.getByRole("alert").filter({ hasText: jobMessage })).toBeVisible();
     await capturePrMedia(page, "elster-fehler-an-jahresangabe");
     await job.fill("Entwickler");
+    const yearRecheck = recheckResponse(page);
     await page.getByRole("button", { name: "Jahresangaben speichern" }).click();
-    await expect(page.getByText("ELSTER-Prüfung ohne Fehler.")).toBeVisible();
+    expect(await yearRecheck).toEqual([]);
     await expect(job).toHaveAttribute("aria-invalid", "false");
 
     await page.goto("/app?jahr=2025&feld=kap.sparer_pb_nicht_erklaert_cent");
