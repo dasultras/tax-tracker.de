@@ -1,5 +1,5 @@
 import { ScreenHeader, Surface, SurfaceTitle } from "@/components/app/screen";
-import { loadTaxYear, requestTaxYear } from "@/components/app/tax-year-data";
+import { loadElsterErrors, loadTaxYear, requestTaxYear } from "@/components/app/tax-year-data";
 import { YearAngabenForm } from "@/components/app/year-angaben-form";
 import { TransmittedNotice } from "@/components/app/tax-year";
 import { Amount, FreigrenzeMark } from "@/components/data-marks";
@@ -26,10 +26,14 @@ function daysUntilTaxDeadline(frist: string, now: Date): number {
 export default async function UebersichtPage({
   searchParams,
 }: {
-  searchParams: Promise<{ jahr?: string | string[] }>;
+  searchParams: Promise<{ jahr?: string | string[]; feld?: string | string[] }>;
 }) {
-  const jahr = await requestTaxYear((await searchParams).jahr);
-  const year = await loadTaxYear(jahr);
+  const params = await searchParams;
+  const jahr = await requestTaxYear(params.jahr);
+  const [year, elsterErrors] = await Promise.all([
+    loadTaxYear(jahr),
+    loadElsterErrors(jahr, (ref) => ("angabe" in ref ? ref.angabe : undefined)),
+  ]);
 
   const summary = year?.summary;
   const veranlagung = summary?.veranlagung;
@@ -143,7 +147,14 @@ export default async function UebersichtPage({
         <Surface aria-labelledby="jahresangaben-titel">
           <SurfaceTitle id="jahresangaben-titel">Jahresangaben</SurfaceTitle>
           {year ? (
-            <YearAngabenForm key={jahr} jahr={jahr} angaben={year.angaben} locked={locked} />
+            <YearAngabenForm
+              key={jahr}
+              jahr={jahr}
+              angaben={year.angaben}
+              locked={locked}
+              elsterErrors={elsterErrors}
+              focus={typeof params.feld === "string" ? params.feld : undefined}
+            />
           ) : (
             <p className="mt-2 text-sm text-muted-foreground">
               Du kannst die Jahresangaben bearbeiten, sobald du deinen ersten Eintrag erfasst hast.

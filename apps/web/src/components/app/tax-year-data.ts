@@ -1,6 +1,7 @@
 import { treaty } from "@elysia/eden";
 import type { App } from "@tax-tracker/api";
 import { parseEnv } from "@tax-tracker/shared/env";
+import type { TaxRef } from "@tax-tracker/shared/steuer/berechne";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -20,4 +21,20 @@ export async function loadTaxYear(jahr: SupportedTaxYear) {
 
 export async function requestTaxYear(query?: string | string[]): Promise<SupportedTaxYear> {
   return selectedTaxYear(query, (await cookies()).get(TAX_YEAR_COOKIE)?.value);
+}
+
+export async function loadElsterErrors(
+  jahr: SupportedTaxYear,
+  fieldOf: (ref: TaxRef) => string | undefined,
+): Promise<Record<string, string>> {
+  const { data } = await yearApi.api.v1.years({ jahr }).validation.get();
+  if (!data) return {};
+  const ericErrors =
+    data.submission?.stale === false ? data.submission.meldungen.filter(({ art }) => art === "fehler") : [];
+  const errors: Record<string, string> = {};
+  for (const { text, ref } of [...data.serverMeldungen.fehler, ...ericErrors]) {
+    const field = ref ? fieldOf(ref) : undefined;
+    if (field) errors[field] = errors[field] ? `${errors[field]} ${text}` : text;
+  }
+  return errors;
 }

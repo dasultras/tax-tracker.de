@@ -5,8 +5,8 @@ import { YearAngabenSchema, type YearAngaben } from "@tax-tracker/shared/contrac
 import { parseEuro } from "@tax-tracker/shared/euro";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
-import { useController, useForm, useWatch } from "react-hook-form";
+import { type ReactNode, useEffect, useId, useState } from "react";
+import { get, type UseFormRegisterReturn, useController, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
@@ -46,14 +46,45 @@ const checkboxGroups = [
   },
 ] as const;
 
+function AngabeCheckbox({
+  field,
+  error,
+  children,
+}: {
+  field: UseFormRegisterReturn;
+  error?: string;
+  children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <div className="grid gap-1">
+      <label className="flex items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          className="mt-0.5 size-4 shrink-0 accent-accent"
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? `${id}-error` : undefined}
+          {...field}
+        />
+        {children}
+      </label>
+      <FieldError id={`${id}-error`}>{error}</FieldError>
+    </div>
+  );
+}
+
 export function YearAngabenForm({
   jahr,
   angaben,
   locked,
+  elsterErrors,
+  focus,
 }: {
   jahr: SupportedTaxYear;
   angaben: YearAngaben;
   locked: boolean;
+  elsterErrors: Record<string, string>;
+  focus?: string;
 }) {
   const berufId = useId();
   const sppbNichtId = useId();
@@ -66,10 +97,25 @@ export function YearAngabenForm({
     handleSubmit,
     reset,
     unregister,
-    formState: { errors, isDirty, isSubmitting },
+    setFocus,
+    formState: { errors, dirtyFields, isDirty, isSubmitting },
   } = useForm({ defaultValues: angaben, resolver: zodResolver(YearAngabenSchema) });
+  const elsterError = (name: string): string | undefined => (get(dirtyFields, name) ? undefined : elsterErrors[name]);
+  const berufError = errors.beruf ? "Gib deinen Beruf in einer Zeile ein." : elsterError("beruf");
+  const ergaenzendTextError = errors.ergaenzend_text
+    ? "Gib eine Erläuterung in einer Zeile ein."
+    : elsterError("ergaenzend_text");
+
+  useEffect(() => {
+    // WHY: KAP group errors reference the section, which has no input of its own
+    if (focus) setFocus((focus === "kap" ? "kap.guenstiger" : focus) as Parameters<typeof setFocus>[0]);
+  }, [focus, setFocus]);
   const ergaenzend = useWatch({ control, name: "ergaenzend" });
   const sppbField = useController({ control, name: "kap.sparer_pb_nicht_erklaert_cent" });
+  const { ref: sppbRef } = sppbField.field;
+  const sppbError = sppbField.fieldState.error
+    ? "Gib einen nicht negativen Euro-Betrag ein."
+    : elsterError("kap.sparer_pb_nicht_erklaert_cent");
   const [sppbText, setSppbText] = useState(
     angaben.kap.sparer_pb_nicht_erklaert_cent === undefined
       ? ""
@@ -96,46 +142,44 @@ export function YearAngabenForm({
   return (
     <form onSubmit={submit} noValidate className="mt-4">
       <fieldset disabled={locked || isSubmitting} className="grid gap-4">
-        <Field data-invalid={Boolean(errors.beruf)}>
+        <Field data-invalid={Boolean(berufError)}>
           <FieldLabel htmlFor={berufId}>Beruf</FieldLabel>
           <Input
             id={berufId}
             maxLength={25}
-            aria-invalid={Boolean(errors.beruf)}
-            aria-describedby={errors.beruf ? `${berufId}-error` : undefined}
+            aria-invalid={Boolean(berufError)}
+            aria-describedby={berufError ? `${berufId}-error` : undefined}
             {...register("beruf")}
           />
-          {errors.beruf ? <FieldError id={`${berufId}-error`}>Gib deinen Beruf in einer Zeile ein.</FieldError> : null}
+          <FieldError id={`${berufId}-error`}>{berufError}</FieldError>
         </Field>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" className="size-4 accent-accent" {...register("elstam_freibetrag")} />
+        <AngabeCheckbox field={register("elstam_freibetrag")} error={elsterError("elstam_freibetrag")}>
           ELStAM-Freibetrag (z. B. für Werbungskosten) eingetragen
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" className="size-4 accent-accent" {...register("belege_nachgereicht")} />
+        </AngabeCheckbox>
+        <AngabeCheckbox field={register("belege_nachgereicht")} error={elsterError("belege_nachgereicht")}>
           Belege werden nachgereicht
-        </label>
+        </AngabeCheckbox>
         <div className="grid gap-2 border-t pt-4">
           <p className="text-sm font-semibold">Anlage KAP</p>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" className="size-4 accent-accent" {...register("kap.guenstiger")} />
+          <FieldError>{elsterError("kap")}</FieldError>
+          <AngabeCheckbox field={register("kap.guenstiger")} error={elsterError("kap.guenstiger")}>
             Günstigerprüfung beantragen
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" className="size-4 accent-accent" {...register("kap.ueberpruefung")} />
+          </AngabeCheckbox>
+          <AngabeCheckbox field={register("kap.ueberpruefung")} error={elsterError("kap.ueberpruefung")}>
             Überprüfung des Steuereinbehalts beantragen
-          </label>
-          <Field data-invalid={Boolean(sppbField.fieldState.error)} className="mt-1">
+          </AngabeCheckbox>
+          <Field data-invalid={Boolean(sppbError)} className="mt-1">
             <FieldLabel htmlFor={sppbNichtId}>
               Genutzter Sparer-Pauschbetrag für nicht erklärte Kapitalerträge (€)
             </FieldLabel>
             <Input
               id={sppbNichtId}
+              ref={sppbRef}
               inputMode="decimal"
               placeholder="0,00"
               value={sppbText}
-              aria-invalid={Boolean(sppbField.fieldState.error)}
-              aria-describedby={sppbField.fieldState.error ? `${sppbNichtId}-error` : `${sppbNichtId}-hint`}
+              aria-invalid={Boolean(sppbError)}
+              aria-describedby={sppbError ? `${sppbNichtId}-error` : `${sppbNichtId}-hint`}
               onBlur={sppbField.field.onBlur}
               onChange={(event) => {
                 const raw = event.target.value;
@@ -151,8 +195,8 @@ export function YearAngabenForm({
                 }
               }}
             />
-            {sppbField.fieldState.error ? (
-              <FieldError id={`${sppbNichtId}-error`}>Gib einen nicht negativen Euro-Betrag ein.</FieldError>
+            {sppbError ? (
+              <FieldError id={`${sppbNichtId}-error`}>{sppbError}</FieldError>
             ) : (
               <FieldDescription id={`${sppbNichtId}-hint`}>
                 Nur ausfüllen, wenn Kapitalerträge anderer Banken nicht erklärt werden (bei Günstigerprüfung 0 €).
@@ -167,10 +211,9 @@ export function YearAngabenForm({
           <div key={title} role="group" aria-label={title} className="grid gap-2 border-t pt-4">
             <p className="text-sm font-semibold">{title}</p>
             {fields.map(([name, label]) => (
-              <label key={name} className="flex items-start gap-2 text-sm">
-                <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-accent" {...register(name)} />
+              <AngabeCheckbox key={name} field={register(name)} error={elsterError(name)}>
                 {label}
-              </label>
+              </AngabeCheckbox>
             ))}
           </div>
         ))}
@@ -180,6 +223,8 @@ export function YearAngabenForm({
             <select
               id={ergaenzendId}
               className={SELECT_CLASS}
+              aria-invalid={Boolean(elsterError("ergaenzend"))}
+              aria-describedby={elsterError("ergaenzend") ? `${ergaenzendId}-error` : undefined}
               {...register("ergaenzend", {
                 onChange: (event) => {
                   if (event.target.value === "keine") unregister("ergaenzend_text");
@@ -192,23 +237,22 @@ export function YearAngabenForm({
                 </option>
               ))}
             </select>
+            <FieldError id={`${ergaenzendId}-error`}>{elsterError("ergaenzend")}</FieldError>
           </Field>
           {ergaenzend !== "keine" ? (
-            <Field data-invalid={Boolean(errors.ergaenzend_text)}>
+            <Field data-invalid={Boolean(ergaenzendTextError)}>
               <FieldLabel htmlFor={ergaenzendTextId}>Erläuterung</FieldLabel>
               <Input
                 id={ergaenzendTextId}
                 maxLength={999}
                 required
-                aria-invalid={Boolean(errors.ergaenzend_text)}
-                aria-describedby={errors.ergaenzend_text ? `${ergaenzendTextId}-error` : undefined}
+                aria-invalid={Boolean(ergaenzendTextError)}
+                aria-describedby={ergaenzendTextError ? `${ergaenzendTextId}-error` : undefined}
                 {...register("ergaenzend_text", {
                   setValueAs: (value: unknown) => (typeof value === "string" ? value.trim() || undefined : undefined),
                 })}
               />
-              {errors.ergaenzend_text ? (
-                <FieldError id={`${ergaenzendTextId}-error`}>Gib eine Erläuterung in einer Zeile ein.</FieldError>
-              ) : null}
+              <FieldError id={`${ergaenzendTextId}-error`}>{ergaenzendTextError}</FieldError>
             </Field>
           ) : null}
         </div>

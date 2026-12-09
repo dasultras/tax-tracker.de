@@ -90,6 +90,25 @@ const server = Bun.serve({
           return Response.json({ error: "Invalid request" }, { status: 422 });
         }
         const preview = "preview" in body && body.preview === true;
+        if (body.xml.includes("Mockfehler")) {
+          return Response.json({
+            code: 610001002,
+            valid: false,
+            fehler: [
+              {
+                feldidentifikator: "/ESt1A[1]/Allg[1]/A[1]/E0101004[1]",
+                fehlerId: "mockTitel",
+                vordruckZeilennummer: "5",
+              },
+              {
+                feldidentifikator: "/ESt1A[1]/Allg[1]/A[1]/E0100403[1]",
+                fehlerId: "mockBeruf",
+                vordruckZeilennummer: "11",
+              },
+            ].map((meldung) => ({ ...meldung, art: "fehler", text: "Rohtext mit Mockfehler" })),
+            hinweise: [],
+          });
+        }
         return Response.json({ code: 0, valid: true, fehler: [], hinweise: [], ...(preview ? { pdfBase64 } : {}) });
       },
     },

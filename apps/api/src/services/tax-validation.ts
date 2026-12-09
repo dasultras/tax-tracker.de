@@ -45,8 +45,6 @@ type HerleitungPosten = {
   posten?: Array<{ id: string; titel: string; kaufdatum: string; afaCent: number }>;
 };
 
-const FIELD_LABELS = new Map<string, string>(Object.values(FELDER).map(({ kennung, label }) => [kennung, label]));
-
 function uniqueIds(rows: readonly { id: string }[]): string[] {
   return [...new Set(rows.map(({ id }) => id))];
 }
@@ -185,12 +183,12 @@ export function redactMeldungen(meldungen: readonly EricMeldung[], trace: EstTra
       (path ? trace[path] : undefined) ??
       (field ? trace[field] : undefined) ??
       (/steuernummer|stnr|^10010$/i.test(meldung.fehlerId ?? "")
-        ? { klasse: "B", ref: { profile: "stnr13" } }
+        ? { klasse: "B", ref: { profile: "stnr13" }, label: FELDER.stnr13.label }
         : undefined);
     const fehlerId = metadata(meldung.fehlerId, /^(?:\d{1,9}|[a-zA-Z][a-zA-Z0-9]{0,59})$/);
     const feldkennung = metadata(field, /^E\d{7}$/);
     const vordruckZeilennummer = metadata(meldung.vordruckZeilennummer, /^\d{1,15}[a-z]?$/);
-    const fieldLabel = target?.klasse === "C" && target.ref && feldkennung ? FIELD_LABELS.get(feldkennung) : undefined;
+    const fieldLabel = target?.ref ? target.label : undefined;
     // INVARIANT: raw ERiC free text may contain formatted Class B values even on Class C rules, so never persist or return it.
     const text = `ELSTER meldet ${meldung.art === "fehler" ? "einen Fehler" : "einen Hinweis"}${fieldLabel ? ` zu „${fieldLabel}“` : ""}${fehlerId ? ` (${fehlerId})` : ""}${vordruckZeilennummer ? ` in Zeile ${vordruckZeilennummer}` : ""}.`;
     return {
