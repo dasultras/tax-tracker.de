@@ -1,7 +1,7 @@
 import { ScreenHeader, Surface, SurfaceTitle } from "@/components/app/screen";
-import { loadTaxYear } from "@/components/app/tax-year-data";
+import { loadTaxYear, requestTaxYear } from "@/components/app/tax-year-data";
 import { YearAngabenForm } from "@/components/app/year-angaben-form";
-import { selectedTaxYear, TransmittedNotice, YearSwitcher } from "@/components/app/year-switcher";
+import { TransmittedNotice } from "@/components/app/tax-year";
 import { Amount, FreigrenzeMark } from "@/components/data-marks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -28,7 +28,7 @@ export default async function UebersichtPage({
 }: {
   searchParams: Promise<{ jahr?: string | string[] }>;
 }) {
-  const jahr = selectedTaxYear((await searchParams).jahr);
+  const jahr = await requestTaxYear((await searchParams).jahr);
   const year = await loadTaxYear(jahr);
 
   const summary = year?.summary;
@@ -48,9 +48,7 @@ export default async function UebersichtPage({
             ? plural(year.summary.entryCount, "erfasster Eintrag", "erfasste Einträge")
             : "Du hast für dieses Jahr noch keine Einträge erfasst."
         }
-      >
-        <YearSwitcher jahr={jahr} path="/app" />
-      </ScreenHeader>
+      />
 
       {locked ? <TransmittedNotice /> : null}
 

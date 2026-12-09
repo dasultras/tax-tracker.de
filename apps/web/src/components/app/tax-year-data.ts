@@ -4,6 +4,7 @@ import { parseEnv } from "@tax-tracker/shared/env";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { selectedTaxYear, TAX_YEAR_COOKIE } from "@/components/app/tax-year";
 
 const yearApi = treaty<App>(parseEnv(process.env).API_URL, {
   headers: async () => ({ cookie: (await cookies()).toString() }),
@@ -15,4 +16,8 @@ export async function loadTaxYear(jahr: SupportedTaxYear) {
   if (error?.status === 401) redirect("/login");
   if (error && error.status !== 404) throw new Error("Steuerjahr konnte nicht geladen werden.");
   return data;
+}
+
+export async function requestTaxYear(query?: string | string[]): Promise<SupportedTaxYear> {
+  return selectedTaxYear(query, (await cookies()).get(TAX_YEAR_COOKIE)?.value);
 }

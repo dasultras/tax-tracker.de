@@ -43,8 +43,9 @@ test("prüft Anlage N, öffnet die PDF-Vorschau und zeigt Änderungen am Entwurf
   const { id } = await created.json();
   try {
     await page.goto("/app/erklaerung");
-    await page.getByRole("navigation", { name: "Steuerjahr" }).getByRole("link", { name: "2022" }).click();
-    await expect(page).toHaveURL("/app/erklaerung?jahr=2022");
+    await page.getByRole("combobox", { name: "Steuerjahr" }).click();
+    await page.getByRole("option", { name: "2022" }).click();
+    await expect(page.getByRole("heading", { name: "Erklärung 2022" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Anlage N" })).toBeVisible();
     await expect(page.getByText("Entwurf", { exact: true })).toBeVisible();
     await expect(page.getByText("1.200,00 €")).toBeVisible();

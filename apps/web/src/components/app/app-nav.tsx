@@ -1,20 +1,20 @@
 "use client";
 
+import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { cn } from "cn";
-import { FileCheck2, KeyRound, LayoutDashboard, ReceiptText, UserRound } from "lucide-react";
+import { FileCheck2, LayoutDashboard, ReceiptText } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { TaxYearSelect } from "@/components/app/tax-year-select";
 
 const TABS = [
   { href: "/app", label: "Übersicht", icon: LayoutDashboard },
   { href: "/app/belege", label: "Belege", icon: ReceiptText },
   { href: "/app/erklaerung", label: "Erklärung", icon: FileCheck2 },
-  { href: "/app/profil", label: "Profil", icon: UserRound },
-  { href: "/app/zertifikate", label: "Zertifikate", icon: KeyRound },
 ] as const;
 
-/** Schwebende Pill-Navigation: am Handy unten in Daumennähe, ab `md` oben in der Kopfzeile. */
-export function AppNav() {
+/** Schwebende Pill-Navigation der jahresbezogenen Bereiche: am Handy unten in Daumennähe, ab `md` oben in der Kopfzeile. */
+export function AppNav({ cookieYear }: { cookieYear: SupportedTaxYear }) {
   const pathname = usePathname();
 
   return (
@@ -22,11 +22,11 @@ export function AppNav() {
       aria-label="Bereiche"
       className="pointer-events-none fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 flex justify-center px-3 md:top-3 md:bottom-auto"
     >
-      <ul className="pointer-events-auto grid w-full max-w-md grid-cols-5 gap-0.5 rounded-full bg-card/85 p-1.5 shadow-[0_10px_30px_-12px_rgb(34_11_30/0.4)] backdrop-blur-md md:max-w-[25rem] lg:max-w-md">
+      <ul className="pointer-events-auto flex w-full max-w-md gap-0.5 rounded-full glass p-1.5 md:w-auto">
         {TABS.map((tab) => {
           const active = tab.href === "/app" ? pathname === "/app" : pathname.startsWith(tab.href);
           return (
-            <li key={tab.href}>
+            <li key={tab.href} className="flex-1 md:w-[5.5rem] md:flex-none">
               <Link
                 href={tab.href}
                 aria-current={active ? "page" : undefined}
@@ -43,6 +43,10 @@ export function AppNav() {
             </li>
           );
         })}
+        <li aria-hidden="true" className="mx-1 my-2.5 w-px bg-border" />
+        <li className="flex-1 md:w-[5.5rem] md:flex-none">
+          <TaxYearSelect cookieYear={cookieYear} />
+        </li>
       </ul>
     </nav>
   );

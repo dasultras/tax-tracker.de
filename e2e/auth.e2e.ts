@@ -21,7 +21,8 @@ test("signs in an allowed account and signs out again", async ({ page }) => {
   await expect(page).toHaveURL("/app");
   await expect(page.getByText("Alice Example")).toBeVisible();
 
-  await page.getByRole("button", { name: "Abmelden" }).click();
+  await page.getByRole("button", { name: "Konto von Alice Example" }).click();
+  await page.getByRole("menuitem", { name: "Abmelden" }).click();
   await expect(page).toHaveURL("/login");
   await page.goto("/app");
   await expect(page).toHaveURL("/login");

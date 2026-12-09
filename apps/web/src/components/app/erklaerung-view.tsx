@@ -10,7 +10,7 @@ import { useEffect, useRef, useState, useTransition, type ReactNode } from "reac
 import { toast } from "sonner";
 import { ElsterSubmission, TransmissionReceipt } from "@/components/app/elster-submission";
 import { ScreenHeader, Surface, SurfaceTitle } from "@/components/app/screen";
-import { TransmittedNotice } from "@/components/app/year-switcher";
+import { TransmittedNotice } from "@/components/app/tax-year";
 import { FreigrenzeMark } from "@/components/data-marks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -166,13 +166,11 @@ export function ErklaerungView({
   data,
   certificates,
   ericNotice,
-  yearSwitcher,
 }: {
   jahr: SupportedTaxYear;
   data: Validation;
   certificates: Certificate[];
   ericNotice: ReactNode;
-  yearSwitcher: ReactNode;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -227,9 +225,7 @@ export function ErklaerungView({
 
   return (
     <div className="flex flex-col gap-6">
-      <ScreenHeader title={`Erklärung ${jahr}`} subtitle="ESt 1 A und Anlagen prüfen und als PDF ansehen.">
-        {yearSwitcher}
-      </ScreenHeader>
+      <ScreenHeader title={`Erklärung ${jahr}`} subtitle="ESt 1 A und Anlagen prüfen und als PDF ansehen." />
       {locked ? <TransmittedNotice /> : null}
       {ericNotice}
 
