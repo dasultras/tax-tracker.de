@@ -124,7 +124,7 @@ export function EntryForm({
   ];
   const changed =
     [...ENTRY_HEAD_FIELDS, ...fields.map((spec) => spec.name)].filter((name) => get(dirtyFields, name) === true)
-      .length + (travelMode === initialTravelMode ? 0 : 1);
+      .length + (kind === "n.reise" && !firmenwagen && travelMode !== initialTravelMode ? 1 : 0);
   const unsaved = changed > 0;
   const assigned = useRef(false);
   useEffect(() => {
