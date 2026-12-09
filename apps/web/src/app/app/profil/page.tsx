@@ -26,9 +26,8 @@ export default async function ProfilePage({
   }
   const profileRequest = profileApi.get().catch(() => null);
   const officesRequest = profileApi.finanzaemter.alle.get().catch(() => null);
-  const elsterRequest = requestTaxYear(jahr).then((year) =>
-    loadElsterErrors(year, (ref) => ("profile" in ref ? ref.profile : undefined)),
-  );
+  const year = await requestTaxYear(jahr);
+  const elsterRequest = loadElsterErrors(year, (ref) => ("profile" in ref ? ref.profile : undefined));
   const [result, offices, elsterErrors] = await Promise.all([profileRequest, officesRequest, elsterRequest]);
 
   return (
@@ -38,6 +37,7 @@ export default async function ProfilePage({
         <ProfileForm
           profile={result.data.profile}
           offices={offices?.data?.finanzaemter ?? []}
+          jahr={year}
           elsterErrors={elsterErrors}
           focus={typeof feld === "string" ? feld : undefined}
         />

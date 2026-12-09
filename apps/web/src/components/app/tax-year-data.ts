@@ -23,7 +23,7 @@ export async function requestTaxYear(query?: string | string[]): Promise<Support
   return selectedTaxYear(query, (await cookies()).get(TAX_YEAR_COOKIE)?.value);
 }
 
-export type ElsterError = { text: string; summary: string };
+export type ElsterError = { text: string; summary: string; eric: boolean };
 
 export async function loadElsterErrors(
   jahr: SupportedTaxYear,
@@ -34,7 +34,10 @@ export async function loadElsterErrors(
   const ericErrors =
     data.submission?.stale === false ? data.submission.meldungen.filter(({ art }) => art === "fehler") : [];
   const errors: Record<string, ElsterError> = {};
-  for (const meldung of [...data.serverMeldungen.fehler, ...ericErrors]) {
+  for (const [meldung, eric] of [
+    ...data.serverMeldungen.fehler.map((serverMeldung) => [serverMeldung, false] as const),
+    ...ericErrors.map((ericMeldung) => [ericMeldung, true] as const),
+  ]) {
     const field = meldung.ref ? fieldOf(meldung.ref) : undefined;
     if (!field) continue;
     const summary = ("label" in meldung ? meldung.label : undefined) ?? meldung.text;
@@ -43,8 +46,9 @@ export async function loadElsterErrors(
       ? {
           text: `${previous.text} ${meldung.text}`,
           summary: previous.summary === summary ? summary : `${previous.summary} ${summary}`,
+          eric: previous.eric || eric,
         }
-      : { text: meldung.text, summary };
+      : { text: meldung.text, summary, eric };
   }
   return errors;
 }

@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { getBrowserApi } from "@/lib/api-client";
 import { formatAmount } from "@/lib/format";
 import { SELECT_CLASS } from "./entry-fields";
+import { recheckElster } from "./elster-recheck";
 import type { ElsterError } from "./tax-year-data";
 
 const ergaenzendOptions = {
@@ -138,6 +139,7 @@ export function YearAngabenForm({
         : formatAmount(values.kap.sparer_pb_nicht_erklaert_cent / 100),
     );
     toast.success("Jahresangaben gespeichert.");
+    if (Object.values(elsterErrors).some(({ eric }) => eric)) await recheckElster(jahr);
     router.refresh();
   });
 

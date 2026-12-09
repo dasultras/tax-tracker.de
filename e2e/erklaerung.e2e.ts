@@ -139,6 +139,11 @@ test("zeigt ELSTER-Fehler mit Feldnamen und direkt am Feld in Profil und Jahresa
     await expect(summary).toBeFocused();
     await page.goto("/app/profil?jahr=2025&feld=adresse.strasse");
     await expect(page.getByLabel(/^Straße/)).toBeFocused();
+    await title.fill("Dr.");
+    await page.getByRole("button", { name: "Speichern", exact: true }).click();
+    await expect(page.getByText("Die Prüfung hat offene Fehler gefunden.")).toBeVisible();
+    await expect(summary).toHaveCount(0);
+    await expect(title).toHaveAttribute("aria-invalid", "false");
 
     await page.goto("/app/erklaerung?jahr=2025");
     await page.getByRole("link", { name: "Zu den Jahresangaben" }).click();
@@ -148,6 +153,10 @@ test("zeigt ELSTER-Fehler mit Feldnamen und direkt am Feld in Profil und Jahresa
     await expect(job).toHaveAttribute("aria-invalid", "true");
     await expect(page.getByRole("alert").filter({ hasText: jobMessage })).toBeVisible();
     await capturePrMedia(page, "elster-fehler-an-jahresangabe");
+    await job.fill("Entwickler");
+    await page.getByRole("button", { name: "Jahresangaben speichern" }).click();
+    await expect(page.getByText("ELSTER-Prüfung ohne Fehler.")).toBeVisible();
+    await expect(job).toHaveAttribute("aria-invalid", "false");
 
     await page.goto("/app?jahr=2025&feld=kap.sparer_pb_nicht_erklaert_cent");
     await expect(page.getByLabel(/^Genutzter Sparer-Pauschbetrag/)).toBeFocused();

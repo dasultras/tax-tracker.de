@@ -3,6 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { missingProfileBlocks, ProfileSchema, type ProfileDraft } from "@tax-tracker/shared/contracts/profile";
 import { formatGermanDate, parseGermanDate } from "@tax-tracker/shared/german-date";
+import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { cn } from "cn";
 import { Pencil, Plus, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -32,6 +33,7 @@ import {
   type ProfileValues,
 } from "@/components/app/profile-values";
 import { Surface, SurfaceTitle } from "@/components/app/screen";
+import { recheckElster } from "@/components/app/elster-recheck";
 import type { ElsterError } from "@/components/app/tax-year-data";
 import {
   AlertDialog,
@@ -837,9 +839,9 @@ function ElsterSummary() {
       id="elster-profilfehler"
       tabIndex={-1}
       aria-labelledby="elster-profilfehler-titel"
-      className="grid gap-1 border-destructive-strong/30 bg-destructive-strong/15 py-3 sm:py-3"
+      className="grid gap-1 border-[hsl(359_100%_94%)] bg-[hsl(359_100%_97%)] py-3 sm:py-3"
     >
-      <h2 id="elster-profilfehler-titel" className="text-sm font-semibold text-destructive-strong">
+      <h2 id="elster-profilfehler-titel" className="text-sm font-semibold text-[hsl(360_100%_45%)]">
         Fehler aus der letzten Prüfung
       </h2>
       <ul className="grid list-disc gap-0.5 pl-5 text-sm">
@@ -851,7 +853,7 @@ function ElsterSummary() {
   );
 }
 
-type ProfileFormProps = { profile: ProfileDraft | null; offices: Office[]; focus?: string };
+type ProfileFormProps = { profile: ProfileDraft | null; offices: Office[]; jahr: SupportedTaxYear; focus?: string };
 
 export function ProfileForm({
   elsterErrors,
@@ -864,7 +866,7 @@ export function ProfileForm({
   );
 }
 
-function ProfileEditor({ profile, offices, focus }: ProfileFormProps) {
+function ProfileEditor({ profile, offices, jahr, focus }: ProfileFormProps) {
   const router = useRouter();
   const [bescheid, setBescheid] = useState("");
   const [converting, setConverting] = useState(false);
@@ -964,6 +966,7 @@ function ProfileEditor({ profile, offices, focus }: ProfileFormProps) {
               ? `Profil gespeichert. Für ELSTER fehlen noch: ${missing.join(", ")}.`
               : "Profil gespeichert.",
           );
+          if (Object.values(elsterErrors).some(({ eric }) => eric)) await recheckElster(jahr);
           router.refresh();
           return;
         }
