@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { DocumentList } from "@tax-tracker/shared/contracts/document";
 import { EntrySchema, HERKUNFT, type Entry } from "@tax-tracker/shared/contracts/entry";
-import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
+import { arbeitsmittelGwg, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { DialogClose } from "@/components/ui/dialog";
 import { getBrowserApi } from "@/lib/api-client";
+import { formatEuro } from "@/lib/format";
 
 const resolveEntry: Resolver<Entry> = zodResolver(EntrySchema);
 const sources = { beleg: "Vom Beleg", nutzer: "Von dir", geschaetzt: "Geschätzt" } as const;
@@ -92,6 +93,17 @@ export function EntryForm({
   const firmenwagen = useWatch({ control, name: "payload.firmenwagen" }) === true;
   const currentDocumentId = useWatch({ control, name: "documentId" });
   const herkunft = useWatch({ control, name: "herkunft" });
+  const [betragCent, ustPct, istComputer, datum] = useWatch({
+    control,
+    name: ["payload.betrag_cent", "payload.ust_pct", "payload.ist_computer", "datum"],
+  });
+  const gwg =
+    kind === "n.arbeitsmittel" &&
+    typeof betragCent === "number" &&
+    Number.isFinite(betragCent) &&
+    typeof ustPct === "number"
+      ? arbeitsmittelGwg(jahr, datum, { betrag_cent: betragCent, ust_pct: ustPct, ist_computer: istComputer === true })
+      : undefined;
   const unsaved =
     Object.keys(dirtyFields).length > 0 ||
     (entry !== undefined && documentId !== undefined && documentId !== entry.documentId);
@@ -218,6 +230,13 @@ export function EntryForm({
                   staetten={spec.name === "payload.staette_id" ? staetten : undefined}
                 />
               ))}
+            {gwg ? (
+              <p role="status" className="text-sm text-muted-foreground xl:col-span-2">
+                {istComputer === true
+                  ? "Computer, Zubehör oder Software → Sofortabzug im Kaufjahr."
+                  : `Netto ${formatEuro(gwg.nettoCent / 100)} ${gwg.sofort ? "≤" : ">"} GWG-Grenze ${formatEuro(gwg.grenzeCent / 100)} → ${gwg.sofort ? "Sofortabzug im Kaufjahr" : "Abschreibung über die Nutzungsdauer"}.`}
+              </p>
+            ) : null}
           </FieldGroup>
         </fieldset>
       </div>

@@ -53,7 +53,14 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   await entry.getByLabel("Kaufdatum").fill("2025-04-02");
   await entry.getByLabel("Kaufpreis (brutto)").fill("249,50");
   await entry.getByLabel("Umsatzsteuersatz").selectOption("19");
+  const gwg = entry.getByRole("status");
+  await expect(gwg).toHaveText("Netto 209,66 € ≤ GWG-Grenze 800,00 € → Sofortabzug im Kaufjahr.");
+  await entry.getByLabel("Kaufpreis (brutto)").fill("1.190,00");
+  await expect(gwg).toHaveText("Netto 1.000,00 € > GWG-Grenze 800,00 € → Abschreibung über die Nutzungsdauer.");
+  await capturePrMedia(page, "gwg-live-hinweis");
+  await entry.getByLabel("Kaufpreis (brutto)").fill("249,50");
   await entry.getByLabel("Computer, Zubehör oder Software").check();
+  await expect(gwg).toHaveText("Computer, Zubehör oder Software → Sofortabzug im Kaufjahr.");
   await saveEntry("Monitor fürs Büro");
 
   await page.goto("/app");
