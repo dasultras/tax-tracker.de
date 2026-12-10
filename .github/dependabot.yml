@@ -4,6 +4,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+      day: tuesday
+      time: "05:00"
+      timezone: Europe/Berlin
     groups:
       bun-security:
         applies-to: security-updates
@@ -21,6 +24,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+      day: tuesday
+      time: "05:00"
+      timezone: Europe/Berlin
     groups:
       actions:
         patterns: ["*"]
@@ -32,6 +38,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+      day: tuesday
+      time: "05:00"
+      timezone: Europe/Berlin
     groups:
       docker-security:
         applies-to: security-updates
