@@ -39,6 +39,7 @@ export function EntryForm({
   documents,
   staetten,
   initialKind,
+  initialDatum,
   nav,
   onSaved,
   onUnsavedChange,
@@ -49,6 +50,7 @@ export function EntryForm({
   documents: DocumentList["documents"] | null;
   staetten: StaettenOptions;
   initialKind: Entry["kind"];
+  initialDatum?: string;
   nav?: EntryNav;
   onSaved: (kind: Entry["kind"], next: boolean) => void;
   onUnsavedChange?: (unsaved: boolean) => void;
@@ -73,7 +75,9 @@ export function EntryForm({
     reset,
     formState: { errors, isSubmitting, dirtyFields },
   } = useForm<Entry>({
-    defaultValues: entry ? entry : { kind: initialKind, herkunft: documentId ? "beleg" : "nutzer", documentId },
+    defaultValues: entry
+      ? entry
+      : { kind: initialKind, herkunft: documentId ? "beleg" : "nutzer", documentId, datum: initialDatum },
     resolver: (values, context, options) => {
       const meta = { via: entry?.via ?? "web", idempotencyKey: requestKey };
       let input: unknown = { ...values, ...meta };

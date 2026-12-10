@@ -112,3 +112,38 @@ test("legt einen Homeoffice-Eintrag für 2022 ohne Tagesfelder an", async ({ pag
   expect(created?.payload).toEqual({});
   expect((await page.request.delete(`/api/v1/years/2022/entries/${created!.id}`)).ok()).toBe(true);
 });
+
+test("erfasst Belege am Kalendertag und zeigt sie dort", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/app/kalender?jahr=2025");
+
+  await page.getByRole("button", { name: /^08\.01\.2025: / }).click();
+  await page.getByRole("button", { name: "Beleg erfassen …" }).click();
+  const dialog = page.getByRole("dialog", { name: "Beleg erfassen" });
+  await expect(dialog.getByLabel("Datum")).toHaveValue("2025-01-08");
+  await dialog.getByLabel("Eintragsart").selectOption("n.berufsverband");
+  await dialog.getByLabel("Titel", { exact: true }).fill("Kalenderbeitrag Verband");
+  await dialog.getByLabel("Beitrag (€)", { exact: true }).fill("120,00");
+  const saved = page.waitForResponse(
+    (response) => response.request().method() === "POST" && /\/api\/v1\/years\/2025\/entries\/?$/.test(response.url()),
+  );
+  await dialog.getByRole("button", { name: "Eintrag speichern" }).click();
+  const { id } = (await (await saved).json()) as { id: string };
+  try {
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("button", { name: /^08\.01\.2025: / })).toBeFocused();
+
+    const day = page.getByRole("button", { name: /^08\.01\.2025: .*, 1 Beleg$/ });
+    await expect(day).toBeVisible();
+    await day.click();
+    const link = page.getByRole("link", { name: /Kalenderbeitrag Verband/ });
+    await expect(link).toHaveAttribute("href", `/app/belege?jahr=2025#entry-${id}`);
+    await capturePrMedia(page, "kalender-belege");
+    await link.click();
+    await expect(page).toHaveURL(`/app/belege?jahr=2025#entry-${id}`);
+    await expect(page.locator(":target")).toHaveAttribute("id", `entry-${id}`);
+    await expect(page.locator(":target")).toBeInViewport();
+  } finally {
+    expect((await page.request.delete(`/api/v1/years/2025/entries/${id}`)).ok()).toBe(true);
+  }
+});
