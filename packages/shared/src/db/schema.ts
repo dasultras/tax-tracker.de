@@ -10,6 +10,7 @@ import {
   type AnySQLiteColumn,
 } from "drizzle-orm/sqlite-core";
 import { HERKUNFT, type Entry } from "../contracts/entry";
+import type { Ausnahme, Tagesregel } from "../contracts/kalender";
 import type { YearAngaben } from "../contracts/tax-year";
 
 const timestamps = {
@@ -337,6 +338,38 @@ export const documents = sqliteTable(
   (table) => [
     uniqueIndex("documents_user_id_sha256_unique").on(table.userId, table.sha256),
     check("documents_klasse_check", oneOf(table.klasse, DOCUMENT_KLASSEN)),
+  ],
+);
+
+export const kalenderRegeln = sqliteTable(
+  "kalender_regeln",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    regel: text("regel", { mode: "json" }).$type<Tagesregel>().notNull(),
+    createdAt: timestamps.createdAt,
+  },
+  (table) => [
+    index("kalender_regeln_user_id_idx").on(table.userId),
+    check("kalender_regeln_json", jsonValid(table.regel)),
+  ],
+);
+
+export const kalenderAusnahmen = sqliteTable(
+  "kalender_ausnahmen",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    ausnahme: text("ausnahme", { mode: "json" }).$type<Ausnahme>().notNull(),
+    createdAt: timestamps.createdAt,
+  },
+  (table) => [
+    index("kalender_ausnahmen_user_id_idx").on(table.userId),
+    check("kalender_ausnahmen_json", jsonValid(table.ausnahme)),
   ],
 );
 

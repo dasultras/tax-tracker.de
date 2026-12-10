@@ -31,7 +31,7 @@ const angaben: YearAngaben = {
 const serviceUrl = process.argv[2];
 assert.ok(serviceUrl, "An ERiC service URL is required");
 const year = 2025;
-const { eingaben } = berechne(year, profile, { angaben }, [], []);
+const { eingaben } = berechne(year, profile, { angaben }, [], [], { fahrten: {}, homeofficeTage: 0 });
 const { xml } = buildEst(year, eingaben, "00000000000000000000000000000001", "validiere");
 const response = await fetch(new URL("/validate", serviceUrl), {
   method: "POST",

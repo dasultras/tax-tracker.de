@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
-import { addMonths, getDaysInYear, getMonth, getYear, parseISO, startOfMonth } from "date-fns";
+import { addMonths, getMonth, getYear, parseISO, startOfMonth } from "date-fns";
 import type { Entry } from "../contracts/entry";
-import type { Profile } from "../contracts/profile";
+import { staetteKiName, type Profile } from "../contracts/profile";
 import type { YearAngaben } from "../contracts/tax-year";
 import type { RoundingMode } from "./felder";
 import { arbeitsmittelGwg, JAHRESWERTE, type Jahreswerte, type SupportedTaxYear } from "./jahreswerte";
+import type { KalenderSumme } from "./kalender";
 
 export type TaxEntry<K extends Entry["kind"] = Entry["kind"]> = Extract<Entry, { kind: K }> & { id: string };
 // WHY: previously validated PDFs omit fields introduced by the current mapping.
@@ -32,12 +33,13 @@ export function eingabenSha256(
   angaben: YearAngaben,
   entries: readonly TaxEntry[],
   allArbeitsmittel: readonly Arbeitsmittel[],
+  kalender: KalenderSumme,
 ): string {
   const content = (rows: readonly TaxEntry[]) =>
     rows
       .map(({ id, kind, titel, datum, payload }) => [id, kind, titel, datum ?? null, payload])
       .toSorted(([a], [b]) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0));
-  // WHY: the KI name and the employment period never reach the ELSTER XML.
+  // WHY: the employment period reaches the ELSTER XML only through the kalender summary, the KI name never.
   const elsterProfile = profile && {
     ...profile,
     staetten: profile.staetten.map(({ ki_name: _kiName, von: _von, bis: _bis, ...staette }) => staette),
@@ -45,7 +47,15 @@ export function eingabenSha256(
   return createHash("sha256")
     .update(
       JSON.stringify(
-        canonical([EST_MAPPING_VERSION, jahr, elsterProfile, angaben, content(entries), content(allArbeitsmittel)]),
+        canonical([
+          EST_MAPPING_VERSION,
+          jahr,
+          elsterProfile,
+          angaben,
+          content(entries),
+          content(allArbeitsmittel),
+          kalender,
+        ]),
       ),
     )
     .digest("hex");
@@ -99,7 +109,10 @@ export function distributeRoundedEuros(cents: readonly number[], targetEuro: num
 }
 
 // WHY: BMF Entfernungspauschale Rz. 14 & 22: tax-free Sammelbeförderung yields no allowance; car km consume the 20 km tier first.
-export function commuteAmounts({ tage, km_pkw, km_oepnv }: TaxEntry<"n.wege">["payload"], rates: Jahreswerte) {
+export function commuteAmounts(
+  { tage, km_pkw, km_oepnv }: { tage: number; km_pkw: number; km_oepnv: number },
+  rates: Jahreswerte,
+) {
   const distanceAmount = (distance: number) =>
     tage *
     (Math.min(distance, 20) * rates.entfernung_bis_20_km_cent +
@@ -147,12 +160,24 @@ export function berechne<P extends Profile | null>(
   year: { angaben: YearAngaben },
   entries: readonly TaxEntry[],
   allArbeitsmittel: readonly Arbeitsmittel[],
+  kalender: KalenderSumme,
 ) {
   const rates = JAHRESWERTE[jahr];
   const sorted = entries.toSorted((a, b) => (a.datum ?? "").localeCompare(b.datum ?? "") || a.id.localeCompare(b.id));
   const lstb = sorted.filter((entry) => entry.kind === "lstb");
-  const wege = sorted.filter((entry) => entry.kind === "n.wege");
-  const homeoffice = sorted.filter((entry) => entry.kind === "n.homeoffice");
+  const keineFahrt = { von: `${jahr}-01-01`, bis: `${jahr}-01-01`, tage: 0 };
+  const wege = sorted
+    .filter((entry) => entry.kind === "n.wege")
+    .map((entry) => ({
+      ...entry,
+      payload: { ...entry.payload, ...(kalender.fahrten[entry.payload.staette_id] ?? keineFahrt) },
+    }));
+  const homeoffice = sorted
+    .filter((entry) => entry.kind === "n.homeoffice")
+    .map((entry) => ({
+      ...entry,
+      payload: { ...entry.payload, tage: Math.min(kalender.homeofficeTage, rates.homeoffice_max_tage) },
+    }));
   const equipmentEvaluated = allArbeitsmittel
     .toSorted((a, b) => a.datum.localeCompare(b.datum) || a.id.localeCompare(b.id))
     .map((entry) => ({ ...entry, ...afa(jahr, entry) }));
@@ -179,8 +204,7 @@ export function berechne<P extends Profile | null>(
   const soZufluesse = sorted.filter((entry) => entry.kind === "so.leistung");
   const hoOhne = homeoffice.filter(({ payload }) => jahr >= 2023 && payload.kein_anderer_arbeitsplatz);
   const hoRegulaer = homeoffice.filter((entry) => !hoOhne.includes(entry));
-  const hoTage = sumBy(homeoffice, ({ payload }) => payload.tage);
-  const kalenderTage = getDaysInYear(new Date(jahr, 0, 1));
+  const hoTage = homeoffice[0]?.payload.tage ?? 0;
   const lStbCent = (key: keyof TaxEntry<"lstb">["payload"]) =>
     sumBy(lstb, ({ payload }) => {
       const value = payload[key];
@@ -292,43 +316,65 @@ export function berechne<P extends Profile | null>(
   const badDistance = wege.filter(
     ({ payload: { km, km_pkw, km_sammel, km_oepnv } }) => km !== km_pkw + km_sammel + km_oepnv,
   );
-  const badPeriod = wege.filter(
-    ({ payload: { von, bis } }) => von > bis || getYear(parseISO(von)) !== jahr || getYear(parseISO(bis)) !== jahr,
+  const doppelteWege = wege.filter(({ id, payload }) =>
+    wege.some((other) => other.id !== id && other.payload.staette_id === payload.staette_id),
   );
+  const ohneFahrtage = wege.filter(({ payload }) => payload.tage === 0);
   const missingStaetten = profile
     ? wege.filter(({ payload }) => !profile.staetten.some(({ id }) => id === payload.staette_id))
     : [];
   const missingStaettenIds = new Set(missingStaetten.map(({ id }) => id));
-  if (sumBy(wege, ({ payload }) => payload.tage) + sumBy(hoRegulaer, ({ payload }) => payload.tage) > kalenderTage) {
-    fehler.push({
-      code: "kalendertage",
-      text: `Fahrtage und reguläre Homeoffice-Tage überschreiten die ${kalenderTage} Kalendertage.`,
-      ref: { entryIds: [...wege, ...hoRegulaer].map(({ id }) => id) },
-    });
-  }
   if (badDistance.length)
     fehler.push({
       code: "wege-km",
       text: "Die Teilstrecken ergeben zusammen nicht die gesamte Entfernung.",
       ref: { entryIds: badDistance.map(({ id }) => id) },
     });
-  if (badPeriod.length)
+  if (doppelteWege.length)
     fehler.push({
-      code: "wege-zeitraum",
-      text: "Der Zeitraum der Arbeitswege muss vollständig im gewählten Steuerjahr liegen.",
-      ref: { entryIds: badPeriod.map(({ id }) => id) },
+      code: "wege-doppelt",
+      text: "Je Tätigkeitsstätte ist nur ein Arbeitsweg möglich. Die Fahrtage kommen aus dem Kalender.",
+      ref: { entryIds: doppelteWege.map(({ id }) => id) },
+    });
+  if (ohneFahrtage.length)
+    fehler.push({
+      code: "wege-ohne-fahrtage",
+      text: "Für diesen Arbeitsweg stehen im Kalender keine Fahrtage. Trag sie im Kalender ein.",
+      ref: { entryIds: ohneFahrtage.map(({ id }) => id) },
+    });
+  if (homeoffice.length && !hoTage)
+    fehler.push({
+      code: "homeoffice-ohne-tage",
+      text: "Für den Homeoffice-Eintrag stehen im Kalender keine Homeoffice-Tage. Trag sie im Kalender ein.",
+      ref: { entryIds: homeoffice.map(({ id }) => id) },
+    });
+  if (homeoffice.length > 1)
+    fehler.push({
+      code: "homeoffice-doppelt",
+      text: "Es ist nur ein Homeoffice-Eintrag je Jahr möglich. Die Homeoffice-Tage kommen aus dem Kalender.",
+      ref: { entryIds: homeoffice.map(({ id }) => id) },
+    });
+  for (const [staetteId, { tage }] of Object.entries(kalender.fahrten)) {
+    if (wege.some(({ payload }) => payload.staette_id === staetteId)) continue;
+    const index = profile?.staetten.findIndex(({ id }) => id === staetteId) ?? -1;
+    const name = index >= 0 && profile ? `zu „${staetteKiName(profile.staetten[index]!, index)}“ ` : "";
+    hinweise.push({
+      code: "kalender-fahrten",
+      text: `Laut Kalender fährst du an ${tage} Tagen ${name}zur Arbeit. Leg dafür einen Arbeitsweg an, damit sie zählen.`,
+      ref: { entryIds: [] },
+    });
+  }
+  if (kalender.homeofficeTage > 0 && !homeoffice.length)
+    hinweise.push({
+      code: "kalender-homeoffice",
+      text: `Laut Kalender arbeitest du an ${kalender.homeofficeTage} Tagen im Homeoffice. Leg einen Homeoffice-Eintrag an, damit sie zählen.`,
+      ref: { entryIds: [] },
     });
   if (missingDuration.length)
     fehler.push({
       code: "arbeitsmittel-nutzungsdauer",
       text: "Für Arbeitsmittel über 800 € netto fehlt die Nutzungsdauer in Jahren.",
       ref: { entryIds: missingDuration.map(({ id }) => id) },
-    });
-  if (jahr === 2022 && hoTage > rates.homeoffice_max_tage)
-    fehler.push({
-      code: "homeoffice-2022",
-      text: "Für 2022 sind höchstens 120 Homeoffice-Tage möglich.",
-      ref: { entryIds: homeoffice.map(({ id }) => id) },
     });
   if (invalidClasses.length)
     hinweise.push({
@@ -434,7 +480,7 @@ export function berechne<P extends Profile | null>(
   const reiseErsatz = sumBy(reisen, ({ payload }) => payload.erstattung_cent ?? 0);
   const werbungskosten = {
     wegeCent: Math.max(0, Math.max(car + other, actualTransit) - erstattungWege),
-    homeofficeCent: Math.min(hoTage, rates.homeoffice_max_tage) * rates.homeoffice_tag_cent,
+    homeofficeCent: hoTage * rates.homeoffice_tag_cent,
     arbeitsmittelCent: sumBy(arbeitsmittel, ({ cent }) => cent),
     berufsverbandCent: sumBy(berufsverband, ({ cent }) => cent),
     fortbildungCent: sumBy(fortbildung, ({ cent }) => cent),

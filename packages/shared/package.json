@@ -12,6 +12,7 @@
     "./contracts/document": "./src/contracts/document.ts",
     "./contracts/entry": "./src/contracts/entry.ts",
     "./contracts/health": "./src/contracts/health.ts",
+    "./contracts/kalender": "./src/contracts/kalender.ts",
     "./contracts/mcp": "./src/contracts/mcp.ts",
     "./contracts/me": "./src/contracts/me.ts",
     "./contracts/profile": "./src/contracts/profile.ts",
@@ -23,7 +24,8 @@
     "./steuer/berechne": "./src/steuer/berechne.ts",
     "./steuer/build-est": "./src/steuer/build-est.ts",
     "./steuer/felder": "./src/steuer/felder.ts",
-    "./steuer/jahreswerte": "./src/steuer/jahreswerte.ts"
+    "./steuer/jahreswerte": "./src/steuer/jahreswerte.ts",
+    "./steuer/kalender": "./src/steuer/kalender.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

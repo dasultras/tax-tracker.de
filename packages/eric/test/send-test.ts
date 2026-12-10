@@ -70,6 +70,7 @@ const { eingaben, fehler } = berechne(
     },
   ],
   [],
+  { fahrten: {}, homeofficeTage: 0 },
 );
 assert.deepEqual(fehler, []);
 const ticket = randomUUID().replaceAll("-", "");

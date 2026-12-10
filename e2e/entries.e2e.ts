@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { acknowledgeEricNotice } from "./eric-notice";
 import { capturePrMedia } from "./pr-media";
 
 test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ page }) => {
@@ -38,9 +39,6 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   await entry.getByLabel("Eintragsart").selectOption("n.wege");
   await entry.getByLabel("Titel", { exact: true }).fill("Pendeln zum Büro");
   await expect(entry.getByLabel("Tätigkeitsstätte (ID oder Bezeichnung)")).toHaveValue("hauptstaette");
-  await entry.getByLabel("Zeitraum von").fill("2025-01-01");
-  await entry.getByLabel("Zeitraum bis").fill("2025-12-31");
-  await entry.getByLabel("Arbeitstage vor Ort").fill("80");
   await entry.getByLabel("Einfache Entfernung (km)").fill("25");
   await entry.getByLabel("Davon mit dem Pkw (km)").fill("24");
   await entry.getByRole("button", { name: "Eintrag speichern" }).click();
@@ -76,6 +74,24 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   await expect(entry.getByRole("button", { name: "Verwerfen" })).toBeDisabled();
   await entry.getByRole("button", { name: "Schließen" }).click();
 
+  await acknowledgeEricNotice(page);
+  const draft = {
+    person: { name: "Muster", vorname: "Alex", geburtsdatum: "1990-01-01" },
+    adresse: { strasse: "Musterstraße", hausnr: "1", plz: "46535", ort: "Dinslaken" },
+    bufa: "5201",
+    bank: { keine: false, iban: "DE89370400440532013000" },
+    religion: [],
+    staetten: [
+      { id: "hauptstaette", label: "Büro", strasse: "Werkstraße 1", plz: "46325", ort: "Borken", von: "2025-01-01" },
+    ],
+  };
+  expect((await page.request.put("/api/v1/profile", { data: draft })).ok()).toBe(true);
+  const fahrten = await page.request.post("/api/v1/kalender/ausnahmen", {
+    data: { art: "fahrt", staette_id: "hauptstaette", ab: "2025-01-01", bis: "2025-03-21" },
+  });
+  expect(fahrten.ok()).toBe(true);
+  const { id: fahrtenId } = (await fahrten.json()) as { id: string };
+
   await page.goto("/app");
   await expect(page.getByText("3 erfasste Einträge")).toBeVisible();
   await expect(page.getByText("2 Positionen · Vorschau")).toBeVisible();
@@ -107,6 +123,8 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   await page.getByRole("option", { name: "2024" }).click();
   await expect(page).toHaveURL("/app/belege?jahr=2024");
   await expect(page.getByText("Für dieses Steuerjahr sind noch keine Belege erfasst.")).toBeVisible();
+  expect((await page.request.delete(`/api/v1/kalender/ausnahmen/${fahrtenId}`)).status()).toBe(204);
+  expect((await page.request.put("/api/v1/profile", { data: { ...draft, staetten: [] } })).ok()).toBe(true);
 });
 
 test("zeigt nach der Erfassung von Lohnersatz die Pflichtveranlagung mit Frist", async ({ page }) => {

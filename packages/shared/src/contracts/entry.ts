@@ -72,10 +72,7 @@ export const EntrySchema = z.discriminatedUnion("kind", [
     "n.wege",
     z
       .strictObject({
-        staette_id: z.string().min(1),
-        von: z.iso.date(),
-        bis: z.iso.date(),
-        tage: days.describe("Arbeitstage mit tatsächlicher Fahrt zur ersten Tätigkeitsstätte im Zeitraum"),
+        staette_id: z.string().min(1).describe("Tätigkeitsstätte; Fahrtage und Zeitraum kommen aus dem Kalender"),
         km: z
           .int()
           .positive()
@@ -89,13 +86,14 @@ export const EntrySchema = z.discriminatedUnion("kind", [
       .refine((wege) => wege.km_pkw + wege.km_sammel + wege.km_oepnv === wege.km, {
         message: "km_pkw + km_sammel + km_oepnv must equal km",
         path: ["km"],
-      })
-      .refine((wege) => wege.von <= wege.bis, {
-        message: "von must not be after bis",
-        path: ["bis"],
       }),
   ),
-  entry("n.homeoffice", z.strictObject({ tage: days, kein_anderer_arbeitsplatz: z.boolean().optional() })),
+  entry(
+    "n.homeoffice",
+    z
+      .strictObject({ kein_anderer_arbeitsplatz: z.boolean().optional() })
+      .describe("Homeoffice-Tage kommen aus dem Kalender"),
+  ),
   entry(
     "n.arbeitsmittel",
     z

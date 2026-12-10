@@ -2,6 +2,8 @@ import { isDeepStrictEqual } from "node:util";
 import { EntrySchema, type Entry } from "@tax-tracker/shared/contracts/entry";
 import { entries } from "@tax-tracker/shared/db/schema";
 import { database } from "../db";
+import { kalenderSummeFuer } from "./kalender";
+import { readProfile } from "./profile";
 import {
   assertTaxYearWritable,
   ConflictError,
@@ -44,7 +46,14 @@ export function listEntries(userId: string, jahr: number, filter?: { kind?: stri
   const kind = filter?.kind;
   const validated = EntrySchema.options.find((schema) => schema.shape.kind.value === kind)?.shape.kind.value;
   if (kind !== undefined && !validated) throw new TaxYearError(422, "Unbekannte Eintragsart.");
-  return database.transaction((tx) => readYearEntries(tx, requireTaxYear(tx, userId, jahr), validated));
+  return database.transaction((tx) =>
+    readYearEntries(
+      tx,
+      requireTaxYear(tx, userId, jahr),
+      kalenderSummeFuer(tx, userId, jahr, readProfile(tx, userId)),
+      validated,
+    ),
+  );
 }
 
 function parseEntry(input: unknown): Entry {

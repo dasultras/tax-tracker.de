@@ -33,10 +33,14 @@ function aad(userId: string): string {
   return `profiles:${userId}`;
 }
 
-export async function getProfile(userId: string): Promise<ProfileDraft | null> {
-  const row = await database.query.profiles.findFirst({ where: (profile, { eq }) => eq(profile.userId, userId) });
+export function readProfile(db: Pick<typeof database, "query">, userId: string): ProfileDraft | null {
+  const row = db.query.profiles.findFirst({ where: (profile, { eq }) => eq(profile.userId, userId) }).sync();
   if (!row) return null;
   return ProfileDraftSchema.parse(JSON.parse(Buffer.from(open(row.dataEnc, dataKey(), aad(userId))).toString("utf8")));
+}
+
+export async function getProfile(userId: string): Promise<ProfileDraft | null> {
+  return readProfile(database, userId);
 }
 
 export async function getCompleteProfile(userId: string): Promise<Profile | null> {
