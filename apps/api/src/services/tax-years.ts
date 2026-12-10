@@ -1,5 +1,6 @@
 import { EntrySchema, type Entry } from "@tax-tracker/shared/contracts/entry";
 import type { Profile } from "@tax-tracker/shared/contracts/profile";
+import type { KalenderSumme } from "@tax-tracker/shared/steuer/kalender";
 import { YearAngabenSchema, type YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
 import { entries, submissions, taxYears } from "@tax-tracker/shared/db/schema";
 import { berechne, commuteAmounts, eingabenSha256, tripFare, type TaxEntry } from "@tax-tracker/shared/steuer/berechne";
@@ -10,7 +11,8 @@ import {
   type SupportedTaxYear,
 } from "@tax-tracker/shared/steuer/jahreswerte";
 import { database } from "../db";
-import { getCompleteProfile } from "./profile";
+import { kalenderSummeFuer } from "./kalender";
+import { getCompleteProfile, readProfile } from "./profile";
 
 export class TaxYearError extends Error {
   constructor(
@@ -52,7 +54,7 @@ export const defaultAngaben: YearAngaben = {
 type YearReader = Pick<typeof database, "query">;
 type YearWriter = Pick<typeof database, "query" | "insert">;
 
-function parseTaxYear(jahr: number): SupportedTaxYear {
+export function parseTaxYear(jahr: number): SupportedTaxYear {
   const result = supportedTaxYearSchema.safeParse(jahr);
   if (!result.success) throw new TaxYearError(422, "Wähle ein unterstütztes Steuerjahr.");
   return result.data;
@@ -269,18 +271,19 @@ export function serializeEntry(row: typeof entries.$inferSelect) {
   return { ...entry, id, taxYearId, createdAt: createdAt.toISOString(), updatedAt: updatedAt.toISOString() };
 }
 
-function entryAmountCent(entry: Entry, rates: Jahreswerte): number | null {
+function entryAmountCent(entry: Entry, rates: Jahreswerte, kalender: KalenderSumme): number | null {
   switch (entry.kind) {
     case "lstb":
       return entry.payload.brutto_cent;
     case "offen":
       return entry.payload.betrag_cent ?? null;
     case "n.wege": {
-      const { car, other } = commuteAmounts(entry.payload, rates);
+      const tage = kalender.fahrten[entry.payload.staette_id]?.tage ?? 0;
+      const { car, other } = commuteAmounts({ ...entry.payload, tage }, rates);
       return Math.max(car + Math.min(other, rates.entfernung_hoechstbetrag_cent), entry.payload.oepnv_kosten_cent ?? 0);
     }
     case "n.homeoffice":
-      return Math.min(entry.payload.tage, rates.homeoffice_max_tage) * rates.homeoffice_tag_cent;
+      return Math.min(kalender.homeofficeTage, rates.homeoffice_max_tage) * rates.homeoffice_tag_cent;
     case "n.arbeitsmittel":
     case "n.berufsverband":
     case "n.sonstige":
@@ -335,7 +338,7 @@ function entryAmountCent(entry: Entry, rates: Jahreswerte): number | null {
   }
 }
 
-export function readYearEntries(db: YearReader, year: TaxYear, kind?: Entry["kind"]) {
+export function readYearEntries(db: YearReader, year: TaxYear, kalender: KalenderSumme, kind?: Entry["kind"]) {
   const rates = JAHRESWERTE[year.jahr];
   return db.query.entries
     .findMany({
@@ -345,7 +348,7 @@ export function readYearEntries(db: YearReader, year: TaxYear, kind?: Entry["kin
     .sync()
     .map((row) => {
       const entry = serializeEntry(row);
-      return { ...entry, amountCent: entryAmountCent(entry, rates) };
+      return { ...entry, amountCent: entryAmountCent(entry, rates, kalender) };
     });
 }
 
@@ -371,12 +374,13 @@ export function yearSummary(
 }
 
 function yearDetails(db: YearReader, year: TaxYear, profile: Profile | null, equipment: TaxEntry<"n.arbeitsmittel">[]) {
-  const yearEntries = readYearEntries(db, year);
-  const { vorschau, fehler } = berechne(year.jahr, profile, year, yearEntries, equipment);
+  const kalender = kalenderSummeFuer(db, year.userId, year.jahr, profile ?? readProfile(db, year.userId));
+  const yearEntries = readYearEntries(db, year, kalender);
+  const { vorschau, fehler } = berechne(year.jahr, profile, year, yearEntries, equipment, kalender);
   const validations = validationSubmissions(db, year.id);
   const currentHash =
     profile && validations.length && !fehler.length
-      ? eingabenSha256(year.jahr, profile, year.angaben, yearEntries, equipment)
+      ? eingabenSha256(year.jahr, profile, year.angaben, yearEntries, equipment, kalender)
       : null;
   return {
     ...year,

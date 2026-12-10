@@ -3,6 +3,7 @@ import type { Profile } from "../contracts/profile";
 import type { YearAngaben } from "../contracts/tax-year";
 import { berechne, eingabenSha256, type TaxEntry } from "./berechne";
 import type { SupportedTaxYear } from "./jahreswerte";
+import type { KalenderSumme } from "./kalender";
 
 const angaben: YearAngaben = {
   beruf: "IT",
@@ -42,9 +43,6 @@ const route: TaxEntry<"n.wege"> = {
   kind: "n.wege",
   payload: {
     staette_id: "office",
-    von: "2025-01-01",
-    bis: "2025-12-31",
-    tage: 200,
     km: 150,
     km_pkw: 100,
     km_sammel: 30,
@@ -55,11 +53,22 @@ const home: TaxEntry<"n.homeoffice"> = {
   ...meta,
   id: "home",
   kind: "n.homeoffice",
-  payload: { tage: 121 },
+  payload: {},
 };
+const keinKalender: KalenderSumme = { fahrten: {}, homeofficeTage: 0 };
+const kalender = (jahr: number, tage: number, homeofficeTage = 0): KalenderSumme => ({
+  fahrten: { office: { von: `${jahr}-01-01`, bis: `${jahr}-12-31`, tage } },
+  homeofficeTage,
+});
+const fahrtKalender = kalender(2025, 200, 121);
 
-function calculate(jahr: SupportedTaxYear, entries: TaxEntry[], equipment: TaxEntry<"n.arbeitsmittel">[] = []) {
-  return berechne(jahr, profile, { angaben }, entries, equipment);
+function calculate(
+  jahr: SupportedTaxYear,
+  entries: TaxEntry[],
+  equipment: TaxEntry<"n.arbeitsmittel">[] = [],
+  summe = keinKalender,
+) {
+  return berechne(jahr, profile, { angaben }, entries, equipment, summe);
 }
 
 test("deducts gross GWG and computers once, and assigns linear AfA by month down to the last cent", () => {
@@ -106,9 +115,6 @@ test("excludes Sammelbeförderung, caps non-car km and compares transit costs ag
     ...route,
     payload: {
       staette_id: "office",
-      von: "2025-01-01",
-      bis: "2025-12-31",
-      tage: 100,
       km: 30,
       km_pkw: 10,
       km_sammel: 0,
@@ -116,10 +122,11 @@ test("excludes Sammelbeförderung, caps non-car km and compares transit costs ag
       oepnv_kosten_cent: 80_000,
     },
   };
-  expect(calculate(2025, [mixed]).vorschau.werbungskosten.wegeCent).toBe(98_000);
+  const hundredDays = kalender(2025, 100);
+  expect(calculate(2025, [mixed], [], hundredDays).vorschau.werbungskosten.wegeCent).toBe(98_000);
   expect(
-    calculate(2025, [{ ...mixed, payload: { ...mixed.payload, oepnv_kosten_cent: 120_000 } }]).vorschau.werbungskosten
-      .wegeCent,
+    calculate(2025, [{ ...mixed, payload: { ...mixed.payload, oepnv_kosten_cent: 120_000 } }], [], hundredDays).vorschau
+      .werbungskosten.wegeCent,
   ).toBe(120_000);
 
   // Sammelbeförderung yields zero allowance and does not trigger Mobilitätsprämie.
@@ -127,48 +134,43 @@ test("excludes Sammelbeförderung, caps non-car km and compares transit costs ag
     ...route,
     payload: {
       staette_id: "office",
-      von: "2025-01-01",
-      bis: "2025-12-31",
-      tage: 100,
       km: 30,
       km_pkw: 0,
       km_sammel: 30,
       km_oepnv: 0,
     },
   };
-  expect(calculate(2025, [sharedOnly]).vorschau.werbungskosten.wegeCent).toBe(0);
-  expect(calculate(2025, [sharedOnly]).vorschau.mobilitaetspraemie).toEqual({ antrag: false, maximalCent: 0 });
+  expect(calculate(2025, [sharedOnly], [], hundredDays).vorschau.werbungskosten.wegeCent).toBe(0);
+  expect(calculate(2025, [sharedOnly], [], hundredDays).vorschau.mobilitaetspraemie).toEqual({
+    antrag: false,
+    maximalCent: 0,
+  });
 
-  const byCarAndOther = calculate(2025, [route]).vorschau;
+  const byCarAndOther = calculate(2025, [route], [], fahrtKalender).vorschau;
   // eligible = 100 km pkw + 20 km oepnv (30 km sammel excluded): car = 7280 €, other = 1520 € (under 4500 € cap)
   expect(byCarAndOther.werbungskosten.wegeCent).toBe(880_000);
-  const twoRoutes = calculate(2025, [
-    { ...route, payload: { ...route.payload, km_pkw: 0, km_sammel: 0, km_oepnv: 150 } },
-  ]).vorschau;
+  const twoRoutes = calculate(
+    2025,
+    [{ ...route, payload: { ...route.payload, km_pkw: 0, km_sammel: 0, km_oepnv: 150 } }],
+    [],
+    fahrtKalender,
+  ).vorschau;
   // pure non-car capped at 4500 €
   expect(twoRoutes.werbungskosten.wegeCent).toBe(450_000);
   expect(byCarAndOther.mobilitaetspraemie).toEqual({ antrag: true, maximalCent: 105_980 });
   expect(
-    calculate(2022, [
-      {
-        ...route,
-        payload: {
-          ...route.payload,
-          von: "2022-01-01",
-          bis: "2022-12-31",
-          km: 20,
-          km_pkw: 20,
-          km_oepnv: 0,
-          km_sammel: 0,
-        },
-      },
-    ]).vorschau.mobilitaetspraemie,
+    calculate(
+      2022,
+      [{ ...route, payload: { ...route.payload, km: 20, km_pkw: 20, km_oepnv: 0, km_sammel: 0 } }],
+      [],
+      kalender(2022, 200),
+    ).vorschau.mobilitaetspraemie,
   ).toEqual({ antrag: false, maximalCent: 0 });
 });
 
 test("derives 2022 and 2023+ homeoffice, travel and meal rates", () => {
   const entries = [
-    { ...home, payload: { tage: 211, kein_anderer_arbeitsplatz: true } },
+    { ...home, payload: { kein_anderer_arbeitsplatz: true } },
     {
       ...meta,
       id: "car",
@@ -192,7 +194,7 @@ test("derives 2022 and 2023+ homeoffice, travel and meal rates", () => {
       payload: { tage_8h: 1, tage_anab: 2, tage_24h: 1, kuerzung_cent: 500, erstattung_cent: 300 },
     },
   ] satisfies TaxEntry[];
-  expect(calculate(2022, entries).vorschau.werbungskosten).toMatchObject({
+  expect(calculate(2022, entries, [], kalender(2022, 0, 211)).vorschau.werbungskosten).toMatchObject({
     homeofficeCent: 60_000,
     reisenCent: 5700,
     verpflegungCent: 6200,
@@ -208,19 +210,17 @@ test("derives 2022 and 2023+ homeoffice, travel and meal rates", () => {
       },
     ]).vorschau.werbungskosten.reisenCent,
   ).toBe(0);
-  const future = calculate(2023, entries);
+  const future = calculate(2023, entries, [], kalender(2023, 0, 211));
   expect(future.vorschau.werbungskosten.homeofficeCent).toBe(126_000);
   expect(future.eingaben.hoOhne.map(({ id }) => id)).toEqual(["home"]);
+  expect(future.eingaben.hoOhne.map(({ payload }) => payload.tage)).toEqual([210]);
 });
 
-test("returns server plausibilities and handles leap years, 2022 homeoffice flag and commute period", () => {
-  const work = (jahr: SupportedTaxYear) => ({
-    ...route,
-    payload: { ...route.payload, von: `${jahr}-01-01`, bis: `${jahr}-12-31`, tage: 244, km: 151 },
-  });
-  const baseEntries = (jahr: SupportedTaxYear): TaxEntry[] => [
-    work(jahr),
-    { ...home, payload: { tage: 122 } },
+test("returns server plausibilities, the capped homeoffice days and calendar consistency", () => {
+  const work = { ...route, payload: { ...route.payload, km: 151 } };
+  const baseEntries: TaxEntry[] = [
+    work,
+    home,
     { ...meta, id: "unassigned", kind: "offen", payload: {} },
     {
       ...meta,
@@ -241,33 +241,67 @@ test("returns server plausibilities and handles leap years, 2022 homeoffice flag
       },
     },
   ];
-  const result = calculate(2022, baseEntries(2022));
-  expect(result.fehler.map(({ code }) => code)).toEqual(["kalendertage", "wege-km", "homeoffice-2022"]);
+  const result = calculate(2022, baseEntries, [], kalender(2022, 244, 122));
+  expect(result.fehler.map(({ code }) => code)).toEqual(["wege-km"]);
+  expect(result.eingaben.hoRegulaer.map(({ payload }) => payload.tage)).toEqual([120]);
   expect(result.hinweise.map(({ code }) => code)).toEqual(["steuerklasse", "religion-kist", "offen"]);
+  expect(calculate(2024, baseEntries, [], kalender(2024, 244, 122)).fehler.map(({ code }) => code)).toEqual([
+    "wege-km",
+  ]);
+
+  const second = { ...route, id: "route-2" };
+  const secondHome = { ...home, id: "home-2" };
   expect(
-    calculate(2022, [
-      { ...route, payload: { ...route.payload, von: "2022-01-01", bis: "2022-12-31", tage: 250 } },
-      { ...home, payload: { tage: 120, kein_anderer_arbeitsplatz: true } },
-    ]).fehler.map(({ code }) => code),
-  ).toEqual(["kalendertage"]);
-  expect(calculate(2022, [route]).fehler.map(({ code }) => code)).toEqual(["wege-zeitraum"]);
-  expect(calculate(2024, baseEntries(2024)).fehler.map(({ code }) => code)).toEqual(["wege-km"]);
-  expect(
-    calculate(2025, [work(2025), { ...home, payload: { tage: 122, kein_anderer_arbeitsplatz: true } }]).fehler.map(
-      ({ code }) => code,
-    ),
-  ).toEqual(["wege-km"]);
+    calculate(2025, [route, second, home, secondHome], [], fahrtKalender).fehler.map(({ code, ref }) => [code, ref]),
+  ).toEqual([
+    ["wege-doppelt", { entryIds: ["route", "route-2"] }],
+    ["homeoffice-doppelt", { entryIds: ["home", "home-2"] }],
+  ]);
+  expect(calculate(2025, [route], [], keinKalender).fehler.map(({ code, ref }) => [code, ref])).toEqual([
+    ["wege-ohne-fahrtage", { entryIds: ["route"] }],
+  ]);
+  expect(calculate(2025, [home], [], keinKalender).fehler.map(({ code, ref }) => [code, ref])).toEqual([
+    ["homeoffice-ohne-tage", { entryIds: ["home"] }],
+  ]);
+  const unused = calculate(2025, [], [], fahrtKalender).hinweise;
+  expect(unused.map(({ code, text }) => [code, text])).toEqual([
+    [
+      "kalender-fahrten",
+      "Laut Kalender fährst du an 200 Tagen zu „Stätte 1“ zur Arbeit. Leg dafür einen Arbeitsweg an, damit sie zählen.",
+    ],
+    [
+      "kalender-homeoffice",
+      "Laut Kalender arbeitest du an 121 Tagen im Homeoffice. Leg einen Homeoffice-Eintrag an, damit sie zählen.",
+    ],
+  ]);
+});
+
+test("takes the commute period and days of a Stätte from the calendar", () => {
+  const { eingaben, vorschau } = calculate(2025, [route, home], [], {
+    fahrten: { office: { von: "2025-03-03", bis: "2025-10-31", tage: 150 } },
+    homeofficeTage: 40,
+  });
+  expect(eingaben.wege[0]?.payload).toMatchObject({ von: "2025-03-03", bis: "2025-10-31", tage: 150 });
+  expect(vorschau.werbungskosten.homeofficeCent).toBe(40 * 600);
 });
 
 test("hashes canonical tax input and invalidates after an ELSTER-relevant profile, year or cross-year equipment change", () => {
-  const hash = eingabenSha256(2025, profile, angaben, [route, home], [device]);
+  const hash = eingabenSha256(2025, profile, angaben, [route, home], [device], fahrtKalender);
   const { bufa, ...rest } = profile;
-  expect(eingabenSha256(2025, { ...rest, bufa }, angaben, [home, route], [device])).toBe(hash);
-  expect(eingabenSha256(2025, { ...profile, telefon: "012345" }, angaben, [route, home], [device])).not.toBe(hash);
+  expect(eingabenSha256(2025, { ...rest, bufa }, angaben, [home, route], [device], fahrtKalender)).toBe(hash);
+  expect(
+    eingabenSha256(2025, { ...profile, telefon: "012345" }, angaben, [route, home], [device], fahrtKalender),
+  ).not.toBe(hash);
   const relabeled = profile.staetten.map((staette) => ({ ...staette, ki_name: "Hauptjob", bis: "2025-12-31" }));
-  expect(eingabenSha256(2025, { ...profile, staetten: relabeled }, angaben, [route, home], [device])).toBe(hash);
-  expect(eingabenSha256(2025, profile, { ...angaben, beruf: "Entwicklung" }, [route, home], [device])).not.toBe(hash);
-  expect(eingabenSha256(2025, profile, angaben, [route, home], [{ ...device, datum: "2022-11-01" }])).not.toBe(hash);
+  expect(
+    eingabenSha256(2025, { ...profile, staetten: relabeled }, angaben, [route, home], [device], fahrtKalender),
+  ).toBe(hash);
+  expect(
+    eingabenSha256(2025, profile, { ...angaben, beruf: "Entwicklung" }, [route, home], [device], fahrtKalender),
+  ).not.toBe(hash);
+  expect(
+    eingabenSha256(2025, profile, angaben, [route, home], [{ ...device, datum: "2022-11-01" }], fahrtKalender),
+  ).not.toBe(hash);
 });
 
 const sale = (
@@ -474,7 +508,7 @@ test("sums KAP across banks and flags Sparer-Pauschbetrag, foreign tax share and
   expect(codes(old)).toEqual([["kap-antrag"], ["sparer-pauschbetrag"]]);
   expect(old.fehler[0]?.ref).toEqual({ angabe: "kap" });
   const kap = { guenstiger: true, ueberpruefung: false };
-  expect(codes(berechne(2023, profile, { angaben: { ...angaben, kap } }, rows, []))).toEqual([[], []]);
+  expect(codes(berechne(2023, profile, { angaben: { ...angaben, kap } }, rows, [], keinKalender))).toEqual([[], []]);
   expect(codes(calculate(2023, [certificate("loss", { verlustbescheinigung_sonst_cent: 5_000 })]))).toEqual([[], []]);
   expect(codes(calculate(2024, [certificate("pb", { ertraege_cent: 100, sparer_pb_cent: 101 })]))).toEqual([
     ["kap-antrag"],
@@ -494,7 +528,14 @@ test("sums KAP across banks and flags Sparer-Pauschbetrag, foreign tax share and
 
   expect(
     codes(
-      berechne(2025, profile, { angaben: { ...angaben, kap: { guenstiger: false, ueberpruefung: true } } }, [], []),
+      berechne(
+        2025,
+        profile,
+        { angaben: { ...angaben, kap: { guenstiger: false, ueberpruefung: true } } },
+        [],
+        [],
+        keinKalender,
+      ),
     ),
   ).toEqual([["kap-ueberpruefung-ohne-bescheinigung"], []]);
 
@@ -506,6 +547,7 @@ test("sums KAP across banks and flags Sparer-Pauschbetrag, foreign tax share and
     },
     [foreign("revolut", { ertraege_cent: 20_000 })],
     [],
+    keinKalender,
   );
   expect(codes(undeclared)).toEqual([[], []]);
   expect(undeclared.vorschau.kap.sparerPauschbetragCent).toBe(50_000);
@@ -516,6 +558,7 @@ test("sums KAP across banks and flags Sparer-Pauschbetrag, foreign tax share and
     { angaben: { ...angaben, kap: { guenstiger: true, ueberpruefung: false, sparer_pb_nicht_erklaert_cent: 10_000 } } },
     [foreign("revolut", { ertraege_cent: 20_000 })],
     [],
+    keinKalender,
   );
   expect(codes(conflictGuenstiger)).toEqual([["kap-guenstiger-sppb-nicht-erklaert"], []]);
 
@@ -525,6 +568,7 @@ test("sums KAP across banks and flags Sparer-Pauschbetrag, foreign tax share and
     { angaben: { ...angaben, kap: { guenstiger: false, ueberpruefung: true, sparer_pb_nicht_erklaert_cent: 60_000 } } },
     [certificate("tr", { ertraege_cent: 50_000, sparer_pb_cent: 50_000 })],
     [],
+    keinKalender,
   );
   expect(codes(exceededWithUndeclared)).toEqual([[], ["sparer-pauschbetrag"]]);
 });
@@ -581,13 +625,13 @@ test.each([
   "filing deadlines, Festsetzungsfrist and wage threshold in %i",
   (jahr, antrag, pflicht, festsetzungBis, minWage) => {
     const year = { angaben: { ...angaben, elstam_freibetrag: true } };
-    expect(berechne(jahr, null, year, [forWage(minWage)], []).vorschau.veranlagung).toEqual({
+    expect(berechne(jahr, null, year, [forWage(minWage)], [], keinKalender).vorschau.veranlagung).toEqual({
       art: "antrag",
       gruende: [],
       frist: antrag,
       festsetzungBis,
     });
-    expect(berechne(jahr, null, year, [forWage(minWage + 1)], []).vorschau.veranlagung).toMatchObject({
+    expect(berechne(jahr, null, year, [forWage(minWage + 1)], [], keinKalender).vorschau.veranlagung).toMatchObject({
       art: "pflicht",
       gruende: [{ code: "elstam-freibetrag", norm: "§ 46 Abs. 2 Nr. 4 EStG" }],
       frist: pflicht,
@@ -673,7 +717,9 @@ test("checks Mindestvorsorgepauschale, kist_kap, untaxed KAP and assessed loss i
       verlust: { ...angaben.verlust, vortrag_festgestellt: true },
     },
   };
-  expect(berechne(2025, null, year, [werkstudent, untaxed(1)], []).vorschau.veranlagung.gruende).toMatchObject([
+  expect(
+    berechne(2025, null, year, [werkstudent, untaxed(1)], [], keinKalender).vorschau.veranlagung.gruende,
+  ).toMatchObject([
     { code: "mindestvorsorgepauschale", norm: "§ 46 Abs. 2 Nr. 3 EStG" },
     { code: "kap-ohne-abzug", norm: "§ 32d Abs. 3 Satz 3 EStG" },
     { code: "kist-kap", norm: "§ 51a Abs. 2d EStG" },
@@ -695,6 +741,7 @@ const calculateReligion = (bufa: string, ab: string) =>
     { angaben },
     [],
     [],
+    keinKalender,
   );
 
 test("applies the NRW exit month rule and rejects unsupported states even at year boundaries", () => {
@@ -733,6 +780,7 @@ test("applies the NRW exit month rule and rejects unsupported states even at yea
       { angaben },
       [],
       [],
+      keinKalender,
     ).fehler,
   ).toMatchObject([{ code: "religion-bundesland", ref: { profile: "religion" } }]);
   expect(
@@ -750,6 +798,7 @@ test("applies the NRW exit month rule and rejects unsupported states even at yea
       { angaben },
       [],
       [],
+      keinKalender,
     ).eingaben.religion,
   ).toEqual(Array(12).fill("03"));
   expect(calculateReligion("9101", "2024-11-30").fehler).toEqual([]);
@@ -806,7 +855,7 @@ test("previews net contributions and flags double counting and a church-tax refu
 
 test("flags existing complementary disclosures that lack the required text", () => {
   const year = { angaben: { ...angaben, ergaenzend: "vertieft" as const } };
-  expect(berechne(2025, profile, year, [], []).fehler).toMatchObject([
+  expect(berechne(2025, profile, year, [], [], keinKalender).fehler).toMatchObject([
     { code: "ergaenzend-text", ref: { angabe: "ergaenzend_text" } },
   ]);
 });

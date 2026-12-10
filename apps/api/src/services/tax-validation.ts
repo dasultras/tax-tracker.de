@@ -13,7 +13,8 @@ import { ownedCertificate } from "./certificates";
 import type { createDocumentService } from "./documents";
 import { requireEricNotice } from "./eric-notice";
 import { submitXml, validateXml, type EricMeldung } from "./eric";
-import { getCompleteProfile } from "./profile";
+import { kalenderSummeFuer } from "./kalender";
+import { getCompleteProfile, readProfile } from "./profile";
 import {
   allArbeitsmittel,
   assertTaxYearWritable,
@@ -207,11 +208,12 @@ export function redactMeldungen(meldungen: readonly EricMeldung[], trace: EstTra
 function readValidation<P extends Profile | null>(userId: string, jahr: SupportedTaxYear, profile: P) {
   return database.transaction((tx) => {
     const year = findTaxYear(tx, userId, jahr);
-    const entries = year ? readYearEntries(tx, year) : [];
+    const kalender = kalenderSummeFuer(tx, userId, jahr, profile ?? readProfile(tx, userId));
+    const entries = year ? readYearEntries(tx, year, kalender) : [];
     const equipment = allArbeitsmittel(tx, userId);
     const angaben = year?.angaben ?? defaultAngaben;
-    const { eingaben, vorschau, fehler, hinweise } = berechne(jahr, profile, { angaben }, entries, equipment);
-    const hash = eingabenSha256(jahr, profile, angaben, entries, equipment);
+    const { eingaben, vorschau, fehler, hinweise } = berechne(jahr, profile, { angaben }, entries, equipment, kalender);
+    const hash = eingabenSha256(jahr, profile, angaben, entries, equipment, kalender);
     const validations = year ? validationSubmissions(tx, year.id) : [];
     const transmissions = year
       ? tx.query.submissions

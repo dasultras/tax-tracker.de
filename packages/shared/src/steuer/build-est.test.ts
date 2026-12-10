@@ -48,9 +48,6 @@ function fixture(jahr: SupportedTaxYear, taxProfile = profile) {
       kind: "n.wege",
       payload: {
         staette_id: "office",
-        von: `${jahr}-01-01`,
-        bis: `${jahr}-06-30`,
-        tage: 65,
         km: 23,
         km_pkw: 23,
         km_sammel: 0,
@@ -85,8 +82,14 @@ function fixture(jahr: SupportedTaxYear, taxProfile = profile) {
     expense,
     { ...expense, id: "cost-b" },
   ] satisfies TaxEntry[];
-  return berechne(jahr, taxProfile, { angaben }, rows, []).eingaben;
+  return berechne(jahr, taxProfile, { angaben }, rows, [], pendelKalender(jahr)).eingaben;
 }
+
+const keinKalender = { fahrten: {}, homeofficeTage: 0 };
+const pendelKalender = (jahr: number) => ({
+  fahrten: { office: { von: `${jahr}-01-01`, bis: `${jahr}-06-30`, tage: 65 } },
+  homeofficeTage: 0,
+});
 
 const hashes: Record<SupportedTaxYear, string> = {
   2022: "cc6b49c91d3b5d7fb492135ef0fa3bb9f7fa33deba13c9e4975359acd17005c4",
@@ -190,7 +193,7 @@ test("preserves sub-euro expenses and cent-to-euro sums without dropping Einz or
       av_an_cent: 0,
     },
   };
-  const { eingaben } = berechne(2025, profile, { angaben }, [smallWage, ...smallExpenses], []);
+  const { eingaben } = berechne(2025, profile, { angaben }, [smallWage, ...smallExpenses], [], keinKalender);
   const { xml } = buildEst(2025, eingaben, ticket, "validiere");
   expect(xml).toContain("<E0204803>10</E0204803>");
   expect(xml).toContain("<E0108004>0,49</E0108004>");
@@ -305,7 +308,7 @@ function kapSoFixture(jahr: SupportedTaxYear) {
     { ...meta, id: "drop", kind: "so.leistung", payload: { betrag_cent: 4_000, art: "airdrop" } },
   ] satisfies TaxEntry[];
   const kap = { guenstiger: true, ueberpruefung: false };
-  return berechne(jahr, profile, { angaben: { ...angaben, kap } }, rows, []).eingaben;
+  return berechne(jahr, profile, { angaben: { ...angaben, kap } }, rows, [], keinKalender).eingaben;
 }
 
 test("writes KAP after Anlage N with summed certificates, per-origin rounding and combined foreign taxes", () => {
@@ -398,7 +401,7 @@ test("omits dates on merged sale lines and zero Werbungskosten but keeps zero Ei
     kind: "so.leistung" as const,
     payload: { betrag_cent: 1_000, art: "lending" as const },
   };
-  const { eingaben } = berechne(2025, profile, { angaben }, [...sales, reward], []);
+  const { eingaben } = berechne(2025, profile, { angaben }, [...sales, reward], [], keinKalender);
   const { xml } = buildEst(2025, eingaben, ticket, "validiere");
   expect(xml).toContain(
     "<Einz><E0304260>BTC (Binance), 100 Veräußerungen</E0304260><E0304403>1000</E0304403><E0304506>1000</E0304506>" +
@@ -414,6 +417,7 @@ test("omits dates on merged sale lines and zero Werbungskosten but keeps zero Ei
     { angaben },
     [{ ...meta, id: "zero-reward", kind: "so.leistung", payload: { betrag_cent: 0, art: "staking", wk_cent: 500 } }],
     [],
+    keinKalender,
   );
   const zeroXml = buildEst(2025, zeroIncome.eingaben, ticket, "validiere").xml;
   expect(zeroXml).toContain(
@@ -449,6 +453,7 @@ test("omits dates on merged sale lines and zero Werbungskosten but keeps zero Ei
       },
     ],
     [],
+    keinKalender,
   );
   const reviewXml = buildEst(2025, reviewZeroTax.eingaben, ticket, "validiere").xml;
   expect(reviewXml).toContain("<Sp_PB><E1901401>100</E1901401><E1901402>500</E1901402></Sp_PB>");
@@ -515,6 +520,7 @@ test.each([2022, 2023, 2024, 2025] as const)("maps SA, VOR, Lohnersatz, losses a
     { angaben: extraAngaben },
     [...base.lstb, ...base.wege, ...rows],
     [],
+    pendelKalender(jahr),
   );
   expect(fehler).toEqual([]);
   const { xml, trace } = buildEst(jahr, eingaben, ticket, "validiere");
@@ -545,6 +551,6 @@ test.each([2022, 2023, 2024, 2025] as const)("maps SA, VOR, Lohnersatz, losses a
   expect(trace.E0104801?.ref).toEqual({ entryIds: ["benefit-1", "benefit-2"] });
   expect(trace.E0305209?.ref).toEqual({ angabe: "verlust.verzicht_ruecktrag_so23" });
 
-  const withoutLoss = berechne(jahr, profile, { angaben: extraAngaben }, [], []).eingaben;
+  const withoutLoss = berechne(jahr, profile, { angaben: extraAngaben }, [], [], keinKalender).eingaben;
   expect(buildEst(jahr, withoutLoss, ticket, "validiere").xml).not.toMatch(/E0301514|E0305209/);
 });

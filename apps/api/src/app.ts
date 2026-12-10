@@ -7,6 +7,7 @@ import { certificateRoutes } from "./routes/certificates";
 import { createDocumentRoutes } from "./routes/documents";
 import { entryRoutes } from "./routes/entries";
 import { healthRoutes } from "./routes/health";
+import { kalenderRoutes } from "./routes/kalender";
 import { meRoutes } from "./routes/me";
 import { profileRoutes } from "./routes/profile";
 import { taxYearRoutes } from "./routes/tax-years";
@@ -57,6 +58,7 @@ export const app = new Elysia()
   .use(taxYearRoutes)
   .use(createTaxValidationRoutes())
   .use(entryRoutes)
+  .use(kalenderRoutes)
   .use(createDocumentRoutes())
   .use(certificateRoutes)
   .use(mcp);

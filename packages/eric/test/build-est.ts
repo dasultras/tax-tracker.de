@@ -69,9 +69,6 @@ try {
         kind: "n.wege",
         payload: {
           staette_id: "office",
-          von: `${jahr}-01-01`,
-          bis: `${jahr}-12-31`,
-          tage: 100,
           km: 30,
           km_pkw: 30,
           km_sammel: 0,
@@ -83,10 +80,7 @@ try {
         id: "meeting-point",
         kind: "n.wege",
         payload: {
-          staette_id: "office",
-          von: `${jahr}-01-01`,
-          bis: `${jahr}-12-31`,
-          tage: 20,
+          staette_id: "treffpunkt",
           km: 15,
           km_pkw: 0,
           km_sammel: 5,
@@ -95,17 +89,12 @@ try {
           ziel: 2,
         },
       },
-      { ...metadata, id: "homeoffice", kind: "n.homeoffice", payload: { tage: 30 } },
-      ...(jahr >= 2023
-        ? [
-            {
-              ...metadata,
-              id: "ho2",
-              kind: "n.homeoffice",
-              payload: { tage: 10, kein_anderer_arbeitsplatz: true },
-            } as const,
-          ]
-        : []),
+      {
+        ...metadata,
+        id: "homeoffice",
+        kind: "n.homeoffice",
+        payload: jahr >= 2023 ? { kein_anderer_arbeitsplatz: true } : {},
+      },
       device,
       { ...metadata, id: "study", kind: "n.fortbildung", payload: { betrag_cent: 575_00, zuschuss_cent: 12_00 } },
       {
@@ -267,8 +256,22 @@ try {
       ],
       staetten: [
         { id: "office", label: "Büro", strasse: "Beispielweg 2", plz: "46535", ort: "Dinslaken", von: "2020-01-01" },
+        {
+          id: "treffpunkt",
+          label: "Treffpunkt",
+          strasse: "Hafenstraße 1",
+          plz: "46535",
+          ort: "Dinslaken",
+          von: "2020-01-01",
+        },
       ],
     };
+    const ganzesJahr = { von: `${jahr}-01-01`, bis: `${jahr}-12-31` };
+    const kalender = {
+      fahrten: { office: { ...ganzesJahr, tage: 100 }, treffpunkt: { ...ganzesJahr, tage: 20 } },
+      homeofficeTage: jahr >= 2023 ? 40 : 30,
+    };
+    const keinKalender = { fahrten: {}, homeofficeTage: 0 };
     const angaben = {
       beruf: "Ingenieur",
       antraege: { spar_zulage: true, kist_kap: true },
@@ -284,7 +287,7 @@ try {
         verzicht_ruecktrag_so23: false,
       },
     } as const;
-    const { eingaben, fehler } = berechne(jahr, profile, { angaben }, entries, [device]);
+    const { eingaben, fehler } = berechne(jahr, profile, { angaben }, entries, [device], kalender);
     assert.deepEqual(fehler, []);
     const { xml } = buildEst(jahr, eingaben, "00000000000000000000000000000001", "validiere");
     const datenart = DATENART[jahr];
@@ -326,7 +329,7 @@ try {
             { ab: `${jahr}-07-01`, code: after },
           ],
         };
-        const changed = berechne(jahr, changedProfile, { angaben }, entries, [device]);
+        const changed = berechne(jahr, changedProfile, { angaben }, entries, [device], kalender);
         assert.deepEqual(changed.fehler, []);
         const changeXml = buildEst(jahr, changed.eingaben, "00000000000000000000000000000005", "validiere").xml;
         assert.ok(changeXml.includes(`<E0101105>${code}</E0101105>`));
@@ -404,6 +407,7 @@ try {
       },
       losses,
       [],
+      keinKalender,
     );
     assert.deepEqual(lossCase.fehler, []);
     assert.ok(
@@ -470,6 +474,7 @@ try {
       },
       edgeEntries,
       [],
+      keinKalender,
     );
     assert.deepEqual(edgeCase.fehler, []);
     const edgeResult = eric.bearbeiteVorgang(
@@ -498,6 +503,7 @@ try {
         },
       ],
       [],
+      keinKalender,
     );
     assert.deepEqual(undeclaredPbCase.fehler, []);
     const undeclaredPbResult = eric.bearbeiteVorgang(

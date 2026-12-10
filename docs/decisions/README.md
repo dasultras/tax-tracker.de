@@ -27,6 +27,7 @@ Nicht rein gehören Fachregeln (sie stehen im [Datenmodell](../Datenmodell.md)),
 | [0005](0005-ein-backend-fuer-web-und-mcp.md)            | Web und MCP teilen ein Backend                                       |
 | [0006](0006-typisierter-vertrag-von-db-bis-ui.md)       | Ein typisierter Vertrag von der Datenbank bis zur UI                 |
 | [0007](0007-eric-im-release-image.md)                   | Das Release-Image enthält ERiC                                       |
+| [0008](0008-arbeitstage-aus-dem-kalender.md)            | Fahrt- und Homeoffice-Tage kommen aus einem Kalender                 |
 
 ## Vorlage
 
