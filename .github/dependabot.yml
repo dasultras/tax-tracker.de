@@ -47,7 +47,3 @@ updates:
       docker-security:
         applies-to: security-updates
         patterns: ["*"]
-    ignore:
-      # WHY: stay on Node LTS (odd majors are non-LTS)
-      - dependency-name: node
-        versions: [">= 25, < 26"]
