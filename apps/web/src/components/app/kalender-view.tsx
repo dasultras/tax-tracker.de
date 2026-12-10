@@ -7,14 +7,19 @@ import {
   type GespeicherteAusnahme,
   type GespeicherteRegel,
 } from "@tax-tracker/shared/contracts/kalender";
+import type { DocumentList } from "@tax-tracker/shared/contracts/document";
+import type { Entry } from "@tax-tracker/shared/contracts/entry";
 import { formatGermanDate } from "@tax-tracker/shared/german-date";
+import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import type { KalenderSumme, KalenderTag, Tagesart } from "@tax-tracker/shared/steuer/kalender";
 import { cn } from "cn";
-import { CalendarCheck, CalendarRange, ChevronLeft, ChevronRight, Plus, Repeat, Trash2 } from "lucide-react";
+import { CalendarCheck, CalendarRange, ChevronLeft, ChevronRight, Plus, Receipt, Repeat, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Popover } from "radix-ui";
-import { useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, useTransition, type FormEvent, type ReactNode, type SyntheticEvent } from "react";
 import { toast } from "sonner";
+import { ENTRY_LABELS } from "@/components/app/entry-fields";
+import { EntryForm } from "@/components/app/entry-form";
 import { Surface, SurfaceTitle, ScreenHeader } from "@/components/app/screen";
 import { staetteColor } from "@/components/app/staetten-timeline";
 import { Button } from "@/components/ui/button";
@@ -31,11 +36,13 @@ type Kalender = {
   summe: KalenderSumme;
   feiertage: { datum: string; name: string }[];
 };
+type Beleg = Pick<Entry, "titel" | "kind"> & { id: string; datum: string };
 type Ausnahmeart = GespeicherteAusnahme["art"];
 type DialogState =
   | { art: "regel" }
   | { art: "ende"; regel: GespeicherteRegel }
   | { art: "ausnahme"; ab: string }
+  | { art: "beleg"; datum: string }
   | null;
 
 const MONATE = [
@@ -90,7 +97,21 @@ function periodText(ab: string, bis: string | undefined): string {
   return ab === bis ? `am ${formatGermanDate(ab)}` : `${formatGermanDate(ab)} – ${formatGermanDate(bis)}`;
 }
 
-export function KalenderView({ jahr, kalender, staetten }: { jahr: number; kalender: Kalender; staetten: Staette[] }) {
+export function KalenderView({
+  jahr,
+  kalender,
+  staetten,
+  belege,
+  documents,
+  locked,
+}: {
+  jahr: SupportedTaxYear;
+  kalender: Kalender;
+  staetten: Staette[];
+  belege: Beleg[];
+  documents: DocumentList["documents"] | null;
+  locked: boolean;
+}) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [today] = useState(() => new Date().toLocaleDateString("sv-SE"));
@@ -98,10 +119,25 @@ export function KalenderView({ jahr, kalender, staetten }: { jahr: number; kalen
   const [monat, setMonat] = useState(() => (today.startsWith(String(jahr)) ? Number(today.slice(5, 7)) - 1 : 0));
   const [dialog, setDialog] = useState<DialogState>(null);
   const feiertage = new Map(kalender.feiertage.map(({ datum, name }) => [datum, name]));
+  const belegeAm = new Map<string, Beleg[]>();
+  for (const beleg of belege) belegeAm.set(beleg.datum, [...(belegeAm.get(beleg.datum) ?? []), beleg]);
+  const dialogTrigger = useRef<HTMLElement | null>(null);
+  const rememberTrigger = (event: SyntheticEvent<HTMLElement>) => {
+    dialogTrigger.current = event.currentTarget;
+  };
+  const restoreFocus = (event: Event) => {
+    if (!dialogTrigger.current?.isConnected) return;
+    event.preventDefault();
+    dialogTrigger.current.focus();
+  };
+  const defaultDatum = today.startsWith(String(jahr)) ? today : `${jahr}-01-01`;
   const staetteName = (id: string | undefined) => staetten.find((staette) => staette.id === id)?.label ?? "Stätte";
   const staetteIndex = (id: string | undefined) => staetten.findIndex((staette) => staette.id === id);
 
+  const closeDialog = (started: DialogState) => setDialog((current) => (current === started ? null : current));
+
   function mutate(action: () => Promise<{ error: { value: unknown } | null }>, success: string) {
+    const started = dialog;
     startTransition(async () => {
       const { error } = await action();
       if (error) {
@@ -114,7 +150,7 @@ export function KalenderView({ jahr, kalender, staetten }: { jahr: number; kalen
         return;
       }
       toast.success(success);
-      setDialog(null);
+      closeDialog(started);
       router.refresh();
     });
   }
@@ -163,7 +199,10 @@ export function KalenderView({ jahr, kalender, staetten }: { jahr: number; kalen
         : tag.art === "feiertag"
           ? (feiertage.get(tag.datum) ?? "Feiertag")
           : ART_LABELS[tag.art];
-    return `${formatGermanDate(tag.datum)}: ${art}${tag.ausnahme_id ? " (Ausnahme)" : ""}`;
+    const anzahl = belegeAm.get(tag.datum)?.length ?? 0;
+    return `${formatGermanDate(tag.datum)}: ${art}${tag.ausnahme_id ? " (Ausnahme)" : ""}${
+      anzahl ? `, ${anzahl === 1 ? "1 Beleg" : `${anzahl} Belege`}` : ""
+    }`;
   }
 
   function dayPopover(tag: KalenderTag, trigger: ReactNode) {
@@ -173,12 +212,14 @@ export function KalenderView({ jahr, kalender, staetten }: { jahr: number; kalen
       addAusnahme({ art, staette_id, ab: tag.datum, bis: tag.datum }, replaces);
     return (
       <Popover.Root key={tag.datum}>
-        <Popover.Trigger asChild>{trigger}</Popover.Trigger>
+        <Popover.Trigger asChild onClick={rememberTrigger}>
+          {trigger}
+        </Popover.Trigger>
         <Popover.Portal>
           <Popover.Content
             sideOffset={6}
             collisionPadding={12}
-            className="z-50 grid w-64 gap-1 rounded-lg border bg-popover p-2 text-sm text-popover-foreground shadow-lg"
+            className="z-50 grid max-h-(--radix-popover-content-available-height) w-64 gap-1 overflow-y-auto rounded-lg border bg-popover p-2 text-sm text-popover-foreground shadow-lg"
           >
             <p className="px-2 pt-1 pb-2 font-semibold">
               {WOCHENTAGE[isoDay(tag.datum) - 1]}, {formatGermanDate(tag.datum)}
@@ -202,6 +243,24 @@ export function KalenderView({ jahr, kalender, staetten }: { jahr: number; kalen
                 entfernen
               </DayOption>
             ) : null}
+            <div className="mt-1 grid gap-1 border-t pt-2">
+              <p className="px-2 text-xs font-semibold text-muted-foreground">Belege</p>
+              {belegeAm.get(tag.datum)?.map((beleg) => (
+                <a
+                  key={beleg.id}
+                  href={`/app/belege?jahr=${jahr}#entry-${beleg.id}`}
+                  className="grid rounded-md px-2 py-1.5 hover:bg-accent-subtle"
+                >
+                  <span className="truncate font-medium">{beleg.titel}</span>
+                  <small className="truncate text-xs text-muted-foreground">{ENTRY_LABELS[beleg.kind]}</small>
+                </a>
+              ))}
+              {locked ? null : (
+                <DayOption disabled={pending} onClick={() => setDialog({ art: "beleg", datum: tag.datum })}>
+                  <Receipt aria-hidden="true" className="size-4" /> Beleg erfassen …
+                </DayOption>
+              )}
+            </div>
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
@@ -223,8 +282,12 @@ export function KalenderView({ jahr, kalender, staetten }: { jahr: number; kalen
         subtitle="Regeln legen fest, wann du fährst oder im Homeoffice bist. Ausnahmen und Feiertage gehen vor."
       >
         <AddMenu
+          locked={locked}
+          onTriggerClick={rememberTrigger}
           onSelect={(art) =>
-            setDialog(art === "regel" ? { art } : { art, ab: today.startsWith(String(jahr)) ? today : `${jahr}-01-01` })
+            setDialog(
+              art === "regel" ? { art } : art === "beleg" ? { art, datum: defaultDatum } : { art, ab: defaultDatum },
+            )
           }
         />
       </ScreenHeader>
@@ -305,7 +368,15 @@ export function KalenderView({ jahr, kalender, staetten }: { jahr: number; kalen
                       isoDay(tag.datum) >= 6 && tag.art === "frei" && "bg-muted/50",
                     )}
                   >
-                    <span className="text-xs font-semibold tabular-nums">{Number(tag.datum.slice(8))}</span>
+                    <span className="flex items-center justify-between gap-1 text-xs font-semibold tabular-nums">
+                      {Number(tag.datum.slice(8))}
+                      {belegeAm.has(tag.datum) ? (
+                        <span className="inline-flex items-center gap-0.5 font-medium text-muted-foreground">
+                          <Receipt aria-hidden="true" className="size-3" />
+                          {belegeAm.get(tag.datum)!.length}
+                        </span>
+                      ) : null}
+                    </span>
                     {pill(tag)}
                   </button>,
                 ),
@@ -341,6 +412,7 @@ export function KalenderView({ jahr, kalender, staetten }: { jahr: number; kalen
                               "aspect-square rounded-sm text-[10px] tabular-nums",
                               tag.art === "fahrt" ? "text-white" : ART_CLASSES[tag.art],
                               tag.art === "frei" && "bg-muted/40",
+                              belegeAm.has(tag.datum) && "font-bold underline decoration-2 underline-offset-2",
                             )}
                             style={
                               tag.art === "fahrt"
@@ -400,8 +472,12 @@ export function KalenderView({ jahr, kalender, staetten }: { jahr: number; kalen
                       variant="ghost"
                       size="icon-sm"
                       aria-label="Regel beenden"
-                      disabled={pending}
-                      onClick={() => setDialog({ art: "ende", regel })}
+                      aria-disabled={pending}
+                      onClick={(event) => {
+                        if (pending) return;
+                        rememberTrigger(event);
+                        setDialog({ art: "ende", regel });
+                      }}
                     >
                       <CalendarCheck aria-hidden="true" />
                     </Button>
@@ -421,7 +497,15 @@ export function KalenderView({ jahr, kalender, staetten }: { jahr: number; kalen
             ) : (
               <p className="text-sm text-muted-foreground">Noch keine Regel.</p>
             )}
-            <Button type="button" variant="outline" className="w-fit" onClick={() => setDialog({ art: "regel" })}>
+            <Button
+              type="button"
+              variant="outline"
+              className="w-fit"
+              onClick={(event) => {
+                rememberTrigger(event);
+                setDialog({ art: "regel" });
+              }}
+            >
               <Plus aria-hidden="true" /> Regel hinzufügen
             </Button>
           </Surface>
@@ -458,8 +542,33 @@ export function KalenderView({ jahr, kalender, staetten }: { jahr: number; kalen
         </div>
       </div>
 
-      <Dialog open={dialog !== null} onOpenChange={(open) => !open && setDialog(null)}>
-        <DialogContent className="w-[min(28rem,calc(100vw-2rem))] p-5">
+      <Dialog open={dialog?.art === "beleg" && !locked} onOpenChange={(open) => !open && setDialog(null)}>
+        <DialogContent
+          className="h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-7xl gap-0"
+          onCloseAutoFocus={restoreFocus}
+        >
+          <DialogHeader className="border-b px-5 py-3.5 pr-14">
+            <DialogTitle className="text-lg font-bold">Beleg erfassen</DialogTitle>
+            <DialogDescription>Neuer Eintrag für {jahr}, das Datum kommt aus dem Kalender.</DialogDescription>
+          </DialogHeader>
+          {dialog?.art === "beleg" ? (
+            <EntryForm
+              jahr={jahr}
+              documents={documents}
+              staetten={staetten}
+              initialKind="offen"
+              initialDatum={dialog.datum}
+              onSaved={() => {
+                closeDialog(dialog);
+                router.refresh();
+              }}
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={dialog !== null && dialog.art !== "beleg"} onOpenChange={(open) => !open && setDialog(null)}>
+        <DialogContent className="w-[min(28rem,calc(100vw-2rem))] p-5" onCloseAutoFocus={restoreFocus}>
           {dialog?.art === "regel" ? (
             <RegelForm
               jahr={jahr}
@@ -525,10 +634,18 @@ function Legend({
   );
 }
 
-function AddMenu({ onSelect }: { onSelect: (art: "regel" | "ausnahme") => void }) {
+function AddMenu({
+  locked,
+  onTriggerClick,
+  onSelect,
+}: {
+  locked: boolean;
+  onTriggerClick: (event: SyntheticEvent<HTMLElement>) => void;
+  onSelect: (art: "regel" | "ausnahme" | "beleg") => void;
+}) {
   return (
     <Popover.Root>
-      <Popover.Trigger asChild>
+      <Popover.Trigger asChild onClick={onTriggerClick}>
         <Button type="button" size="icon" aria-label="Hinzufügen">
           <Plus aria-hidden="true" />
         </Button>
@@ -553,6 +670,14 @@ function AddMenu({ onSelect }: { onSelect: (art: "regel" | "ausnahme") => void }
             hint="Feste Fahrt- oder Homeoffice-Tage je Woche"
             onClick={() => onSelect("regel")}
           />
+          {locked ? null : (
+            <MenuItem
+              icon={<Receipt aria-hidden="true" className="size-4" />}
+              title="Beleg"
+              hint="Eintrag mit Datum, auf Wunsch mit Belegdatei"
+              onClick={() => onSelect("beleg")}
+            />
+          )}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
