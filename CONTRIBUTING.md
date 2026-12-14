@@ -2,8 +2,8 @@
 
 ## Voraussetzungen
 
-- Bun ≥ 1.4.2 (Version in `package.json`)
-- Node.js ≥ 22 für Next.js und Tools; CI und Devcontainer nutzen Node.js 24
+- Bun ≥ 1.4.5 (Version in `package.json`)
+- Node.js ≥ 26 für Next.js und Playwright
 - Docker für Dev-OIDC, den S3-Testserver und die E2E-Tests
 - Optional: das ERiC-SDK, nur für native Integrationstests
 
@@ -41,7 +41,7 @@ Browser sie also erreichen können.
 
 | Befehl                | Zweck                                                                             |
 | --------------------- | --------------------------------------------------------------------------------- |
-| `bun run check`       | TypeScript, Oxlint ohne Warnungen, Oxfmt                                          |
+| `bun run check`       | Typecheck mit Bun, Oxlint ohne Warnungen, Formatcheck mit Bun                     |
 | `bun run fix`         | Lint- und Format-Fixes                                                            |
 | `bun run test`        | Unit-Tests ohne ERiC-SDK                                                          |
 | `bun run test:e2e`    | Playwright-E2E in Chromium; braucht `oidc` aus `compose.dev.yml`                  |

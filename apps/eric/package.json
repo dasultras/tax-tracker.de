@@ -7,7 +7,7 @@
     "dev": "bun --watch src/index.ts",
     "build": "bun build src/index.ts --target=bun --packages=external --outdir=dist",
     "start": "bun run dist/index.js",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "bun check --no-script",
     "test": "bun test"
   },
   "dependencies": {

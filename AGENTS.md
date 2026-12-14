@@ -28,7 +28,7 @@ Bun monorepo, early development: breaking changes allowed.
 
 - `bun run dev`: Dev-OIDC (`9090`) via Docker, web (`3000`), API + MCP (`3001`), ERiC service (`3002`). `bun run dev:apps`: apps only.
 - Schema changes: `bun run db:generate`, then `bun run db:migrate`.
-- Iterate with `bun test <path>`. Run `bun run check` and `bun run test` before pushing.
+- Iterate with `bun test <path>`. Run `bun run check` (Bun type checker, Oxlint, and Bun formatter) and `bun run test` before pushing.
 - `bun run test:native` needs the separately supplied ERiC SDK (`bun run eric:extract`).
 
 ## PRs
