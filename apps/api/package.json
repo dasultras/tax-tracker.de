@@ -10,7 +10,7 @@
     "dev": "bun --watch src/index.ts",
     "build": "bun build.ts",
     "start": "bun run dist/index.js",
-    "typecheck": "bun check --no-script",
+    "typecheck": "bun check",
     "test": "DATABASE_PATH=:memory: AUTH_ALLOWED_EMAILS=alice@tax-tracker.local,mcp@tax-tracker.local DATA_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef bun test"
   },
   "dependencies": {

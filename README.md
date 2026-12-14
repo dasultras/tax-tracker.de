@@ -51,7 +51,7 @@ The [self-hosting guide](docs/Self-Hosting.md) covers setup, configuration, upda
 
 ## Development
 
-`bun run dev` starts the local stack with a test identity provider. `bun run check` runs the Bun type checker, Oxlint,
+`bun run dev` starts the local stack with a test identity provider. `bun run verify` runs `bun check`, Oxlint,
 and the Bun formatter. See the
 [developer setup](CONTRIBUTING.md) for prerequisites, test accounts and commands (German).
 

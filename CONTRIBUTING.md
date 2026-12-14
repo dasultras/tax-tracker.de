@@ -41,7 +41,7 @@ Browser sie also erreichen können.
 
 | Befehl                | Zweck                                                                             |
 | --------------------- | --------------------------------------------------------------------------------- |
-| `bun run check`       | Typecheck mit Bun, Oxlint ohne Warnungen, Formatcheck mit Bun                     |
+| `bun run verify`      | Typecheck mit `bun check`, Oxlint ohne Warnungen, `bun fmt --check`               |
 | `bun run fix`         | Lint- und Format-Fixes                                                            |
 | `bun run test`        | Unit-Tests ohne ERiC-SDK                                                          |
 | `bun run test:e2e`    | Playwright-E2E in Chromium; braucht `oidc` aus `compose.dev.yml`                  |
@@ -78,7 +78,7 @@ docker compose -f compose.yml -f compose.dev.yml up -d --pull never web api eric
 ## Regeln
 
 - [AGENTS.md](AGENTS.md) gilt für Menschen und Agents.
-- Vor dem Push: `bun run check` und `bun run test`; `build` läuft in der CI.
+- Vor dem Push: `bun run verify` und `bun run test`; `build` läuft in der CI.
 - Commits und PR-Titel folgen [Conventional Commits](https://www.conventionalcommits.org/); release-please erzeugt daraus Releases
   und Changelog.
 - CI prüft `check`, `test`, `build`, die Docker-Build-Stages, Compose, die E2E-Tests und den PR-Titel.
