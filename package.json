@@ -7,22 +7,18 @@
     "apps/*",
     "packages/*"
   ],
-  "packageManager": "bun@1.4.2",
+  "packageManager": "bun@1.4.5",
   "engines": {
-    "bun": ">=1.4.2",
+    "bun": ">=1.4.5",
     "node": ">=26"
   },
   "scripts": {
     "dev": "bun dev/start.ts",
     "dev:apps": "concurrently --kill-others -n api,web,eric -c cyan,magenta,yellow 'bun run --cwd=apps/api dev' 'bun run --cwd=apps/web dev' 'bun run --cwd=apps/eric dev'",
     "build": "bun run --filter '*' build",
-    "check": "bun run check:type && bun run check:lint && bun run check:format",
-    "check:type": "bun run --filter '*' typecheck && tsc -p e2e",
-    "check:lint": "oxlint --deny-warnings .",
-    "check:format": "oxfmt --check .",
-    "fix": "bun run fix:lint && bun run fix:format",
-    "fix:lint": "oxlint --fix .",
-    "fix:format": "oxfmt .",
+    "verify": "bun run typecheck && oxlint --deny-warnings . && bun fmt --disable-nested-config --check",
+    "typecheck": "bun run --filter '*' typecheck && bun check -p e2e",
+    "fix": "oxlint --fix . && bun fmt --disable-nested-config",
     "test": "bun run --filter '*' test && bun test scripts dev",
     "test:e2e": "playwright test -c e2e",
     "test:native": "bun run --filter @tax-tracker/eric test:native",
@@ -35,7 +31,6 @@
     "@playwright/test": "^1.66.0",
     "@types/bun": "^1.4.5",
     "concurrently": "^10.1.0",
-    "oxfmt": "0.79.0",
     "oxlint": "1.94.0",
     "typescript": "^6.0.3"
   }

@@ -41,7 +41,7 @@ export function AccountMenu({ name, email }: { name: string; email: string }) {
       <DropdownMenu.Trigger
         aria-label={`Konto von ${name}`}
         className={cn(
-          "glass flex min-w-0 items-center gap-2.5 rounded-full p-1 pr-2.5 text-sm font-semibold outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+          "flex min-w-0 items-center gap-2.5 rounded-full glass p-1 pr-2.5 text-sm font-semibold outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
           onAccountPage && "ring-1 ring-accent/30",
         )}
       >

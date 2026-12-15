@@ -1,0 +1,25 @@
+[fmt]
+printWidth = 120
+endOfLine = "lf"
+sortPackageJson = false
+ignorePatterns = [
+  "node_modules",
+  "dist",
+  "build",
+  ".next",
+  "out",
+  "vendor",
+  "*lock*",
+  ".agents",
+  ".claude",
+  ".impeccable",
+  "/.release-please-manifest.json",
+  "/CHANGELOG.md",
+  ".env*",
+  "**/.env*",
+  "**/drizzle/",
+  "**/next-env.d.ts",
+]
+
+[fmt.sortTailwindcss]
+stylesheet = "./apps/web/src/app/globals.css"
