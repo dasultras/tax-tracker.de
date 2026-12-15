@@ -9,7 +9,7 @@ Compose veröffentlicht nur den Port von `web`. Leite den HTTPS-Verkehr für die
 - Docker mit Compose v2
 - x86_64-Prozessor oder Docker mit amd64-Emulation auf einem ARM-Host
 - Ein veröffentlichtes Release-Image mit ERiC unter `ghcr.io/dasultras/tax-tracker.de:latest`
-- Bun ≥ 1.4.2 auf dem Host für `init-env`
+- Bun ≥ 1.4.5 auf dem Host für `init-env`
 - Eine Domain mit TLS
 - Ein OpenID-Connect-Provider, zum Beispiel Pocket ID, Authentik, Keycloak oder Zitadel
 
