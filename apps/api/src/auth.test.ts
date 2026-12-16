@@ -9,6 +9,20 @@ import { database } from "./db";
 
 beforeAll(() => migrateDatabase(database));
 
+test("enabling DCR does not throttle local OIDC sign-ins", async () => {
+  const endpoint = new URL("/api/auth/sign-in/social", oauthIssuer);
+  const signIn = () =>
+    app.handle(
+      new Request(endpoint.href, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: oauthIssuer },
+        body: "{}",
+      }),
+    );
+  await Promise.all([signIn(), signIn(), signIn()]);
+  expect((await signIn()).status).toBe(400);
+});
+
 test("validates public DCR metadata and limits registrations across forwarded addresses", async () => {
   const endpoint = new URL("/api/auth/oauth2/register", oauthIssuer);
   const httpsCallback = "https://mcp-client.example/callback";

@@ -49,7 +49,11 @@ export const auth = betterAuth({
     trustedProxyHeaders: dynamicBaseURL,
     ipAddress: { ipAddressHeaders: ["x-forwarded-for"] },
   },
-  rateLimit: { enabled: env.MCP_ALLOW_DCR || undefined },
+  rateLimit: {
+    enabled: env.MCP_ALLOW_DCR || undefined,
+    // WHY: local OIDC sign-ins share a loopback address, even for independent browsers.
+    customRules: process.env.NODE_ENV === "production" ? undefined : { "/sign-in/social": false },
+  },
   disabledPaths: ["/token"],
   database: drizzleAdapter(database, { provider: "sqlite" }),
   hooks: {
