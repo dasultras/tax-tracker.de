@@ -54,6 +54,8 @@ test("the historical home office rule has its own source", () => {
   expect(old.normen.some(({ norm }) => norm.includes("6c"))).toBe(false);
   expect(current.normen.some(({ norm }) => norm.includes("6b"))).toBe(false);
   expect(current.normen.some(({ norm }) => norm.includes("6c"))).toBe(true);
+  expect(current.regeln.join(" ")).toContain("nur eine Tagesart");
+  expect(old.regeln.join(" ")).not.toContain("nur eine Tagesart");
 });
 
 test.each(REFERENCE_TOPICS)("resource %s includes dated primary sources", (topic) => {

@@ -196,7 +196,7 @@ const entries: Record<Entry["kind"], EntryGuidance> = {
         const condition =
           year === 2022
             ? "Nur bei ausschließlich häuslicher Tätigkeit ohne Besuch einer auswärtigen Betätigungsstätte. kein_anderer_arbeitsplatz weglassen."
-            : "Grundsätzlich mehr als die Hälfte der Arbeitszeit zu Hause und kein Besuch der ersten Tätigkeitsstätte. Bei dauerhaft fehlendem anderem Arbeitsplatz genügt tatsächliche Arbeit zu Hause auch an gemischten Tagen.";
+            : "Grundsätzlich mehr als die Hälfte der Arbeitszeit zu Hause und kein Besuch der ersten Tätigkeitsstätte. Bei dauerhaft fehlendem anderem Arbeitsplatz genügt tatsächliche Arbeit zu Hause auch an gemischten Tagen. Der Kalender zählt nur eine Tagesart. Bei überlappenden Regeln hat die Fahrt Vorrang. Gemischte Tage gesondert prüfen.";
         return `${euro(amount)} je Tag, höchstens ${days} Tage (${euro(days * amount)}). ${condition}`;
       },
       "Ein Eintrag pro Jahr. Tage über get_kalender, add_tagesregel und add_ausnahme pflegen.",

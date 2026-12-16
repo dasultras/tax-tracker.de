@@ -61,6 +61,9 @@ Beim OIDC-Provider muss die zugehörige Callback-URL eingetragen sein.
 4. Zum Wiederholen einer Anlage denselben `idempotency_key` und dieselben Daten senden. Bei Änderungen
    `updatedAt` aus `list_entries` als `expected_updated_at` übergeben. So erkennt der Server parallele Änderungen.
 
+Der Kalender zählt pro Tag eine Tagesart. Treffen eine Fahrt- und eine Homeoffice-Regel aufeinander, zählt
+die Fahrt. Gemischte Tage, für die beide Pauschalen in Betracht kommen, müssen gesondert geprüft werden.
+
 `get_jahreswerte` liefert Beträge, Fristen und Quellen. `get_year_status` zeigt die aus den erfassten Fakten
 abgeleitete Vorschau. Bei freiwilliger Abgabe entspricht `festsetzungBis` der Antragsfrist. Bei Pflichtabgabe
 steht die reguläre Abgabefrist in `frist`. Anträge und Verzichtserklärungen nur nach ausdrücklicher Auswahl
