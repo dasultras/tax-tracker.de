@@ -6,7 +6,7 @@ import { AppNav } from "@/components/app/app-nav";
 import { ServerStatus, ServerStatusFallback } from "@/components/app/server-status";
 import { requestTaxYear } from "@/components/app/tax-year-data";
 import { LegalLinks } from "@/components/legal-links";
-import { TaxTrackerMark } from "@/components/tax-tracker-logo";
+import { TaxTrackerLogo } from "@/components/tax-tracker-logo";
 import { getMe } from "@/lib/api";
 
 export const metadata: Metadata = {
@@ -23,14 +23,13 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           <Link
             href="/"
             aria-label="Tax-Tracker, zur Homepage"
-            className="flex shrink-0 items-center gap-2.5 rounded-full p-1 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 md:glass"
+            className="flex h-11 shrink-0 items-center rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50 md:glass md:pr-4 md:pl-3.5 md:max-lg:px-2.5"
           >
-            <span className="flex size-8 items-center justify-center rounded-full bg-accent-subtle">
-              <TaxTrackerMark size={20} aria-hidden="true" />
-            </span>
-            <span className="pr-3 text-[15px] leading-none font-extrabold tracking-[-0.03em] max-[24rem]:hidden md:max-lg:hidden">
-              Tax-Tracker
-            </span>
+            {/* WHY: the wordmark would collide with the centered nav pill between md and lg. */}
+            <TaxTrackerLogo
+              size="sm"
+              className="whitespace-nowrap max-[24rem]:[&>span]:hidden md:max-lg:[&>span]:hidden"
+            />
           </Link>
           <AccountMenu name={me.name} email={me.email} />
         </div>
