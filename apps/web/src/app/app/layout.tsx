@@ -18,20 +18,22 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-svh flex-col">
-      <header className="mx-auto flex h-[5.25rem] w-full max-w-[76rem] items-center justify-between gap-3 px-5 sm:px-8">
-        <Link
-          href="/"
-          aria-label="Tax-Tracker, zur Homepage"
-          className="flex shrink-0 items-center gap-2.5 rounded-full glass p-1 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          <span className="flex size-8 items-center justify-center rounded-full bg-accent-subtle">
-            <TaxTrackerMark size={20} aria-hidden="true" />
-          </span>
-          <span className="pr-3 text-[15px] leading-none font-extrabold tracking-[-0.03em] max-[24rem]:hidden md:max-lg:hidden">
-            Tax-Tracker
-          </span>
-        </Link>
-        <AccountMenu name={me.name} email={me.email} />
+      <header className="sticky top-0 z-40 max-md:rounded-b-[20px] max-md:border-b max-md:border-border/70 max-md:bg-card/85 max-md:shadow-[0_10px_30px_-18px_rgb(34_11_30/0.35)] max-md:backdrop-blur-md md:pointer-events-none">
+        <div className="mx-auto flex h-16 w-full max-w-[76rem] items-center justify-between gap-3 px-5 sm:px-8 md:h-[5.25rem] md:*:pointer-events-auto">
+          <Link
+            href="/"
+            aria-label="Tax-Tracker, zur Homepage"
+            className="flex shrink-0 items-center gap-2.5 rounded-full p-1 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 md:glass"
+          >
+            <span className="flex size-8 items-center justify-center rounded-full bg-accent-subtle">
+              <TaxTrackerMark size={20} aria-hidden="true" />
+            </span>
+            <span className="pr-3 text-[15px] leading-none font-extrabold tracking-[-0.03em] max-[24rem]:hidden md:max-lg:hidden">
+              Tax-Tracker
+            </span>
+          </Link>
+          <AccountMenu name={me.name} email={me.email} />
+        </div>
       </header>
 
       <AppNav cookieYear={taxYear} />

@@ -54,9 +54,10 @@ export function TaxYearSelect({ cookieYear }: { cookieYear: SupportedTaxYear }) 
         aria-busy={pending}
         className="flex w-full flex-col items-center gap-1 rounded-full px-1 py-2 text-[10px] leading-[1.3] font-semibold text-muted-foreground transition-[opacity,background-color] outline-none hover:bg-muted focus-visible:bg-muted aria-busy:opacity-60 data-[state=open]:bg-muted sm:text-[11px]"
       >
-        <span className="flex h-5 items-center gap-0.5 font-mono text-sm text-foreground tabular-nums">
+        <span className="relative flex h-5 items-center font-mono text-sm text-foreground tabular-nums">
           <SelectValue />
-          <ChevronDown aria-hidden="true" className="size-3.5 text-muted-foreground" />
+          {/* WHY: out of flow so the year centers above the label like the tab icons. */}
+          <ChevronDown aria-hidden="true" className="absolute left-full size-3.5 text-muted-foreground" />
         </span>
         Steuerjahr
       </SelectPrimitive.Trigger>
@@ -64,7 +65,7 @@ export function TaxYearSelect({ cookieYear }: { cookieYear: SupportedTaxYear }) 
         position="popper"
         align="end"
         sideOffset={10}
-        className="min-w-32 bg-card/65 backdrop-blur-xl backdrop-saturate-150"
+        className="min-w-32 bg-card/80 shadow-[0_8px_24px_-16px_rgb(34_11_30/0.35)] ring-border/75 backdrop-blur-md"
       >
         {YEARS.map((option) => (
           <SelectItem key={option} value={String(option)} className="py-2 font-mono font-semibold tabular-nums">

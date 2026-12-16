@@ -18,7 +18,7 @@ export function SiteHeader() {
         <Link
           href="/"
           aria-label="Tax-Tracker, Startseite"
-          className="flex h-11 shrink-0 items-center rounded-full md:pointer-events-auto md:bg-card/80 md:pr-4 md:pl-3.5 md:shadow-[0_8px_24px_-16px_rgb(34_11_30/0.35)] md:ring-1 md:ring-border/75 md:backdrop-blur-md"
+          className="flex h-11 shrink-0 items-center rounded-full md:pointer-events-auto md:glass md:pr-4 md:pl-3.5"
         >
           <TaxTrackerLogo size="sm" className="whitespace-nowrap" />
         </Link>
@@ -26,7 +26,7 @@ export function SiteHeader() {
           aria-label="Abschnitte"
           className="hidden md:pointer-events-auto md:block lg:absolute lg:bottom-0 lg:left-1/2 lg:-translate-x-1/2"
         >
-          <ul className="flex h-11 items-center gap-0.5 rounded-full bg-card/80 px-1.5 shadow-[0_8px_24px_-16px_rgb(34_11_30/0.35)] ring-1 ring-border/75 backdrop-blur-md lg:px-2">
+          <ul className="flex h-11 items-center gap-0.5 rounded-full glass px-1.5 lg:px-2">
             {LINKS.map((link) => (
               <li key={link.href}>
                 <a

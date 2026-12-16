@@ -58,7 +58,7 @@ export function AccountMenu({ name, email }: { name: string; email: string }) {
         <DropdownMenu.Content
           align="end"
           sideOffset={8}
-          className="z-50 max-w-(--radix-dropdown-menu-content-available-width) min-w-56 rounded-lg glass p-1.5 ring-1 ring-foreground/10 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
+          className="z-50 max-w-(--radix-dropdown-menu-content-available-width) min-w-56 rounded-lg glass p-1.5 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
         >
           <DropdownMenu.Label className="truncate px-2.5 pt-1.5 pb-2 text-xs text-muted-foreground">
             {email}

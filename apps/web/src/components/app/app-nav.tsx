@@ -27,7 +27,7 @@ export function AppNav({ cookieYear }: { cookieYear: SupportedTaxYear }) {
         {TABS.map((tab) => {
           const active = tab.href === "/app" ? pathname === "/app" : pathname.startsWith(tab.href);
           return (
-            <li key={tab.href} className="flex-1 md:w-[5.5rem] md:flex-none">
+            <li key={tab.href} className="min-w-0 flex-1 md:w-[5.5rem] md:flex-none">
               <Link
                 href={tab.href}
                 aria-current={active ? "page" : undefined}
@@ -44,8 +44,7 @@ export function AppNav({ cookieYear }: { cookieYear: SupportedTaxYear }) {
             </li>
           );
         })}
-        <li aria-hidden="true" className="mx-1 my-2.5 w-px bg-border" />
-        <li className="flex-1 md:w-[5.5rem] md:flex-none">
+        <li className="min-w-0 flex-1 md:w-[5.5rem] md:flex-none">
           <TaxYearSelect cookieYear={cookieYear} />
         </li>
       </ul>

@@ -23,6 +23,7 @@ export function PublicConnect({ mcpUrl }: { mcpUrl: string }) {
   const [copied, setCopied] = useState(false);
 
   const activeGuide = panel.active;
+  const schemeMatch = /^(https?:\/\/)(.*)$/.exec(mcpUrl);
 
   function toggleGuide(target: Guide) {
     setPanel((current) =>
@@ -213,9 +214,18 @@ export function PublicConnect({ mcpUrl }: { mcpUrl: string }) {
             </div>
 
             <div>
-              <div className="flex min-h-12 min-w-0 items-center justify-between gap-2 rounded-xl bg-primary py-1.5 pr-1.5 pl-3.5 text-primary-foreground">
-                <code className="min-w-0 overflow-x-auto font-mono text-[13px] whitespace-nowrap">{mcpUrl}</code>
-                <CopyButton text={mcpUrl} label="Connector-Adresse kopieren" />
+              <div className="flex min-h-12 min-w-0 items-center gap-1 rounded-xl border border-border bg-background py-1.5 pr-1.5 pl-3.5">
+                <code className="min-w-0 flex-1 overflow-hidden [mask-image:linear-gradient(to_right,#000_calc(100%-2rem),transparent)] font-mono text-[13px] whitespace-nowrap text-foreground">
+                  {schemeMatch ? (
+                    <>
+                      <span className="text-muted-foreground">{schemeMatch[1]}</span>
+                      {schemeMatch[2]}
+                    </>
+                  ) : (
+                    mcpUrl
+                  )}
+                </code>
+                <CopyButton text={mcpUrl} label="Connector-Adresse kopieren" variant="icon" />
               </div>
               <div className="mt-2 text-center text-xs">
                 <button
