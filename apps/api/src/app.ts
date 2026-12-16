@@ -51,7 +51,15 @@ export const app = new Elysia()
   })
   .get("/health", getHealth, { response: healthSchema })
   .all("/.well-known/*", ({ request }) => auth.handler(request), { parse: "none" })
-  .all("/api/auth/*", ({ request }) => auth.handler(request), { parse: "none" })
+  .all(
+    "/api/auth/*",
+    ({ request, params }) => {
+      // WHY: registration is public and the proxy does not guarantee a trustworthy client IP.
+      if (params["*"].replace(/\/+$/, "") === "oauth2/register") request.headers.delete("x-forwarded-for");
+      return auth.handler(request);
+    },
+    { parse: "none" },
+  )
   .use(healthRoutes)
   .use(meRoutes)
   .use(profileRoutes)

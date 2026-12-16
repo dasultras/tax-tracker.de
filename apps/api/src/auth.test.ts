@@ -1,16 +1,13 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import { mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
+import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
 import { migrateDatabase } from "@tax-tracker/shared/db";
 import { user } from "@tax-tracker/shared/db/schema";
 import { createAuthEndpoint } from "better-auth/api";
-import { auth, oauthIssuer } from "./auth";
+import { app } from "./app";
+import { auth, mcpResource, oauthIssuer } from "./auth";
 import { database } from "./db";
 
 beforeAll(() => migrateDatabase(database));
-
-function includesScope(scope: string) {
-  return expect.stringMatching(new RegExp(`(?:^| )${scope}(?: |$)`));
-}
 
 test("validates public DCR metadata and limits registrations across forwarded addresses", async () => {
   const endpoint = new URL("/api/auth/oauth2/register", oauthIssuer);
@@ -18,7 +15,7 @@ test("validates public DCR metadata and limits registrations across forwarded ad
   const loopbackCallback = "http://127.0.0.1:49152/callback";
   const explicitScopes = [mcpTaxReadScope, mcpTaxWriteScope, "offline_access"];
   const register = (redirectUri: string, address: string, scope?: string) =>
-    auth.handler(
+    app.handle(
       new Request(endpoint.href, {
         method: "POST",
         headers: { "content-type": "application/json", "x-forwarded-for": address },
@@ -32,20 +29,47 @@ test("validates public DCR metadata and limits registrations across forwarded ad
     );
   const omitted = await register(httpsCallback, "192.0.2.1");
   expect(omitted.status).toBe(201);
-  expect(await omitted.json()).toMatchObject({
-    client_id: expect.any(String),
+  const defaultMetadata = await omitted.json();
+  if (
+    !defaultMetadata ||
+    typeof defaultMetadata !== "object" ||
+    !("client_id" in defaultMetadata) ||
+    typeof defaultMetadata.client_id !== "string"
+  ) {
+    throw new Error("Missing registered client ID");
+  }
+  const clientId = defaultMetadata.client_id;
+  expect(defaultMetadata).toMatchObject({
     redirect_uris: [httpsCallback],
     token_endpoint_auth_method: "none",
-    scope: includesScope(mcpTaxReadScope),
+    scope: [mcpStatusScope, mcpTaxReadScope].join(" "),
   });
+  const registered = await (
+    await auth.$context
+  ).adapter.findOne<{ scopes: string[] }>({
+    model: "oauthClient",
+    where: [{ field: "clientId", value: clientId }],
+  });
+  expect(registered?.scopes).toEqual([mcpStatusScope, mcpTaxReadScope]);
+  const authorize = new URL("/api/auth/oauth2/authorize", oauthIssuer);
+  authorize.search = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: httpsCallback,
+    response_type: "code",
+    resource: mcpResource,
+    code_challenge_method: "S256",
+    code_challenge: "a".repeat(43),
+    scope: mcpTaxWriteScope,
+    state: "test",
+  }).toString();
+  const denied = await app.handle(new Request(authorize.href, { headers: { accept: "text/html" } }));
+  expect(denied.headers.get("location")).toContain("error=invalid_scope");
 
   const explicit = await register(loopbackCallback, "192.0.2.2", explicitScopes.join(" "));
   expect(explicit.status).toBe(201);
   const explicitMetadata = await explicit.json();
   expect(explicitMetadata).toHaveProperty("redirect_uris", [loopbackCallback]);
-  for (const scope of explicitScopes) {
-    expect(explicitMetadata).toHaveProperty("scope", includesScope(scope));
-  }
+  expect(explicitMetadata).toHaveProperty("scope", explicitScopes.join(" "));
 
   const unsafeRedirects = [
     "http://mcp-client.example/callback",

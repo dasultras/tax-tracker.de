@@ -188,7 +188,7 @@ describe("MCP OAuth", () => {
     },
   );
 
-  test("publishes OAuth metadata with PKCE and CIMD, with DCR disabled by default", async () => {
+  test("publishes OAuth metadata with PKCE, CIMD and DCR", async () => {
     const response = await request("/.well-known/oauth-authorization-server");
     expect(response.status).toBe(200);
     const metadata = await response.json();
@@ -196,11 +196,11 @@ describe("MCP OAuth", () => {
       issuer: oauthIssuer,
       authorization_endpoint: new URL(authorizationEndpoint, oauthIssuer).href,
       token_endpoint: new URL(tokenEndpoint, oauthIssuer).href,
+      registration_endpoint: new URL("/api/auth/oauth2/register", oauthIssuer).href,
       code_challenge_methods_supported: ["S256"],
       client_id_metadata_document_supported: true,
       token_endpoint_auth_methods_supported: expect.arrayContaining(["none"]),
     });
-    expect(metadata).not.toHaveProperty("registration_endpoint");
   });
 
   test("rejects an invalid bearer token", async () => {

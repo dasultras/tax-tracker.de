@@ -69,6 +69,7 @@ export default defineConfig({
         API_URL: apiUrl,
         DATABASE_PATH: ":memory:",
         AUTH_ALLOWED_EMAILS: "alice@tax-tracker.local,robin@tax-tracker.local,kim@tax-tracker.local",
+        MCP_ALLOW_DCR: "true",
         OIDC_ISSUER: `http://127.0.0.1:${process.env.DEV_OIDC_PORT ?? "9090"}/dev-oidc`,
         DATA_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
         ERIC_URL: "http://127.0.0.1:3002",
