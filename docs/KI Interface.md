@@ -1,55 +1,95 @@
 # KI Interface
 
-Der MCP-Server bietet steuerliche Fachfunktionen als Tools an. Die [Produktprinzipien](../PRODUCT.md#product-principles)
-beschreiben die Rollen von Chat, Server und Nutzer.
-
-**Die Bausteine**
-
-- **Tool:** eine Funktion mit Name, Beschreibung und JSON-Schema. Das Modell entscheidet, wann es sie aufruft, der Host führt den Call aus.
-- **MCP-Server:** dein Backend, das Tools nach dem MCP-Protokoll anbietet. Logik und Daten liegen hier.
-- **Connector:** die eingerichtete Verbindung zu deinem MCP-Server in der App (URL, OAuth, an/aus). Technisch nichts Eigenes.
-- **Skill:** eine Anleitung (`SKILL.md`) für Workflows über mehrere Tools. Sie liegt auf der Client-Seite und gehört nicht zum Server.
-- **Plugin:** bündelt MCP-Server, Skills und Commands in einem Paket.
-- **ToolSearch:** der Host lädt Tool-Schemas erst bei Bedarf. Das spart Kontext.
-
-**Übertragen auf ein Steuer-Tool**
-
-- **Tools schneiden:** wenige, klar benannte, zum Beispiel `add_income`, `add_expense`, `list_deductions`, `calculate_tax`, `get_summary`, `export_elster`. Lieber 15 gute als 50 feinkörnige.
-- **Know-how in die Beschreibungen:** wann Werbungskosten, wann Sonderausgaben, welche Belege, wann der Nutzer nachgefragt werden muss. Das ist dein Hebel, so wie bei `log_meal`.
-- **Strikt validieren:** Ungültiges ablehnen, mit einer Fehlermeldung, die dem Modell sagt, was fehlt. Nichts halb speichern.
-- **Schreibzugriffe:** Die [Regeln für Einträge](Datenmodell.md#2-sqlite-tabellen-drizzle-in-packagesshared) beschreiben
-  Idempotenz und Herkunft. `expected_updated_at` schützt beim Bearbeiten vor Überschreiben konkurrierender Änderungen.
-- **Auth über OAuth:** die User-Identität kommt vom Token, nie aus Tool-Parametern.
-- **UI:** eine Zusammenfassung oder Vorschau als MCP-App rendern, mit Text als Fallback.
-
-**Was du nicht kontrollierst**
-
-- Ob das Modell ein Tool aufruft und mit welchen Werten. Deshalb muss der Server alles prüfen.
-- Ob es Skills gibt: Das ist je nach Client unterschiedlich. Was zwingend gelten muss, gehört in die Tool-Beschreibungen.
-- Kontextgröße und Modellwahl: Die Beschreibungen sollten präzise sein, ohne auszuufern.
+Ein Client braucht nur die Adresse `https://<deine-domain>/mcp`. Der Server stellt 17 Tools über stateless
+Streamable HTTP bereit. Die verfügbaren Tools hängen von den freigegebenen Scopes ab. Das Modell kann alle
+Erfassungsschritte allein mit Tools durchführen. Ein installierter Skill ist dafür nicht erforderlich.
 
 ## Verbinden und Autorisierung
 
-Füge `https://<deine-domain>/mcp` als Custom Connector in
-[Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
-oder ChatGPT hinzu. Melde dich an und bestätige die angeforderten Berechtigungen.
+Füge die Adresse als Custom Connector hinzu, etwa in
+[Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp).
+Der Client sendet `Accept: application/json, text/event-stream`.
+Ohne gültiges Access Token verweist die Antwort `401` im Header `WWW-Authenticate` auf die Protected Resource
+Metadata. Dort findet der Client den Authorization Server.
 
-- **Endpoint:** `<BETTER_AUTH_URL>/mcp` nutzt stateless Streamable HTTP. Requests senden
-  `Accept: application/json, text/event-stream`.
-- **Ablauf:** Ohne Token antwortet der Server mit `401` und verweist im `WWW-Authenticate`-Header auf die Protected
-  Resource Metadata. Der Client folgt der Authorization-Server-Discovery und nutzt Authorization Code mit S256-PKCE. Die
-  Anmeldung läuft über `/login`, die Freigabe über `/consent`. Danach geht das Access Token als
-  `Authorization: Bearer <token>` mit.
-- **Scopes:** `mcp:status` für den Status, `mcp:tax:read` für Klasse-C-Daten, Sätze, Belegmetadaten und Herleitungen,
-  `mcp:tax:write` für Einträge, Jahresangaben und die ERiC-Validierung, `offline_access` für Refresh Tokens. Die
-  Resource `tax-tracker://guide` enthält den Fachleitfaden für Erfassung, Datenklassen und Rückfragepflichten.
-- **Clients:** Client ID Metadata Documents (CIMD) sind aktiv. Dynamic Client Registration bleibt aus, solange
-  `MCP_ALLOW_DCR=false` gilt; nur ältere Clients brauchen `true`. Jeder Client braucht trotzdem ein freigeschaltetes
-  Konto.
-- **Grenzen:** Die [Datenklassen](Datenmodell.md#1-datenklassen--sicherheitsgrenzen) legen fest, was MCP sieht.
-  Die API prüft jeden `Origin`-Header gegen API- und Web-Adresse.
-- **Getestet:** Claude und OpenAI Codex haben sich live über CIMD verbunden. Claude hat Status, Lesen, Schreiben und
-  Validierung vor der Scope-Aufteilung getestet. Getrennte Scopes, signierte Consent-Anfragen, Server-`instructions`
-  und `tax-tracker://guide` sind von API- und Playwright-Tests abgedeckt. ChatGPT Web wurde noch nicht live geprüft.
-- **Tunnel-Test:** `BETTER_AUTH_URL` und `WEB_ORIGIN` auf die Tunnel-Origin setzen und den passenden OIDC-Callback beim
-  Provider eintragen.
+Der Client wählt den Registrierungsweg. Die [MCP-Spezifikation zur Clientregistrierung](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration)
+empfiehlt zuerst bekannte Client-Daten, dann Client ID Metadata Documents (CIMD). Für ältere Clients bietet der
+Server zusätzlich Dynamic Client Registration (DCR) an. Die Discovery nennt dann einen `registration_endpoint`.
+`MCP_ALLOW_DCR=false` entfernt diesen Eintrag und sperrt neue Registrierungen. CIMD und bestehende Clients bleiben aktiv.
+
+DCR ist öffentlich. Jeder kann einen Namen wählen. Prüfe bei der Freigabe den angezeigten Ursprung und die
+Berechtigungen. Better Auth begrenzt die Registrierung auf fünf Versuche pro Minute und API-Prozess.
+Das Limit gilt für alle Clients dieses Prozesses zusammen. Bei `429` die Wartezeit in `X-Retry-After` beachten.
+Bei mehreren Instanzen sollte der vorgeschaltete Proxy die Anfragen zusätzlich begrenzen.
+
+Eine Registrierung liefert eine Client-ID. Zugriff auf Nutzerdaten erfordert ein freigeschaltetes Konto,
+Authorization Code mit S256-PKCE und die Zustimmung unter `/consent`. Der Client sendet das Access Token als
+`Authorization: Bearer <token>`. Die API prüft den Origin und die Kontofreigabe. Die
+[Datenklassen](Datenmodell.md#1-datenklassen--sicherheitsgrenzen) begrenzen den Zugriff auf Steuerdaten.
+
+| Scope            | Zugriff                                                                                       |
+| ---------------- | --------------------------------------------------------------------------------------------- |
+| `mcp:status`     | Für jede Verbindung erforderlich. Erlaubt `get_system_status`.                                |
+| `mcp:tax:read`   | Steuerjahre, Profilstatus, Kalender, Einträge, Belegmetadaten, Jahreswerte und Schemata lesen |
+| `mcp:tax:write`  | Einträge, Kalender und Jahresangaben ändern, Schemata abrufen und mit ERiC prüfen             |
+| `offline_access` | Refresh Token für Clients mit dem Grant `refresh_token`                                       |
+
+Ohne `scope` gelten bei der DCR-Registrierung und bei der Autorisierung jeweils `mcp:status mcp:tax:read`.
+Bei einer expliziten Liste ergänzt die Registrierung den erforderlichen Scope `mcp:status`.
+Beim Autorisieren muss die Liste alle gewünschten Scopes einschließlich `mcp:status` enthalten.
+Ein DCR-Client mit Schreibzugriff muss bei beiden Schritten die benötigten Scopes angeben, etwa
+`mcp:status mcp:tax:read mcp:tax:write`. Eine spätere Erweiterung über die registrierten Scopes hinaus führt zu
+`invalid_scope`. Der Client muss sich dafür erneut registrieren. Die App begrenzt die registrierten Scopes
+ausdrücklich, weil [Better Auth](https://better-auth.com/docs/plugins/oauth-provider/clients) sonst die gesamte
+erlaubte Liste speichert.
+
+Claude und Codex haben sich in früheren Live-Tests über CIMD verbunden. Der DCR-Test mit Playwright umfasst
+Registrierung, Anmeldung, Freigabe und Ablehnung. Ein vollständiger Live-Test mit Muse und ChatGPT Web steht aus.
+Für einen Test über einen Tunnel müssen `BETTER_AUTH_URL` und `WEB_ORIGIN` der öffentlichen Origin entsprechen.
+Beim OIDC-Provider muss die zugehörige Callback-URL eingetragen sein.
+
+## Einträge erfassen
+
+1. Steuerjahr und Eintragsart klären. `get_entry_schema` mit etwa `{"kind":"n.arbeitsmittel","jahr":2024}` aufrufen.
+   Ohne `jahr` fasst der Server die Regeln für alle unterstützten Jahre zusammen.
+2. `payloadSchema` und `datumRequired` prüfen. `regeln`, `rueckfragen` und `nachweise` helfen bei fehlenden Angaben.
+   `beispielPayload` zeigt bei ausgewählten Arten mit Jahr ein fiktives Beispiel. Keine Beispielwerte übernehmen.
+   Allgemeine Informationen anhand von `normen` belegen. Offene Rechtsfragen an befugte Personen verweisen.
+3. `add_entry` oder `update_entry` mit Beträgen in ganzen Cent aufrufen. Ein unbekanntes optionales Datum weglassen.
+   Bei Arbeitsmitteln das Kaufdatum erfragen. `herkunft: "beleg"` ist auch ohne Upload möglich.
+   `list_documents` zeigt nur Metadaten. Eine Verknüpfung über `document_id` vorab bestätigen lassen.
+4. Zum Wiederholen einer Anlage denselben `idempotency_key` und dieselben Daten senden. Bei Änderungen
+   `updatedAt` aus `list_entries` als `expected_updated_at` übergeben. So erkennt der Server parallele Änderungen.
+
+Der Kalender zählt pro Tag eine Tagesart. Treffen eine Fahrt- und eine Homeoffice-Regel aufeinander, zählt
+die Fahrt. Gemischte Tage, für die beide Pauschalen in Betracht kommen, müssen gesondert geprüft werden.
+
+`get_jahreswerte` liefert Beträge, Fristen und Quellen. `get_year_status` zeigt die aus den erfassten Fakten
+abgeleitete Vorschau. Bei freiwilliger Abgabe entspricht `festsetzungBis` der Antragsfrist. Bei Pflichtabgabe
+steht die reguläre Abgabefrist in `frist`. Anträge und Verzichtserklärungen nur nach ausdrücklicher Auswahl
+über `update_year_angaben` setzen. Profilangaben und die Übermittlung an das Finanzamt bleiben in der Web-App.
+
+Clients mit Resource-Support finden den Leitfaden unter `tax-tracker://guide`. Für
+`tax-tracker://reference/{topic}` gibt es `anlage-n`, `anlage-kap`, `anlage-so`, `sonderausgaben-vorsorge` und
+`fristen-verfahren`. Die Prompts `eintrag_erfassen`, `kalender_einrichten` und `jahr_pruefen` führen durch die Abläufe.
+
+## Quellen prüfen und aktualisieren
+
+Jede Quelle in [mcp-reference.ts](../apps/api/src/mcp-reference.ts) nennt Norm, URL, die geprüften Steuerjahre
+`von` und `bis` sowie das fachliche Prüfdatum `geprueftAm` im Format `JJJJ-MM-TT`. Diese Jahre beschreiben die
+Abdeckung in Tax-Tracker. Ein aktueller Gesetzestext kann bereits spätere Änderungen enthalten.
+Beträge und Stichtage stammen aus [jahreswerte.ts](../packages/shared/src/steuer/jahreswerte.ts).
+
+Ein Prüfauftrag für einen Agenten kann vierteljährlich und vor der Freigabe eines neuen Steuerjahrs so aussehen.
+
+1. Alle `normen` aus `get_entry_schema` und `get_jahreswerte` ohne Jahresfilter sammeln. Auch die Quellen der
+   fünf Resources prüfen. Nach URL und Zeitraum zusammenfassen und mit den ältesten Prüfdaten beginnen.
+2. Regel, Ausnahmen und Zahlen mit der amtlichen Jahresfassung, einschlägigen BMF-Schreiben und gegebenenfalls
+   Rechtsprechung abgleichen. Eine erreichbare URL allein belegt den Inhalt nicht. Unklare Punkte mit Fundstelle
+   melden und das bisherige Prüfdatum stehen lassen.
+3. Geänderte Regeln nach Steuerjahr trennen. Nur die geprüften Quellen datieren. Dazu `geprueftAm` im dritten
+   Argument von `source` setzen. Den gemeinsamen Stand `reviewed` erst nach einer vollständigen Prüfung ändern.
+   Ausschließlich allgemeine Informationen und fiktive Beispiele übernehmen.
+4. Für Jahreswechsel und Grenzwerte Tests ergänzen. `bun run --cwd=apps/api test src/mcp-reference.test.ts src/mcp.test.ts`
+   sowie bei Rechenänderungen `bun test packages/shared/src/steuer` ausführen. Änderungen mit Fundstellen und
+   noch offenen Fragen zur Prüfung vorlegen.

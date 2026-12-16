@@ -39,12 +39,18 @@ function entry<const Kind extends string, Payload extends z.ZodType>(kind: Kind,
   return z.strictObject({ ...meta, kind: z.literal(kind), payload });
 }
 
-const reiseBase = {
+const travelBase = {
   tage: days,
   uebernachtung_cent: cent.optional(),
   reisenebenkosten_cent: cent.optional(),
   erstattung_cent: cent.optional(),
 };
+const travelMileage = { km_gefahren: z.int().positive(), fahrzeug: z.enum(["pkw", "sonst_motor"]) };
+const travelFare = { fahrtkosten_cent: cent };
+export const travelFields = z
+  .strictObject({ ...travelMileage, ...travelFare, firmenwagen: z.boolean() })
+  .partial()
+  .extend(travelBase);
 
 export const EntrySchema = z.discriminatedUnion("kind", [
   entry(
@@ -104,7 +110,13 @@ export const EntrySchema = z.discriminatedUnion("kind", [
           .describe("Enthaltener USt-Satz in Prozent (19, 7 oder 0) für die Netto-GWG-Prüfung"),
         beruflicher_anteil_pct: z.literal(100),
         ist_computer: z.boolean().optional(),
-        nutzungsdauer_jahre: z.int().positive().optional(),
+        nutzungsdauer_jahre: z
+          .int()
+          .positive()
+          .optional()
+          .describe(
+            `Über ${GWG_NETTO_CENT / 100} € netto erforderlich, außer bei ist_computer=true. Ganze Jahre erfragen.`,
+          ),
       })
       .refine(
         (item) =>
@@ -122,18 +134,9 @@ export const EntrySchema = z.discriminatedUnion("kind", [
   entry(
     "n.reise",
     z.union([
-      z.strictObject({ ...reiseBase, firmenwagen: z.literal(true) }),
-      z.strictObject({
-        ...reiseBase,
-        firmenwagen: z.literal(false).optional(),
-        km_gefahren: z.int().positive(),
-        fahrzeug: z.enum(["pkw", "sonst_motor"]),
-      }),
-      z.strictObject({
-        ...reiseBase,
-        firmenwagen: z.literal(false).optional(),
-        fahrtkosten_cent: cent,
-      }),
+      z.strictObject({ ...travelBase, firmenwagen: z.literal(true) }),
+      z.strictObject({ ...travelBase, firmenwagen: z.literal(false).optional(), ...travelMileage }),
+      z.strictObject({ ...travelBase, firmenwagen: z.literal(false).optional(), ...travelFare }),
     ]),
   ),
   entry(

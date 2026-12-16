@@ -56,7 +56,7 @@ const envSchema = z
     AUTH_ALLOWED_EMAILS: emailListSchema.default([]),
     MCP_ALLOW_DCR: z
       .enum(["true", "false"])
-      .default("false")
+      .default("true")
       .transform((value) => value === "true"),
     PUBLIC_HOMEPAGE: z
       .enum(["true", "false"])

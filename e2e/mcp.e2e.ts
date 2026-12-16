@@ -1,14 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "../packages/shared/src/contracts/health";
 import { acknowledgeEricNotice } from "./eric-notice";
 
 const redirectUri = "https://mcp-client.example/callback";
 
-for (const accept of [true, false]) {
-  test(`MCP OAuth ${accept ? "consent issues a working access token" : "denial returns access_denied"}`, async ({
-    page,
-    request,
-  }) => {
+for (const flow of ["consent", "denial", "read-only default"] as const) {
+  test(`MCP OAuth ${flow}`, async ({ page, request }) => {
     const unauthenticated = await request.post("/mcp");
     expect(unauthenticated.status()).toBe(401);
     const metadataUrl = unauthenticated.headers()["www-authenticate"]?.match(/resource_metadata="([^"]+)"/)?.[1];
@@ -16,7 +14,7 @@ for (const accept of [true, false]) {
 
     const protectedResource = await request.get(metadataUrl);
     expect(protectedResource.ok()).toBeTruthy();
-    const { resource, authorization_servers, scopes_supported } = await protectedResource.json();
+    const { resource, authorization_servers } = await protectedResource.json();
     const authorizationServer = await request.get(
       new URL("/.well-known/oauth-authorization-server", authorization_servers[0]).href,
     );
@@ -25,15 +23,21 @@ for (const accept of [true, false]) {
       await authorizationServer.json();
     expect(code_challenge_methods_supported).toContain("S256");
 
+    const readOnly = flow === "read-only default";
+    const accept = flow !== "denial";
+    const scope = [mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope, "offline_access"].join(" ");
     const registration = await request.post(registration_endpoint, {
       data: {
         client_name: "Playwright MCP",
         redirect_uris: [redirectUri],
         token_endpoint_auth_method: "none",
+        grant_types: ["authorization_code", "refresh_token"],
+        scope: readOnly ? undefined : scope,
       },
     });
     expect(registration.status()).toBe(201);
-    const { client_id } = await registration.json();
+    const { client_id, scope: registeredScope } = await registration.json();
+    expect(registeredScope).toBe(readOnly ? [mcpStatusScope, mcpTaxReadScope].join(" ") : scope);
     const verifier = randomBytes(32).toString("base64url");
     const state = randomBytes(16).toString("hex");
     const authorize = new URL(authorization_endpoint);
@@ -42,7 +46,7 @@ for (const accept of [true, false]) {
       response_type: "code",
       redirect_uri: redirectUri,
       resource,
-      scope: scopes_supported.join(" "),
+      ...(readOnly ? {} : { scope: registeredScope }),
       state,
       code_challenge: createHash("sha256").update(verifier).digest("base64url"),
       code_challenge_method: "S256",
@@ -62,7 +66,7 @@ for (const accept of [true, false]) {
     ).toBeVisible();
     await expect(
       page.getByText("Einträge und Jahresangaben bearbeiten sowie Erklärungen mit ELSTER prüfen"),
-    ).toBeVisible();
+    ).toBeVisible({ visible: !readOnly });
     await page.getByRole("button", { name: accept ? "Zugriff erlauben" : "Ablehnen" }).click();
 
     await expect(page).toHaveURL(new RegExp(`^${redirectUri}\\?`));
@@ -88,10 +92,12 @@ for (const accept of [true, false]) {
       },
     });
     expect(token.ok()).toBeTruthy();
-    const { access_token, token_type } = await token.json();
+    const { access_token, refresh_token, token_type } = await token.json();
     expect(token_type.toLowerCase()).toBe("bearer");
-    async function callTool(name: string, args: object = {}) {
-      const result = await request.post(resource, {
+    if (readOnly) expect(refresh_token).toBeUndefined();
+    else expect(refresh_token).toEqual(expect.any(String));
+    function toolRequest(name: string, args: object = {}) {
+      return request.post(resource, {
         headers: {
           authorization: `Bearer ${access_token}`,
           accept: "application/json, text/event-stream",
@@ -99,6 +105,10 @@ for (const accept of [true, false]) {
         },
         data: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
       });
+    }
+
+    async function callTool(name: string, args: object = {}) {
+      const result = await toolRequest(name, args);
       expect(result.ok()).toBeTruthy();
       const body = await result.text();
       const data =
@@ -113,6 +123,16 @@ for (const accept of [true, false]) {
     }
 
     expect(await callTool("get_system_status")).toEqual({ status: "ok" });
+    expect(await callTool("get_entry_schema", { jahr: 2022, kind: "n.homeoffice" })).toMatchObject({
+      jahr: 2022,
+      regeln: expect.arrayContaining([expect.stringContaining("120 Tage")]),
+    });
+    if (readOnly) {
+      const forbidden = await toolRequest("add_entry");
+      expect(forbidden.status()).toBe(403);
+      expect(forbidden.headers()["www-authenticate"]).toContain(mcpTaxWriteScope);
+      return;
+    }
     await acknowledgeEricNotice(page);
     const savedProfile = await page.request.get("/api/v1/profile");
     expect(savedProfile.ok()).toBe(true);

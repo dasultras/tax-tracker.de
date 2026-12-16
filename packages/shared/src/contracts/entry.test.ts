@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
+import { z } from "zod";
 import { DocumentUploadResponseSchema } from "./document";
 import { EntrySchema } from "./entry";
-import { mcpAddEntryInput } from "./mcp";
+import { cleanMcpJsonSchema, entryPayloadSchema, mcpAddEntryInput, mcpUpdateYearAngabenInput } from "./mcp";
 
 const meta = { titel: "Fahrten zum Betrieb", herkunft: "nutzer", via: "web" } as const;
 const wege = {
@@ -55,6 +56,22 @@ test.each([
   ["km_gefahren without fahrzeug", { ...reise, km_gefahren: 440 }, false],
 ])("n.reise with %s → %p", (_, payload, valid) => {
   expect(EntrySchema.safeParse({ ...meta, kind: "n.reise", payload }).success).toBe(valid);
+});
+
+test("publishes all travel variants as fields on one MCP object", () => {
+  expect(entryPayloadSchema("n.reise").payloadSchema).toMatchObject({
+    required: ["tage"],
+    properties: {
+      tage: { type: "integer", maximum: 366 },
+      firmenwagen: { type: "boolean" },
+      km_gefahren: { type: "integer", exclusiveMinimum: 0 },
+      fahrzeug: { enum: ["pkw", "sonst_motor"] },
+      fahrtkosten_cent: { type: "integer", minimum: 0 },
+      uebernachtung_cent: { type: "integer" },
+      reisenebenkosten_cent: { type: "integer" },
+      erstattung_cent: { type: "integer" },
+    },
+  });
 });
 
 test.each([
@@ -160,9 +177,28 @@ test.each([
   const linked = { id: "entry", taxYearId: "year", jahr: 2025, kind, titel: "Muster", datum: null };
   expect(DocumentUploadResponseSchema.shape.linkedEntries.element.safeParse(linked).success).toBe(true);
   expect(mcpAddEntryInput.shape.kind.safeParse(kind).success).toBe(true);
-  expect(mcpAddEntryInput.shape.payload.meta()?.anyOf).toEqual(
-    expect.arrayContaining([expect.objectContaining({ title: kind })]),
-  );
+  expect(mcpAddEntryInput.shape.payload.meta()?.anyOf).toBeUndefined();
+  const single = entryPayloadSchema(kind);
+  expect(single.datumRequired).toBe(false);
+  expect(single.payloadSchema).toMatchObject({ type: "object", additionalProperties: false });
+});
+
+test("cleans ISO-8859-15, date regexes and safe-integer bounds from MCP JSON schemas", () => {
+  const cleanedAngaben = JSON.stringify(cleanMcpJsonSchema(z.toJSONSchema(mcpUpdateYearAngabenInput, { io: "input" })));
+  expect(cleanedAngaben).not.toContain("9007199254740991");
+  expect(cleanedAngaben).not.toContain("\\x20-\\x7E");
+
+  for (const option of EntrySchema.options) {
+    const kind = option.shape.kind.value;
+    const { datumRequired, payloadSchema } = entryPayloadSchema(kind);
+    expect(datumRequired).toBe(kind === "n.arbeitsmittel");
+    expect(payloadSchema).toMatchObject({ type: "object", additionalProperties: false });
+    expect(payloadSchema).not.toHaveProperty("anyOf");
+    const serialized = JSON.stringify(payloadSchema);
+    expect(serialized).not.toContain("9007199254740991");
+    expect(serialized).not.toContain("\\x20-\\x7E");
+    expect(serialized).not.toContain("$schema");
+  }
 });
 
 test("rejects a non-integral amount and a Krankengeld split above the contribution", () => {

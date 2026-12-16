@@ -13,6 +13,9 @@ import { database } from "./db";
 const env = parseEnv(process.env);
 const allowedEmails = new Set(env.AUTH_ALLOWED_EMAILS);
 const dynamicBaseURL = env.EXTRA_WEB_ORIGINS.length > 0;
+const defaultClientScopes = [mcpStatusScope, mcpTaxReadScope];
+const additionalClientScopes = [mcpTaxWriteScope, "offline_access"];
+const mcpScopes = [...defaultClientScopes, ...additionalClientScopes];
 export const oauthIssuer = new URL(env.BETTER_AUTH_URL).origin;
 export const mcpResource = new URL("/mcp", oauthIssuer).href;
 
@@ -41,8 +44,16 @@ export const auth = betterAuth({
       }
     : env.BETTER_AUTH_URL,
   trustedOrigins: env.WEB_ORIGINS,
-  // WHY: the Next.js proxy forwards the browser host only as X-Forwarded-Host
-  advanced: { trustedProxyHeaders: dynamicBaseURL },
+  advanced: {
+    // WHY: the Next.js proxy forwards the browser host only as X-Forwarded-Host
+    trustedProxyHeaders: dynamicBaseURL,
+    ipAddress: { ipAddressHeaders: ["x-forwarded-for"] },
+  },
+  rateLimit: {
+    enabled: env.MCP_ALLOW_DCR || undefined,
+    // WHY: local OIDC sign-ins share a loopback address, even for independent browsers.
+    customRules: process.env.NODE_ENV === "production" ? undefined : { "/sign-in/social": false },
+  },
   disabledPaths: ["/token"],
   database: drizzleAdapter(database, { provider: "sqlite" }),
   hooks: {
@@ -51,6 +62,27 @@ export const auth = betterAuth({
         return;
       const activeSession = await getSessionFromCtx(ctx);
       if (activeSession && !isAllowedUserRecord(activeSession.user)) throw new APIError("UNAUTHORIZED");
+      if (ctx.path === "/oauth2/authorize" && !ctx.query?.scope?.trim()) {
+        return { context: { query: { ...ctx.query, scope: defaultClientScopes.join(" ") } } };
+      }
+    }),
+    after: createAuthMiddleware(async (ctx) => {
+      if (ctx.path !== "/oauth2/register") return;
+      const client = ctx.context.returned;
+      if (!client || typeof client !== "object" || !("client_id" in client) || typeof client.client_id !== "string")
+        return;
+
+      // UPSTREAM: Better Auth stores the entire allowed set even when a DCR client requests fewer scopes.
+      const requested = typeof ctx.body.scope === "string" ? ctx.body.scope.trim() : "";
+      const requestedScopes = requested ? requested.split(" ") : defaultClientScopes;
+      const scopes = mcpScopes.filter((scope) => scope === mcpStatusScope || requestedScopes.includes(scope));
+      const saved = await ctx.context.adapter.update({
+        model: "oauthClient",
+        where: [{ field: "clientId", value: client.client_id }],
+        update: { scopes },
+      });
+      if (!saved) throw new APIError("INTERNAL_SERVER_ERROR");
+      return ctx.json({ ...client, scope: scopes.join(" ") }, { status: 201 });
     }),
   },
   databaseHooks: {
@@ -71,7 +103,7 @@ export const auth = betterAuth({
     jwt({ jwt: { issuer: oauthIssuer }, disableSettingJwtHeader: true }),
     mcp({
       resource: mcpResource,
-      scopes: [mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope, "offline_access"],
+      scopes: mcpScopes,
       grantTypes: ["authorization_code", "refresh_token"],
       loginPage: "/login",
       consentPage: "/consent",
@@ -79,7 +111,8 @@ export const auth = betterAuth({
       allowDynamicClientRegistration: env.MCP_ALLOW_DCR,
       allowUnauthenticatedClientRegistration: env.MCP_ALLOW_DCR,
       clientRegistrationDefaultApplicationType: "infer",
-      clientRegistrationDefaultScopes: [mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope, "offline_access"],
+      clientRegistrationDefaultScopes: defaultClientScopes,
+      clientRegistrationAllowedScopes: additionalClientScopes,
       customTokenResponseFields({ user }) {
         if (!isAllowedUserRecord(user)) {
           throw new APIError("BAD_REQUEST", { error: "invalid_grant" });

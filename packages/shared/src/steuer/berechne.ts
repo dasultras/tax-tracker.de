@@ -674,7 +674,7 @@ export function berechne<P extends Profile | null>(
     art: pflicht ? ("pflicht" as const) : ("antrag" as const),
     gruende: pflichtGruende,
     frist: pflicht ? rates.frist_pflicht : rates.frist_antrag,
-    festsetzungBis: `${jahr + 7}-12-31`,
+    festsetzungBis: pflicht ? `${jahr + 7}-12-31` : rates.frist_antrag,
   };
 
   return {

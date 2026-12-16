@@ -63,6 +63,9 @@ Liste der Finanzamts-Landesnummern über die nativen Bibliotheken ab.
 ## 5. Claude oder ChatGPT verbinden
 
 Richte den Custom Connector nach der [MCP-Anleitung](KI%20Interface.md#verbinden-und-autorisierung) ein.
+Für ältere Clients ist die öffentliche OAuth-Clientregistrierung (DCR) standardmäßig aktiv. Wer nur
+vorab registrierte Clients oder Client ID Metadata Documents (CIMD) nutzt, kann sie mit
+`MCP_ALLOW_DCR=false` abschalten. Bereits registrierte Clients bleiben erhalten.
 
 ## Homepage und Rechtstexte
 

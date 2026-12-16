@@ -4,6 +4,7 @@ import {
   LATEST_PROTOCOL_VERSION,
   PROTOCOL_VERSION_META_KEY,
 } from "@modelcontextprotocol/server";
+import { EntrySchema } from "@tax-tracker/shared/contracts/entry";
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
 import type { Profile } from "@tax-tracker/shared/contracts/profile";
 import { migrateDatabase } from "@tax-tracker/shared/db";
@@ -19,6 +20,7 @@ import { makeSignature } from "better-auth/crypto";
 import { app } from "./app";
 import { auth, mcpResource, oauthIssuer } from "./auth";
 import { database } from "./db";
+import { REFERENCE_TOPICS } from "./mcp-reference";
 import { acknowledgeEricNotice } from "./services/eric-notice";
 import { setEricFetcher } from "./services/eric";
 import { createEntry, listEntries } from "./services/entries";
@@ -58,7 +60,7 @@ async function rpcResult(response: Response): Promise<unknown> {
   return JSON.parse(data?.slice(6) ?? body);
 }
 
-async function authorizeClient(email: string, scopes: string[]) {
+async function authorizeClient(email: string, scopes?: string[]) {
   const { internalAdapter, authCookies, secret } = await auth.$context;
   const existing = (await internalAdapter.findUserByEmail(email))?.user;
   const user =
@@ -75,7 +77,7 @@ async function authorizeClient(email: string, scopes: string[]) {
     client_id: clientId,
     response_type: "code",
     redirect_uri: redirectUri,
-    scope: scopes.join(" "),
+    ...(scopes && { scope: scopes.join(" ") }),
     resource: mcpResource,
     code_challenge_method: "S256",
     code_challenge: new Bun.CryptoHasher("sha256").update(verifier).digest("base64url"),
@@ -91,9 +93,10 @@ async function authorizeClient(email: string, scopes: string[]) {
   expect(consentDetails.status).toBe(200);
   expect(consentDetails.headers.get("cache-control")).toBe("no-store");
   const detailsBody = await consentDetails.json();
-  expect(detailsBody).toMatchObject({ name: "Integration Client", scopes });
+  const expectedScopes = scopes ?? [mcpStatusScope, mcpTaxReadScope];
+  expect(detailsBody).toMatchObject({ name: "Integration Client", scopes: expectedScopes });
   const tamperedScope = new URLSearchParams(consentUrl.search);
-  tamperedScope.set("scope", `${scopes.join(" ")} extra:scope`);
+  tamperedScope.set("scope", `${expectedScopes.join(" ")} extra:scope`);
   expect((await request(`/api/v1/mcp/consent?${tamperedScope}`, { headers: { cookie } })).status).toBe(400);
 
   const consent = await request("/api/auth/oauth2/consent", {
@@ -186,7 +189,7 @@ describe("MCP OAuth", () => {
     },
   );
 
-  test("publishes OAuth metadata with PKCE and CIMD, with DCR disabled by default", async () => {
+  test("publishes OAuth metadata with PKCE, CIMD and DCR", async () => {
     const response = await request("/.well-known/oauth-authorization-server");
     expect(response.status).toBe(200);
     const metadata = await response.json();
@@ -194,11 +197,11 @@ describe("MCP OAuth", () => {
       issuer: oauthIssuer,
       authorization_endpoint: new URL(authorizationEndpoint, oauthIssuer).href,
       token_endpoint: new URL(tokenEndpoint, oauthIssuer).href,
+      registration_endpoint: new URL("/api/auth/oauth2/register", oauthIssuer).href,
       code_challenge_methods_supported: ["S256"],
       client_id_metadata_document_supported: true,
       token_endpoint_auth_methods_supported: expect.arrayContaining(["none"]),
     });
-    expect(metadata).not.toHaveProperty("registration_endpoint");
   });
 
   test("rejects an invalid bearer token", async () => {
@@ -238,24 +241,48 @@ describe("MCP OAuth", () => {
     expect(missingKalenderScope.status).toBe(403);
     expect(missingKalenderScope.headers.get("www-authenticate")).toContain(mcpTaxReadScope);
 
+    const missingSchemaScope = await postMcp(
+      "tools/call",
+      {
+        name: "get_entry_schema",
+        arguments: { kind: "lstb" },
+        _meta: { [PROTOCOL_VERSION_META_KEY]: "2026-07-28", [CLIENT_CAPABILITIES_META_KEY]: {} },
+      },
+      tokens.access_token,
+      { "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": "get_entry_schema" },
+    );
+    expect(missingSchemaScope.status).toBe(403);
+    expect(missingSchemaScope.headers.get("www-authenticate")).toContain(mcpTaxReadScope);
+
     const missingWriteScope = await postMcp("tools/call", { name: "add_entry", arguments: {} }, tokens.access_token);
     expect(missingWriteScope.status).toBe(403);
     expect(missingWriteScope.headers.get("www-authenticate")).toContain(mcpTaxWriteScope);
 
-    const { tokens: readOnlyTokens } = await authorizeClient("mcp@tax-tracker.local", [
-      mcpStatusScope,
-      mcpTaxReadScope,
-    ]);
+    const { tokens: readOnlyTokens } = await authorizeClient("mcp@tax-tracker.local");
+    expect(readOnlyTokens.refresh_token).toBeUndefined();
     const readCatalog = await rpcResult(await postMcp("tools/list", {}, readOnlyTokens.access_token));
     expect(readCatalog).toMatchObject({
       result: {
         tools: expect.arrayContaining([
           expect.objectContaining({ name: "get_system_status" }),
+          expect.objectContaining({ name: "get_entry_schema" }),
           expect.objectContaining({ name: "get_year_status" }),
           expect.objectContaining({ name: "list_entries" }),
         ]),
       },
     });
+    const deniedModernWrite = await postMcp(
+      "tools/call",
+      {
+        name: "add_entry",
+        arguments: {},
+        _meta: { [PROTOCOL_VERSION_META_KEY]: "2026-07-28", [CLIENT_CAPABILITIES_META_KEY]: {} },
+      },
+      readOnlyTokens.access_token,
+      { "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": "add_entry" },
+    );
+    expect(deniedModernWrite.status).toBe(403);
+    expect(deniedModernWrite.headers.get("www-authenticate")).toContain(mcpTaxWriteScope);
     const deniedWrites = await Promise.all(
       [
         "add_entry",
@@ -302,25 +329,148 @@ describe("MCP OAuth", () => {
       },
     });
     expect(await rpcResult(await postMcp("resources/list", {}, tokens.access_token))).toMatchObject({
-      result: { resources: [expect.objectContaining({ uri: "tax-tracker://guide" })] },
+      result: {
+        resources: expect.arrayContaining([
+          expect.objectContaining({ uri: "tax-tracker://guide", title: "Tax-Tracker Fachleitfaden" }),
+          ...REFERENCE_TOPICS.map((topic) =>
+            expect.objectContaining({ uri: `tax-tracker://reference/${topic}`, mimeType: "text/markdown" }),
+          ),
+        ]),
+      },
+    });
+    expect(await rpcResult(await postMcp("resources/templates/list", {}, tokens.access_token))).toMatchObject({
+      result: {
+        resourceTemplates: [expect.objectContaining({ uriTemplate: "tax-tracker://reference/{topic}" })],
+      },
     });
     expect(
       await rpcResult(await postMcp("resources/read", { uri: "tax-tracker://guide" }, tokens.access_token)),
     ).toMatchObject({
       result: { contents: [{ uri: "tax-tracker://guide", text: expect.stringContaining("update_year_angaben") }] },
     });
+    const refResponses = await Promise.all(
+      REFERENCE_TOPICS.map(async (topic) => ({
+        topic,
+        response: await rpcResult(
+          await postMcp("resources/read", { uri: `tax-tracker://reference/${topic}` }, tokens.access_token),
+        ),
+      })),
+    );
+    for (const { topic, response } of refResponses) {
+      expect(response).toMatchObject({
+        result: {
+          contents: [
+            {
+              uri: `tax-tracker://reference/${topic}`,
+              mimeType: "text/markdown",
+              text: expect.stringContaining("§ 2 StBerG"),
+            },
+          ],
+        },
+      });
+    }
+    expect(
+      await rpcResult(
+        await postMcp("resources/read", { uri: "tax-tracker://reference/unbekannt" }, tokens.access_token),
+      ),
+    ).toMatchObject({ error: { code: expect.any(Number) } });
+
+    expect(await rpcResult(await postMcp("prompts/list", {}, tokens.access_token))).toMatchObject({
+      result: {
+        prompts: expect.arrayContaining([
+          expect.objectContaining({ name: "eintrag_erfassen" }),
+          expect.objectContaining({ name: "kalender_einrichten" }),
+          expect.objectContaining({ name: "jahr_pruefen" }),
+        ]),
+      },
+    });
+    expect(
+      await rpcResult(
+        await postMcp(
+          "prompts/get",
+          { name: "eintrag_erfassen", arguments: { jahr: "2025", thema: "Arbeitsmittel" } },
+          tokens.access_token,
+        ),
+      ),
+    ).toMatchObject({
+      result: {
+        messages: [
+          {
+            role: "user",
+            content: {
+              type: "text",
+              text: expect.stringContaining("get_entry_schema"),
+            },
+          },
+        ],
+      },
+    });
+
     const call = { name: "get_system_status", arguments: {} };
     expect(await rpcResult(await postMcp("tools/call", call, tokens.access_token))).toMatchObject({
       result: { structuredContent: { status: "ok" } },
     });
     const modernVersion = "2026-07-28";
+    const modernMeta = { [PROTOCOL_VERSION_META_KEY]: modernVersion, [CLIENT_CAPABILITIES_META_KEY]: {} };
+    expect(
+      await rpcResult(
+        await postMcp(
+          "tools/call",
+          { name: "get_entry_schema", arguments: { kind: "so.veraeusserung", jahr: 2023 }, _meta: modernMeta },
+          readOnlyTokens.access_token,
+          { "mcp-protocol-version": modernVersion, "mcp-method": "tools/call", "mcp-name": "get_entry_schema" },
+        ),
+      ),
+    ).toMatchObject({
+      result: {
+        structuredContent: {
+          jahr: 2023,
+          regeln: expect.arrayContaining([expect.stringContaining("600 €")]),
+          rueckfragen: expect.arrayContaining([expect.any(String)]),
+          nachweise: expect.arrayContaining([expect.any(String)]),
+          normen: expect.arrayContaining([expect.objectContaining({ geprueftAm: expect.any(String) })]),
+          referenceUri: "tax-tracker://reference/anlage-so",
+          beispielPayload: { veraeussert_am: expect.stringMatching(/^2023-/) },
+        },
+      },
+    });
+    expect(
+      await rpcResult(
+        await postMcp("server/discover", { _meta: modernMeta }, tokens.access_token, {
+          "mcp-protocol-version": modernVersion,
+          "mcp-method": "server/discover",
+        }),
+      ),
+    ).toMatchObject({
+      result: {
+        supportedVersions: [modernVersion],
+        capabilities: {
+          tools: { listChanged: false },
+          resources: { listChanged: false },
+          prompts: { listChanged: false },
+        },
+        ttlMs: expect.any(Number),
+        cacheScope: "private",
+        _meta: {
+          "io.modelcontextprotocol/serverInfo": expect.objectContaining({ name: "tax-tracker", title: "Tax-Tracker" }),
+        },
+      },
+    });
+    const modernResources = await rpcResult(
+      await postMcp("resources/list", { _meta: modernMeta }, tokens.access_token, {
+        "mcp-protocol-version": modernVersion,
+        "mcp-method": "resources/list",
+      }),
+    );
+    expect(modernResources).toMatchObject({ result: { cacheScope: "public" } });
+    expect((modernResources as { result: { ttlMs: number } }).result.ttlMs).toBeGreaterThan(0);
     expect(
       await rpcResult(
         await postMcp(
           "tools/call",
           {
             ...call,
-            _meta: { [PROTOCOL_VERSION_META_KEY]: modernVersion, [CLIENT_CAPABILITIES_META_KEY]: {} },
+            _meta: modernMeta,
           },
           tokens.access_token,
           {
@@ -510,12 +660,60 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
 
     expect(result.tools).toMatchSnapshot("full-scope MCP tool catalog");
 
-    const addEntryTool = result.tools.find((tool: unknown): tool is { name: string; description: string } =>
-      Boolean(tool && typeof tool === "object" && "name" in tool && tool.name === "add_entry"),
+    const catalogJson = JSON.stringify(result.tools);
+    expect(catalogJson).not.toContain("9007199254740991");
+    expect(catalogJson).not.toContain("\\x20-\\x7E");
+    const addEntryTool = result.tools.find(
+      (
+        tool: unknown,
+      ): tool is { name: string; description: string; inputSchema: { properties: { payload: object } } } =>
+        Boolean(tool && typeof tool === "object" && "name" in tool && tool.name === "add_entry"),
     );
     expect(addEntryTool?.description).not.toContain("Anlage KAP:");
+    expect(addEntryTool?.inputSchema.properties.payload).not.toHaveProperty("anyOf");
+    const updateEntryTool = result.tools.find(
+      (
+        tool: unknown,
+      ): tool is {
+        name: string;
+        annotations?: { destructiveHint?: boolean };
+        inputSchema: { properties: { payload: object } };
+      } => Boolean(tool && typeof tool === "object" && "name" in tool && tool.name === "update_entry"),
+    );
+    expect(updateEntryTool?.annotations?.destructiveHint).toBe(true);
+    expect(updateEntryTool?.inputSchema.properties.payload).not.toHaveProperty("anyOf");
 
     expect(await call("get_system_status")).toMatchObject({ structuredContent: { status: "ok" } });
+    const schemaResults = await Promise.all(
+      EntrySchema.options.map(async (option) => {
+        const kind = option.shape.kind.value;
+        return { kind, result: await call("get_entry_schema", { kind }) };
+      }),
+    );
+    for (const { kind, result: schemaResult } of schemaResults) {
+      expect(schemaResult).toMatchObject({
+        structuredContent: {
+          kind,
+          datumRequired: kind === "n.arbeitsmittel",
+          hinweis: expect.stringContaining("§ 2 StBerG"),
+          payloadSchema: expect.any(Object),
+          regeln: expect.arrayContaining([expect.any(String)]),
+          normen: expect.arrayContaining([
+            expect.objectContaining({ norm: expect.any(String), url: expect.any(String) }),
+          ]),
+        },
+      });
+      const schemaJson = JSON.stringify(schemaResult);
+      expect(schemaJson).not.toContain("9007199254740991");
+      expect(schemaJson).not.toContain("\\x20-\\x7E");
+    }
+    expect(await call("get_entry_schema", { kind: "lstb", jahr: 2026 })).toMatchObject({ isError: true });
+    expect(await call("get_entry_schema", { kind: "n.arbeitsmittel", jahr })).toMatchObject({
+      structuredContent: {
+        payloadSchema: { properties: { nutzungsdauer_jahre: { description: expect.stringContaining("netto") } } },
+        normen: expect.arrayContaining([expect.objectContaining({ norm: expect.stringContaining("22.02.2022") })]),
+      },
+    });
     const docsResult = await call("list_documents");
     expect(docsResult).toMatchObject({
       structuredContent: {
@@ -589,10 +787,20 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       structuredContent: { deleted: true },
     });
     expect(await call("get_jahreswerte")).toMatchObject({
-      structuredContent: { 2023: { an_pauschbetrag_cent: 123_000 } },
+      structuredContent: {
+        2023: { an_pauschbetrag_cent: 123_000 },
+        hinweise: { fristen: expect.stringContaining("§ 149"), pflichtveranlagung: expect.stringContaining("§ 46") },
+      },
     });
     expect(await call("get_jahreswerte", { jahr })).toMatchObject({
-      structuredContent: { an_pauschbetrag_cent: 123_000 },
+      structuredContent: {
+        an_pauschbetrag_cent: 123_000,
+        hinweise: {
+          freigrenzen: expect.stringContaining("Freigrenzen"),
+          kapitalertraege: expect.stringContaining("§ 32d Abs. 3"),
+        },
+        normen: expect.arrayContaining([expect.objectContaining({ norm: "§ 149 AO", geprueftAm: expect.any(String) })]),
+      },
     });
     expect(await call("get_year_status", { jahr })).toMatchObject({
       structuredContent: {
@@ -600,7 +808,10 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
         hasProfile: true,
         summary: { entryCount: 0 },
         submission: null,
-        vorschau: { werbungskostenCent: 0, veranlagung: { art: "antrag", frist: "2027-12-31" } },
+        vorschau: {
+          werbungskostenCent: 0,
+          veranlagung: { art: "antrag", frist: "2027-12-31", festsetzungBis: "2027-12-31" },
+        },
       },
     });
     expect(await call("list_entries", { jahr })).toMatchObject({ structuredContent: { entries: [] } });
@@ -647,7 +858,34 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       await call("add_entry", { ...entry, payload: { ...entry.payload, [profile.person.name]: profile.bank.iban } }),
     ).toMatchObject({
       isError: true,
-      structuredContent: { status: 422, message: "Entferne unbekannte Felder aus payload." },
+      structuredContent: {
+        status: 422,
+        message: 'Entferne unbekannte Felder aus payload. Rufe get_entry_schema("n.arbeitsmittel") auf.',
+      },
+    });
+    expect(await call("add_entry", { ...entry, payload: {} })).toMatchObject({
+      isError: true,
+      structuredContent: {
+        status: 422,
+        message:
+          'Fehlende Felder in payload: betrag_cent, ust_pct, beruflicher_anteil_pct. Rufe get_entry_schema("n.arbeitsmittel") auf.',
+      },
+    });
+    expect(
+      await call("update_entry", {
+        jahr: 2024,
+        id: workplaceEntry.id,
+        kind: "n.berufsverband",
+        titel: "Verband",
+        payload: {},
+        herkunft: "nutzer",
+      }),
+    ).toMatchObject({
+      isError: true,
+      structuredContent: {
+        status: 422,
+        message: 'Fehlende Felder in payload: betrag_cent, gewerkschaft. Rufe get_entry_schema("n.berufsverband") auf.',
+      },
     });
     expect(await call("add_entry", { ...entry, jahr: 2026 })).toMatchObject({
       isError: true,
@@ -655,7 +893,16 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     });
     expect(await call("add_entry", { ...entry, payload: { ...entry.payload, betrag_cent: 190000 } })).toMatchObject({
       isError: true,
-      structuredContent: { status: 422, message: expect.stringContaining("Nutzungsdauer") },
+      structuredContent: {
+        status: 422,
+        message: expect.stringMatching(
+          /Nutzungsdauer.*payload\.nutzungsdauer_jahre.*get_entry_schema\("n\.arbeitsmittel"\)/,
+        ),
+      },
+    });
+    expect(await call("add_entry", { ...entry, kind: "n.reise", payload: { tage: 1 } })).toMatchObject({
+      isError: true,
+      structuredContent: { message: expect.stringContaining("km_gefahren") },
     });
     const created = await call("add_entry", { ...entry, document_id: classCDocId });
     if (
@@ -906,7 +1153,12 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     );
     const failedValidation = {
       status: "entwurf",
-      submission: { meldungen: [{ art: "fehler" }, { art: "fehler", feldkennung: "E0201101" }] },
+      submission: {
+        meldungen: [
+          { art: "fehler", text: expect.stringContaining("Steuerprofil in der Web-App") },
+          { art: "fehler", feldkennung: "E0201101" },
+        ],
+      },
     };
     expect(await call("validate_year", { jahr })).toMatchObject({
       structuredContent: { ...failedValidation, valid: false },

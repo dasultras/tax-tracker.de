@@ -623,19 +623,19 @@ test.each([
   [2025, "2029-12-31", "2026-07-31", "2032-12-31", 1_336_200],
 ] as const)(
   "filing deadlines, Festsetzungsfrist and wage threshold in %i",
-  (jahr, antrag, pflicht, festsetzungBis, minWage) => {
+  (jahr, antrag, pflicht, pflichtFestsetzungBis, minWage) => {
     const year = { angaben: { ...angaben, elstam_freibetrag: true } };
     expect(berechne(jahr, null, year, [forWage(minWage)], [], keinKalender).vorschau.veranlagung).toEqual({
       art: "antrag",
       gruende: [],
       frist: antrag,
-      festsetzungBis,
+      festsetzungBis: antrag,
     });
     expect(berechne(jahr, null, year, [forWage(minWage + 1)], [], keinKalender).vorschau.veranlagung).toMatchObject({
       art: "pflicht",
       gruende: [{ code: "elstam-freibetrag", norm: "§ 46 Abs. 2 Nr. 4 EStG" }],
       frist: pflicht,
-      festsetzungBis,
+      festsetzungBis: pflichtFestsetzungBis,
     });
   },
 );

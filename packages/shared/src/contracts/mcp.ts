@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { supportedTaxYearSchema } from "../steuer/jahreswerte";
-import { EntrySchema, HERKUNFT } from "./entry";
+import { EntrySchema, HERKUNFT, travelFields, type Entry } from "./entry";
 import { AusnahmeSchema, TagesregelSchema } from "./kalender";
-import { xmlText } from "./xml-text";
+import { ISO_8859_15, xmlText } from "./xml-text";
 
 const supportedYears = [...supportedTaxYearSchema.values].toSorted((a, b) => a - b);
 const minYear = supportedYears[0]!;
@@ -10,23 +10,59 @@ const maxYear = supportedYears.at(-1)!;
 
 const jahr = supportedTaxYearSchema.describe(`Steuerjahr als Zahl (${minYear} bis ${maxYear})`);
 const id = z.string().min(1).describe("ID aus list_entries");
-const kind = z.enum(EntrySchema.options.map((option) => option.shape.kind.value));
+const entryKind = z.enum(EntrySchema.options.map((option) => option.shape.kind.value));
+const entryOptions = new Map<Entry["kind"], (typeof EntrySchema.options)[number]>(
+  EntrySchema.options.map((option) => [option.shape.kind.value, option]),
+);
+
+function cleanJsonSchemaNode(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(cleanJsonSchemaNode);
+  if (!value || typeof value !== "object") return value;
+  const record = value as Record<string, unknown>;
+  const isDateLike = record.format === "date" || record.format === "date-time";
+  const result: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(record)) {
+    if (key === "maximum" && child === Number.MAX_SAFE_INTEGER) continue;
+    if (key === "minimum" && child === Number.MIN_SAFE_INTEGER) continue;
+    if (key === "pattern" && typeof child === "string" && (child === ISO_8859_15.source || isDateLike)) continue;
+    result[key] = cleanJsonSchemaNode(child);
+  }
+  return result;
+}
+
+export function cleanMcpJsonSchema(schema: Record<string, unknown>): Record<string, unknown> {
+  return cleanJsonSchemaNode(schema) as Record<string, unknown>;
+}
+
+export function entryPayloadSchema(kind: Entry["kind"]) {
+  const option = entryOptions.get(kind);
+  if (!option) throw new Error(`Unknown entry kind: ${kind}`);
+  const fields = kind === "n.reise" ? travelFields : option.shape.payload;
+  const { $schema: _dialect, ...schema } = z.toJSONSchema(fields, { io: "input" });
+  return {
+    datumRequired: !option.shape.datum.isOptional(),
+    payloadSchema: cleanMcpJsonSchema(schema),
+  };
+}
+
+const documentHint = "Beleg-ID aus list_documents nur nach Bestätigung. Dateinamen belegen keinen Inhalt.";
 const entryFields = {
   jahr,
-  kind,
-  titel: xmlText(999),
-  datum: z.iso.date().optional(),
-  payload: z.looseObject({}).meta({
-    description: "Felder zur gewählten Eintragsart. Geldbeträge in Cent.",
-    anyOf: EntrySchema.options.map(({ shape }) => {
-      const { $schema: _dialect, ...schema } = z.toJSONSchema(shape.payload, { io: "input" });
-      return { ...schema, title: shape.kind.value };
-    }),
-  }),
+  kind: entryKind.describe("Eintragsart für get_entry_schema"),
+  titel: xmlText(999).describe(
+    "Kurze sachliche Bezeichnung für Einzelzeilen (ohne sensible Klardaten, Partei- oder Krankheitsnamen)",
+  ),
+  datum: z.iso
+    .date()
+    .optional()
+    .describe("JJJJ-MM-TT. Unbekanntes Datum weglassen, bei n.arbeitsmittel Kaufdatum erfragen. Nie schätzen."),
+  payload: z.looseObject({}).describe("Felder aus get_entry_schema(kind, jahr). Geldbeträge in ganzen Cent."),
   herkunft: z
     .enum(HERKUNFT)
-    .describe("beleg = aus einem Beleg, nutzer = Nutzerangabe, geschaetzt = als Schätzung bestätigt"),
-  document_id: z.string().min(1).optional().describe("ID eines vorhandenen Belegs aus list_documents"),
+    .describe(
+      "beleg = abgelesen, auch ohne Upload oder document_id. nutzer = Nutzerangabe. geschaetzt = bestätigte Schätzung.",
+    ),
+  document_id: z.string().min(1).optional().describe(documentHint),
   idempotency_key: z
     .string()
     .min(1)
@@ -36,7 +72,11 @@ const entryFields = {
 
 export const mcpYearInput = z.strictObject({ jahr });
 export const mcpOptionalYearInput = z.strictObject({ jahr: jahr.optional() });
-export const mcpListEntriesInput = z.strictObject({ jahr, kind: kind.optional() });
+export const mcpEntrySchemaInput = z.strictObject({
+  kind: entryKind.describe("Eintragsart für das payload-Schema"),
+  jahr: jahr.optional(),
+});
+export const mcpListEntriesInput = z.strictObject({ jahr, kind: entryKind.optional() });
 export const mcpAddEntryInput = z.strictObject(entryFields);
 export const mcpUpdateEntryInput = z.strictObject({
   ...entryFields,
@@ -46,7 +86,7 @@ export const mcpUpdateEntryInput = z.strictObject({
     .min(1)
     .nullable()
     .optional()
-    .describe("Beleg-ID aus list_documents; weglassen behält den bestehenden Beleg, null entfernt die Verknüpfung"),
+    .describe(`${documentHint} Weglassen behält die Verknüpfung, null entfernt sie.`),
   expected_updated_at: z.iso
     .datetime()
     .optional()
@@ -61,26 +101,65 @@ export const mcpUpdateYearAngabenInput = z.strictObject({
   beruf: xmlText(25).optional().describe("Ausgeübter Beruf (max. 25 Zeichen)"),
   antraege: z
     .strictObject({
-      spar_zulage: z.boolean().optional(),
-      kist_kap: z.boolean().optional(),
-      verlustfeststellung: z.boolean().optional(),
+      spar_zulage: z.boolean().optional().describe("Antrag auf Festsetzung der Arbeitnehmer-Sparzulage"),
+      kist_kap: z
+        .boolean()
+        .optional()
+        .describe("Festsetzung der Kirchensteuer auf Kapitalerträge (§ 51a Abs. 2d und 2e EStG)"),
+      verlustfeststellung: z
+        .boolean()
+        .optional()
+        .describe("Antrag auf gesonderte Feststellung des verbleibenden Verlustvortrags (§ 10d Abs. 4 EStG)"),
     })
     .optional(),
-  elstam_freibetrag: z.boolean().optional(),
-  belege_nachgereicht: z.boolean().optional(),
+  elstam_freibetrag: z
+    .boolean()
+    .optional()
+    .describe("Lohnsteuer-Freibetrag in ELStAM (§ 39a EStG; kann Pflichtveranlagung nach § 46 Abs. 2 Nr. 4 auslösen)"),
+  belege_nachgereicht: z.boolean().optional().describe("Hinweis, dass Belege gesondert nachgereicht werden"),
   kap: z
     .strictObject({
-      guenstiger: z.boolean().optional(),
-      ueberpruefung: z.boolean().optional(),
-      sparer_pb_nicht_erklaert_cent: z.int().nonnegative().nullable().optional(),
+      guenstiger: z
+        .boolean()
+        .optional()
+        .describe("Günstigerprüfung für sämtliche Kapitalerträge nur auf ausdrücklichen Antrag (§ 32d Abs. 6 EStG)"),
+      ueberpruefung: z
+        .boolean()
+        .optional()
+        .describe("Überprüfung des Steuereinbehalts (§ 32d Abs. 4 EStG; erfordert mindestens eine kap.bescheinigung)"),
+      sparer_pb_nicht_erklaert_cent: z
+        .int()
+        .nonnegative()
+        .nullable()
+        .optional()
+        .describe(
+          "Genutzter Sparer-Pauschbetrag für nicht erklärte Kapitalerträge in Cent (bei guenstiger: true null)",
+        ),
     })
     .optional(),
   verlust: z
     .strictObject({
-      vortrag_festgestellt: z.boolean().optional(),
-      verzicht_ruecktrag_gesamt: z.boolean().optional(),
-      verzicht_ruecktrag_so22: z.boolean().optional(),
-      verzicht_ruecktrag_so23: z.boolean().optional(),
+      vortrag_festgestellt: z
+        .boolean()
+        .optional()
+        .describe("Verbleibender Verlustvortrag zum 31.12. des Vorjahres festgestellt (§ 56 S. 2 EStDV -> Pflicht)"),
+      verzicht_ruecktrag_gesamt: z.boolean().optional().describe("Verzicht auf Verlustrücktrag (§ 10d Abs. 1 EStG)"),
+      verzicht_ruecktrag_so22: z
+        .boolean()
+        .optional()
+        .describe("Verzicht auf Verlustrücktrag bei Leistungen (§ 22 Nr. 3 EStG)"),
+      verzicht_ruecktrag_so23: z
+        .boolean()
+        .optional()
+        .describe("Verzicht auf Verlustrücktrag bei privaten Veräußerungsgeschäften (§ 23 EStG)"),
     })
     .optional(),
+});
+
+const promptYears = supportedYears.map(String) as [string, ...string[]];
+const promptJahr = z.enum(promptYears).describe(`Steuerjahr (${minYear} bis ${maxYear})`);
+export const mcpPromptYearArgs = z.strictObject({ jahr: promptJahr });
+export const mcpPromptEntryArgs = z.strictObject({
+  jahr: promptJahr.optional(),
+  thema: z.string().optional().describe("Kurzes Stichwort, z. B. Arbeitsmittel, LStB, Krypto, Spende"),
 });
