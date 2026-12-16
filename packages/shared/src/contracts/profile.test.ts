@@ -9,7 +9,9 @@ const profile = {
   fa_bisher_by_year: { 2024: "Finanzamt Münster" },
   bank: { iban: "DE89370400440532013000", keine: false },
   religion: [{ ab: "2022-01-01", code: "03" }],
-  staetten: [{ id: "s1", label: "Betrieb", plz: "46535", ort: "Dinslaken", strasse: "Werkstraße 1", von: "2020-01-01" }],
+  staetten: [
+    { id: "s1", label: "Betrieb", plz: "46535", ort: "Dinslaken", strasse: "Werkstraße 1", von: "2020-01-01" },
+  ],
 };
 
 test("accepts a complete profile", () => {

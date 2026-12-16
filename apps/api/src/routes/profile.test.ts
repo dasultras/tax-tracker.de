@@ -359,7 +359,9 @@ describe("profile", () => {
     logs.forEach((log) => log.mockRestore());
 
     const before = officeRequests;
-    const expected = { finanzaemter: [{ bufaNr: "5104", name: "Finanzamt Dinslaken", land: "Nordrhein-Westfalen (51)" }] };
+    const expected = {
+      finanzaemter: [{ bufaNr: "5104", name: "Finanzamt Dinslaken", land: "Nordrhein-Westfalen (51)" }],
+    };
     expect(await (await listAllOffices()).json()).toEqual(expected);
     expect(await (await listAllOffices()).json()).toEqual(expected);
     expect(officeRequests - before).toBe(2);

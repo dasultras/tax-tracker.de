@@ -125,7 +125,7 @@ Die Anlage leitet sich aus `kind` ab. Alle Geldfelder enden auf `_cent` (`z.int(
 
 Liegen typisiert in `packages/shared/src/steuer/`:
 
-- **`JAHRESWERTE[jahr]`** (aus [jahreswerte.md](../.agents/skills/steuerberater/references/jahreswerte.md)): Grundfreibetrag, AN-Pauschbetrag, Entfernungspauschale-Staffel, Homeoffice-Satz/Deckel, Sparer-Pauschbetrag, Freigrenzen § 23 / § 22 Nr. 3, GWG-Netto-Grenze, Vorsorge-Prozentsätze, Fristen.
+- **`JAHRESWERTE[jahr]`** (in [jahreswerte.ts](../packages/shared/src/steuer/jahreswerte.ts)): Grundfreibetrag, AN-Pauschbetrag, Entfernungspauschale-Staffel, Homeoffice-Satz/Deckel, Sparer-Pauschbetrag, Freigrenzen § 23 / § 22 Nr. 3, GWG-Netto-Grenze, Vorsorge-Prozentsätze, Fristen.
 - **`FELDER`**: semantischer Schlüssel → `{ klasse, anlage, label, xmlPfad (mit ab/bis Jahr), kennung (mit ab/bis Jahr), format: 'int'|'cent'|'datum'|'zr'|'enum'|'flagX'|'flag1'|'jn12'|'text' }`. Root `<E10 version="{VZ}">` mit Namespace `http://finkonsens.de/elster/elstererklaerung/est/e10/v{VZ}`, Pflichtkind `Person = PersonA` in personenbezogenen Anlagen, `Vorsatz` als letztes Kind.
 - **`DATENART[jahr]`**: `ESt_${jahr}` für 2021–2025 (`Datenartversionmatrix.ods` & Plugins `libcheckESt_2015`–`_2025` bestätigt; `ESt_2026` → `ERIC_GLOBAL_DATENARTVERSION_UNBEKANNT`, und Vorsatz-Regel `109000009` sperrt ohnehin vor dem 01.01. des Folgejahrs → Validieren/Senden für 2026 sperren).
 

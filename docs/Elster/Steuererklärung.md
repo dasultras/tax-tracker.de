@@ -150,7 +150,7 @@ Rechenbeispiel (fiktiv): 30 km einfach, 200 Tage, keine weiteren Werbungskosten,
 - Stufe 2: bei zvE 11.500,00 € beträgt der Abstand zum Grundfreibetrag 12.096,00 € − 11.500,00 € = 596,00 €, also 596,00 €.
 - Prämie: 596,00 € × 14 % = **83,44 €**.
 
-Grundfreibetrag laut [jahreswerte.md](../../.agents/skills/steuerberater/references/jahreswerte.md): 2022 10.347 €, 2023 10.908 €, 2024 11.784 €, 2025 12.096 €, 2026 12.348 €. Diese Werte sind dort als Sekundärquellen-Werte gekennzeichnet.
+Grundfreibetrag laut [jahreswerte.ts](../../packages/shared/src/steuer/jahreswerte.ts): 2022 10.347 €, 2023 10.908 €, 2024 11.784 €, 2025 12.096 €, 2026 12.348 €.
 
 **Empfehlung für die App:**
 
@@ -159,7 +159,7 @@ Grundfreibetrag laut [jahreswerte.md](../../.agents/skills/steuerberater/referen
 
 ## Mehrere Veranlagungsjahre
 
-Offen sind laut Repo-Referenz die Jahre 2022–2025. VZ 2021 ist als Antragsveranlagung nach vier Jahren abgelaufen (Frist 31.12.2025). VZ 2022 läuft am 31.12.2026 ab. Den Vordruck 2026 habe ich nicht geprüft.
+Unterstützt sind die Jahre 2022–2025. VZ 2021 ist als Antragsveranlagung nach vier Jahren abgelaufen (Frist 31.12.2025). VZ 2022 läuft am 31.12.2026 ab. Den Vordruck 2026 habe ich nicht geprüft.
 
 Empfehlung für die Datenhaltung:
 
