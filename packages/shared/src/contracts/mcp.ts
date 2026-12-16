@@ -44,20 +44,24 @@ export function entryPayloadSchema(kind: Entry["kind"]) {
   };
 }
 
+const documentHint = "Beleg-ID aus list_documents nur nach Bestätigung. Dateinamen belegen keinen Inhalt.";
 const entryFields = {
   jahr,
-  kind: entryKind.describe("Eintragsart; payload-Schema vorab mit get_entry_schema(kind) abrufen"),
+  kind: entryKind.describe("Eintragsart für get_entry_schema"),
   titel: xmlText(999).describe(
     "Kurze sachliche Bezeichnung für Einzelzeilen (ohne sensible Klardaten, Partei- oder Krankheitsnamen)",
   ),
-  datum: z.iso.date().optional().describe("Datum als JJJJ-MM-TT (bei n.arbeitsmittel als Kaufdatum erforderlich)"),
-  payload: z
-    .looseObject({})
-    .describe("Felder zur gewählten Eintragsart (Geldbeträge in Cent). Vorab mit get_entry_schema(kind) abrufen."),
+  datum: z.iso
+    .date()
+    .optional()
+    .describe("JJJJ-MM-TT. Unbekanntes Datum weglassen, bei n.arbeitsmittel Kaufdatum erfragen. Nie schätzen."),
+  payload: z.looseObject({}).describe("Felder aus get_entry_schema(kind, jahr). Geldbeträge in ganzen Cent."),
   herkunft: z
     .enum(HERKUNFT)
-    .describe("beleg = aus einem Beleg, nutzer = Nutzerangabe, geschaetzt = als Schätzung bestätigt"),
-  document_id: z.string().min(1).optional().describe("ID eines vorhandenen Belegs aus list_documents"),
+    .describe(
+      "beleg = abgelesen, auch ohne Upload oder document_id. nutzer = Nutzerangabe. geschaetzt = bestätigte Schätzung.",
+    ),
+  document_id: z.string().min(1).optional().describe(documentHint),
   idempotency_key: z
     .string()
     .min(1)
@@ -68,7 +72,8 @@ const entryFields = {
 export const mcpYearInput = z.strictObject({ jahr });
 export const mcpOptionalYearInput = z.strictObject({ jahr: jahr.optional() });
 export const mcpEntrySchemaInput = z.strictObject({
-  kind: entryKind.describe("Eintragsart, deren payload-Schema, Fachregeln und Normen-Links abgerufen werden sollen"),
+  kind: entryKind.describe("Eintragsart für das payload-Schema"),
+  jahr: jahr.optional(),
 });
 export const mcpListEntriesInput = z.strictObject({ jahr, kind: entryKind.optional() });
 export const mcpAddEntryInput = z.strictObject(entryFields);
@@ -80,7 +85,7 @@ export const mcpUpdateEntryInput = z.strictObject({
     .min(1)
     .nullable()
     .optional()
-    .describe("Beleg-ID aus list_documents; weglassen behält den bestehenden Beleg, null entfernt die Verknüpfung"),
+    .describe(`${documentHint} Weglassen behält die Verknüpfung, null entfernt sie.`),
   expected_updated_at: z.iso
     .datetime()
     .optional()
@@ -99,7 +104,7 @@ export const mcpUpdateYearAngabenInput = z.strictObject({
       kist_kap: z
         .boolean()
         .optional()
-        .describe("Festsetzung der Kirchensteuer auf Kapitalerträge (bei Sperrvermerk Pflicht, § 51a Abs. 2d EStG)"),
+        .describe("Festsetzung der Kirchensteuer auf Kapitalerträge (§ 51a Abs. 2d und 2e EStG)"),
       verlustfeststellung: z
         .boolean()
         .optional()
@@ -116,9 +121,7 @@ export const mcpUpdateYearAngabenInput = z.strictObject({
       guenstiger: z
         .boolean()
         .optional()
-        .describe(
-          "Günstigerprüfung für sämtliche Kapitalerträge (§ 32d Abs. 6 EStG; relevant bei Grenzsteuersatz unter 25 %)",
-        ),
+        .describe("Günstigerprüfung für sämtliche Kapitalerträge nur auf ausdrücklichen Antrag (§ 32d Abs. 6 EStG)"),
       ueberpruefung: z
         .boolean()
         .optional()

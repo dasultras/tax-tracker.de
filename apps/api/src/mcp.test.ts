@@ -415,6 +415,28 @@ describe("MCP OAuth", () => {
     const modernMeta = { [PROTOCOL_VERSION_META_KEY]: modernVersion, [CLIENT_CAPABILITIES_META_KEY]: {} };
     expect(
       await rpcResult(
+        await postMcp(
+          "tools/call",
+          { name: "get_entry_schema", arguments: { kind: "so.veraeusserung", jahr: 2023 }, _meta: modernMeta },
+          readOnlyTokens.access_token,
+          { "mcp-protocol-version": modernVersion, "mcp-method": "tools/call", "mcp-name": "get_entry_schema" },
+        ),
+      ),
+    ).toMatchObject({
+      result: {
+        structuredContent: {
+          jahr: 2023,
+          regeln: expect.arrayContaining([expect.stringContaining("600 €")]),
+          rueckfragen: expect.arrayContaining([expect.any(String)]),
+          nachweise: expect.arrayContaining([expect.any(String)]),
+          normen: expect.arrayContaining([expect.objectContaining({ geprueftAm: expect.any(String) })]),
+          referenceUri: "tax-tracker://reference/anlage-so",
+          beispielPayload: { veraeussert_am: expect.stringMatching(/^2023-/) },
+        },
+      },
+    });
+    expect(
+      await rpcResult(
         await postMcp("server/discover", { _meta: modernMeta }, tokens.access_token, {
           "mcp-protocol-version": modernVersion,
           "mcp-method": "server/discover",
@@ -686,6 +708,13 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       expect(schemaJson).not.toContain("9007199254740991");
       expect(schemaJson).not.toContain("\\x20-\\x7E");
     }
+    expect(await call("get_entry_schema", { kind: "lstb", jahr: 2026 })).toMatchObject({ isError: true });
+    expect(await call("get_entry_schema", { kind: "n.arbeitsmittel", jahr })).toMatchObject({
+      structuredContent: {
+        payloadSchema: { properties: { nutzungsdauer_jahre: { description: expect.stringContaining("netto") } } },
+        normen: expect.arrayContaining([expect.objectContaining({ norm: expect.stringContaining("22.02.2022") })]),
+      },
+    });
     const docsResult = await call("list_documents");
     expect(docsResult).toMatchObject({
       structuredContent: {
@@ -767,7 +796,11 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     expect(await call("get_jahreswerte", { jahr })).toMatchObject({
       structuredContent: {
         an_pauschbetrag_cent: 123_000,
-        hinweise: { freigrenzen: expect.stringContaining("Freigrenzen") },
+        hinweise: {
+          freigrenzen: expect.stringContaining("Freigrenzen"),
+          kapitalertraege: expect.stringContaining("§ 32d Abs. 3"),
+        },
+        normen: expect.arrayContaining([expect.objectContaining({ norm: "§ 149 AO", geprueftAm: expect.any(String) })]),
       },
     });
     expect(await call("get_year_status", { jahr })).toMatchObject({
@@ -776,7 +809,10 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
         hasProfile: true,
         summary: { entryCount: 0 },
         submission: null,
-        vorschau: { werbungskostenCent: 0, veranlagung: { art: "antrag", frist: "2027-12-31" } },
+        vorschau: {
+          werbungskostenCent: 0,
+          veranlagung: { art: "antrag", frist: "2027-12-31", festsetzungBis: "2027-12-31" },
+        },
       },
     });
     expect(await call("list_entries", { jahr })).toMatchObject({ structuredContent: { entries: [] } });
@@ -862,6 +898,10 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
         status: 422,
         message: expect.stringMatching(/Nutzungsdauer.*get_entry_schema\("n\.arbeitsmittel"\)/),
       },
+    });
+    expect(await call("add_entry", { ...entry, kind: "n.reise", payload: { tage: 1 } })).toMatchObject({
+      isError: true,
+      structuredContent: { message: expect.stringContaining("km_gefahren") },
     });
     const created = await call("add_entry", { ...entry, document_id: classCDocId });
     if (
@@ -1112,7 +1152,12 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     );
     const failedValidation = {
       status: "entwurf",
-      submission: { meldungen: [{ art: "fehler" }, { art: "fehler", feldkennung: "E0201101" }] },
+      submission: {
+        meldungen: [
+          { art: "fehler", text: expect.stringContaining("Steuerprofil in der Web-App") },
+          { art: "fehler", feldkennung: "E0201101" },
+        ],
+      },
     };
     expect(await call("validate_year", { jahr })).toMatchObject({
       structuredContent: { ...failedValidation, valid: false },

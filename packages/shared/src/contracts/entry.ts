@@ -104,7 +104,13 @@ export const EntrySchema = z.discriminatedUnion("kind", [
           .describe("Enthaltener USt-Satz in Prozent (19, 7 oder 0) für die Netto-GWG-Prüfung"),
         beruflicher_anteil_pct: z.literal(100),
         ist_computer: z.boolean().optional(),
-        nutzungsdauer_jahre: z.int().positive().optional(),
+        nutzungsdauer_jahre: z
+          .int()
+          .positive()
+          .optional()
+          .describe(
+            `Über ${GWG_NETTO_CENT / 100} € netto erforderlich, außer bei ist_computer=true. Ganze Jahre erfragen.`,
+          ),
       })
       .refine(
         (item) =>
