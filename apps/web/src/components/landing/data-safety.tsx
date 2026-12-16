@@ -31,7 +31,7 @@ const KLASSEN = [
 export function DataSafety() {
   return (
     <section id="daten" aria-labelledby="daten-titel" className="bg-accent-subtle py-20 sm:py-28">
-      <div className="mx-auto max-w-[76rem] px-5 sm:px-8">
+      <div className="mx-auto max-w-[80rem] px-5 sm:px-8">
         <div className="grid gap-x-16 gap-y-6 lg:grid-cols-12 lg:items-end">
           <h2
             id="daten-titel"

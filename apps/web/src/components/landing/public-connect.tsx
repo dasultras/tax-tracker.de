@@ -61,7 +61,7 @@ export function PublicConnect({ mcpUrl }: { mcpUrl: string }) {
 
   return (
     <section id="public-server" aria-labelledby="public-server-titel" className="border-y bg-card py-20 sm:py-28">
-      <div className="mx-auto max-w-[76rem] px-5 sm:px-8">
+      <div className="mx-auto max-w-[80rem] px-5 sm:px-8">
         <div className="max-w-[40rem]">
           <h2
             id="public-server-titel"
