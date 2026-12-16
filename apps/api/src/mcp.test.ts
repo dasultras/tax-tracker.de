@@ -895,7 +895,9 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       isError: true,
       structuredContent: {
         status: 422,
-        message: expect.stringMatching(/Nutzungsdauer.*get_entry_schema\("n\.arbeitsmittel"\)/),
+        message: expect.stringMatching(
+          /Nutzungsdauer.*payload\.nutzungsdauer_jahre.*get_entry_schema\("n\.arbeitsmittel"\)/,
+        ),
       },
     });
     expect(await call("add_entry", { ...entry, kind: "n.reise", payload: { tage: 1 } })).toMatchObject({

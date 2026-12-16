@@ -113,8 +113,7 @@ function issueMessage({ code, path, message }: InputIssue): string {
   if (field === "datum") return "Gib das Datum als JJJJ-MM-TT an (für Arbeitsmittel erforderlich).";
   if (field === "expected_updated_at") return "Übergib expected_updated_at als ISO-Zeitstempel aus list_entries.";
   if (field === "beruf") return "Gib den Beruf als einzeiligen Text mit höchstens 25 Zeichen an.";
-  if (field === "payload.nutzungsdauer_jahre")
-    return "Gib für dieses Arbeitsmittel die Nutzungsdauer in ganzen Jahren an.";
+  if (field === "payload.nutzungsdauer_jahre") return `Gib die Nutzungsdauer in ganzen Jahren unter ${field} an.`;
   if (code === "custom" && field === "payload.km") return "km_pkw, km_sammel und km_oepnv müssen zusammen km ergeben.";
   if (code === "custom" && field === "payload.bis") return "bis muss am oder nach dem Startdatum von liegen.";
   if (code === "custom" && field === "payload.veraeussert_am")
