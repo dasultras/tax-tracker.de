@@ -97,7 +97,6 @@ const serverCacheHints = {
 
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const append = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
-const idempotentWrite = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const destructive = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
 
 type InputIssue = NonNullable<ReturnType<typeof EntrySchema.safeParse>["error"]>["issues"][number];
@@ -474,7 +473,7 @@ function registerTaxWriteTools(server: McpServer, { userId, via }: { userId: str
       description:
         "Ersetzt die Eintragsdaten gemäß get_entry_schema(kind, jahr). ID und updatedAt als expected_updated_at aus list_entries übernehmen. Nur den ursprünglichen idempotency_key verwenden.",
       inputSchema: mcpInput(mcpUpdateEntryInput),
-      annotations: idempotentWrite,
+      annotations: destructive,
     },
     ({ jahr, id, expected_updated_at, ...fields }) =>
       toolResult(async () => {
@@ -560,7 +559,7 @@ function registerTaxWriteTools(server: McpServer, { userId, via }: { userId: str
       description:
         "Ändert nur angegebene Jahresfelder. Anträge und Verzicht nur nach ausdrücklicher Bestätigung setzen. ELStAM-Freibetrag und festgestellter Verlustvortrag können die Abgabepflicht ändern. Fristen über get_jahreswerte(jahr) prüfen. Freitext bleibt in der Web-App.",
       inputSchema: mcpInput(mcpUpdateYearAngabenInput),
-      annotations: idempotentWrite,
+      annotations: destructive,
     },
     ({ jahr, ...patch }) =>
       toolResult(async () => {

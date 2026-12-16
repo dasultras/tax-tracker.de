@@ -357,7 +357,7 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
   },
   {
     "annotations": {
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": true,
       "openWorldHint": false,
       "readOnlyHint": false,
@@ -665,7 +665,7 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
   },
   {
     "annotations": {
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": true,
       "openWorldHint": false,
       "readOnlyHint": false,

@@ -680,7 +680,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
         inputSchema: { properties: { payload: object } };
       } => Boolean(tool && typeof tool === "object" && "name" in tool && tool.name === "update_entry"),
     );
-    expect(updateEntryTool?.annotations?.destructiveHint).toBe(false);
+    expect(updateEntryTool?.annotations?.destructiveHint).toBe(true);
     expect(updateEntryTool?.inputSchema.properties.payload).not.toHaveProperty("anyOf");
 
     expect(await call("get_system_status")).toMatchObject({ structuredContent: { status: "ok" } });
