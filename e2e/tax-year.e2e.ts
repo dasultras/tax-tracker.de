@@ -19,6 +19,9 @@ test("merkt sich das Steuerjahr aus der Kopfzeile über alle Bereiche und Reload
   await expect(page.getByRole("heading", { name: "Steuerjahr 2024" })).toBeVisible();
   await expect(page).toHaveURL("/app");
   await capturePrMedia(page, "kopfzeile-desktop");
+  const pill = await tabs.getByRole("list").boundingBox();
+  const yearBox = await taxYear.boundingBox();
+  expect(yearBox!.x + yearBox!.width).toBeLessThanOrEqual(pill!.x + pill!.width);
 
   await tabs.getByRole("link", { name: "Belege" }).click();
   await expect(page.getByText("für 2024")).toBeVisible();

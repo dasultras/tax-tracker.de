@@ -18,12 +18,13 @@ const TABS = [
 export function AppNav({ cookieYear }: { cookieYear: SupportedTaxYear }) {
   const pathname = usePathname();
 
+  // WHY: md:top centers the 66px pill on the layout's 5.25rem header row.
   return (
     <nav
       aria-label="Bereiche"
-      className="pointer-events-none fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 flex justify-center px-3 md:top-3 md:bottom-auto"
+      className="pointer-events-none fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 flex justify-center px-3 md:top-[0.5625rem] md:bottom-auto"
     >
-      <ul className="pointer-events-auto flex w-full max-w-md gap-0.5 rounded-full glass p-1.5 md:w-auto">
+      <ul className="pointer-events-auto flex w-full max-w-md gap-0.5 rounded-full glass p-1.5 md:w-auto md:max-w-none">
         {TABS.map((tab) => {
           const active = tab.href === "/app" ? pathname === "/app" : pathname.startsWith(tab.href);
           return (
