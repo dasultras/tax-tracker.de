@@ -41,8 +41,13 @@ export const auth = betterAuth({
       }
     : env.BETTER_AUTH_URL,
   trustedOrigins: env.WEB_ORIGINS,
-  // WHY: the Next.js proxy forwards the browser host only as X-Forwarded-Host
-  advanced: { trustedProxyHeaders: dynamicBaseURL },
+  advanced: {
+    // WHY: the Next.js proxy forwards the browser host only as X-Forwarded-Host
+    trustedProxyHeaders: dynamicBaseURL,
+    // WHY: the Next.js proxy does not guarantee a client IP header that callers cannot spoof
+    ipAddress: { ipAddressHeaders: [] },
+  },
+  rateLimit: { enabled: env.MCP_ALLOW_DCR || undefined },
   disabledPaths: ["/token"],
   database: drizzleAdapter(database, { provider: "sqlite" }),
   hooks: {

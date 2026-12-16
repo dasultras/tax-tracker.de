@@ -26,6 +26,11 @@ describe("environment", () => {
     expect(parseEnv({}).DATA_KEY).toBeUndefined();
   });
 
+  test("enables DCR by default and supports explicit opt-out", () => {
+    expect(parseEnv({}).MCP_ALLOW_DCR).toBe(true);
+    expect(parseEnv({ MCP_ALLOW_DCR: "false" }).MCP_ALLOW_DCR).toBe(false);
+  });
+
   test("treats empty certificate settings as unset for Compose passthrough", () => {
     const env = parseEnv({ CERT_KEY: "", ERIC_HERSTELLER_ID: "" });
 

@@ -1,11 +1,100 @@
 import { beforeAll, describe, expect, test } from "bun:test";
+import { mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
 import { migrateDatabase } from "@tax-tracker/shared/db";
 import { user } from "@tax-tracker/shared/db/schema";
 import { createAuthEndpoint } from "better-auth/api";
-import { auth } from "./auth";
+import { auth, oauthIssuer } from "./auth";
 import { database } from "./db";
 
 beforeAll(() => migrateDatabase(database));
+
+function includesScope(scope: string) {
+  return expect.stringMatching(new RegExp(`(?:^| )${scope}(?: |$)`));
+}
+
+test("validates public DCR metadata and limits registrations across forwarded addresses", async () => {
+  const endpoint = new URL("/api/auth/oauth2/register", oauthIssuer);
+  const httpsCallback = "https://mcp-client.example/callback";
+  const loopbackCallback = "http://127.0.0.1:49152/callback";
+  const explicitScopes = [mcpTaxReadScope, mcpTaxWriteScope, "offline_access"];
+  const register = (redirectUri: string, address: string, scope?: string) =>
+    auth.handler(
+      new Request(endpoint.href, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": address },
+        body: JSON.stringify({
+          client_name: "MCP integration client",
+          redirect_uris: [redirectUri],
+          token_endpoint_auth_method: "none",
+          scope,
+        }),
+      }),
+    );
+  const omitted = await register(httpsCallback, "192.0.2.1");
+  expect(omitted.status).toBe(201);
+  expect(await omitted.json()).toMatchObject({
+    client_id: expect.any(String),
+    redirect_uris: [httpsCallback],
+    token_endpoint_auth_method: "none",
+    scope: includesScope(mcpTaxReadScope),
+  });
+
+  const explicit = await register(loopbackCallback, "192.0.2.2", explicitScopes.join(" "));
+  expect(explicit.status).toBe(201);
+  const explicitMetadata = await explicit.json();
+  expect(explicitMetadata).toHaveProperty("redirect_uris", [loopbackCallback]);
+  for (const scope of explicitScopes) {
+    expect(explicitMetadata).toHaveProperty("scope", includesScope(scope));
+  }
+
+  const unsafeRedirects = [
+    "http://mcp-client.example/callback",
+    "https://mcp-client.example/callback#fragment",
+    "javascript:alert(1)",
+  ];
+  const unsafeRegistrations = await Promise.all(
+    unsafeRedirects.map((redirect, index) => register(redirect, `192.0.2.${index + 3}`)),
+  );
+  for (const unsafe of unsafeRegistrations) {
+    expect(unsafe.status).toBe(400);
+    expect(unsafe.headers.has("location")).toBe(false);
+  }
+
+  const limited = await register(httpsCallback, "192.0.2.6");
+  expect(limited.status).toBe(429);
+  expect(Number(limited.headers.get("x-retry-after"))).toBeGreaterThan(0);
+});
+
+test("disables DCR discovery and registration without disabling CIMD", async () => {
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "--no-env-file",
+      "-e",
+      `
+        import { auth, oauthIssuer } from "./auth";
+        const discover = await auth.handler(new Request(new URL("/.well-known/oauth-authorization-server", oauthIssuer)));
+        const registration = await auth.handler(new Request(new URL("/api/auth/oauth2/register", oauthIssuer), {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ redirect_uris: ["https://mcp-client.example/callback"] }),
+        }));
+        console.log(JSON.stringify({ metadata: await discover.json(), registrationStatus: registration.status }));
+      `,
+    ],
+    {
+      cwd: import.meta.dir,
+      env: { ...process.env, MCP_ALLOW_DCR: "false", DATABASE_PATH: ":memory:" },
+      stdout: "pipe",
+    },
+  );
+  const output = await new Response(child.stdout).text();
+  expect(await child.exited).toBe(0);
+  const { metadata, registrationStatus } = JSON.parse(output);
+  expect(metadata.client_id_metadata_document_supported).toBe(true);
+  expect(metadata).not.toHaveProperty("registration_endpoint");
+  expect(registrationStatus).toBe(403);
+});
 
 describe("email allowlist", () => {
   test("rejects users whose email is not verified", async () => {

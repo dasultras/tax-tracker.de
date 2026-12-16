@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "../packages/shared/src/contracts/health";
 import { acknowledgeEricNotice } from "./eric-notice";
 
 const redirectUri = "https://mcp-client.example/callback";
@@ -16,7 +17,7 @@ for (const accept of [true, false]) {
 
     const protectedResource = await request.get(metadataUrl);
     expect(protectedResource.ok()).toBeTruthy();
-    const { resource, authorization_servers, scopes_supported } = await protectedResource.json();
+    const { resource, authorization_servers } = await protectedResource.json();
     const authorizationServer = await request.get(
       new URL("/.well-known/oauth-authorization-server", authorization_servers[0]).href,
     );
@@ -25,11 +26,14 @@ for (const accept of [true, false]) {
       await authorizationServer.json();
     expect(code_challenge_methods_supported).toContain("S256");
 
+    const scope = [mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope, "offline_access"].join(" ");
     const registration = await request.post(registration_endpoint, {
       data: {
         client_name: "Playwright MCP",
         redirect_uris: [redirectUri],
         token_endpoint_auth_method: "none",
+        grant_types: ["authorization_code", "refresh_token"],
+        scope,
       },
     });
     expect(registration.status()).toBe(201);
@@ -42,7 +46,7 @@ for (const accept of [true, false]) {
       response_type: "code",
       redirect_uri: redirectUri,
       resource,
-      scope: scopes_supported.join(" "),
+      scope,
       state,
       code_challenge: createHash("sha256").update(verifier).digest("base64url"),
       code_challenge_method: "S256",
@@ -88,8 +92,9 @@ for (const accept of [true, false]) {
       },
     });
     expect(token.ok()).toBeTruthy();
-    const { access_token, token_type } = await token.json();
+    const { access_token, refresh_token, token_type } = await token.json();
     expect(token_type.toLowerCase()).toBe("bearer");
+    expect(refresh_token).toEqual(expect.any(String));
     async function callTool(name: string, args: object = {}) {
       const result = await request.post(resource, {
         headers: {
