@@ -40,9 +40,12 @@ oder ChatGPT hinzu. Melde dich an und bestätige die angeforderten Berechtigunge
   Resource Metadata. Der Client folgt der Authorization-Server-Discovery und nutzt Authorization Code mit S256-PKCE. Die
   Anmeldung läuft über `/login`, die Freigabe über `/consent`. Danach geht das Access Token als
   `Authorization: Bearer <token>` mit.
-- **Scopes:** `mcp:status` für den Status, `mcp:tax:read` für Klasse-C-Daten, Sätze, Belegmetadaten und Herleitungen,
-  `mcp:tax:write` für Einträge, Jahresangaben und die ERiC-Validierung, `offline_access` für Refresh Tokens. Die
-  Resource `tax-tracker://guide` enthält den Fachleitfaden für Erfassung, Datenklassen und Rückfragepflichten.
+- **Scopes:** `mcp:status` für den Status, `mcp:tax:read` für Klasse-C-Daten, Sätze, Belegmetadaten, Herleitungen und
+  `get_entry_schema(kind)`, `mcp:tax:write` für Einträge, Jahresangaben und die ERiC-Validierung, `offline_access` für
+  Refresh Tokens. `get_entry_schema(kind)` liefert das flache Einzel-Schema samt Fachregeln und Normen-Links on demand;
+  `tax-tracker://guide`, `tax-tracker://reference/{topic}` (`anlage-n`, `anlage-kap`, `anlage-so`,
+  `sonderausgaben-vorsorge`, `fristen-verfahren`) und drei geführte MCP-Prompts (`eintrag_erfassen`,
+  `kalender_einrichten`, `jahr_pruefen`) ergänzen allgemeine, StBerG-konforme Erfassungshilfen.
 - **Clients:** Client ID Metadata Documents (CIMD) sind aktiv. Dynamic Client Registration bleibt aus, solange
   `MCP_ALLOW_DCR=false` gilt; nur ältere Clients brauchen `true`. Jeder Client braucht trotzdem ein freigeschaltetes
   Konto.
