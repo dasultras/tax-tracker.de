@@ -1,8 +1,8 @@
 "use client";
 
 import { supportedTaxYearSchema, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Select as SelectPrimitive } from "radix-ui";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { parseTaxYear, TAX_YEAR_COOKIE } from "@/components/app/tax-year";
@@ -70,6 +70,7 @@ export function TaxYearSelect({ cookieYear }: { cookieYear: SupportedTaxYear }) 
         position="popper"
         align="end"
         sideOffset={10}
+        onKeyDown={() => (pointerOpened.current = false)}
         onCloseAutoFocus={(event) => {
           if (!pointerOpened.current) return;
           // WHY: Radix refocuses the trigger by script, which Chromium marks :focus-visible even after a mouse pick.
