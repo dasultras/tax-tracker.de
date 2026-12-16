@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { supportedTaxYearSchema } from "../steuer/jahreswerte";
-import { EntrySchema, HERKUNFT, type Entry } from "./entry";
+import { EntrySchema, HERKUNFT, travelFields, type Entry } from "./entry";
 import { AusnahmeSchema, TagesregelSchema } from "./kalender";
 import { ISO_8859_15, xmlText } from "./xml-text";
 
@@ -37,7 +37,8 @@ export function cleanMcpJsonSchema(schema: Record<string, unknown>): Record<stri
 export function entryPayloadSchema(kind: Entry["kind"]) {
   const option = entryOptions.get(kind);
   if (!option) throw new Error(`Unknown entry kind: ${kind}`);
-  const { $schema: _dialect, ...schema } = z.toJSONSchema(option.shape.payload, { io: "input" });
+  const fields = kind === "n.reise" ? travelFields : option.shape.payload;
+  const { $schema: _dialect, ...schema } = z.toJSONSchema(fields, { io: "input" });
   return {
     datumRequired: !option.shape.datum.isOptional(),
     payloadSchema: cleanMcpJsonSchema(schema),

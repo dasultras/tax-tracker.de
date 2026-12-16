@@ -58,6 +58,22 @@ test.each([
   expect(EntrySchema.safeParse({ ...meta, kind: "n.reise", payload }).success).toBe(valid);
 });
 
+test("publishes all travel variants as fields on one MCP object", () => {
+  expect(entryPayloadSchema("n.reise").payloadSchema).toMatchObject({
+    required: ["tage"],
+    properties: {
+      tage: { type: "integer", maximum: 366 },
+      firmenwagen: { type: "boolean" },
+      km_gefahren: { type: "integer", exclusiveMinimum: 0 },
+      fahrzeug: { enum: ["pkw", "sonst_motor"] },
+      fahrtkosten_cent: { type: "integer", minimum: 0 },
+      uebernachtung_cent: { type: "integer" },
+      reisenebenkosten_cent: { type: "integer" },
+      erstattung_cent: { type: "integer" },
+    },
+  });
+});
+
 test.each([
   ["extra payload key", { kind: "n.homeoffice", payload: { tage: 100, extra: 1 } }],
   ["extra entry key", { kind: "n.homeoffice", payload: { tage: 100 }, extra: 1 }],
@@ -176,6 +192,8 @@ test("cleans ISO-8859-15, date regexes and safe-integer bounds from MCP JSON sch
     const kind = option.shape.kind.value;
     const { datumRequired, payloadSchema } = entryPayloadSchema(kind);
     expect(datumRequired).toBe(kind === "n.arbeitsmittel");
+    expect(payloadSchema).toMatchObject({ type: "object", additionalProperties: false });
+    expect(payloadSchema).not.toHaveProperty("anyOf");
     const serialized = JSON.stringify(payloadSchema);
     expect(serialized).not.toContain("9007199254740991");
     expect(serialized).not.toContain("\\x20-\\x7E");
