@@ -1,7 +1,6 @@
 "use client";
 
 import { supportedTaxYearSchema, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
-import { ChevronDown } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Select as SelectPrimitive } from "radix-ui";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -59,12 +58,11 @@ export function TaxYearSelect({ cookieYear }: { cookieYear: SupportedTaxYear }) 
         onKeyDown={() => (pointerOpened.current = false)}
         className="flex w-full flex-col items-center gap-1 rounded-full px-1 py-2 text-[10px] leading-[1.3] font-semibold text-muted-foreground transition-[opacity,background-color] outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 aria-busy:opacity-60 data-[state=open]:bg-muted sm:text-[11px]"
       >
-        <span className="relative flex h-5 items-center font-mono text-sm text-foreground tabular-nums">
+        <span className="flex h-5 items-center font-mono text-[15px] text-foreground tabular-nums">
           <SelectValue />
-          {/* WHY: out of flow so the year centers above the label like the tab icons. */}
-          <ChevronDown aria-hidden="true" className="absolute left-full size-3.5 text-muted-foreground" />
         </span>
-        Steuerjahr
+        <span className="max-[24rem]:hidden">Steuerjahr</span>
+        <span className="min-[24rem]:hidden">Jahr</span>
       </SelectPrimitive.Trigger>
       <SelectContent
         position="popper"
