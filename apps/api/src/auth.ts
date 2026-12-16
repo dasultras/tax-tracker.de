@@ -62,6 +62,9 @@ export const auth = betterAuth({
         return;
       const activeSession = await getSessionFromCtx(ctx);
       if (activeSession && !isAllowedUserRecord(activeSession.user)) throw new APIError("UNAUTHORIZED");
+      if (ctx.path === "/oauth2/authorize" && !ctx.query?.scope?.trim()) {
+        return { context: { query: { ...ctx.query, scope: defaultClientScopes.join(" ") } } };
+      }
     }),
     after: createAuthMiddleware(async (ctx) => {
       if (ctx.path !== "/oauth2/register") return;
@@ -72,8 +75,7 @@ export const auth = betterAuth({
       // UPSTREAM: Better Auth stores the entire allowed set even when a DCR client requests fewer scopes.
       const requested = typeof ctx.body.scope === "string" ? ctx.body.scope.trim() : "";
       const requestedScopes = requested ? requested.split(" ") : defaultClientScopes;
-      const scopes = mcpScopes.filter((scope) => requestedScopes.includes(scope));
-      if (!scopes.length) throw new APIError("BAD_REQUEST", { error: "invalid_scope" });
+      const scopes = mcpScopes.filter((scope) => scope === mcpStatusScope || requestedScopes.includes(scope));
       const saved = await ctx.context.adapter.update({
         model: "oauthClient",
         where: [{ field: "clientId", value: client.client_id }],

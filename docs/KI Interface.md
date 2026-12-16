@@ -6,7 +6,9 @@ Erfassungsschritte allein mit Tools durchführen. Ein installierter Skill ist da
 
 ## Verbinden und Autorisierung
 
-Füge die Adresse als Custom Connector hinzu. Der Client sendet `Accept: application/json, text/event-stream`.
+Füge die Adresse als Custom Connector hinzu, etwa in
+[Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp).
+Der Client sendet `Accept: application/json, text/event-stream`.
 Ohne gültiges Access Token verweist die Antwort `401` im Header `WWW-Authenticate` auf die Protected Resource
 Metadata. Dort findet der Client den Authorization Server.
 
@@ -32,12 +34,19 @@ Authorization Code mit S256-PKCE und die Zustimmung unter `/consent`. Der Client
 | `mcp:tax:write`  | Einträge, Kalender und Jahresangaben ändern, Schemata abrufen und mit ERiC prüfen             |
 | `offline_access` | Refresh Token für Clients mit dem Grant `refresh_token`                                       |
 
-Ohne `scope` registriert DCR nur `mcp:status mcp:tax:read`. Ein Client mit Schreibzugriff muss bereits beim
-Registrieren und später beim Autorisieren die benötigten Scopes angeben, etwa
+Ohne `scope` gelten bei der DCR-Registrierung und bei der Autorisierung jeweils `mcp:status mcp:tax:read`.
+Bei einer expliziten Liste ergänzt die Registrierung den erforderlichen Scope `mcp:status`.
+Beim Autorisieren muss die Liste alle gewünschten Scopes einschließlich `mcp:status` enthalten.
+Ein DCR-Client mit Schreibzugriff muss bei beiden Schritten die benötigten Scopes angeben, etwa
 `mcp:status mcp:tax:read mcp:tax:write`. Eine spätere Erweiterung über die registrierten Scopes hinaus führt zu
 `invalid_scope`. Der Client muss sich dafür erneut registrieren. Die App begrenzt die registrierten Scopes
 ausdrücklich, weil [Better Auth](https://better-auth.com/docs/plugins/oauth-provider/clients) sonst die gesamte
 erlaubte Liste speichert.
+
+Claude und Codex haben sich in früheren Live-Tests über CIMD verbunden. Der DCR-Test mit Playwright umfasst
+Registrierung, Anmeldung, Freigabe und Ablehnung. Ein vollständiger Live-Test mit Muse und ChatGPT Web steht aus.
+Für einen Test über einen Tunnel müssen `BETTER_AUTH_URL` und `WEB_ORIGIN` der öffentlichen Origin entsprechen.
+Beim OIDC-Provider muss die zugehörige Callback-URL eingetragen sein.
 
 ## Einträge erfassen
 

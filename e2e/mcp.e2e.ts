@@ -46,7 +46,7 @@ for (const flow of ["consent", "denial", "read-only default"] as const) {
       response_type: "code",
       redirect_uri: redirectUri,
       resource,
-      scope: registeredScope,
+      ...(readOnly ? {} : { scope: registeredScope }),
       state,
       code_challenge: createHash("sha256").update(verifier).digest("base64url"),
       code_challenge_method: "S256",

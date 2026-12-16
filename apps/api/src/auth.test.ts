@@ -83,7 +83,7 @@ test("validates public DCR metadata and limits registrations across forwarded ad
   expect(explicit.status).toBe(201);
   const explicitMetadata = await explicit.json();
   expect(explicitMetadata).toHaveProperty("redirect_uris", [loopbackCallback]);
-  expect(explicitMetadata).toHaveProperty("scope", explicitScopes.join(" "));
+  expect(explicitMetadata).toHaveProperty("scope", [mcpStatusScope, ...explicitScopes].join(" "));
 
   const unsafeRedirects = [
     "http://mcp-client.example/callback",

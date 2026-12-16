@@ -60,7 +60,7 @@ async function rpcResult(response: Response): Promise<unknown> {
   return JSON.parse(data?.slice(6) ?? body);
 }
 
-async function authorizeClient(email: string, scopes: string[]) {
+async function authorizeClient(email: string, scopes?: string[]) {
   const { internalAdapter, authCookies, secret } = await auth.$context;
   const existing = (await internalAdapter.findUserByEmail(email))?.user;
   const user =
@@ -77,7 +77,7 @@ async function authorizeClient(email: string, scopes: string[]) {
     client_id: clientId,
     response_type: "code",
     redirect_uri: redirectUri,
-    scope: scopes.join(" "),
+    ...(scopes && { scope: scopes.join(" ") }),
     resource: mcpResource,
     code_challenge_method: "S256",
     code_challenge: new Bun.CryptoHasher("sha256").update(verifier).digest("base64url"),
@@ -93,9 +93,10 @@ async function authorizeClient(email: string, scopes: string[]) {
   expect(consentDetails.status).toBe(200);
   expect(consentDetails.headers.get("cache-control")).toBe("no-store");
   const detailsBody = await consentDetails.json();
-  expect(detailsBody).toMatchObject({ name: "Integration Client", scopes });
+  const expectedScopes = scopes ?? [mcpStatusScope, mcpTaxReadScope];
+  expect(detailsBody).toMatchObject({ name: "Integration Client", scopes: expectedScopes });
   const tamperedScope = new URLSearchParams(consentUrl.search);
-  tamperedScope.set("scope", `${scopes.join(" ")} extra:scope`);
+  tamperedScope.set("scope", `${expectedScopes.join(" ")} extra:scope`);
   expect((await request(`/api/v1/mcp/consent?${tamperedScope}`, { headers: { cookie } })).status).toBe(400);
 
   const consent = await request("/api/auth/oauth2/consent", {
@@ -257,10 +258,8 @@ describe("MCP OAuth", () => {
     expect(missingWriteScope.status).toBe(403);
     expect(missingWriteScope.headers.get("www-authenticate")).toContain(mcpTaxWriteScope);
 
-    const { tokens: readOnlyTokens } = await authorizeClient("mcp@tax-tracker.local", [
-      mcpStatusScope,
-      mcpTaxReadScope,
-    ]);
+    const { tokens: readOnlyTokens } = await authorizeClient("mcp@tax-tracker.local");
+    expect(readOnlyTokens.refresh_token).toBeUndefined();
     const readCatalog = await rpcResult(await postMcp("tools/list", {}, readOnlyTokens.access_token));
     expect(readCatalog).toMatchObject({
       result: {
