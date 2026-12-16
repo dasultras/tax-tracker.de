@@ -19,7 +19,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-svh flex-col">
       <header className="sticky top-0 z-40 max-md:rounded-b-[20px] max-md:border-b max-md:border-border/70 max-md:bg-card/85 max-md:shadow-[0_10px_30px_-18px_rgb(34_11_30/0.35)] max-md:backdrop-blur-md md:pointer-events-none">
-        <div className="mx-auto flex h-16 w-full max-w-[76rem] items-center justify-between gap-3 px-5 sm:px-8 md:h-[5.25rem] md:*:pointer-events-auto">
+        <div className="mx-auto flex h-16 w-full max-w-[80rem] items-center justify-between gap-3 px-5 sm:px-8 md:h-[5.25rem] md:*:pointer-events-auto">
           <Link
             href="/"
             aria-label="Tax-Tracker, zur Homepage"
@@ -37,9 +37,9 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
 
       <AppNav cookieYear={taxYear} />
 
-      <main className="mx-auto w-full max-w-[76rem] flex-1 px-5 pt-4 pb-12 sm:px-8 md:pt-8">{children}</main>
+      <main className="mx-auto w-full max-w-[80rem] flex-1 px-5 pt-4 pb-12 sm:px-8 md:pt-8">{children}</main>
 
-      <footer className="mx-auto w-full max-w-[76rem] px-5 pb-32 sm:px-8 md:pb-10">
+      <footer className="mx-auto w-full max-w-[80rem] px-5 pb-32 sm:px-8 md:pb-10">
         <div className="flex flex-col gap-3 border-t pt-5 text-sm text-muted-foreground md:flex-row md:items-start md:justify-between md:gap-8">
           <Suspense fallback={<ServerStatusFallback />}>
             <ServerStatus />
