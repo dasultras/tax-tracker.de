@@ -48,6 +48,7 @@ test("übernimmt ?jahr= als Deep-Link und behält den Belege-Filter beim Wechsel
   await expect(taxYear).toHaveText(/2023/);
   await capturePrMedia(page, "kopfzeile-mobil");
   await page.mouse.wheel(0, 600);
+  await expect.poll(() => page.evaluate("window.scrollY")).toBeGreaterThan(0);
   await expect(page.getByRole("link", { name: "Tax-Tracker, zur Homepage" })).toBeInViewport();
   await expect(page.getByRole("button", { name: "Konto von Alice Example" })).toBeInViewport();
   await taxYear.click();
