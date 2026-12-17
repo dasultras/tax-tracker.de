@@ -142,7 +142,7 @@ export function DocumentUpload({
             Datei auswählen
           </Button>
         ) : null}
-        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+        <label className="flex max-w-full flex-wrap items-center gap-2 text-xs text-muted-foreground">
           Datenklasse
           <select
             className={cn(SELECT_CLASS, "w-auto")}
