@@ -95,6 +95,7 @@
   html {
     color-scheme: light;
     scroll-padding-top: 6rem;
+    scrollbar-gutter: stable;
     scrollbar-color: var(--input) transparent;
     -webkit-text-size-adjust: 100%;
   }
