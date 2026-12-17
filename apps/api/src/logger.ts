@@ -6,9 +6,21 @@ interface LogMeta {
   field?: string;
   reason?: string;
   durationMs?: number;
+  requestId?: string;
+  rpcMethod?: string;
 }
 
-const ALLOWED_KEYS = ["method", "path", "status", "code", "field", "reason", "durationMs"] as const;
+const ALLOWED_KEYS = [
+  "method",
+  "path",
+  "status",
+  "code",
+  "field",
+  "reason",
+  "durationMs",
+  "requestId",
+  "rpcMethod",
+] as const;
 
 // INVARIANT: only allowlisted primitive values reach the log, never request bodies or Class B data
 export function logEvent(level: "info" | "warn" | "error", event: string, meta: LogMeta = {}): void {

@@ -33,6 +33,7 @@ import { createInsufficientScopeError } from "better-auth/oauth2";
 import { Elysia } from "elysia";
 import { version } from "../package.json";
 import { auth, authMacro, isAllowedUser, mcpResource, oauthIssuer } from "./auth";
+import { logEvent } from "./logger";
 import {
   getEntryGuidance,
   getJahreswerteNormen,
@@ -729,10 +730,33 @@ function scopeForTool(name: string, granted: ReadonlySet<string>): string | null
   return null;
 }
 
+const loggedMethods = new Set([
+  "initialize",
+  "notifications/initialized",
+  "server/discover",
+  "tools/list",
+  "tools/call",
+]);
+const traces = new WeakMap<Request, { requestId: string; startedAt: number; rpcMethod?: string }>();
+
+function logMcp(request: Request, event: string, status?: number) {
+  const trace = traces.get(request);
+  if (!trace) return;
+  logEvent(event.endsWith("_failed") ? "error" : "info", event, {
+    requestId: trace.requestId,
+    method: ["POST", "GET", "DELETE", "OPTIONS", "HEAD"].includes(request.method) ? request.method : "other",
+    rpcMethod: trace.rpcMethod,
+    durationMs: Math.round(performance.now() - trace.startedAt),
+    status,
+  });
+}
+
 async function requiredToolScope(request: Request, granted: ReadonlySet<string>): Promise<string | null> {
   if (request.method !== "POST") return null;
+  const trace = traces.get(request);
   const headerMethod = request.headers.get("mcp-method");
   if (headerMethod !== null) {
+    if (trace && loggedMethods.has(headerMethod)) trace.rpcMethod = headerMethod;
     if (headerMethod !== "tools/call") return null;
     const headerName = request.headers.get("mcp-name");
     return headerName ? scopeForTool(headerName, granted) : null;
@@ -741,7 +765,9 @@ async function requiredToolScope(request: Request, granted: ReadonlySet<string>)
     .clone()
     .json()
     .catch(() => null);
-  if (!body || typeof body !== "object" || !("method" in body) || body.method !== "tools/call") return null;
+  if (!body || typeof body !== "object" || !("method" in body)) return null;
+  if (trace && typeof body.method === "string" && loggedMethods.has(body.method)) trace.rpcMethod = body.method;
+  if (body.method !== "tools/call") return null;
   if (!("params" in body) || !body.params || typeof body.params !== "object" || !("name" in body.params)) return null;
   return typeof body.params.name === "string" ? scopeForTool(body.params.name, granted) : null;
 }
@@ -749,12 +775,14 @@ async function requiredToolScope(request: Request, granted: ReadonlySet<string>)
 const protectedRequest = requireMcpAuth(
   auth,
   async (request, claims): Promise<Response> => {
+    logMcp(request, "mcp_authenticated");
     const userId = claims.sub;
     if (!userId || !(await isAllowedUser(userId))) {
       // WHY: The auth guard builds the RFC 9728 challenge for a token whose owner has lost access.
       return protectedRequest(new Request(request.url));
     }
 
+    logMcp(request, "mcp_user_checked");
     const { client_id, azp, scope } = claims;
     const via = (typeof client_id === "string" && client_id) || (typeof azp === "string" && azp) || "mcp";
     const granted = new Set(typeof scope === "string" ? scope.split(" ") : []);
@@ -764,6 +792,7 @@ const protectedRequest = requireMcpAuth(
 
     const canReadTax = granted.has(mcpTaxReadScope);
     const canWriteTax = granted.has(mcpTaxWriteScope);
+    logMcp(request, "mcp_handler_start");
     return createMcpHandler(
       () => {
         const server = new McpServer(
@@ -854,15 +883,33 @@ export const mcp = new Elysia()
   )
   .all(
     "/mcp",
-    ({ request }) => {
-      const origin = request.headers.get("origin");
-      if (origin !== null && !allowedOrigins.has(origin)) {
-        return new Response(null, { status: 403 });
-      }
+    async ({ request }) => {
       // WHY: DPoP proofs bind to the public resource URL even behind the Next.js rewrite proxy.
       const target = new URL(mcpResource);
       target.search = new URL(request.url).search;
-      return protectedRequest(request.url === target.href ? request : new Request(target.href, request));
+      const incoming = request.url === target.href ? request : new Request(target.href, request);
+      traces.set(incoming, { requestId: crypto.randomUUID(), startedAt: performance.now() });
+      logMcp(incoming, "mcp_request");
+      try {
+        const origin = incoming.headers.get("origin");
+        const response =
+          origin !== null && !allowedOrigins.has(origin)
+            ? new Response(null, { status: 403 })
+            : await protectedRequest(incoming);
+        logMcp(incoming, "mcp_response", response.status);
+        if (!response.body || !response.headers.get("content-type")?.startsWith("text/event-stream")) return response;
+
+        // WHY: The SDK can return SSE headers before the JSON-RPC result is ready.
+        const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+        void response.body.pipeTo(writable).then(
+          () => logMcp(incoming, "mcp_stream_end"),
+          () => logMcp(incoming, "mcp_stream_failed"),
+        );
+        return new Response(readable, response);
+      } catch (error) {
+        logMcp(incoming, "mcp_failed");
+        throw error;
+      }
     },
     { parse: "none" },
   );
