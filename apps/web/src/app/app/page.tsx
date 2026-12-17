@@ -102,7 +102,7 @@ export default async function UebersichtPage({
         <Surface aria-labelledby="anlage-n-titel">
           <SurfaceTitle id="anlage-n-titel">Anlage N</SurfaceTitle>
           <dl className="mt-2 divide-y">
-            <div className="flex items-baseline justify-between gap-4 py-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3">
               <dt>
                 <p className="font-semibold">Bruttoarbeitslohn</p>
                 <p className="mt-0.5 text-sm text-muted-foreground">
@@ -113,7 +113,7 @@ export default async function UebersichtPage({
                 <Amount value={(summary?.bruttoCent ?? 0) / 100} />
               </dd>
             </div>
-            <div className="flex items-baseline justify-between gap-4 py-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3">
               <dt>
                 <p className="font-semibold">Werbungskosten</p>
                 <p className="mt-0.5 text-sm text-muted-foreground">
@@ -124,7 +124,7 @@ export default async function UebersichtPage({
                 <Amount value={werbungskosten / 100} />
               </dd>
             </div>
-            <div className="flex items-baseline justify-between gap-4 py-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3">
               <dt className="text-sm text-muted-foreground">Arbeitnehmer-Pauschbetrag</dt>
               <dd>
                 <Amount value={pauschbetrag / 100} />
@@ -168,7 +168,7 @@ export default async function UebersichtPage({
           <SurfaceTitle id="kap-so-titel">Kapitalerträge und Krypto</SurfaceTitle>
           <dl className="mt-2 divide-y">
             {summary.kap.eintraege > 0 ? (
-              <div className="flex items-baseline justify-between gap-4 py-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3">
                 <dt>
                   <p className="font-semibold">Kapitalerträge</p>
                   <p className="mt-0.5 text-sm text-muted-foreground">
@@ -182,7 +182,7 @@ export default async function UebersichtPage({
             ) : null}
             {summary.so.eintraege > 0 ? (
               <>
-                <div className="flex items-baseline justify-between gap-4 py-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3">
                   <dt>
                     <p className="font-semibold">Krypto-Verkäufe</p>
                     <FreigrenzeMark
@@ -195,7 +195,7 @@ export default async function UebersichtPage({
                     <Amount value={summary.so.veraeusserungen.gewinnCent / 100} />
                   </dd>
                 </div>
-                <div className="flex items-baseline justify-between gap-4 py-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3">
                   <dt>
                     <p className="font-semibold">Staking, Lending, Airdrops</p>
                     <FreigrenzeMark

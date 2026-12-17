@@ -13,6 +13,7 @@ for (const path of ["/app", "/app/kalender", "/app/belege", "/app/erklaerung", "
     async function checkWidth(width: number) {
       await page.setViewportSize({ width, height: 744 });
       expect(await page.evaluate("document.documentElement.scrollWidth")).toBeLessThanOrEqual(width);
+      if (path === "/app" && width === 320) await capturePrMedia(page, "uebersicht-320");
       if (path === "/app/belege") await capturePrMedia(page, `belege-${width}`);
     }
 
