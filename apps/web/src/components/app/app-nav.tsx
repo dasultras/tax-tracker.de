@@ -18,16 +18,17 @@ const TABS = [
 export function AppNav({ cookieYear }: { cookieYear: SupportedTaxYear }) {
   const pathname = usePathname();
 
+  // WHY: md:top centers the 66px pill on the layout's 5.25rem header row.
   return (
     <nav
       aria-label="Bereiche"
-      className="pointer-events-none fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 flex justify-center px-3 md:top-3 md:bottom-auto"
+      className="pointer-events-none fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 flex justify-center px-3 md:top-[0.5625rem] md:bottom-auto"
     >
-      <ul className="pointer-events-auto flex w-full max-w-md gap-0.5 rounded-full glass p-1.5 md:w-auto">
+      <ul className="pointer-events-auto flex w-full max-w-md gap-0.5 rounded-full glass p-1.5 md:w-auto md:max-w-none">
         {TABS.map((tab) => {
           const active = tab.href === "/app" ? pathname === "/app" : pathname.startsWith(tab.href);
           return (
-            <li key={tab.href} className="flex-1 md:w-[5.5rem] md:flex-none">
+            <li key={tab.href} className="min-w-0 flex-1 md:w-[5.5rem] md:flex-none">
               <Link
                 href={tab.href}
                 aria-current={active ? "page" : undefined}
@@ -44,8 +45,7 @@ export function AppNav({ cookieYear }: { cookieYear: SupportedTaxYear }) {
             </li>
           );
         })}
-        <li aria-hidden="true" className="mx-1 my-2.5 w-px bg-border" />
-        <li className="flex-1 md:w-[5.5rem] md:flex-none">
+        <li className="min-w-0 flex-1 md:w-[5.5rem] md:flex-none">
           <TaxYearSelect cookieYear={cookieYear} />
         </li>
       </ul>

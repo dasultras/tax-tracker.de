@@ -7,7 +7,7 @@ export function SiteFooter({ compact = false }: { compact?: boolean }) {
   if (compact) {
     return (
       <footer className="bg-primary text-primary-foreground">
-        <div className="mx-auto flex max-w-[76rem] flex-col gap-5 px-5 py-10 sm:px-8 md:flex-row md:items-center md:justify-between md:gap-10">
+        <div className="mx-auto flex max-w-[80rem] flex-col gap-5 px-5 py-10 sm:px-8 md:flex-row md:items-center md:justify-between md:gap-10">
           <TaxTrackerLogo size="sm" variant="inverted" />
           <p className="max-w-[48ch] text-sm leading-relaxed text-primary-muted-foreground md:mr-auto">
             Keine Steuerberatung im Sinne des StBerG. Tax-Tracker berechnet, sortiert und validiert nach festen Regeln.
@@ -20,7 +20,7 @@ export function SiteFooter({ compact = false }: { compact?: boolean }) {
 
   return (
     <footer className="bg-primary text-primary-foreground">
-      <div className="mx-auto max-w-[76rem] px-5 py-16 sm:px-8 sm:py-20">
+      <div className="mx-auto max-w-[80rem] px-5 py-16 sm:px-8 sm:py-20">
         <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
           <p className="max-w-[16ch] text-[clamp(1.875rem,2.4vw+1rem,3.25rem)] leading-[1.08] font-extrabold tracking-[-0.03em] text-balance">
             Der nächste Beleg kann schon der erste sein.

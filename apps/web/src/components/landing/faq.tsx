@@ -41,7 +41,7 @@ const FRAGEN = [
 export function Faq() {
   return (
     <section id="faq" aria-labelledby="faq-titel" className="py-20 sm:py-28">
-      <div className="mx-auto grid max-w-[76rem] gap-x-16 gap-y-8 px-5 sm:px-8 lg:grid-cols-12">
+      <div className="mx-auto grid max-w-[80rem] gap-x-16 gap-y-8 px-5 sm:px-8 lg:grid-cols-12">
         <div className="lg:col-span-4">
           <h2
             id="faq-titel"

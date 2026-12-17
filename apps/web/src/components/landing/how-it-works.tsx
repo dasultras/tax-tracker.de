@@ -161,7 +161,7 @@ export function HowItWorks() {
         className="pointer-events-none absolute -right-40 -bottom-48 size-[28rem] rounded-full bg-accent/30 blur-3xl"
       />
 
-      <div className="relative mx-auto max-w-[76rem] px-5 sm:px-8">
+      <div className="relative mx-auto max-w-[80rem] px-5 sm:px-8">
         <div className="mx-auto max-w-[46rem] text-center">
           <h2
             id="so-funktioniert-es-titel"

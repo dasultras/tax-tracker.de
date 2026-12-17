@@ -4,7 +4,7 @@ import { supportedTaxYearSchema, type SupportedTaxYear } from "@tax-tracker/shar
 import { ChevronDown } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Select as SelectPrimitive } from "radix-ui";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { parseTaxYear, TAX_YEAR_COOKIE } from "@/components/app/tax-year";
 import { Select, SelectContent, SelectItem, SelectValue } from "@/components/ui/select";
 
@@ -19,6 +19,8 @@ export function TaxYearSelect({ cookieYear }: { cookieYear: SupportedTaxYear }) 
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const pointerOpened = useRef(false);
   const linkedYear = parseTaxYear(searchParams.getAll("jahr"));
   const [year, setYear] = useState(linkedYear ?? cookieYear);
   const [syncedLink, setSyncedLink] = useState(linkedYear);
@@ -50,21 +52,32 @@ export function TaxYearSelect({ cookieYear }: { cookieYear: SupportedTaxYear }) 
   return (
     <Select value={String(year)} onValueChange={select}>
       <SelectPrimitive.Trigger
+        ref={trigger}
         aria-label="Steuerjahr"
         aria-busy={pending}
-        className="flex w-full flex-col items-center gap-1 rounded-full px-1 py-2 text-[10px] leading-[1.3] font-semibold text-muted-foreground transition-[opacity,background-color] outline-none hover:bg-muted focus-visible:bg-muted aria-busy:opacity-60 data-[state=open]:bg-muted sm:text-[11px]"
+        onPointerDown={() => (pointerOpened.current = true)}
+        onKeyDown={() => (pointerOpened.current = false)}
+        className="flex w-full flex-col items-center gap-1 rounded-full px-1 py-2 text-[10px] leading-[1.3] font-semibold text-muted-foreground transition-[opacity,background-color] outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 aria-busy:opacity-60 data-[state=open]:bg-muted sm:text-[11px]"
       >
-        <span className="flex h-5 items-center gap-0.5 font-mono text-sm text-foreground tabular-nums">
+        <span className="flex h-5 items-center gap-0.5 font-mono text-sm leading-none text-foreground tabular-nums">
           <SelectValue />
-          <ChevronDown aria-hidden="true" className="size-3.5 text-muted-foreground" />
+          <ChevronDown aria-hidden="true" className="size-3 text-muted-foreground" />
         </span>
-        Steuerjahr
+        <span className="md:hidden">Jahr</span>
+        <span className="max-md:hidden">Steuerjahr</span>
       </SelectPrimitive.Trigger>
       <SelectContent
         position="popper"
         align="end"
         sideOffset={10}
-        className="min-w-32 bg-card/65 backdrop-blur-xl backdrop-saturate-150"
+        onKeyDown={() => (pointerOpened.current = false)}
+        onCloseAutoFocus={(event) => {
+          if (!pointerOpened.current) return;
+          // WHY: Radix refocuses the trigger by script, which Chromium marks :focus-visible even after a mouse pick.
+          event.preventDefault();
+          trigger.current?.focus({ focusVisible: false });
+        }}
+        className="min-w-32 bg-card/80 shadow-[0_8px_24px_-16px_rgb(34_11_30/0.35)] ring-border/75 backdrop-blur-md"
       >
         {YEARS.map((option) => (
           <SelectItem key={option} value={String(option)} className="py-2 font-mono font-semibold tabular-nums">

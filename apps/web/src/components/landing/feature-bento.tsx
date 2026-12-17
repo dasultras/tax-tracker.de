@@ -48,7 +48,7 @@ function Tile({
 export function FeatureBento() {
   return (
     <section id="features" aria-labelledby="features-titel" className="py-20 sm:py-28">
-      <div className="mx-auto max-w-[76rem] px-5 sm:px-8">
+      <div className="mx-auto max-w-[80rem] px-5 sm:px-8">
         <div className="max-w-[44rem]">
           <h2
             id="features-titel"

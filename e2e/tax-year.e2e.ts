@@ -19,6 +19,9 @@ test("merkt sich das Steuerjahr aus der Kopfzeile über alle Bereiche und Reload
   await expect(page.getByRole("heading", { name: "Steuerjahr 2024" })).toBeVisible();
   await expect(page).toHaveURL("/app");
   await capturePrMedia(page, "kopfzeile-desktop");
+  const pill = await tabs.getByRole("list").boundingBox();
+  const yearBox = await taxYear.boundingBox();
+  expect(yearBox!.x + yearBox!.width).toBeLessThanOrEqual(pill!.x + pill!.width);
 
   await tabs.getByRole("link", { name: "Belege" }).click();
   await expect(page.getByText("für 2024")).toBeVisible();
@@ -44,6 +47,10 @@ test("übernimmt ?jahr= als Deep-Link und behält den Belege-Filter beim Wechsel
   await page.goto("/app/belege?jahr=2023&filter=n");
   await expect(taxYear).toHaveText(/2023/);
   await capturePrMedia(page, "kopfzeile-mobil");
+  await page.mouse.wheel(0, 600);
+  await expect.poll(() => page.evaluate("window.scrollY")).toBeGreaterThan(0);
+  await expect(page.getByRole("link", { name: "Tax-Tracker, zur Homepage" })).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Konto von Alice Example" })).toBeInViewport();
   await taxYear.click();
   await page.getByRole("option", { name: "2022" }).click();
   await expect(page).toHaveURL("/app/belege?jahr=2022&filter=n");
