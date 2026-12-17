@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import {
   CLIENT_CAPABILITIES_META_KEY,
   LATEST_PROTOCOL_VERSION,
@@ -76,6 +76,7 @@ async function authorizeClient(email: string, scopes?: string[]) {
   const authorizeQuery = new URLSearchParams({
     client_id: clientId,
     response_type: "code",
+    prompt: "consent",
     redirect_uri: redirectUri,
     ...(scopes && { scope: scopes.join(" ") }),
     resource: mcpResource,
@@ -208,6 +209,92 @@ describe("MCP OAuth", () => {
     const response = await postMcp("tools/list", {}, "invalid");
     expect(response.status).toBe(401);
     expect(response.headers.get("www-authenticate")).toContain("invalid_token");
+  });
+
+  test("times MCP requests separately without logging client data", async () => {
+    const { user, tokens } = await authorizeClient("mcp@tax-tracker.local");
+    const logs = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const [catalog, invalid] = await Promise.all([
+        postMcp(
+          "tools/list",
+          {
+            _meta: {
+              [PROTOCOL_VERSION_META_KEY]: "2026-07-28",
+              [CLIENT_CAPABILITIES_META_KEY]: {},
+              private: "private-body",
+            },
+          },
+          tokens.access_token,
+          { "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/list" },
+        ),
+        postMcp("tools/list", {}, "private-token"),
+      ]);
+      expect(await rpcResult(catalog)).toMatchObject({ result: { tools: expect.any(Array) } });
+      expect(invalid.status).toBe(401);
+      const events = logs.mock.calls.map(([line]) => JSON.parse(line));
+      const success = events.find((entry) => entry.status === 200);
+      const rejected = events.find((entry) => entry.status === 401);
+      expect(success).toMatchObject({ event: "mcp_response", rpcMethod: "tools/list" });
+      expect(rejected).toMatchObject({ event: "mcp_response" });
+      expect(success.requestId).toBeString();
+      expect(rejected.requestId).toBeString();
+      expect(rejected.requestId).not.toBe(success.requestId);
+      expect(events.filter((entry) => entry.requestId === success.requestId).map((entry) => entry.event)).toEqual([
+        "mcp_request",
+        "mcp_authenticated",
+        "mcp_user_checked",
+        "mcp_handler_start",
+        "mcp_response",
+      ]);
+      for (const entry of events) expect(entry.durationMs).toBeGreaterThanOrEqual(0);
+      await postMcp("private-method", {}, tokens.access_token, {
+        "mcp-method": "private-method",
+        "mcp-name": "private-tool",
+        "x-request-id": "private-id",
+      });
+      await request("/mcp?source=private-query", { method: "PRIVATE-VERB" });
+      const output = JSON.stringify(logs.mock.calls);
+      for (const value of ["private-", "PRIVATE-VERB", tokens.access_token, user.id, user.email, clientId]) {
+        expect(output).not.toContain(value);
+      }
+    } finally {
+      logs.mockRestore();
+    }
+  });
+
+  test("reports authentication progress while the MCP request body is still pending", async () => {
+    const { tokens } = await authorizeClient("mcp@tax-tracker.local");
+    const checked = Promise.withResolvers<void>();
+    const events: string[] = [];
+    const logs = spyOn(console, "log").mockImplementation((line) => {
+      const { event } = JSON.parse(line);
+      events.push(event);
+      if (event === "mcp_user_checked") checked.resolve();
+    });
+    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+    const writer = writable.getWriter();
+    try {
+      const pending = request("/mcp", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${tokens.access_token}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: readable,
+      });
+      await checked.promise;
+      expect(events).toEqual(["mcp_request", "mcp_authenticated", "mcp_user_checked"]);
+      await writer.write(new TextEncoder().encode('{"jsonrpc":"2.0","id":1,"method":"tools/list"}'));
+      await writer.close();
+      const response = await pending;
+      expect(response.headers.get("content-type")).toContain("text/event-stream");
+      expect(await rpcResult(response)).toMatchObject({ result: { tools: expect.any(Array) } });
+      expect(events.slice(-2)).toEqual(["mcp_response", "mcp_stream_end"]);
+    } finally {
+      logs.mockRestore();
+    }
   });
 
   test("rejects an untrusted origin", async () => {
