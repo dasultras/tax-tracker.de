@@ -44,11 +44,19 @@ function profileStrings(value: unknown): string[] {
   return [];
 }
 
+export function previousAddressValues(addresses: ProfileDraft["fruehere_adressen"] = []) {
+  return addresses.flatMap(({ id: _id, bis: _bis, ...address }) => [
+    ...profileStrings(address),
+    ...(address.ort && address.ort.length > 20 ? [address.ort.slice(0, 20)] : []),
+  ]);
+}
+
 export function profileRedactionValues(profile: ProfileDraft): string[] {
-  const { staetten, ...rest } = profile;
+  const { staetten, fruehere_adressen, ...rest } = profile;
   const staettenPrivate = staetten.map(({ label, strasse, plz, ort }) => ({ label, strasse, plz, ort }));
   const raw = [
     ...profileStrings(rest),
+    ...previousAddressValues(fruehere_adressen),
     ...profileStrings(staettenPrivate),
     profile.person.geburtsdatum?.split("-").toReversed().join(".") ?? "",
     profile.adresse.ort?.slice(0, 20) ?? "",

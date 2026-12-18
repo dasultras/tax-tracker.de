@@ -55,8 +55,9 @@ const home: TaxEntry<"n.homeoffice"> = {
   kind: "n.homeoffice",
   payload: {},
 };
-const keinKalender: KalenderSumme = { fahrten: {}, homeofficeTage: 0 };
+const keinKalender: KalenderSumme = { fahrten: {}, strecken: [], homeofficeTage: 0 };
 const kalender = (jahr: number, tage: number, homeofficeTage = 0): KalenderSumme => ({
+  strecken: [{ staette_id: "office", von: `${jahr}-01-01`, bis: `${jahr}-12-31`, tage }],
   fahrten: { office: { von: `${jahr}-01-01`, bis: `${jahr}-12-31`, tage } },
   homeofficeTage,
 });
@@ -278,6 +279,7 @@ test("returns server plausibilities, the capped homeoffice days and calendar con
 
 test("takes the commute period and days of a Stätte from the calendar", () => {
   const { eingaben, vorschau } = calculate(2025, [route, home], [], {
+    strecken: [{ staette_id: "office", von: "2025-03-03", bis: "2025-10-31", tage: 150 }],
     fahrten: { office: { von: "2025-03-03", bis: "2025-10-31", tage: 150 } },
     homeofficeTage: 40,
   });
@@ -883,4 +885,34 @@ test("flags existing complementary disclosures that lack the required text", () 
   expect(berechne(2025, profile, year, [], [], keinKalender).fehler).toMatchObject([
     { code: "ergaenzend-text", ref: { angabe: "ergaenzend_text" } },
   ]);
+});
+
+test("matches each commute to its residence and hashes only the resulting periods", () => {
+  const moved = { ...profile, fruehere_adressen: [{ ...profile.adresse, id: "old", bis: "2025-06-30" }] };
+  const old = {
+    ...route,
+    id: "z",
+    payload: { ...route.payload, wohnort_id: "old", km: 10, km_pkw: 10, km_oepnv: 0, km_sammel: 0 },
+  };
+  const summe = {
+    ...kalender(2025, 5),
+    strecken: [
+      { staette_id: "office", wohnort_id: "old", von: "2025-06-27", bis: "2025-06-30", tage: 2 },
+      { staette_id: "office", von: "2025-07-01", bis: "2025-07-03", tage: 3 },
+    ],
+  };
+  const result = berechne(2025, moved, { angaben }, [route, old], [], summe);
+  expect(result.fehler).toEqual([]);
+  expect(result.eingaben.wege.map(({ id, payload }) => [id, payload.tage])).toEqual([
+    ["z", 2],
+    ["route", 3],
+  ]);
+  expect(result.vorschau.werbungskosten.wegeCent).toBe(2 * 300 + 3 * 4400);
+  expect(calculate(2025, [old], [], summe).fehler).toContainEqual(
+    expect.objectContaining({ code: "wohnort", klasse: "B", ref: { entryIds: ["z"] } }),
+  );
+  expect(calculate(2025, [route], [], summe).hinweise[0]?.text).toContain("27.06.–30.06.");
+  const hash = eingabenSha256(2025, moved, angaben, [route], [], summe);
+  expect(eingabenSha256(2025, profile, angaben, [route], [], summe)).toBe(hash);
+  expect(eingabenSha256(2025, moved, angaben, [route], [], kalender(2025, 5))).not.toBe(hash);
 });

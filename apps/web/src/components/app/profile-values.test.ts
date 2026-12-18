@@ -81,6 +81,7 @@ const roundTrip = (religion: Profile["religion"]) => fromReligionRows(toReligion
 const calculate = (religion: Profile["religion"], bufa: string, jahr: 2022 | 2023 | 2024 | 2025) => {
   const { eingaben, fehler, hinweise } = berechne(jahr, { ...profile, bufa, religion }, { angaben }, [], [], {
     fahrten: {},
+    strecken: [],
     homeofficeTage: 0,
   });
   return { religion: eingaben.religion, fehler, hinweise };

@@ -79,6 +79,11 @@ export const EntrySchema = z.discriminatedUnion("kind", [
     z
       .strictObject({
         staette_id: z.string().min(1).describe("Tätigkeitsstätte; Fahrtage und Zeitraum kommen aus dem Kalender"),
+        wohnort_id: z
+          .string()
+          .min(1)
+          .optional()
+          .describe("Früherer Wohnort aus get_profile_status (weglassen für die aktuelle Anschrift)"),
         km: z
           .int()
           .positive()

@@ -43,6 +43,13 @@ export type EntryFieldSpec = {
 
 export type StaettenOptions = readonly Pick<Profile["staetten"][number], "id" | "label">[];
 
+export function wohnortField(wohnorte: StaettenOptions, previous?: string): EntryFieldSpec {
+  const options = wohnorte.map(({ id, label }) => [id, label] as const);
+  if (!options.length) options.push(["", "Aktueller Wohnort"]);
+  if (previous && !wohnorte.some(({ id }) => id === previous)) options.push([previous, "Wohnort fehlt im Profil"]);
+  return { name: "payload.wohnort_id", label: "Wohnort", type: "select", options, defaultValue: "" };
+}
+
 const euro = (name: FieldPath<Entry>, label: string, optional = false, nr?: string): EntryFieldSpec => ({
   name,
   label,
@@ -390,7 +397,9 @@ export function EntryField({
             onChange(option?.[0] ?? (staetten?.length ? event.target.value : undefined));
           }}
         >
-          <option value="">{spec.optional ? "Keine Angabe" : "Bitte wählen"}</option>
+          {spec.name !== "payload.wohnort_id" && (
+            <option value="">{spec.optional ? "Keine Angabe" : "Bitte wählen"}</option>
+          )}
           {previousStaette && !staetten?.some((item) => item.id === previousStaette) ? (
             <option value={previousStaette}>Bisherige Auswahl ({previousStaette})</option>
           ) : null}

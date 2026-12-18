@@ -103,3 +103,19 @@ test("accepts any single-line KI name", () => {
   expect(ProfileSchema.safeParse(withKiName("Hauptjob – Büro 🏢")).success).toBe(true);
   expect(ProfileSchema.safeParse(withKiName("Haupt\njob")).success).toBe(false);
 });
+
+test("requires complete previous addresses only at filing and unique IDs and move dates even in drafts", () => {
+  const row = { ...profile.adresse, id: "a", bis: "2025-04-30" };
+  const draft = { ...profile, fruehere_adressen: [{ id: "a" }, { id: "b" }] };
+  expect(ProfileDraftSchema.safeParse(draft).success).toBe(true);
+  expect(missingProfileBlocks(draft)).toEqual(new Set(["fruehere_adressen"]));
+  expect(ProfileSchema.safeParse({ ...profile, fruehere_adressen: [{ ...row, plz: undefined }] }).success).toBe(false);
+  expect(
+    ProfileSchema.safeParse({ ...profile, fruehere_adressen: [{ ...row, plz: undefined, staat: "Belgien" }] }).success,
+  ).toBe(true);
+  for (const schema of [ProfileSchema, ProfileDraftSchema]) {
+    for (const patch of [{ id: "b" }, { bis: "2024-03-31" }]) {
+      expect(schema.safeParse({ ...profile, fruehere_adressen: [row, { ...row, ...patch }] }).success).toBe(false);
+    }
+  }
+});

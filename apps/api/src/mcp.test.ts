@@ -26,7 +26,7 @@ import { acknowledgeEricNotice } from "./services/eric-notice";
 import { setEricFetcher } from "./services/eric";
 import { createEntry, listEntries } from "./services/entries";
 import { saveProfile } from "./services/profile";
-import { getValidation } from "./services/tax-validation";
+import { getValidation, profileRedactionValues } from "./services/tax-validation";
 import { defaultAngaben, getTaxYear, upsertTaxYear } from "./services/tax-years";
 
 const { API_URL } = parseEnv(process.env);
@@ -671,6 +671,19 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       hausnr_zusatz: "ZUSATZ",
       ergaenzung: "Geheimer Adresszusatz",
     },
+    fruehere_adressen: [
+      {
+        id: "old-home",
+        bis: "2023-06-30",
+        strasse: "Altweg",
+        hausnr: "8794",
+        hausnr_zusatz: "EINS",
+        ergaenzung: "Alte Etage",
+        ort: "Alter Geheimwohnort-West",
+        plz_ausland: "X4532",
+        staat: "Geheimland",
+      },
+    ],
     telefon: "02137 9476215",
     bufa: "5138",
     stnr13: "5138047392816",
@@ -690,7 +703,14 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
   } satisfies Profile;
   const { id: _staetteId, von: _staetteVon, ...staettePrivate } = profile.staetten[0]!;
   const spacedValues = ["DE71 2105 0170 0013 7849 26", "86 427 513 908", "5138 0 4739 2816", "21.06.1987"];
+  const { id: homeId, bis: lastDay, ...homePrivate } = profile.fruehere_adressen[0]!;
+  const homeSecrets = [...Object.values(homePrivate), homePrivate.ort.slice(0, 20)];
+  const secrets = profileRedactionValues(profile);
+  expect(secrets).toEqual(expect.arrayContaining(homeSecrets));
+  expect(secrets).not.toContain(homeId);
+  expect(secrets).not.toContain(lastDay);
   const privateValues = [
+    ...homeSecrets,
     ...Object.values(profile.person),
     ...Object.values(profile.adresse),
     ...Object.values(staettePrivate),
@@ -760,7 +780,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
         sha256: "b".repeat(64),
         mime: "application/pdf",
         size: 512,
-        filename: `Rechnung_${profile.person.name}_${profile.staetten[0]!.label}_VW2023_Monitor.pdf`,
+        filename: `Rechnung_${profile.person.name}_${profile.staetten[0]!.label}_VW2023_Altweg_Monitor.pdf`,
         klasse: "C",
         via: "web",
       },
@@ -867,7 +887,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
           }),
           expect.objectContaining({
             id: classCDocId,
-            filename: "Rechnung_[geschwärzt]_[geschwärzt]_[geschwärzt]2023_Monitor.pdf",
+            filename: "Rechnung_[geschwärzt]_[geschwärzt]_[geschwärzt]2023_[geschwärzt]_Monitor.pdf",
             klasse: "C",
           }),
           expect.objectContaining({
@@ -887,6 +907,10 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     expect(await call("get_profile_status")).toMatchObject({
       structuredContent: {
         filled: { person: true, "person.idnr": true, bank: true },
+        wohnorte: [
+          { id: "old-home", name: "Früherer Wohnort 1", bis: "2023-06-30" },
+          { name: "Aktueller Wohnort", von: "2023-07-01" },
+        ],
         staetten: [
           { id: "reference-workplace", name: "Stätte 1", von: "2020-01-01" },
           { id: "short-workplace", name: "Stätte 2", von: "2024-01-01" },
@@ -909,6 +933,10 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
         jahr,
         regeln: [{ id: regelId, art: "fahrt" }],
         ausnahmen: [{ id: urlaubId, art: "urlaub" }],
+        strecken: [
+          { staette_id: "reference-workplace", wohnort_id: "old-home", von: "2023-01-02" },
+          { staette_id: "reference-workplace", von: "2023-07-03" },
+        ],
         fahrten: { "reference-workplace": { von: `${jahr}-01-02`, tage: expect.any(Number) } },
         homeofficeTage: 0,
       },
@@ -1087,7 +1115,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     const priorDesk = await call("add_entry", {
       jahr: 2022,
       kind: "n.arbeitsmittel",
-      titel: `Schreibtisch ${profile.staetten[0]!.label}`,
+      titel: `Schreibtisch ${profile.staetten[0]!.label} Altweg`,
       datum: "2022-01-10",
       payload: { betrag_cent: 120_000, ust_pct: 19, beruflicher_anteil_pct: 100, nutzungsdauer_jahre: 3 },
       herkunft: "beleg",
@@ -1102,8 +1130,8 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       typeof priorDesk.structuredContent.id !== "string"
     )
       throw new Error("Missing prior desk ID");
-    expect(priorDesk).toMatchObject({ structuredContent: { titel: "Schreibtisch [geschwärzt]" } });
-    expect(listEntries(owner.id, 2022)[0]?.titel).toBe(`Schreibtisch ${profile.staetten[0]!.label}`);
+    expect(priorDesk).toMatchObject({ structuredContent: { titel: "Schreibtisch [geschwärzt] [geschwärzt]" } });
+    expect(listEntries(owner.id, 2022)[0]?.titel).toBe(`Schreibtisch ${profile.staetten[0]!.label} Altweg`);
     upsertTaxYear(owner.id, jahr, {
       ...defaultAngaben,
       ergaenzend: "vertieft",
@@ -1120,7 +1148,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
             posten: expect.arrayContaining([
               expect.objectContaining({
                 id: priorDesk.structuredContent.id,
-                titel: "Schreibtisch [geschwärzt]",
+                titel: "Schreibtisch [geschwärzt] [geschwärzt]",
                 kaufdatum: "2022-01-10",
                 afaCent: 40_000,
               }),

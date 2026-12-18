@@ -28,6 +28,7 @@ Nicht rein gehören Fachregeln (sie stehen im [Datenmodell](../Datenmodell.md)),
 | [0006](0006-typisierter-vertrag-von-db-bis-ui.md)       | Ein typisierter Vertrag von der Datenbank bis zur UI                 |
 | [0007](0007-eric-im-release-image.md)                   | Das Release-Image enthält ERiC                                       |
 | [0008](0008-arbeitstage-aus-dem-kalender.md)            | Fahrt- und Homeoffice-Tage kommen aus einem Kalender                 |
+| [0009](0009-wohnort-historie-und-pendlerstrecken.md)    | Wohnort und Tätigkeitsstätte bestimmen die Pendlerstrecke            |
 
 ## Vorlage
 

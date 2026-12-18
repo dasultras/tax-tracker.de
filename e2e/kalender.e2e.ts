@@ -147,3 +147,110 @@ test("erfasst Belege am Kalendertag und zeigt sie dort", async ({ page }) => {
     expect((await page.request.delete(`/api/v1/years/2025/entries/${id}`)).ok()).toBe(true);
   }
 });
+
+test("trennt Pendlerstrecken bei Umzug und späterem Stellenwechsel", async ({ page }) => {
+  await signIn(page);
+  await clearKalender(page);
+  const workplace = { strasse: "Werkweg 8", plz: "46535", ort: "Dinslaken" };
+  const draft = {
+    person: { name: "Muster", vorname: "Alex", geburtsdatum: "1990-01-01" },
+    adresse: { strasse: "Marktstraße", hausnr: "5", plz: "47051", ort: "Duisburg" },
+    bufa: "5201",
+    bank: { keine: true },
+    religion: [],
+    staetten: [
+      { ...workplace, id: "werk", label: "Nordbau AG", von: "2024-01-01", bis: "2025-09-30" },
+      { ...workplace, id: "lager", label: "Westlager", von: "2025-10-01" },
+    ],
+  };
+  expect((await page.request.put("/api/v1/profile", { data: draft })).ok()).toBe(true);
+  await page.goto("/app/profil?jahr=2025");
+  const save = page.getByRole("button", { name: "Speichern", exact: true });
+  await expect(save).toBeHidden();
+  await page.getByRole("button", { name: "Frühere Adresse hinzufügen (Umzug)" }).click();
+  await page.getByRole("combobox", { name: "Frühere Adresse", exact: true }).fill("Hauptstraße 12a");
+  await page.getByRole("option", { name: /^Hauptstraße 12a/ }).click();
+  await page.getByLabel("Gewohnt bis").fill("15.06.2025");
+  await expect(page.getByText("Gültig ab 16.06.2025")).toBeVisible();
+  await save.click();
+  await expect(save).toBeHidden();
+  await page.goto("/app/profil?jahr=2025");
+  await expect(
+    page.getByRole("img", { name: /Dinslaken bis 15.06.2025, Duisburg seit 16.06.2025, Nordbau AG/ }),
+  ).toBeVisible();
+  const routes = page
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: "Pendlerstrecken im Steuerjahr 2025" }) })
+    .last();
+  await expect(routes.getByRole("listitem")).toHaveText([
+    /Dinslaken → Nordbau AG\s*01.01.–15.06./,
+    /Duisburg → Nordbau AG\s*16.06.–30.09./,
+    /Duisburg → Westlager\s*01.10.–31.12./,
+  ]);
+  await page.getByRole("button", { name: "Beendet · 1" }).click();
+  await expect(page.getByRole("button", { name: /^Nordbau AG/ })).toBeVisible();
+  await page.evaluate("window.scrollTo(0, 0)");
+  await capturePrMedia(page, "profil-umzug");
+  await Promise.all(
+    ["werk", "lager"].map(async (staette_id) => {
+      expect(
+        (
+          await page.request.post("/api/v1/kalender/regeln", {
+            data: { art: "fahrt", staette_id, wochentage: [1, 2, 3, 4, 5], alle_n_wochen: 1, ab: "2025-01-01" },
+          })
+        ).ok(),
+      ).toBe(true);
+    }),
+  );
+  await page.goto("/app/kalender?jahr=2025");
+  await expect(page.getByRole("listitem").filter({ hasText: "Dinslaken → Nordbau AG" })).toHaveText(/22$/);
+  await page.getByRole("button", { name: "Jahr", exact: true }).click();
+  const count = async (label: string) => {
+    const row = page.getByRole("listitem").filter({ hasText: label });
+    await expect(row).toHaveText(/\d+$/);
+    return Number(await row.locator("span").last().innerText());
+  };
+  const oldDays = await count("Dinslaken → Nordbau AG");
+  const newDays = await count("Duisburg → Nordbau AG");
+  expect(await count("Duisburg → Westlager")).toBeGreaterThan(0);
+  await capturePrMedia(page, "kalender-strecken");
+  await page.goto("/app/belege?jahr=2025");
+  const dialog = page.getByRole("dialog");
+  const created: string[] = [];
+  async function addRoute(label: string, km: number) {
+    await page.getByRole("button", { name: "Eintrag erfassen" }).click();
+    await dialog.getByLabel("Eintragsart").selectOption("n.wege");
+    await dialog.getByLabel("Titel", { exact: true }).fill(`Arbeitsweg ab ${label}`);
+    await dialog.getByLabel("Wohnort").selectOption({ label });
+    await dialog.getByLabel("Tätigkeitsstätte", { exact: true }).selectOption("werk");
+    await dialog.getByLabel("Einfache Entfernung (km)").fill(String(km));
+    await dialog.getByLabel("Davon mit dem Pkw (km)").fill(String(km));
+    if (km === 12) await capturePrMedia(page, "belege-wohnort");
+    const saved = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" && /\/api\/v1\/years\/2025\/entries\/?$/.test(response.url()),
+    );
+    await dialog.getByRole("button", { name: "Eintrag speichern" }).click();
+    created.push((await (await saved).json()).id);
+    await expect(dialog).toBeHidden();
+  }
+  try {
+    await addRoute("Dinslaken", 12);
+    await addRoute("Duisburg", 18);
+    const entries = await (await page.request.get("/api/v1/years/2025/entries?kind=n.wege")).json();
+    expect(entries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: created[0],
+          amountCent: oldDays * 12 * 30,
+          payload: expect.objectContaining({ wohnort_id: expect.any(String) }),
+        }),
+        expect.objectContaining({ id: created[1], amountCent: newDays * 18 * 30 }),
+      ]),
+    );
+  } finally {
+    await Promise.all(created.map((id) => page.request.delete(`/api/v1/years/2025/entries/${id}`)));
+    await clearKalender(page);
+    await page.request.put("/api/v1/profile", { data: { ...draft, staetten: [] } });
+  }
+});

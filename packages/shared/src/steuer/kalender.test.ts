@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
 import type { GespeicherteRegel } from "../contracts/kalender";
-import { kalenderSumme, kalenderTage, type KalenderEingaben } from "./kalender";
+import {
+  wohnortZeitraeume,
+  pendlerStreckenImJahr,
+  kalenderSumme,
+  kalenderTage,
+  type KalenderEingaben,
+} from "./kalender";
 
 const fahrt: GespeicherteRegel = {
   id: "fahrt",
@@ -67,7 +73,37 @@ test("sums Fahrtage per Stätte with their first and last day, and Homeoffice da
   });
   expect(kalenderSumme([]).fahrten.constructor).toBeUndefined();
   expect(summe).toEqual({
+    strecken: [{ staette_id: "werk", von: "2024-03-04", bis: "2024-03-25", tage: 3 }],
     fahrten: { werk: { von: "2024-03-04", bis: "2024-03-25", tage: 3 } },
     homeofficeTage: 1,
+  });
+});
+
+test("intersects unsorted moves and employment periods, skipping undated drafts", () => {
+  const homes = [{ id: "old", bis: "2025-03-31" }, { id: "draft" }, { id: "first", bis: "2024-02-29" }];
+  expect(wohnortZeitraeume(homes)).toEqual([
+    { id: "first", bis: "2024-02-29" },
+    { id: "old", von: "2024-03-01", bis: "2025-03-31" },
+    { von: "2025-04-01" },
+  ]);
+  expect(pendlerStreckenImJahr(2025, [{ id: "new", von: "2025-07-01" }, ...eingaben.staetten], homes)).toEqual([
+    { staette_id: "werk", wohnort_id: "old", von: "2025-01-01", bis: "2025-03-31" },
+    { staette_id: "werk", von: "2025-04-01", bis: "2025-06-30" },
+    { staette_id: "new", von: "2025-07-01", bis: "2025-12-31" },
+  ]);
+  const tage = kalenderTage(2025, {
+    ...eingaben,
+    wohnorte: homes,
+    regeln: [{ ...fahrt, ab: "2025-03-31", bis: "2025-04-01" }],
+    ausnahmen: [{ id: "extra", art: "fahrt", staette_id: "werk", ab: "2025-03-30", bis: "2025-03-30" }],
+  });
+  expect(art(tage, "2025-01-01")).not.toHaveProperty("wohnort_id");
+  expect(kalenderSumme(tage)).toEqual({
+    fahrten: { werk: { von: "2025-03-30", bis: "2025-04-01", tage: 3 } },
+    strecken: [
+      { staette_id: "werk", wohnort_id: "old", von: "2025-03-30", bis: "2025-03-31", tage: 2 },
+      { staette_id: "werk", von: "2025-04-01", bis: "2025-04-01", tage: 1 },
+    ],
+    homeofficeTage: 0,
   });
 });

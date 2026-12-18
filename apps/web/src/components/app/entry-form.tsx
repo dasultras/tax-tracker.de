@@ -18,6 +18,7 @@ import {
   type EntryFieldSpec,
   SELECT_CLASS,
   TRAVEL_FIELDS,
+  wohnortField,
   type StaettenOptions,
 } from "@/components/app/entry-fields";
 import type { EntryRow } from "@/components/app/tax-year-data";
@@ -38,6 +39,7 @@ export function EntryForm({
   entry: initialEntry,
   documentId,
   documents,
+  wohnorte,
   staetten,
   initialKind,
   initialDatum,
@@ -49,6 +51,7 @@ export function EntryForm({
   entry?: EntryRow;
   documentId?: string;
   documents: DocumentList["documents"] | null;
+  wohnorte?: readonly { id: string; label: string }[];
   staetten: StaettenOptions;
   initialKind: Entry["kind"];
   initialDatum?: string;
@@ -83,7 +86,9 @@ export function EntryForm({
     resolver: (values, context, options) => {
       const meta = { via: entry?.via ?? "web", idempotencyKey: requestKey };
       let input: unknown = { ...values, ...meta };
-      if (values.kind === "n.arbeitsmittel") {
+      if (values.kind === "n.wege" && values.payload?.wohnort_id === "") {
+        input = { ...values, ...meta, payload: { ...values.payload, wohnort_id: undefined } };
+      } else if (values.kind === "n.arbeitsmittel") {
         input = { ...values, ...meta, payload: { ...values.payload, beruflicher_anteil_pct: 100 as const } };
       } else if (values.kind === "n.homeoffice" && jahr === 2022) {
         const { kein_anderer_arbeitsplatz: _, ...payload } = values.payload ?? {};
@@ -124,8 +129,12 @@ export function EntryForm({
           bruttoCent: betragCent,
         }
       : undefined;
+  const previousHome = entry?.kind === "n.wege" ? entry.payload.wohnort_id : undefined;
   const fields: EntryFieldSpec[] = [
     ...(kind === "n.reise" && !firmenwagen ? TRAVEL_FIELDS[travelMode] : []),
+    ...(kind === "n.wege" && ((wohnorte?.length ?? 0) > 1 || previousHome)
+      ? [wohnortField(wohnorte ?? [], previousHome)]
+      : []),
     ...ENTRY_FIELDS[kind].filter((spec) => !(jahr === 2022 && spec.name === "payload.kein_anderer_arbeitsplatz")),
   ];
   const changed =

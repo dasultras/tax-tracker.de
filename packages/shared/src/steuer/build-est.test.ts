@@ -4,6 +4,7 @@ import type { Profile } from "../contracts/profile";
 import type { YearAngaben } from "../contracts/tax-year";
 import { berechne, type TaxEntry } from "./berechne";
 import { buildEst } from "./build-est";
+import { kalenderTage, kalenderSumme } from "./kalender";
 import type { SupportedTaxYear } from "./jahreswerte";
 
 const profile: Profile = {
@@ -85,8 +86,9 @@ function fixture(jahr: SupportedTaxYear, taxProfile = profile) {
   return berechne(jahr, taxProfile, { angaben }, rows, [], pendelKalender(jahr)).eingaben;
 }
 
-const keinKalender = { fahrten: {}, homeofficeTage: 0 };
+const keinKalender = { fahrten: {}, strecken: [], homeofficeTage: 0 };
 const pendelKalender = (jahr: number) => ({
+  strecken: [{ staette_id: "office", von: `${jahr}-01-01`, bis: `${jahr}-06-30`, tage: 65 }],
   fahrten: { office: { von: `${jahr}-01-01`, bis: `${jahr}-06-30`, tage: 65 } },
   homeofficeTage: 0,
 });
@@ -568,4 +570,55 @@ test.each([2022, 2023, 2024, 2025] as const)("maps SA, VOR, Lohnersatz, losses a
 
   const withoutLoss = berechne(jahr, profile, { angaben: extraAngaben }, [], [], keinKalender).eingaben;
   expect(buildEst(jahr, withoutLoss, ticket, "validiere").xml).not.toMatch(/E0301514|E0305209/);
+});
+
+test("writes chronological Anlage N blocks for a move followed by a workplace change", () => {
+  const office = profile.staetten[0]!;
+  const staetten = [
+    { ...office, bis: "2025-09-30" },
+    { ...office, id: "new", von: "2025-10-01" },
+  ];
+  const wohnorte = [{ ...profile.adresse, id: "old", strasse: "Altweg", bis: "2025-06-30" }];
+  const rows: TaxEntry<"n.wege">[] = ["new", "office", "office"].map((staette_id, i) => ({
+    ...meta,
+    id: String(i),
+    kind: "n.wege",
+    payload: {
+      staette_id,
+      wohnort_id: i === 2 ? "old" : undefined,
+      km: 10 + i,
+      km_pkw: 10 + i,
+      km_sammel: 0,
+      km_oepnv: 0,
+    },
+  }));
+  const tage = kalenderTage(2025, {
+    staetten,
+    wohnorte,
+    regeln: [],
+    feiertage: new Set(),
+    ausnahmen: rows.map(({ id, payload }, i) => ({
+      id,
+      art: "fahrt",
+      staette_id: payload.staette_id,
+      ab: ["2025-10-01", "2025-07-01", "2025-06-29"][i]!,
+      bis: ["2025-10-03", "2025-07-01", "2025-06-30"][i]!,
+    })),
+  });
+  const { eingaben } = berechne(
+    2025,
+    { ...profile, staetten, fruehere_adressen: wohnorte },
+    { angaben },
+    rows,
+    [],
+    kalenderSumme(tage),
+  );
+  const { xml } = buildEst(2025, eingaben, ticket, "validiere");
+  expect(xml).not.toContain("Altweg");
+  expect(xml.match(/<Erste_Taetig>/g)).toHaveLength(3);
+  expect([...xml.matchAll(/<E0203101>(.*?)<\/E0203101>/g)].map((m) => m[1])).toEqual([
+    "29.06-30.06",
+    "01.07-01.07",
+    "01.10-03.10",
+  ]);
 });

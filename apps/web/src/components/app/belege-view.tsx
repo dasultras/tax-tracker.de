@@ -89,6 +89,7 @@ function matchesFilter(entry: Pick<Entry, "kind" | "herkunft" | "documentId">, f
 export function BelegeView({
   entries,
   documents,
+  wohnorte,
   staetten,
   jahr,
   filter,
@@ -97,6 +98,7 @@ export function BelegeView({
 }: {
   entries: readonly EntryRow[];
   documents: DocumentList["documents"] | null;
+  wohnorte?: readonly { id: string; label: string }[];
   staetten: StaettenOptions;
   jahr: SupportedTaxYear;
   filter: BelegFilter;
@@ -222,6 +224,7 @@ export function BelegeView({
       entry={entry}
       documentId={documentId}
       documents={documents}
+      wohnorte={wohnorte}
       staetten={staetten}
       initialKind={initialKind}
       nav={nav}
