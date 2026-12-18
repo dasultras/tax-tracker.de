@@ -25,5 +25,6 @@ export const SubmitInputSchema = z.object({
   certificateId: z.string().min(1).max(64),
   pin: z.string().regex(PIN_PATTERN),
   confirmed: z.literal(true),
+  eingabenSha256: z.hash("sha256"),
 });
 export type SubmitInput = z.infer<typeof SubmitInputSchema>;

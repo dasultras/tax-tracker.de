@@ -217,6 +217,21 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   await expect(page.getByRole("radio", { name: /Verbindlich an ELSTER senden/ })).toBeDisabled();
   await page.getByRole("button", { name: "Testübermittlung starten …" }).click();
   await page.getByLabel("Passwort des Zertifikats").fill(fixturePin);
+  const addedInOtherTab = await page.request.post("/api/v1/years/2023/entries", { data: entry });
+  expect(addedInOtherTab.ok()).toBe(true);
+  try {
+    await page.getByRole("button", { name: "Test senden" }).click();
+    await expect(
+      page.getByText("Die Angaben wurden geändert. Prüfe die aktuelle Erklärung vor der Übermittlung."),
+    ).toBeVisible();
+    await capturePrMedia(page, "elster-uebermittlung-veraltet");
+  } finally {
+    await page.request.delete(`/api/v1/years/2023/entries/${(await addedInOtherTab.json()).id}`);
+  }
+  await page.reload();
+  await page.getByLabel("Zertifikat", { exact: true }).selectOption({ label: "ELSTER-Test (Test)" });
+  await page.getByRole("button", { name: "Testübermittlung starten …" }).click();
+  await page.getByLabel("Passwort des Zertifikats").fill(fixturePin);
   await page.getByRole("button", { name: "Test senden" }).click();
   await expect(page.getByText("Letzte Testübermittlung", { exact: true })).toBeVisible();
   await expect(page.getByText(/^ettest[\da-f]+$/)).toBeVisible();

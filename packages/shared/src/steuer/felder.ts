@@ -1,6 +1,6 @@
 import type { SupportedTaxYear } from "./jahreswerte";
 
-type Format = "int" | "cent" | "datum" | "zr" | "enum" | "flagX" | "flag1" | "jn12" | "text";
+type Format = "int" | "cent" | "datum" | "zr" | "enum" | "tage" | "km" | "flagX" | "flag1" | "jn12" | "text";
 export type RoundingMode = "up" | "down";
 
 function feld<const Path extends string>(
@@ -223,19 +223,19 @@ export const FELDER = {
   ziel: feld("N/Wk/EP/Erste_Taetig[]/E0203003", "Ziel der Fahrt", "enum", "C", { ab: 2023 }),
   staette: feld("N/Wk/EP/Erste_Taetig[]/E0203501", "Adresse der Tätigkeitsstätte", "text", "B"),
   zeitraum: feld("N/Wk/EP/Erste_Taetig[]/E0203101", "Zeitraum", "zr"),
-  tage: feld("N/Wk/EP/Erste_Taetig[]/E0203503", "Fahrtage", "enum"),
-  km: feld("N/Wk/EP/Erste_Taetig[]/E0203504", "Entfernung", "enum"),
-  kmPkw: feld("N/Wk/EP/Erste_Taetig[]/E0203505", "Mit Pkw zurückgelegte Entfernung", "enum"),
-  kmSammel: feld("N/Wk/EP/Erste_Taetig[]/E0203510", "Entfernung mit Sammelbeförderung", "enum"),
-  kmOepnv: feld("N/Wk/EP/Erste_Taetig[]/E0203506", "Übrige Entfernung", "enum"),
+  tage: feld("N/Wk/EP/Erste_Taetig[]/E0203503", "Fahrtage", "tage"),
+  km: feld("N/Wk/EP/Erste_Taetig[]/E0203504", "Entfernung", "km"),
+  kmPkw: feld("N/Wk/EP/Erste_Taetig[]/E0203505", "Mit Pkw zurückgelegte Entfernung", "km"),
+  kmSammel: feld("N/Wk/EP/Erste_Taetig[]/E0203510", "Entfernung mit Sammelbeförderung", "km"),
+  kmOepnv: feld("N/Wk/EP/Erste_Taetig[]/E0203506", "Übrige Entfernung", "km"),
   oepnv: feld("N/Wk/EP/Erste_Taetig[]/E0203611", "Kosten für öffentliche Verkehrsmittel", "int"),
   sammelStaette: feld("N/Wk/EP/Sammelp[]/E0203319", "Adresse des Sammelpunkts", "text", "B", { bis: 2022 }),
   sammelZeitraum: feld("N/Wk/EP/Sammelp[]/E0203325", "Zeitraum", "zr", "C", { bis: 2022 }),
-  sammelTage: feld("N/Wk/EP/Sammelp[]/E0203511", "Fahrtage", "enum", "C", { bis: 2022 }),
-  sammelKm: feld("N/Wk/EP/Sammelp[]/E0203512", "Entfernung", "enum", "C", { bis: 2022 }),
-  sammelPkw: feld("N/Wk/EP/Sammelp[]/E0203513", "Mit Pkw zurückgelegte Entfernung", "enum", "C", { bis: 2022 }),
-  sammelBef: feld("N/Wk/EP/Sammelp[]/E0203514", "Entfernung mit Sammelbeförderung", "enum", "C", { bis: 2022 }),
-  sammelOepnv: feld("N/Wk/EP/Sammelp[]/E0203515", "Übrige Entfernung", "enum", "C", { bis: 2022 }),
+  sammelTage: feld("N/Wk/EP/Sammelp[]/E0203511", "Fahrtage", "tage", "C", { bis: 2022 }),
+  sammelKm: feld("N/Wk/EP/Sammelp[]/E0203512", "Entfernung", "km", "C", { bis: 2022 }),
+  sammelPkw: feld("N/Wk/EP/Sammelp[]/E0203513", "Mit Pkw zurückgelegte Entfernung", "km", "C", { bis: 2022 }),
+  sammelBef: feld("N/Wk/EP/Sammelp[]/E0203514", "Entfernung mit Sammelbeförderung", "km", "C", { bis: 2022 }),
+  sammelOepnv: feld("N/Wk/EP/Sammelp[]/E0203515", "Übrige Entfernung", "km", "C", { bis: 2022 }),
   sammelOepnvKosten: feld("N/Wk/EP/Sammelp[]/E0203516", "Kosten für öffentliche Verkehrsmittel", "int", "C", {
     bis: 2022,
   }),
@@ -248,8 +248,8 @@ export const FELDER = {
     undefined,
     "down",
   ),
-  homeoffice: feld("N/Wk/Homeoffice/E0204507", "Homeoffice-Tage", "enum"),
-  homeofficeOhne: feld("N/Wk/Homeoffice/E0206206", "Homeoffice-Tage ohne anderen Arbeitsplatz", "enum", "C", {
+  homeoffice: feld("N/Wk/Homeoffice/E0204507", "Homeoffice-Tage", "tage"),
+  homeofficeOhne: feld("N/Wk/Homeoffice/E0206206", "Homeoffice-Tage ohne anderen Arbeitsplatz", "tage", "C", {
     ab: 2023,
   }),
   arbeitsmittelText: feld("N/Wk/Arbeitsmittel/Einz[]/E0204401", "Arbeitsmittel"),
@@ -270,9 +270,9 @@ export const FELDER = {
   nebenBetrag: feld("N/Wk/AWT/Reisenebenk[]/E0206406", "Reisenebenkostenbetrag", "int"),
   reiseSum: feld("N/Wk/AWT/Sum/E0205518", "Summe der Reisekosten", "int"),
   reiseErsatz: feld("N/Wk/AWT/Rk_Ersatz/E0205608", "Erstattete Reisekosten", "int", "C", undefined, "down"),
-  tage8h: feld("N/Wk/VMA/Inl/E0205201", "Tage mit mehr als 8 Stunden Abwesenheit", "enum"),
-  tageAnAb: feld("N/Wk/VMA/Inl/E0205302", "An- und Abreisetage", "enum"),
-  tage24h: feld("N/Wk/VMA/Inl/E0205409", "Tage mit 24 Stunden Abwesenheit", "enum"),
+  tage8h: feld("N/Wk/VMA/Inl/E0205201", "Tage mit mehr als 8 Stunden Abwesenheit", "tage"),
+  tageAnAb: feld("N/Wk/VMA/Inl/E0205302", "An- und Abreisetage", "tage"),
+  tage24h: feld("N/Wk/VMA/Inl/E0205409", "Tage mit 24 Stunden Abwesenheit", "tage"),
   mahlzeiten: feld("N/Wk/VMA/Inl/E0205508", "Kürzung für Mahlzeiten", "int", "C", undefined, "down"),
   verpflegungErsatz: feld(
     "N/Wk/VMA/VMA_Ersatz/E0205108",

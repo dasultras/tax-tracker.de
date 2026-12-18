@@ -4,7 +4,7 @@ import type { Profile, ProfileDraft } from "@tax-tracker/shared/contracts/profil
 import { submissions } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
 import { berechne, eingabenSha256, type TaxRef } from "@tax-tracker/shared/steuer/berechne";
-import { BLOCKED_HERSTELLER_IDS, buildEst, type EstTrace } from "@tax-tracker/shared/steuer/build-est";
+import { BLOCKED_HERSTELLER_IDS, buildEst, mapEstFields, type EstTrace } from "@tax-tracker/shared/steuer/build-est";
 import { FELDER } from "@tax-tracker/shared/steuer/felder";
 import { DATENART, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { database } from "../db";
@@ -37,111 +37,6 @@ type Meldung = Pick<EricMeldung, "art" | "fehlerId" | "feldkennung" | "vordruckZ
   ref: TaxRef | null;
   label?: string;
 };
-
-type HerleitungPosten = {
-  anlage: string;
-  feldkennung: string;
-  label: string;
-  betragCent: number;
-  entryIds: string[];
-  posten?: Array<{ id: string; titel: string; kaufdatum: string; afaCent: number }>;
-};
-
-function uniqueIds(rows: readonly { id: string }[]): string[] {
-  return [...new Set(rows.map(({ id }) => id))];
-}
-
-function herleitungItem(
-  feld: { anlage: string; kennung: string; label: string },
-  betragCent: number,
-  entryIds: string[],
-  posten?: HerleitungPosten["posten"],
-): HerleitungPosten[] {
-  return entryIds.length || betragCent !== 0
-    ? [
-        {
-          anlage: feld.anlage,
-          feldkennung: feld.kennung,
-          label: feld.label,
-          betragCent,
-          entryIds,
-          ...(posten ? { posten } : {}),
-        },
-      ]
-    : [];
-}
-
-function buildHerleitung(
-  jahr: SupportedTaxYear,
-  eingaben: ReturnType<typeof berechne>["eingaben"],
-  vorschau: ReturnType<typeof berechne>["vorschau"],
-): HerleitungPosten[] {
-  return [
-    ...herleitungItem(FELDER.bruttoSum, vorschau.lohn.bruttoCent, uniqueIds(eingaben.lstb)),
-    ...herleitungItem(FELDER.km, vorschau.werbungskosten.wegeCent, uniqueIds(eingaben.wege)),
-    ...herleitungItem(
-      FELDER.homeoffice,
-      vorschau.werbungskosten.homeofficeCent,
-      uniqueIds([...eingaben.hoRegulaer, ...eingaben.hoOhne]),
-    ),
-    ...herleitungItem(
-      FELDER.arbeitsmittelSum,
-      vorschau.werbungskosten.arbeitsmittelCent,
-      uniqueIds(eingaben.arbeitsmittel),
-      eingaben.arbeitsmittel.map(({ id, titel, datum, cent }) => ({ id, titel, kaufdatum: datum, afaCent: cent })),
-    ),
-    ...herleitungItem(
-      FELDER.berufsverbandSum,
-      vorschau.werbungskosten.berufsverbandCent,
-      uniqueIds(eingaben.berufsverband),
-    ),
-    ...herleitungItem(FELDER.fortbildungSum, vorschau.werbungskosten.fortbildungCent, uniqueIds(eingaben.fortbildung)),
-    ...herleitungItem(FELDER.reiseSum, vorschau.werbungskosten.reisenCent, uniqueIds(eingaben.reisen)),
-    ...herleitungItem(FELDER.tage8h, vorschau.werbungskosten.verpflegungCent, uniqueIds(eingaben.verpflegung)),
-    ...herleitungItem(FELDER.sonstigeSum, vorschau.werbungskosten.sonstigeCent, uniqueIds(eingaben.sonstige)),
-    ...herleitungItem(
-      FELDER.kapErtraege,
-      vorschau.kap.ertraegeCent,
-      uniqueIds([...eingaben.kapBescheinigungen, ...eingaben.kapOhneAbzug]),
-    ),
-    ...herleitungItem(
-      jahr === 2022 ? FELDER.soWgGewinn : FELDER.soKryptoGewinn,
-      vorschau.so.veraeusserungen.gewinnCent,
-      uniqueIds(eingaben.soVeraeusserungen.flatMap(({ rows }) => rows)),
-    ),
-    ...herleitungItem(FELDER.soLeistEinkuenfte, vorschau.so.leistungen.einkuenfteCent, uniqueIds(eingaben.soZufluesse)),
-    ...herleitungItem(FELDER.kistSumme, vorschau.sa.kistGezahltCent, uniqueIds(eingaben.kistPaidRows)),
-    ...herleitungItem(FELDER.kistErstattet, vorschau.sa.kistErstattetCent, uniqueIds(eingaben.kistRefunds)),
-    ...herleitungItem(
-      jahr === 2022 ? FELDER.spendeSum2022 : FELDER.spendeSum,
-      vorschau.sa.spendenGemeinnuetzigCent,
-      uniqueIds(eingaben.spenden.filter(({ payload }) => payload.empfaenger_art === "gemeinnuetzig")),
-    ),
-    ...herleitungItem(
-      jahr === 2022 ? FELDER.parteiSum2022 : FELDER.parteiSum,
-      vorschau.sa.spendenParteiCent,
-      uniqueIds(eingaben.spenden.filter(({ payload }) => payload.empfaenger_art === "partei")),
-    ),
-    ...herleitungItem(
-      FELDER.kvAn,
-      vorschau.vor.basisKvPvCent,
-      uniqueIds([
-        ...eingaben.lstb.filter(({ payload }) => payload.kv_an_cent > 0 || payload.pv_an_cent > 0),
-        ...eingaben.kvMeldungen,
-      ]),
-    ),
-    ...herleitungItem(
-      FELDER.avAn,
-      vorschau.vor.sonstigeVorsorgeCent,
-      uniqueIds([
-        ...eingaben.lstb.filter(({ payload }) => payload.av_an_cent > 0),
-        ...eingaben.versicherungen,
-        ...eingaben.kvMeldungen.filter(({ payload }) => (payload.wahl_cent ?? 0) > 0),
-      ]),
-    ),
-    ...herleitungItem(FELDER.lohnersatzInlSum, vorschau.lohnersatzCent, uniqueIds(eingaben.lohnersatz)),
-  ];
-}
 
 function profileStrings(value: unknown): string[] {
   if (typeof value === "string") return value ? [value] : [];
@@ -213,6 +108,7 @@ function readValidation<P extends Profile | null>(userId: string, jahr: Supporte
     const equipment = allArbeitsmittel(tx, userId);
     const angaben = year?.angaben ?? defaultAngaben;
     const { eingaben, vorschau, fehler, hinweise } = berechne(jahr, profile, { angaben }, entries, equipment, kalender);
+    const { herleitung } = mapEstFields(jahr, eingaben);
     const hash = eingabenSha256(jahr, profile, angaben, entries, equipment, kalender);
     const validations = year ? validationSubmissions(tx, year.id) : [];
     const transmissions = year
@@ -257,12 +153,25 @@ function readValidation<P extends Profile | null>(userId: string, jahr: Supporte
       view: {
         status,
         hasProfile: profile !== null,
+        eingabenSha256: hash,
         submission,
         transmission: transmission ? serializeSubmission(transmission, hash) : null,
         testTransmission: testTransmission ? serializeSubmission(testTransmission, hash) : null,
         unconfirmedTransmission: unconfirmedTransmission ? UNCONFIRMED_TRANSMISSION_MESSAGE : null,
         vorschau,
-        herleitung: buildHerleitung(jahr, eingaben, vorschau),
+        herleitung: herleitung.map((field) =>
+          field.feldkennung === FELDER.arbeitsmittelSum.kennung
+            ? {
+                ...field,
+                posten: eingaben.arbeitsmittel.map(({ id, titel, datum, cent }) => ({
+                  id,
+                  titel,
+                  kaufdatum: datum,
+                  afaCent: cent,
+                })),
+              }
+            : { ...field, posten: undefined },
+        ),
         serverMeldungen: { fehler, hinweise },
         entryLinks,
       },
@@ -290,7 +199,7 @@ function serializeSubmission(row: typeof submissions.$inferSelect, currentHash: 
 }
 
 export async function getValidation(userId: string, jahr: SupportedTaxYear) {
-  return readValidation(userId, jahr, await getCompleteProfile(userId)).view;
+  return readValidation(userId, jahr, getCompleteProfile(userId)).view;
 }
 
 async function runEric(jahr: SupportedTaxYear, xml: string, preview: boolean) {
@@ -307,9 +216,10 @@ async function runEric(jahr: SupportedTaxYear, xml: string, preview: boolean) {
 
 export async function validateTaxYear(userId: string, jahr: SupportedTaxYear) {
   requireEricNotice(userId);
-  const profile = await getCompleteProfile(userId);
+  const profile = getCompleteProfile(userId);
   if (!profile) throw new TaxYearError(422, "Vervollständige zuerst dein Steuerprofil.");
   const year = ensureTaxYear(userId, jahr);
+  assertTaxYearWritable(database, year.id);
   const { eingaben, hash, view } = readValidation(userId, jahr, profile);
   const ticket = randomUUID().replaceAll("-", "");
   const { xml, trace } = buildEst(jahr, eingaben, ticket, "validiere");
@@ -323,12 +233,13 @@ export async function validateTaxYear(userId: string, jahr: SupportedTaxYear) {
     profile,
   );
 
-  const currentProfile = await getCompleteProfile(userId);
+  const currentProfile = getCompleteProfile(userId);
   const row = database.transaction(
     (tx) => {
       if (findTaxYear(tx, userId, jahr)?.id !== year.id) {
         throw new TaxYearError(409, "Das Steuerjahr wurde während der Prüfung geändert.");
       }
+      assertTaxYearWritable(tx, year.id);
       return tx
         .insert(submissions)
         .values({
@@ -365,7 +276,7 @@ export async function previewTaxYear(userId: string, jahr: SupportedTaxYear) {
     if (year && wasSent(database, year.id)) throw new ConflictError("Nutze das archivierte Übertragungsprotokoll.");
   }
 
-  const profile = await getCompleteProfile(userId);
+  const profile = getCompleteProfile(userId);
   if (!profile) throw new TaxYearError(422, "Vervollständige zuerst dein Steuerprofil.");
   assertPreviewAvailable();
   const { eingaben, view } = readValidation(userId, jahr, profile);
@@ -446,11 +357,15 @@ export function resolveHerstellerId(
 export async function submitTaxYear(
   userId: string,
   jahr: SupportedTaxYear,
-  { mode, certificateId, pin }: SubmitInput,
+  { mode, certificateId, pin, eingabenSha256: confirmedHash }: SubmitInput,
   documents: ReturnType<typeof createDocumentService>,
 ) {
   requireEricNotice(userId);
-  const profile = await getCompleteProfile(userId);
+  const profile = getCompleteProfile(userId);
+  const { eingaben, hash, view } = readValidation(userId, jahr, profile);
+  if (hash !== confirmedHash) {
+    throw new ConflictError("Die Angaben wurden geändert. Prüfe die aktuelle Erklärung vor der Übermittlung.");
+  }
   if (!profile) throw new TaxYearError(422, "Vervollständige zuerst dein Steuerprofil.");
   const herstellerId = resolveHerstellerId();
   if (!herstellerId) throw new TaxYearError(503, "Die Übermittlung ist auf diesem Server noch nicht eingerichtet.");
@@ -460,10 +375,9 @@ export async function submitTaxYear(
     throw new TaxYearError(422, "Mit einem Testzertifikat ist nur eine Testübermittlung möglich.");
 
   const year = ensureTaxYear(userId, jahr);
-  const { eingaben, hash, view } = readValidation(userId, jahr, profile);
   if (view.serverMeldungen.fehler.length) throw new TaxYearError(422, "Korrigiere zuerst die offenen Fehler.");
   const ticket = randomUUID().replaceAll("-", "");
-  const { xml, trace } = buildEst(jahr, eingaben, ticket, mode, herstellerId);
+  const { xml, trace } = buildEst(jahr, { ...eingaben, profile }, ticket, mode, herstellerId);
   const attempt = database.transaction(
     (tx) => {
       assertTaxYearWritable(tx, year.id);

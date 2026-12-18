@@ -43,8 +43,8 @@ export async function getProfile(userId: string): Promise<ProfileDraft | null> {
   return readProfile(database, userId);
 }
 
-export async function getCompleteProfile(userId: string): Promise<Profile | null> {
-  return ProfileSchema.safeParse(await getProfile(userId)).data ?? null;
+export function getCompleteProfile(userId: string): Profile | null {
+  return ProfileSchema.safeParse(readProfile(database, userId)).data ?? null;
 }
 
 export async function checkProfile({ bufa, person, bank }: ProfileDraft): Promise<FieldError[]> {

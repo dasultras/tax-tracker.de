@@ -1,5 +1,6 @@
 import { format, parseISO } from "date-fns";
 import {
+  type berechne,
   distributeRoundedEuros,
   krankengeldCent,
   roundEuro,
@@ -63,16 +64,9 @@ const VERAEUSSERUNG = {
   },
 } as const satisfies Record<string, Record<string, FieldKey>>;
 
-export function buildEst(
-  jahr: SupportedTaxYear,
-  input: EstEingaben,
-  ticket: string,
-  mode: EstMode,
-  herstellerId: string = TEST_HERSTELLER_ID,
-) {
-  if (!/^\d{5}$/.test(herstellerId)) throw new Error("Hersteller-ID must have 5 digits");
-  if (mode !== "validiere" && BLOCKED_HERSTELLER_IDS.has(herstellerId))
-    throw new Error("Sending requires an own Hersteller-ID (ERIC_HERSTELLER_ID)");
+type FieldSource = { anlage: string; feldkennung: string; label: string; entryIds: string[] };
+
+export function mapEstFields(jahr: SupportedTaxYear, input: ReturnType<typeof berechne>["eingaben"]) {
   const {
     profile,
     angaben,
@@ -103,6 +97,8 @@ export function buildEst(
   } = input;
   const xmlFields: XmlChildren = new Map();
   const trace: EstTrace = Object.create(null);
+  const amounts = new Map<string, FieldSource & { betragCent: number }>();
+  const quantities: (FieldSource & { wert: number; einheit: "tage" | "km" })[] = [];
 
   function write(
     key: FieldKey,
@@ -111,7 +107,7 @@ export function buildEst(
     index = 1,
     allowZero = false,
   ) {
-    const { xmlPfad, kennung, label, format: fieldFormat, klasse, jahre, round } = FELDER[key];
+    const { anlage, xmlPfad, kennung, label, format: fieldFormat, klasse, jahre, round } = FELDER[key];
     if ((jahre?.ab && jahr < jahre.ab) || (jahre?.bis && jahr > jahre.bis)) return;
     const segments = xmlPfad
       .split("/")
@@ -128,6 +124,17 @@ export function buildEst(
     if (fieldFormat === "int") {
       value = roundEuro(Number(value), round);
       if (value === 0 && !allowZero) return;
+    }
+    if (klasse === "C" && ref && "entryIds" in ref && ref.entryIds.length && typeof value === "number") {
+      const field = { anlage, feldkennung: kennung, label, entryIds: ref.entryIds };
+      if (fieldFormat === "int" || fieldFormat === "cent") {
+        const previousAmount = amounts.get(kennung);
+        const betragCent = (fieldFormat === "int" ? value * 100 : value) + (previousAmount?.betragCent ?? 0);
+        const entryIds = previousAmount ? [...new Set([...previousAmount.entryIds, ...ref.entryIds])] : ref.entryIds;
+        amounts.set(kennung, { ...field, betragCent, entryIds });
+      } else if (fieldFormat === "tage" || fieldFormat === "km") {
+        quantities.push({ ...field, wert: value, einheit: fieldFormat });
+      }
     }
     if (fieldFormat === "cent") value = (Number(value) / 100).toFixed(2).replace(".", ",");
     if (fieldFormat === "datum") value = format(parseISO(String(value)), "dd.MM.yyyy");
@@ -156,10 +163,11 @@ export function buildEst(
   ): number {
     const round = FELDER[amount].round;
     const written = rows.map((row) => ({ ...row, euro: roundEuro(row.cent, round) })).filter(({ euro }) => euro !== 0);
-    written.forEach((row, index) => {
-      const ref = refs([row]);
-      write(text, row.titel, ref, index + 1);
-      write(amount, row.euro * 100, ref, index + 1);
+    verdichten(written, 99, [(row) => row.titel]).forEach((group, index) => {
+      const ref = refs(group);
+      const titel = group[0]!.titel;
+      write(text, group.every((row) => row.titel === titel) ? titel : FELDER[text].label, ref, index + 1);
+      write(amount, sumBy(group, ({ euro }) => euro) * 100, ref, index + 1);
     });
     const sumEuro = sumBy(written, ({ euro }) => euro);
     if (total && sumEuro !== 0) write(total, sumEuro * 100, refs(written));
@@ -175,16 +183,16 @@ export function buildEst(
     mobilitaetsantrag,
     refs(wege.filter(({ payload }) => payload.km_pkw + payload.km_oepnv >= 21)),
   );
-  const { person, adresse, bank } = profile;
-  const ort = adresse.ort.slice(0, jahr <= 2023 ? 20 : 25);
+  const { person, adresse, bank } = profile ?? {};
+  const ort = adresse?.ort.slice(0, jahr <= 2023 ? 20 : 25);
   const wechsel = new Set(religion).size > 1;
   write("belege", angaben.belege_nachgereicht, { angabe: "belege_nachgereicht" });
-  write("altesFinanzamt", profile.fa_bisher_by_year?.[jahr], { profile: "fa_bisher_by_year" });
-  write("telefon", profile.telefon, { profile: "telefon" });
-  write("geburtsdatum", person.geburtsdatum, { profile: "person.geburtsdatum" });
-  write("name", person.name, { profile: "person.name" });
-  write("vorname", person.vorname, { profile: "person.vorname" });
-  write("titel", person.titel, { profile: "person.titel" });
+  write("altesFinanzamt", profile?.fa_bisher_by_year?.[jahr], { profile: "fa_bisher_by_year" });
+  write("telefon", profile?.telefon, { profile: "telefon" });
+  write("geburtsdatum", person?.geburtsdatum, { profile: "person.geburtsdatum" });
+  write("name", person?.name, { profile: "person.name" });
+  write("vorname", person?.vorname, { profile: "person.vorname" });
+  write("titel", person?.titel, { profile: "person.titel" });
   write("religion", wechsel ? undefined : religion[0], { profile: "religion" });
   if (wechsel) {
     const first = religion[0];
@@ -194,18 +202,18 @@ export function buildEst(
     });
   }
   if (jahr >= 2023) write("beruf", angaben.beruf, { angabe: "beruf" });
-  write("strasse", adresse.strasse, { profile: "adresse.strasse" });
-  write("hausnr", adresse.hausnr, { profile: "adresse.hausnr" });
-  write("hausnrZusatz", adresse.hausnr_zusatz, { profile: "adresse.hausnr_zusatz" });
-  write("ergaenzung", adresse.ergaenzung, { profile: "adresse.ergaenzung" });
-  write("plz", adresse.plz, { profile: "adresse.plz" });
-  write("plzAusland", adresse.plz_ausland, { profile: "adresse.plz_ausland" });
+  write("strasse", adresse?.strasse, { profile: "adresse.strasse" });
+  write("hausnr", adresse?.hausnr, { profile: "adresse.hausnr" });
+  write("hausnrZusatz", adresse?.hausnr_zusatz, { profile: "adresse.hausnr_zusatz" });
+  write("ergaenzung", adresse?.ergaenzung, { profile: "adresse.ergaenzung" });
+  write("plz", adresse?.plz, { profile: "adresse.plz" });
+  write("plzAusland", adresse?.plz_ausland, { profile: "adresse.plz_ausland" });
   write("ort", ort, { profile: "adresse.ort" });
-  write("staat", adresse.staat, { profile: "adresse.staat" });
+  write("staat", adresse?.staat, { profile: "adresse.staat" });
   if (jahr === 2022) write("beruf", angaben.beruf, { angabe: "beruf" });
-  if (bank.keine) {
+  if (bank?.keine) {
     write("keinKonto", true, { profile: "bank.keine" });
-  } else {
+  } else if (bank) {
     const accounts = [
       ["bank.iban", bank.iban],
       ["bank.iban_ausland", bank.iban_ausland],
@@ -401,7 +409,7 @@ export function buildEst(
     );
   }
 
-  const stations = new Map(profile.staetten.map((staette) => [staette.id, staette]));
+  const stations = new Map(profile?.staetten.map((staette) => [staette.id, staette]));
   const sammelpunkt = ({ payload }: (typeof wege)[number]) => jahr === 2022 && payload.ziel === 2;
   for (const sammel of [false, true]) {
     const rows = wege.filter((row) => sammelpunkt(row) === sammel);
@@ -692,17 +700,17 @@ export function buildEst(
 
   write("unterfallart", "10");
   write("vorgang", "01");
-  write("stnr13", profile.stnr13, { profile: "stnr13" });
-  write("idnr", person.idnr, { profile: "person.idnr" });
+  write("stnr13", profile?.stnr13, { profile: "stnr13" });
+  write("idnr", person?.idnr, { profile: "person.idnr" });
   write("jahr", jahr);
-  write("absName", `${person.vorname} ${person.name}`.slice(0, 45), { profile: "person" });
-  write("absStr", `${adresse.strasse} ${adresse.hausnr}${adresse.hausnr_zusatz ?? ""}`.slice(0, 30), {
+  write("absName", person && `${person.vorname} ${person.name}`.slice(0, 45), { profile: "person" });
+  write("absStr", adresse && `${adresse.strasse} ${adresse.hausnr}${adresse.hausnr_zusatz ?? ""}`.slice(0, 30), {
     profile: "adresse",
   });
-  write("absPlz", adresse.plz, { profile: "adresse.plz" });
-  write("absOrt", adresse.ort, { profile: "adresse.ort" });
+  write("absPlz", adresse?.plz, { profile: "adresse.plz" });
+  write("absOrt", adresse?.ort, { profile: "adresse.ort" });
   write("copyright", APP_NAME);
-  write("ordNrArt", profile.stnr13 ? "S" : "O", { profile: "stnr13" });
+  write("ordNrArt", profile?.stnr13 ? "S" : "O", { profile: "stnr13" });
   write("bescheid", 2);
   trace.E0100081 = trace.ID!;
   for (const path of [
@@ -712,6 +720,21 @@ export function buildEst(
     trace[path] = { klasse: "B", ref: { profile: "bufa" }, label: "Finanzamt" };
   }
 
+  return { xmlFields, trace, herleitung: [...amounts.values(), ...quantities] };
+}
+
+export function buildEst(
+  jahr: SupportedTaxYear,
+  input: EstEingaben,
+  ticket: string,
+  mode: EstMode,
+  herstellerId: string = TEST_HERSTELLER_ID,
+) {
+  if (!/^\d{5}$/.test(herstellerId)) throw new Error("Hersteller-ID must have 5 digits");
+  if (mode !== "validiere" && BLOCKED_HERSTELLER_IDS.has(herstellerId))
+    throw new Error("Sending requires an own Hersteller-ID (ERIC_HERSTELLER_ID)");
+  const { xmlFields, trace } = mapEstFields(jahr, input);
+  const { profile } = input;
   const testmerker = mode === "sende_test" ? "<Testmerker>700000004</Testmerker>" : "";
   const xml =
     `<?xml version="1.0" encoding="UTF-8"?><Elster xmlns="http://www.elster.de/elsterxml/schema/v11">` +

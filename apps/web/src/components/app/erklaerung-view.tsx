@@ -189,6 +189,7 @@ export function ErklaerungView({
     transmission,
     testTransmission,
     unconfirmedTransmission,
+    eingabenSha256,
   } = data;
   const locked = status === "uebermittelt";
   const noticeRequired = ericNotice ? "Bestätige zuerst die ELSTER-Datenschutzhinweise." : null;
@@ -449,7 +450,9 @@ export function ErklaerungView({
         </Surface>
       ) : (
         <ElsterSubmission
+          key={eingabenSha256}
           jahr={jahr}
+          eingabenSha256={eingabenSha256}
           certificates={certificates}
           testTransmission={testTransmission}
           blocked={

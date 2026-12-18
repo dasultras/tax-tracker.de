@@ -81,11 +81,13 @@ export function TransmissionReceipt({ transmission, title }: { transmission: Tra
 export function ElsterSubmission({
   jahr,
   certificates,
+  eingabenSha256,
   testTransmission,
   blocked,
 }: {
   jahr: SupportedTaxYear;
   certificates: Certificate[];
+  eingabenSha256: string;
   testTransmission: Validation["testTransmission"];
   blocked: string | null;
 }) {
@@ -108,7 +110,7 @@ export function ElsterSubmission({
       try {
         const { data, error } = await getBrowserApi()
           .api.v1.years({ jahr })
-          .submit.post({ mode, certificateId, pin: transientPin, confirmed: true });
+          .submit.post({ mode, certificateId, pin: transientPin, confirmed: true, eingabenSha256 });
         if (!data) {
           const value = error?.value;
           toast.error(

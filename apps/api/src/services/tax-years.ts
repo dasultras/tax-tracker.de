@@ -424,17 +424,15 @@ function yearDetails(db: YearReader, year: TaxYear, profile: Profile | null, equ
   };
 }
 
-export function getTaxYear(userId: string, jahr: number) {
-  const year = requireTaxYear(database, userId, jahr);
-  return getCompleteProfile(userId).then((profile) =>
-    database.transaction((tx) =>
-      yearDetails(tx, findTaxYear(tx, userId, jahr) ?? year, profile, allArbeitsmittel(tx, userId)),
-    ),
+export async function getTaxYear(userId: string, jahr: number) {
+  const profile = getCompleteProfile(userId);
+  return database.transaction((tx) =>
+    yearDetails(tx, requireTaxYear(tx, userId, jahr), profile, allArbeitsmittel(tx, userId)),
   );
 }
 
 export async function listTaxYears(userId: string) {
-  const profile = await getCompleteProfile(userId);
+  const profile = getCompleteProfile(userId);
   return database.transaction((tx) => {
     const equipment = allArbeitsmittel(tx, userId);
     return tx.query.taxYears
