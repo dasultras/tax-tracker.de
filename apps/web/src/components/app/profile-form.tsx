@@ -3,6 +3,12 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { missingProfileBlocks, ProfileSchema, type ProfileDraft } from "@tax-tracker/shared/contracts/profile";
 import { formatGermanDate, parseGermanDate } from "@tax-tracker/shared/german-date";
+import {
+  bufaPlzHinweis,
+  bundeslandAusBufa,
+  bundeslandAusPlz,
+  type Bundesland,
+} from "@tax-tracker/shared/steuer/bundesland";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { cn } from "cn";
 import { ChevronDown, ChevronUp, EyeOff, Pencil, Plus, RotateCcw, Trash2, Undo2 } from "lucide-react";
@@ -114,13 +120,27 @@ const fold = (value: string) =>
     .replace(/\p{Diacritic}/gu, "")
     .toLowerCase();
 
-function matchOffices(offices: Office[], query: string): Office[] {
-  const terms = fold(query).split(/\s+/).filter(Boolean);
+function matchOffices(
+  offices: Office[],
+  query: string | null,
+  town: string | undefined,
+  plzLand: Bundesland | undefined,
+): Office[] {
+  const search = (query ?? town)?.trim();
+  if (!search) return [];
+  const rank = ({ bufaNr }: Office) => {
+    if (bufaNr === search) return 0;
+    return plzLand && bundeslandAusBufa(bufaNr) === plzLand ? 1 : 2;
+  };
+  const folded = fold(search);
+  const terms = folded.split(/\s+/);
   return offices
     .filter(({ bufaNr, name, land }) => {
+      if (query === null) return fold(name).includes(folded);
       const haystack = fold(`${name} ${bufaNr} ${land}`);
       return terms.every((term) => haystack.includes(term));
     })
+    .toSorted((a, b) => rank(a) - rank(b))
     .slice(0, 50);
 }
 
@@ -135,10 +155,10 @@ function addressLines({ strasse, hausnr, hausnr_zusatz, ergaenzung, plz, plz_aus
 
 // WHY: Bescheid formats differ per Land; the first BuFa digits identify it
 function bescheidExample(bufa: string): string {
-  const land = bufa.slice(0, 2);
-  if (bufa.startsWith("5")) return "123/4567/8901";
-  if (land === "26") return "012/345/67890";
-  if (["11", "21", "22", "23", "24", "27", "28"].includes(land)) return "12/345/67890";
+  const land = bundeslandAusBufa(bufa);
+  if (land === "NW") return "123/4567/8901";
+  if (land === "HE") return "012/345/67890";
+  if (land && ["BE", "SH", "HH", "NI", "HB", "RP", "BW"].includes(land)) return "12/345/67890";
   return "123/456/78901";
 }
 
@@ -376,6 +396,10 @@ function OfficeCombobox({ offices, onPick }: { offices: Office[]; onPick: () => 
   } = useController({ control, name: "bufa" });
   const elsterError = useContext(ElsterErrors).bufa?.text;
   const [query, setQuery] = useState<string | null>(null);
+  const [ort, plz, staat] = useWatch({ control, name: ["adresse.ort", "adresse.plz", "adresse.staat"] });
+  const plzLand = staat ? undefined : bundeslandAusPlz(plz);
+  const bufaLand = bundeslandAusBufa(value);
+  const town = !value && !staat ? ort : undefined;
   const selected = offices.find(({ bufaNr }) => bufaNr === value);
   const errorText =
     error?.type === "custom"
@@ -397,7 +421,7 @@ function OfficeCombobox({ offices, onPick }: { offices: Office[]; onPick: () => 
         disabled={disabled}
         value={query ?? selected?.name ?? value ?? ""}
         placeholder="z. B. Dinslaken oder 5101"
-        options={query?.trim() ? matchOffices(offices, query) : []}
+        options={matchOffices(offices, query, town, plzLand)}
         getKey={({ bufaNr }) => bufaNr}
         message={query?.trim() ? "Kein Finanzamt gefunden. Prüf die Schreibweise oder die Nummer." : undefined}
         renderOption={(office) => (
@@ -435,6 +459,9 @@ function OfficeCombobox({ offices, onPick }: { offices: Office[]; onPick: () => 
         ) : (
           "Tippe den Ort oder die vierstellige Finanzamtsnummer."
         )}
+        {!errorText && plzLand && bufaLand && plzLand !== bufaLand ? (
+          <span className="block">{bufaPlzHinweis}</span>
+        ) : null}
       </FieldDescription>
       <FieldError id={`${id}-error`}>{errorText}</FieldError>
     </Field>
@@ -917,7 +944,7 @@ function ReligionEntry({ index, onRemove }: { index: number; onRemove: () => voi
             <ProfileDateInput
               name={`religion.${index}.austritt`}
               label="Ausgetreten am"
-              hint="In NRW endet die Kirchensteuerpflicht mit Ablauf des Austrittsmonats (wirkt ab dem Folgemonat)."
+              hint="Die Kirchensteuerpflicht endet mit Ablauf des Austrittsmonats (wirkt ab dem Folgemonat)."
             />
             <Button
               type="button"
