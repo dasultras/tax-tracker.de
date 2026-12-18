@@ -265,9 +265,12 @@ function redactSubmission(submission: Awaited<ReturnType<typeof getValidation>>[
 }
 
 function redactServerMeldungen({ fehler, hinweise }: Awaited<ReturnType<typeof getValidation>>["serverMeldungen"]) {
-  // INVARIANT: server messages referencing profile fields can reveal Class B attributes such as religion or Bundesland.
-  const sanitize = (list: typeof fehler) =>
-    list.map((meldung) => ("profile" in meldung.ref ? { code: "profile", ...profileMessage } : meldung));
+  // Hide both the number of profile checks and any year fields they target.
+  const sanitize = (list: typeof fehler) => {
+    const visible = list.filter((meldung) => meldung.klasse !== "B" && !("profile" in meldung.ref));
+    if (visible.length < list.length) visible.push({ code: "profile", ...profileMessage });
+    return visible;
+  };
   return { fehler: sanitize(fehler), hinweise: sanitize(hinweise) };
 }
 
