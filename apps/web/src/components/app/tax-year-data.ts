@@ -25,18 +25,35 @@ export async function requestTaxYear(query?: string | string[]): Promise<Support
 
 export type ElsterError = { text: string; summary: string; eric: boolean };
 
+export async function loadTaxValidation(jahr: SupportedTaxYear) {
+  const { data, error } = await yearApi.api.v1.years({ jahr }).validation.get();
+  if (error?.status === 401) redirect("/login");
+  return data;
+}
+
+type Validation = Awaited<ReturnType<typeof loadTaxValidation>>;
+
+export function currentEricErrors(validation: Validation) {
+  const submission = validation?.submission;
+  return submission?.stale === false ? submission.meldungen.filter(({ art }) => art === "fehler") : [];
+}
+
 export async function loadElsterErrors(
   jahr: SupportedTaxYear,
   fieldOf: (ref: TaxRef) => string | undefined,
 ): Promise<Record<string, ElsterError>> {
-  const { data } = await yearApi.api.v1.years({ jahr }).validation.get();
+  return elsterErrorsFromValidation(await loadTaxValidation(jahr), fieldOf);
+}
+
+export function elsterErrorsFromValidation(
+  data: Validation,
+  fieldOf: (ref: TaxRef) => string | undefined,
+): Record<string, ElsterError> {
   if (!data) return {};
-  const ericErrors =
-    data.submission?.stale === false ? data.submission.meldungen.filter(({ art }) => art === "fehler") : [];
   const errors: Record<string, ElsterError> = {};
   for (const [meldung, eric] of [
     ...data.serverMeldungen.fehler.map((serverMeldung) => [serverMeldung, false] as const),
-    ...ericErrors.map((ericMeldung) => [ericMeldung, true] as const),
+    ...currentEricErrors(data).map((ericMeldung) => [ericMeldung, true] as const),
   ]) {
     const field = meldung.ref ? fieldOf(meldung.ref) : undefined;
     if (!field) continue;
