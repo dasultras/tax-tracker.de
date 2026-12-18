@@ -789,82 +789,45 @@ test("distinguishes full and partial church tax liability without changing the a
   expect(checkProfile(null, [withheld], true).hinweise).toEqual([]);
 });
 
-const calculateReligion = (bufa: string, ab: string) =>
-  berechne(
-    2025,
-    {
-      ...profile,
-      bufa,
-      religion: [
-        { ab: "2000-01-01", code: "03" },
-        { ab, code: "11" },
-      ],
-    },
-    { angaben },
-    [],
-    [],
-    keinKalender,
-  );
-
-test("applies the NRW exit month rule and rejects unsupported states even at year boundaries", () => {
-  expect(calculateReligion("5101", "2025-03-02").eingaben.religion).toEqual([
-    "03",
-    "03",
-    "03",
-    "11",
-    "11",
-    "11",
-    "11",
-    "11",
-    "11",
-    "11",
-    "11",
-    "11",
+test("flags only known mismatches between domestic postcodes and tax offices", () => {
+  const bavaria = { ...profile, bufa: "9101" };
+  expect(checkProfile(bavaria, []).hinweise).toMatchObject([
+    { code: "bufa-plz-bundesland", klasse: "B", ref: { profile: "bufa" } },
   ]);
-  expect(calculateReligion("5101", "2025-12-31").eingaben.religion).toEqual(Array(12).fill("03"));
-  expect(calculateReligion("5101", "2024-12-31").eingaben.religion).toEqual(Array(12).fill("11"));
-  for (const exit of ["2025-01-01", "2025-03-02", "2024-12-31"]) {
-    expect(calculateReligion("9101", exit).fehler).toMatchObject([
-      { code: "religion-bundesland", klasse: "B", ref: { profile: "religion" } },
-    ]);
-  }
-  expect(
-    berechne(
-      2025,
-      {
-        ...profile,
-        bufa: "9101",
-        religion: [
-          { ab: "2000-01-01", code: "11" },
-          { ab: "2025-01-15", code: "03" },
-        ],
-      },
-      { angaben },
-      [],
-      [],
-      keinKalender,
-    ).fehler,
-  ).toMatchObject([{ code: "religion-bundesland", ref: { profile: "religion" } }]);
-  expect(
-    berechne(
-      2025,
-      {
-        ...profile,
-        bufa: "5101",
-        religion: [
-          { ab: "2000-01-01", code: "03" },
-          { ab: "2025-03-05", code: "11" },
-          { ab: "2025-03-20", code: "03" },
-        ],
-      },
-      { angaben },
-      [],
-      [],
-      keinKalender,
-    ).eingaben.religion,
-  ).toEqual(Array(12).fill("03"));
-  expect(calculateReligion("9101", "2024-11-30").fehler).toEqual([]);
+  expect(checkProfile(profile, []).hinweise).toEqual([]);
+  expect(checkProfile({ ...profile, bufa: "5938" }, []).hinweise).toEqual([]);
+  expect(checkProfile({ ...bavaria, adresse: { ...profile.adresse, plz: "69434" } }, []).hinweise).toEqual([]);
+  expect(checkProfile({ ...bavaria, adresse: { ...profile.adresse, staat: "Belgien" } }, []).hinweise).toMatchObject([
+    { code: "adresse-ausland" },
+  ]);
 });
+
+const noReligion = (ab: string) => ({ ab, code: "11" });
+
+test.each(["5101", "9101", "2801", "1114", "3201"])(
+  "applies religion changes from the following month for %s",
+  (bufa) => {
+    const months = (...religion: Profile["religion"]) => {
+      const result = checkProfile({ ...profile, bufa, religion }, []);
+      expect(result.fehler).toEqual([]);
+      return result.eingaben.religion;
+    };
+    const catholic = { ab: "2025-01-01", code: "03" };
+    const protestant = { ab: "2000-01-01", code: "02" };
+    expect(months(catholic)).toEqual(Array(12).fill("03"));
+    for (const day of ["01", "02", "31"]) {
+      expect(months(catholic, noReligion(`2025-03-${day}`))).toEqual(["03", "03", "03", ...Array(9).fill("11")]);
+    }
+    expect(months(catholic, noReligion("2025-12-31"))).toEqual(Array(12).fill("03"));
+    expect(months(protestant, noReligion("2024-12-31"))).toEqual(Array(12).fill("11"));
+    expect(months(noReligion("2000-01-01"), { ab: "2025-01-15", code: "03" })).toEqual(["11", ...Array(11).fill("03")]);
+    const converted = ["02", "02", "02", ...Array(9).fill("03")];
+    expect(months(protestant, { ab: "2025-03-15", code: "03" })).toEqual(converted);
+    const rejoin = { ab: "2025-03-20", code: "03" };
+    expect(months(catholic, noReligion("2025-03-05"), rejoin)).toEqual(Array(12).fill("03"));
+    expect(months(rejoin, protestant, noReligion("2025-03-05"))).toEqual(converted);
+  },
+);
 
 test("previews net contributions and flags double counting and a church-tax refund surplus", () => {
   const paid: TaxEntry<"sa.kirchensteuer"> = {

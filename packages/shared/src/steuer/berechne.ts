@@ -3,13 +3,14 @@ import { addMonths, getMonth, getYear, parseISO, startOfMonth } from "date-fns";
 import type { Entry } from "../contracts/entry";
 import { staetteKiName, type Profile } from "../contracts/profile";
 import type { YearAngaben } from "../contracts/tax-year";
+import { bufaPlzHinweis, bundeslandAusBufa, bundeslandAusPlz } from "./bundesland";
 import type { RoundingMode } from "./felder";
 import { arbeitsmittelGwg, JAHRESWERTE, type Jahreswerte, type SupportedTaxYear } from "./jahreswerte";
 import type { KalenderSumme } from "./kalender";
 
 export type TaxEntry<K extends Entry["kind"] = Entry["kind"]> = Extract<Entry, { kind: K }> & { id: string };
-// WHY: previously validated PDFs omit fields introduced by the current mapping.
-const EST_MAPPING_VERSION = 2;
+// WHY: Revalidate saved PDFs when the ELSTER mapping changes, including effective religion months.
+const EST_MAPPING_VERSION = 3;
 
 type Arbeitsmittel = TaxEntry<"n.arbeitsmittel">;
 export type TaxRef = { entryIds: string[] } | { profile: string } | { angabe: string };
@@ -226,49 +227,16 @@ export function berechne<P extends Profile | null>(
 
   const fehler: ServerMeldung[] = [];
   const hinweise: ServerMeldung[] = [];
-  const nrw = profile?.bufa.startsWith("5");
   const religionChanges = (profile?.religion ?? []).toSorted((a, b) => a.ab.localeCompare(b.ab));
-  const effectiveReligion = religionChanges
-    .map(({ ab, code }, index) => {
-      const month = startOfMonth(parseISO(ab));
-      const previous = religionChanges[index - 1]?.code ?? "11";
-      const exit = code === "11" && previous !== "11";
-      const rejoinedSameMonth = religionChanges
-        .slice(index + 1)
-        .some(({ ab: nextAb, code: nextCode }) => nextCode !== "11" && nextAb.slice(0, 7) === ab.slice(0, 7));
-      const followingMonth = addMonths(month, 1);
-      return {
-        date: nrw && exit && !rejoinedSameMonth ? followingMonth : month,
-        month,
-        followingMonth,
-        code,
-        previous,
-        exit,
-        index,
-      };
-    })
-    .toSorted((a, b) => a.date.getTime() - b.date.getTime() || a.index - b.index);
+  // The first row records existing membership. Later changes take effect together next month, last one wins.
+  const effectiveReligion = religionChanges.map(({ ab, code }, index) => {
+    const month = startOfMonth(parseISO(ab));
+    return { date: index === 0 ? month : addMonths(month, 1), code };
+  });
   const religion = Array.from(
     { length: 12 },
     (_, month) => effectiveReligion.findLast(({ date }) => date <= new Date(jahr, month, 1))?.code ?? "11",
   );
-  if (
-    profile &&
-    !nrw &&
-    effectiveReligion.some(
-      ({ month, followingMonth, code, previous, exit, index }) =>
-        code !== previous &&
-        ((index > 0 && getYear(month) === jahr) ||
-          (exit && (getYear(month) === jahr || getYear(followingMonth) === jahr))),
-    )
-  ) {
-    fehler.push({
-      code: "religion-bundesland",
-      klasse: "B",
-      text: "Unterjährige Religionsänderungen werden nur für NRW (BuFa 5xxx) unterstützt. Die Monatsregeln zur Kirchensteuer unterscheiden sich je nach Bundesland.",
-      ref: { profile: "religion" },
-    });
-  }
 
   const kistOutside = sorted.filter((entry) => entry.kind === "sa.kirchensteuer");
   const paidKist = kistOutside.filter(({ payload }) => payload.richtung === "gezahlt" && payload.betrag_cent > 0);
@@ -404,6 +372,16 @@ export function berechne<P extends Profile | null>(
         klasse: "B",
         text: "Im Profil ist ein Wohnsitz im Ausland hinterlegt. Tax-Tracker erstellt eine Erklärung für unbeschränkt Steuerpflichtige (ESt 1 A) – prüfe, ob unbeschränkte Steuerpflicht vorliegt (§ 1 Abs. 1 oder Abs. 3 EStG).",
         ref: { profile: "adresse.staat" },
+      });
+
+    const plzLand = !profile.adresse.staat && bundeslandAusPlz(profile.adresse.plz);
+    const bufaLand = bundeslandAusBufa(profile.bufa);
+    if (plzLand && bufaLand && plzLand !== bufaLand)
+      hinweise.push({
+        code: "bufa-plz-bundesland",
+        klasse: "B",
+        text: bufaPlzHinweis,
+        ref: { profile: "bufa" },
       });
 
     const kistPflicht = religion.some((code) => code !== "11");

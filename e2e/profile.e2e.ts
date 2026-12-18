@@ -128,6 +128,10 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
 
   const bescheid = page.getByLabel("Steuernummer aus dem Bescheid");
   await expect(bescheid).toHaveAttribute("placeholder", "z. B. 123/456/78901");
+  await office.focus();
+  await expect(page.getByRole("option")).toHaveText([/^Finanzamt Dinslaken/]);
+  await expect(office).toHaveValue("");
+  await capturePrMedia(page, "profil-finanzamt-vorschlag");
   await office.fill("5201");
   await expect(page.getByRole("option")).toHaveText([/^Finanzamt der Vorschau-Fixture/]);
   await office.fill("dinsl");
@@ -140,6 +144,15 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   await expect(page.getByText("Finanzamtsnummer 5101 · Nordrhein-Westfalen (51)")).toBeVisible();
   await expect(bescheid).toHaveAttribute("placeholder", "z. B. 123/4567/8901");
   await capturePrMedia(page, "profil-steuernummer-beispiel");
+  await page.getByRole("button", { name: "Adresse: Einzeln bearbeiten" }).click();
+  const domesticPostcode = page.getByLabel("Postleitzahl", { exact: true });
+  const officeWarning = page.getByText(/Deine Postleitzahl und dein gewähltes Finanzamt/);
+  await domesticPostcode.fill("80331");
+  await expect(officeWarning).toBeVisible();
+  await capturePrMedia(page, "profil-finanzamt-umzug");
+  await domesticPostcode.fill("46535");
+  await expect(officeWarning).toBeHidden();
+  await page.getByRole("button", { name: "Adresse: Felder schließen" }).click();
   await bescheid.fill("101/1234/5678");
   const convert = page.getByRole("button", { name: "Aus Bescheid umrechnen" });
   await convert.click();

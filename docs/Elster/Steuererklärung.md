@@ -191,9 +191,28 @@ Daraus folgt für die App:
 - Die Art der Änderung und die Monatswerte muss die App selbst stimmig halten, weil ERiC Widersprüche dort nicht erkennt.
 - Im XML stehen **Zahlencodes**, nicht die Kürzel des Papiervordrucks: `11` = nicht kirchensteuerpflichtig (Papier: `VD`), `02` = evangelisch, `03` = römisch-katholisch, `04` = altkatholisch, `10` = Sonstige, weitere laut Schema (`Enum_Religionsschluessel_ab_VZ_2014_3`).
 
-**Welcher Monat noch kirchensteuerpflichtig ist (NRW):** „Die Kirchensteuerpflicht endet bei einem nach Maßgabe der geltenden staatlichen Vorschriften erklärten Kirchenaustritt mit dem Ablauf des Kalendermonats, in dem die Erklärung des Kirchenaustritts wirksam geworden ist" ([§ 3 Abs. 2 KiStG NRW](https://lexmea.de/de/gesetz/kistg-nrw/3), Spiegel des Justizportals NRW; Stand der Fassung dort nicht angegeben). Beispiel: Austritt wirksam im März → Januar bis März mit der bisherigen Religion, April bis Dezember `11`.
+**Monatsregel für alle 16 Bundesländer (VZ 2022–2025)**
 
-Für die App: Austrittsdatum erfassen (Klasse B), Bundesland berücksichtigen (die Monatsregel ist Landesrecht), daraus `E0101105` und die zwölf Monatswerte erzeugen. Für andere Bundesländer ist die Regel noch nicht geprüft.
+Der erste chronologische Profileintrag beschreibt den Bestand ab dem angegebenen Monat. Ein späterer Eintritt, Wiedereintritt, Austritt oder Konfessionswechsel wirkt sich ab dem Folgemonat auf die Monatswerte aus. Bei einem im März wirksamen Austritt bleibt die bisherige Religion bis einschließlich März bestehen. Ab April gilt `11`. Bei mehreren Änderungen im März zählt ab April die letzte, sodass ein Wiedereintritt im März keine Lücke erzeugt. Die Daten gehören zur Klasse B.
+
+**Amtliche Rechtsgrundlagen**
+
+- [BW – KiStG BW § 4 S. 1, §§ 25–26](https://www.landesrecht-bw.de/bsbw/document/jlr-NNLBW00007F08/part/X)
+- [BY – KirchStG Art. 6 Abs. 3 Nr. 1, Abs. 4 Nr. 3–4](https://www.gesetze-bayern.de/Content/Document/BayKirchStG-6)
+- [BE – KiStG BE § 2 Abs. 3, Abs. 4 Nr. 3–4](https://gesetze.berlin.de/bsbe/document/jlr-NNLBE00004D14/part/X)
+- [BB – BbgKiStG § 2 Abs. 2, Abs. 3 Nr. 3–4](https://bravors.brandenburg.de/gesetze/bbgkistg)
+- [HB – KiStG § 4 Abs. 2 S. 1–2, Abs. 3 Nr. 2](https://www.transparenz.bremen.de/sixcms/detail.php?gsid=bremen2014_tp.c.149240.de&template=00_html_to_pdf_d#page=4)
+- [HH – HmbKiStG § 2 Abs. 2, Abs. 3 Buchst. c](https://www.landesrecht-hamburg.de/bsha/document/jlr-KiStGHAV2P2/part/X)
+- [HE – KiStG HE § 5 Abs. 2 Nr. 1, Abs. 3 Nr. 3–4](https://www.rv.hessenrecht.hessen.de/bshe/document/jlr-NNLHE000051BF/part/X)
+- [MV – KiStG M-V § 5 Abs. 1–2, § 6 Abs. 8 S. 2](https://www.landesrecht-mv.de/bsmv/document/jlr-NNLMV00007938/part/X)
+- [NI – KiStRG § 3 Abs. 2–3](https://www.niedersachsen.de/download/182358/Nds._GVBl._Nr._11_2022_vom_29.03.2022_S._187-224.pdf#page=15)
+- [NW – KiStG § 3 Abs. 1–2](https://recht.nrw.de/lrgv/gesetz/29112019-gesetz-ueber-die-erhebung-von-kirchensteuern-im-land-nordrhein-westfalen/)
+- [RP – KiStG RP § 4 Abs. 2, Abs. 3 Nr. 3](https://landesrecht.rlp.de/bsrp/document/jlr-NNLRP00005F31/part/X)
+- [SL – KiStG-Saar § 3 Abs. 2 Nr. 1, Abs. 3 Nr. 3–4](https://recht.saarland.de/bssl/document/jlr-NNLSL0000A023/part/X)
+- [SN – SächsKiStG § 2 Abs. 2–3, § 3 Abs. 4–5](https://www.revosax.sachsen.de/vorschrift/4137)
+- [ST – KiStG LSA § 2 Abs. 1–2](https://www.landesrecht.sachsen-anhalt.de/bsst/document/jlr-NNLST000041EA/part/X)
+- [SH – KiStG SH § 4 Abs. 2, Abs. 3 Nr. 3](https://www.gesetze-rechtsprechung.sh.juris.de/bssh/document/jlr-NNLSH000032D7/part/X)
+- [TH – ThürKiStG § 2 Abs. 2 S. 1–3 Nr. 3](https://landesrecht.thueringen.de/bsth/document/jlr-NNLTH00003E9E/part/X)
 
 Nebenbei aus dem Test: ERiC meldet einen **Hinweis**, wenn Kirchensteuer laut Lohnsteuerbescheinigung angegeben ist, in der Anlage Sonderausgaben aber keine gezahlte Kirchensteuer steht (`E0107601`). Die App sollte die Kirchensteuer aus der Lohnsteuerbescheinigung deshalb automatisch in die Sonderausgaben übernehmen.
 
@@ -236,5 +255,4 @@ Der Vordruck verlangt sie nicht, die Implementierung berührt sie aber:
 ## Zu klären
 
 - [ ] Mobilitätsprämie: amtliches Rechenbeispiel (BMF-Schreiben) nicht gefunden. Die Vorschau-Formel beim ersten echten Bescheid gegen die Festsetzung prüfen.
-- [ ] Religion: Monatsregel für die anderen Bundesländer (Landes-Kirchensteuergesetze), sobald die App sie unterstützt.
 - [ ] **VZ 2026:** Laut Suchergebnis hat das BMF die Vordruckmuster 2026 mit Schreiben vom 13.08.2026 versandt (Kopie bei bvi.de, beim Abruf 404, daher nicht gelesen). Das SDK 44.3.6.0 (Stand 09.09.2026) enthält `libcheckESt` nur bis 2025. Für 2026 braucht es eine neuere ERiC-Version aus dem Entwicklerbereich. Die Erklärung 2026 kann frühestens 2027 übermittelt werden, das ist also nicht dringend.

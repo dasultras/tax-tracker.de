@@ -20,6 +20,7 @@ import { makeSignature } from "better-auth/crypto";
 import { app } from "./app";
 import { auth, mcpResource, oauthIssuer } from "./auth";
 import { database } from "./db";
+import { redactServerMeldungen } from "./mcp";
 import { REFERENCE_TOPICS } from "./mcp-reference";
 import { acknowledgeEricNotice } from "./services/eric-notice";
 import { setEricFetcher } from "./services/eric";
@@ -600,6 +601,24 @@ function resultId(response: unknown): string {
   return value;
 }
 
+test("keeps public messages and collapses multiple Class B messages per list", () => {
+  const hidden = [
+    { code: "private", text: "Private", klasse: "B", ref: { profile: "bufa" } },
+    { code: "private-year", text: "Private year", klasse: "B", ref: { angabe: "antraege.kist_kap" } },
+  ] as const;
+  const error = { code: "error", text: "Error", ref: { entryIds: ["a"] } };
+  const hint = { code: "hint", text: "Hint", ref: { entryIds: ["b"] } };
+  const generic = {
+    code: "profile",
+    text: "Prüfe die Angaben im Steuerprofil in der Web-App.",
+    ref: { profile: "profile" },
+  };
+  expect(redactServerMeldungen({ fehler: [...hidden, error], hinweise: [hint, ...hidden] })).toEqual({
+    fehler: [error, generic],
+    hinweise: [hint, generic],
+  });
+});
+
 test("collapses Class B errors and hints independently, including year field references", async () => {
   const { user, tokens } = await authorizeClient("mcp@tax-tracker.local", [mcpStatusScope, mcpTaxReadScope]);
   const jahr = 2025;
@@ -617,7 +636,7 @@ test("collapses Class B errors and hints independently, including year field ref
   try {
     upsertTaxYear(user.id, jahr, { ...defaultAngaben, antraege: { kist_kap: true } });
     expect((await getValidation(user.id, jahr)).serverMeldungen).toMatchObject({
-      fehler: [{ code: "religion-bundesland" }, { code: "geburtsdatum-zukunft" }],
+      fehler: [{ code: "geburtsdatum-zukunft" }],
       hinweise: [{ code: "adresse-ausland" }, { code: "kap-kist-antrag-ohne-pflicht" }],
     });
     const response = await postMcp("tools/call", { name: "get_year_status", arguments: { jahr } }, tokens.access_token);
@@ -653,8 +672,8 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       ergaenzung: "Geheimer Adresszusatz",
     },
     telefon: "02137 9476215",
-    bufa: "5938",
-    stnr13: "5938047392816",
+    bufa: "5138",
+    stnr13: "5138047392816",
     bank: { iban: "DE71210501700013784926", bic: "ZXCVDE2AXYZ", keine: false, inhaber: "Geheimkontoinhaber" },
     religion: [{ ab: "2021-03-18", code: "63" }],
     staetten: [
@@ -670,7 +689,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     ],
   } satisfies Profile;
   const { id: _staetteId, von: _staetteVon, ...staettePrivate } = profile.staetten[0]!;
-  const spacedValues = ["DE71 2105 0170 0013 7849 26", "86 427 513 908", "5938 0 4739 2816", "21.06.1987"];
+  const spacedValues = ["DE71 2105 0170 0013 7849 26", "86 427 513 908", "5138 0 4739 2816", "21.06.1987"];
   const privateValues = [
     ...Object.values(profile.person),
     ...Object.values(profile.adresse),
@@ -1271,21 +1290,25 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       ...profile,
       bufa: "9101",
       stnr13: "9101047392816",
-      religion: [
-        { ab: "2000-01-01", code: "03" },
-        { ab: `${jahr}-06-15`, code: "11" },
-      ],
+      person: { ...profile.person, geburtsdatum: "2026-01-01" },
     });
+    const validation = await getValidation(owner.id, jahr);
+    expect(validation.serverMeldungen.hinweise).toContainEqual(
+      expect.objectContaining({ code: "bufa-plz-bundesland" }),
+    );
     const profileRedacted = await call("get_year_status", { jahr });
+    const generic = { code: "profile", ref: { profile: "profile" } };
     expect(profileRedacted).toMatchObject({
       structuredContent: {
         serverMeldungen: {
-          fehler: [{ code: "profile", ref: { profile: "profile" } }],
+          fehler: [generic],
+          hinweise: expect.arrayContaining([expect.objectContaining(generic)]),
         },
       },
     });
-    expect(JSON.stringify(profileRedacted)).not.toContain("religion-bundesland");
-    expect(JSON.stringify(profileRedacted)).not.toContain("NRW");
+    for (const value of ["geburtsdatum", "Geburtsdatum", "bufa-plz-bundesland", "Bundesländern"]) {
+      expect(JSON.stringify(profileRedacted)).not.toContain(value);
+    }
     saveProfile(owner.id, profile);
 
     acknowledgeEricNotice(owner.id);

@@ -8,6 +8,7 @@ import {
 } from "@tax-tracker/shared/contracts/kalender";
 import type { ProfileDraft } from "@tax-tracker/shared/contracts/profile";
 import { kalenderAusnahmen, kalenderRegeln } from "@tax-tracker/shared/db/schema";
+import { bundeslandAusBufa } from "@tax-tracker/shared/steuer/bundesland";
 import { kalenderSumme, kalenderTage, type KalenderSumme } from "@tax-tracker/shared/steuer/kalender";
 import Holidays from "date-holidays";
 import { database } from "../db";
@@ -16,33 +17,8 @@ import { assertTaxYearWritable, parseTaxYear, TaxYearError } from "./tax-years";
 
 type KalenderReader = Pick<typeof database, "query">;
 
-// WHY: the BuFa number starts with the ELSTER Landesnummer; NRW (5) and Bayern (9) use a single digit.
-const BUNDESLAENDER: Record<string, string> = {
-  "10": "SL",
-  "11": "BE",
-  "21": "SH",
-  "22": "HH",
-  "23": "NI",
-  "24": "HB",
-  "26": "HE",
-  "27": "RP",
-  "28": "BW",
-  "30": "BB",
-  "31": "ST",
-  "32": "SN",
-  "40": "MV",
-  "41": "TH",
-};
-
-function bundesland(bufa: string | undefined): string | undefined {
-  if (!bufa) return undefined;
-  if (bufa.startsWith("5")) return "NW";
-  if (bufa.startsWith("9")) return "BY";
-  return BUNDESLAENDER[bufa.slice(0, 2)];
-}
-
 export function feiertage(jahr: number, bufa: string | undefined): { datum: string; name: string }[] {
-  const land = bundesland(bufa);
+  const land = bundeslandAusBufa(bufa);
   if (!land) return [];
   return new Holidays("DE", land)
     .getHolidays(jahr)

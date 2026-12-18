@@ -264,7 +264,10 @@ function redactSubmission(submission: Awaited<ReturnType<typeof getValidation>>[
   };
 }
 
-function redactServerMeldungen({ fehler, hinweise }: Awaited<ReturnType<typeof getValidation>>["serverMeldungen"]) {
+export function redactServerMeldungen({
+  fehler,
+  hinweise,
+}: Awaited<ReturnType<typeof getValidation>>["serverMeldungen"]) {
   // Hide both the number of profile checks and any year fields they target.
   const sanitize = (list: typeof fehler) => {
     const visible = list.filter((meldung) => meldung.klasse !== "B" && !("profile" in meldung.ref));
