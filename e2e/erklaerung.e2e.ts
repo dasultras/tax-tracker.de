@@ -40,7 +40,7 @@ test("prüft Anlage N, öffnet die PDF-Vorschau und zeigt Änderungen am Entwurf
   const path = "/api/v1/years/2022";
   const created = await page.request.post(`${path}/entries`, { data: entry });
   expect(created.ok()).toBe(true);
-  const { id } = await created.json();
+  const { id, updatedAt } = await created.json();
   try {
     await page.goto("/app/erklaerung");
     await page.getByRole("combobox", { name: "Steuerjahr" }).click();
@@ -80,6 +80,7 @@ test("prüft Anlage N, öffnet die PDF-Vorschau und zeigt Änderungen am Entwurf
     await page.unroute(`**${path}/preview.pdf`);
 
     const updated = await page.request.put(`${path}/entries/${id}`, {
+      headers: { "x-expected-updated-at": updatedAt },
       data: {
         ...entry,
         payload: { ...entry.payload, betrag_cent: 13_000 },

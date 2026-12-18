@@ -8,7 +8,9 @@ import { makeSignature } from "better-auth/crypto";
 import { app } from "../app";
 import { auth } from "../auth";
 import { database } from "../db";
+import { updateEntry } from "../services/entries";
 import { saveProfile } from "../services/profile";
+import { submittingTaxYears, UNCONFIRMED_ERIC_CODE } from "../services/tax-years";
 
 const { API_URL, DATABASE_PATH } = parseEnv(process.env);
 const prefix = "/api/v1/years";
@@ -107,7 +109,13 @@ afterAll(() => {
   }
 });
 
-function request(path = "", method = "GET", body?: unknown, account: "Alice" | "Bob" | null = "Alice") {
+function request(
+  path = "",
+  method = "GET",
+  body?: unknown,
+  account: "Alice" | "Bob" | null = "Alice",
+  expectedUpdatedAt?: string,
+) {
   const headers = new Headers();
   if (account) {
     const session = sessions.get(account);
@@ -115,6 +123,7 @@ function request(path = "", method = "GET", body?: unknown, account: "Alice" | "
     headers.set("cookie", session.cookie);
   }
   if (body !== undefined) headers.set("content-type", "application/json");
+  if (expectedUpdatedAt) headers.set("x-expected-updated-at", expectedUpdatedAt);
   return app.handle(
     new Request(new URL(`${prefix}${path}`, API_URL).href, {
       method,
@@ -124,12 +133,11 @@ function request(path = "", method = "GET", body?: unknown, account: "Alice" | "
   );
 }
 
-async function responseId(response: Response): Promise<string> {
-  const body = await response.json();
-  if (!body || typeof body !== "object" || !("id" in body) || typeof body.id !== "string") {
-    throw new Error("Expected an ID in the response");
-  }
-  return body.id;
+async function responseString(response: Pick<Response, "json">, key = "id"): Promise<string> {
+  const body: unknown = await response.json();
+  const value = body && typeof body === "object" ? Reflect.get(body, key) : undefined;
+  if (typeof value !== "string") throw new Error(`Missing response field ${key}`);
+  return value;
 }
 
 describe("tax years and entries", () => {
@@ -191,13 +199,14 @@ describe("tax years and entries", () => {
       { ...meta, kind: "n.sonstige", payload: { betrag_cent: 1600, art: "kontofuehrung" } },
     ] satisfies Entry[];
     const path = "/2025/entries";
-    const ids = await Promise.all(
+    const created = await Promise.all(
       examples.map(async (entry) => {
         const response = await request(path, "POST", entry);
         expect(response.status).toBe(200);
-        return responseId(response);
+        return { id: await responseString(response.clone()), updatedAt: await responseString(response, "updatedAt") };
       }),
     );
+    const ids = created.map(({ id }) => id);
     expect((await request(path, "POST", { ...wege, payload: { ...wege.payload, km: 24 } })).status).toBe(422);
     expect((await request(path, "POST", { ...arbeitsmittel, datum: undefined })).status).toBe(422);
     expect(await (await request(`${path}?kind=n.wege`)).json()).toMatchObject([{ id: ids[1], amountCent: 63_200 }]);
@@ -212,17 +221,114 @@ describe("tax years and entries", () => {
       },
     });
 
-    const update = await request(`${path}/${ids[7]}`, "PUT", {
-      ...meta,
-      kind: "n.reise",
-      payload: { tage: 1, fahrtkosten_cent: 1400 },
-    });
+    const update = await request(
+      `${path}/${ids[7]}`,
+      "PUT",
+      {
+        ...meta,
+        kind: "n.reise",
+        payload: { tage: 1, fahrtkosten_cent: 1400 },
+      },
+      "Alice",
+      created[7]!.updatedAt,
+    );
     expect(update.status).toBe(200);
     expect(await update.json()).toMatchObject({ id: ids[7], payload: { tage: 1, fahrtkosten_cent: 1400 } });
     expect((await request(`${path}/${ids[3]}`, "DELETE")).status).toBe(204);
     expect(await (await request(`${path}?kind=offen`)).json()).toEqual([]);
     expect((await request("/2025", "DELETE")).status).toBe(204);
     expect((await request(path)).status).toBe(404);
+  });
+
+  test("rejects a stale web edit after a service update", async () => {
+    const path = "/2024/entries";
+    const original = await request(path, "POST", offen);
+    const id = await responseString(original.clone());
+    const updatedAt = await responseString(original, "updatedAt");
+    try {
+      updateEntry(
+        sessions.get("Alice")!.userId,
+        2024,
+        id,
+        { ...offen, titel: "Aus MCP" },
+        { expectedUpdatedAt: updatedAt },
+      );
+      expect((await request(`${path}/${id}`, "PUT", offen, "Alice", updatedAt)).status).toBe(409);
+      expect((await request(`${path}/${id}`, "PUT", offen)).status).toBe(422);
+      expect(await (await request(path)).json()).toMatchObject([{ id, titel: "Aus MCP" }]);
+    } finally {
+      expect((await request("/2024", "DELETE")).status).toBe(204);
+    }
+  });
+
+  test.each(["sent", "pending", "unconfirmed"] as const)("protects cross-year depreciation while %s", async (state) => {
+    const purchase = {
+      ...arbeitsmittel,
+      datum: "2023-12-01",
+      payload: { ...arbeitsmittel.payload, betrag_cent: 120_000, ist_computer: false, nutzungsdauer_jahre: 2 },
+    };
+    const path = "/2023/entries";
+    const createEquipment = await request(path, "POST", purchase);
+    const id = await responseString(createEquipment.clone());
+    const updatedAt = await responseString(createEquipment, "updatedAt");
+    const createOpen = await request(path, "POST", offen);
+    const openId = await responseString(createOpen.clone());
+    const openUpdatedAt = await responseString(createOpen, "updatedAt");
+    const taxYearId = await responseString(await request("/2024", "PUT", angaben));
+    const lock =
+      state === "pending"
+        ? undefined
+        : database
+            .insert(submissions)
+            .values({
+              taxYearId,
+              mode: "sende",
+              datenart: "ESt_2024",
+              ticket: crypto.randomUUID(),
+              eingabenSha256: "test-hash",
+              ericCode: state === "sent" ? 0 : UNCONFIRMED_ERIC_CODE,
+              meldungen: [],
+            })
+            .returning()
+            .get();
+    if (state === "pending") submittingTaxYears.add(taxYearId);
+    try {
+      const responses = await Promise.all([
+        request(path, "POST", purchase),
+        request(`${path}/${id}`, "PUT", offen, "Alice", updatedAt),
+        request(`${path}/${id}`, "PUT", { ...purchase, datum: "2025-01-01" }, "Alice", updatedAt),
+        request(`${path}/${openId}`, "PUT", purchase, "Alice", openUpdatedAt),
+        request(`${path}/${id}`, "DELETE"),
+        request("/2023", "DELETE"),
+      ]);
+      expect(responses.map(({ status }) => status)).toEqual([409, 409, 409, 409, 409, 409]);
+      const document = database
+        .insert(documents)
+        .values({
+          userId: sessions.get("Alice")!.userId,
+          storageKey: crypto.randomUUID(),
+          sha256: crypto.randomUUID(),
+          mime: "application/pdf",
+          size: 100,
+          filename: "purchase.pdf",
+          klasse: "C",
+          via: "entries-test",
+        })
+        .returning()
+        .get();
+      expect(
+        (await request(`${path}/${id}`, "PUT", { ...purchase, documentId: document.id }, "Alice", updatedAt)).status,
+      ).toBe(200);
+      expect((await request(path, "POST", { ...purchase, datum: "2022-01-01" })).status).toBe(200);
+      expect((await request(path, "POST", arbeitsmittel)).status).toBe(200);
+      expect((await request(path, "POST", { ...arbeitsmittel, datum: "2023-12-01" })).status).toBe(200);
+    } finally {
+      submittingTaxYears.delete(taxYearId);
+      if (lock) database.$client.run("delete from submissions where id = ?", [lock.id]);
+      expect((await request("/2024", "DELETE")).status).toBe(204);
+      const deleted = await request("/2023", "DELETE");
+      expect([204, 404]).toContain(deleted.status);
+    }
   });
 
   test("replays canonical content and rejects a different payload for the same key", async () => {
@@ -248,14 +354,15 @@ describe("tax years and entries", () => {
     const path = "/2025/entries";
     const aliceResponse = await request(path, "POST", offen);
     expect(aliceResponse.status).toBe(200);
-    const aliceEntryId = await responseId(aliceResponse);
+    const aliceEntryId = await responseString(aliceResponse.clone());
+    const aliceUpdatedAt = await responseString(aliceResponse, "updatedAt");
     expect(await (await request("", "GET", undefined, "Bob")).json()).toEqual([]);
     expect((await request("/2025", "GET", undefined, "Bob")).status).toBe(404);
     expect((await request(path, "GET", undefined, "Bob")).status).toBe(404);
     expect((await request("/2025", "DELETE", undefined, "Bob")).status).toBe(404);
     expect((await request("/2025", "PUT", { ...angaben, beruf: "Bob" }, "Bob")).status).toBe(200);
     expect(await (await request(path, "GET", undefined, "Bob")).json()).toEqual([]);
-    expect((await request(`${path}/${aliceEntryId}`, "PUT", offen, "Bob")).status).toBe(404);
+    expect((await request(`${path}/${aliceEntryId}`, "PUT", offen, "Bob", aliceUpdatedAt)).status).toBe(404);
     expect((await request(`${path}/${aliceEntryId}`, "DELETE", undefined, "Bob")).status).toBe(404);
 
     const bob = sessions.get("Bob");
@@ -276,7 +383,10 @@ describe("tax years and entries", () => {
       .get();
     expect((await request(path, "POST", { ...offen, documentId: "missing" })).status).toBe(404);
     expect((await request(path, "POST", { ...offen, documentId: doc.id })).status).toBe(403);
-    expect((await request(`${path}/${aliceEntryId}`, "PUT", { ...offen, documentId: doc.id })).status).toBe(403);
+    expect(
+      (await request(`${path}/${aliceEntryId}`, "PUT", { ...offen, documentId: doc.id }, "Alice", aliceUpdatedAt))
+        .status,
+    ).toBe(403);
     expect((await request(path, "POST", { ...offen, documentId: doc.id }, "Bob")).status).toBe(200);
     expect((await request("/2025", "DELETE", undefined, "Bob")).status).toBe(204);
     expect(await (await request(path)).json()).toMatchObject([{ id: aliceEntryId }]);
@@ -293,10 +403,11 @@ describe("tax years and entries", () => {
     const path = `/${jahr}`;
     const year = await request(path, "PUT", angaben);
     expect(year.status).toBe(200);
-    const taxYearId = await responseId(year);
+    const taxYearId = await responseString(year);
     const entry = await request(`${path}/entries`, "POST", offen);
     expect(entry.status).toBe(200);
-    const id = await responseId(entry);
+    const id = await responseString(entry.clone());
+    const updatedAt = await responseString(entry, "updatedAt");
     const submission = database
       .insert(submissions)
       .values({
@@ -316,7 +427,9 @@ describe("tax years and entries", () => {
       expect((await request(`${path}/entries`)).status).toBe(200);
       expect((await request(path, "PUT", angaben)).status).toBe(locked ? 409 : 200);
       expect((await request(`${path}/entries`, "POST", offen)).status).toBe(locked ? 409 : 200);
-      expect((await request(`${path}/entries/${id}`, "PUT", offen)).status).toBe(locked ? 409 : 200);
+      expect((await request(`${path}/entries/${id}`, "PUT", offen, "Alice", updatedAt)).status).toBe(
+        locked ? 409 : 200,
+      );
       expect((await request(`${path}/entries/${id}`, "DELETE")).status).toBe(locked ? 409 : 204);
       const deleteProtected = mode === "sende";
       expect((await request(path, "DELETE")).status).toBe(deleteProtected ? 409 : 204);

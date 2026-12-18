@@ -20,10 +20,16 @@ export const entryRoutes = new Elysia({ prefix: "/api/v1/years/:jahr/entries" })
   })
   .put(
     "/:id",
-    ({ user, params, body }) => yearResponse(() => updateEntry(user.id, Number(params.jahr), params.id, body)),
+    ({ user, params, body, headers }) =>
+      yearResponse(() =>
+        updateEntry(user.id, Number(params.jahr), params.id, body, {
+          expectedUpdatedAt: headers["x-expected-updated-at"],
+        }),
+      ),
     {
       auth: true,
       params: entryParams,
+      headers: t.Object({ "x-expected-updated-at": t.String({ format: "date-time" }) }),
       body: EntrySchema,
     },
   )

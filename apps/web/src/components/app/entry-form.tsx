@@ -20,6 +20,7 @@ import {
   TRAVEL_FIELDS,
   type StaettenOptions,
 } from "@/components/app/entry-fields";
+import type { EntryRow } from "@/components/app/tax-year-data";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { getBrowserApi } from "@/lib/api-client";
@@ -34,7 +35,7 @@ export type EntryNav = { position: string; prev?: () => void; next?: () => void 
 
 export function EntryForm({
   jahr,
-  entry,
+  entry: initialEntry,
   documentId,
   documents,
   staetten,
@@ -45,7 +46,7 @@ export function EntryForm({
   onUnsavedChange,
 }: {
   jahr: SupportedTaxYear;
-  entry?: Entry & { id: string };
+  entry?: EntryRow;
   documentId?: string;
   documents: DocumentList["documents"] | null;
   staetten: StaettenOptions;
@@ -57,6 +58,7 @@ export function EntryForm({
 }) {
   const router = useRouter();
   const travelModeId = useId();
+  const [entry] = useState(initialEntry);
   const [requestKey] = useState(() => (entry ? entry.idempotencyKey : crypto.randomUUID()));
   const [initialTravelMode] = useState<keyof typeof TRAVEL_FIELDS>(
     entry?.kind === "n.reise" && "km_gefahren" in entry.payload ? "kilometer" : "kosten",
@@ -146,10 +148,14 @@ export function EntryForm({
     handleSubmit(
       async (values) => {
         const route = getBrowserApi().api.v1.years({ jahr }).entries;
-        const result = entry ? await route({ id: entry.id }).put(values) : await route.post(values);
+        const result = entry
+          ? await route({ id: entry.id }).put(values, {
+              headers: { "x-expected-updated-at": entry.updatedAt },
+            })
+          : await route.post(values);
         if (result.error || !result.data) {
           if (result.error?.status === 409) {
-            toast.error("Der Eintrag konnte wegen eines Konflikts nicht gespeichert werden.");
+            toast.error("Der Eintrag konnte wegen eines Konflikts nicht gespeichert werden. Öffne ihn erneut.");
             router.refresh();
           } else {
             toast.error("Der Eintrag konnte nicht gespeichert werden.");

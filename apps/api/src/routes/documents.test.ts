@@ -124,10 +124,13 @@ function upload(file: File, klasse?: string) {
   return request(prefix, { method: "POST", body });
 }
 
-function entryRequest(path: string, method: "POST" | "PUT", documentId?: string) {
+function entryRequest(path: string, method: "POST" | "PUT", documentId?: string, expectedUpdatedAt?: string) {
   return request(path, {
     method,
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      ...(expectedUpdatedAt && { "x-expected-updated-at": expectedUpdatedAt }),
+    },
     body: JSON.stringify({
       kind: "offen",
       titel: "Testbeleg",
@@ -264,7 +267,9 @@ test("encrypts receipts, returns linked entries on duplicates and protects conte
   });
   expect(await (await request(prefix, {}, "Bob")).json()).toEqual({ documents: [] });
   expect((await request(path, { method: "DELETE" })).status).toBe(409);
-  expect((await entryRequest(`${yearPath}/${entry.id}`, "PUT")).status).toBe(200);
+  expect(
+    (await entryRequest(`${yearPath}/${entry.id}`, "PUT", undefined, responseString(linkedBody, "updatedAt"))).status,
+  ).toBe(200);
 
   const submission = database
     .insert(submissions)

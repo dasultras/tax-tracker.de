@@ -98,10 +98,10 @@ function request(pathname: string, init?: RequestInit) {
   return app.handle(new Request(new URL(pathname, API_URL).href, init));
 }
 
-function yearRequest(suffix: string, method = "GET", body?: object) {
+function yearRequest(suffix: string, method = "GET", body?: object, headers?: Record<string, string>) {
   return request(path + suffix, {
     method,
-    headers: { cookie, ...(body ? { "content-type": "application/json" } : {}) },
+    headers: { cookie, ...(body ? { "content-type": "application/json" } : {}), ...headers },
     body: body ? JSON.stringify(body) : undefined,
   });
 }
@@ -244,7 +244,18 @@ test("records a successful ELSTER check with hints and invalidates it after an e
   });
   const entry = await yearRequest("/entries", "POST", equipment);
   expect(entry.status).toBe(200);
-  const id = await entryId(entry);
+  const body: unknown = await entry.json();
+  if (
+    !body ||
+    typeof body !== "object" ||
+    !("id" in body) ||
+    typeof body.id !== "string" ||
+    !("updatedAt" in body) ||
+    typeof body.updatedAt !== "string"
+  ) {
+    throw new Error("Missing entry ID or timestamp");
+  }
+  const { id, updatedAt } = body;
   expect(await (await yearRequest("")).json()).toMatchObject({ status: "entwurf" });
   const checked = await yearRequest("/validate", "POST");
   expect(checked.status).toBe(200);
@@ -257,8 +268,14 @@ test("records a successful ELSTER check with hints and invalidates it after an e
   expect(row).toMatchObject({ eingabenSha256: expect.stringMatching(/^[0-9a-f]{64}$/), ericCode: 610001003 });
   expect(await (await yearRequest("")).json()).toMatchObject({ status: "geprueft" });
   expect(
-    (await yearRequest(`/entries/${id}`, "PUT", { ...equipment, payload: { ...equipment.payload, betrag_cent: 3600 } }))
-      .status,
+    (
+      await yearRequest(
+        `/entries/${id}`,
+        "PUT",
+        { ...equipment, payload: { ...equipment.payload, betrag_cent: 3600 } },
+        { "x-expected-updated-at": updatedAt },
+      )
+    ).status,
   ).toBe(200);
   expect(await (await yearRequest("/validation")).json()).toMatchObject({
     status: "entwurf",

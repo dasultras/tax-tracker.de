@@ -1,6 +1,5 @@
 "use client";
 
-import type { Entry } from "@tax-tracker/shared/contracts/entry";
 import { cn } from "cn";
 import { Download, ExternalLink, FileText, Lock, RotateCw, Unlink, ZoomIn, ZoomOut } from "lucide-react";
 import { type ReactNode, useDeferredValue, useId, useState } from "react";
@@ -13,14 +12,13 @@ import {
   klasseLabel,
 } from "@/components/app/document-upload";
 import { ENTRY_LABELS } from "@/components/app/entry-fields";
+import type { EntryRow } from "@/components/app/tax-year-data";
 import { Amount } from "@/components/data-marks";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatDate } from "@/lib/format";
 
 const PAPER = "bg-card shadow-[0_2px_12px_rgb(34_11_30/0.16)]";
-
-type AssignableEntry = Entry & { id: string; amountCent: number | null };
 
 export function DocumentPreview({
   documentId,
@@ -215,9 +213,9 @@ export function AssignList({
   documents,
   onPick,
 }: {
-  entries: readonly AssignableEntry[];
+  entries: readonly EntryRow[];
   documents: readonly DocumentItem[] | null;
-  onPick: (entry: AssignableEntry) => void;
+  onPick: (entry: EntryRow) => void;
 }) {
   const [onlyMissing, setOnlyMissing] = useState(true);
   const [query, setQuery] = useState("");

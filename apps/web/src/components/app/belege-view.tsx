@@ -35,6 +35,7 @@ import {
 import { ENTRY_LABELS, SELECT_CLASS, type StaettenOptions } from "@/components/app/entry-fields";
 import { EntryForm, type EntryNav } from "@/components/app/entry-form";
 import { ScreenHeader } from "@/components/app/screen";
+import type { EntryRow } from "@/components/app/tax-year-data";
 import { Amount, HerkunftMark } from "@/components/data-marks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -46,7 +47,6 @@ import { getBrowserApi } from "@/lib/api-client";
 import { formatDate, plural } from "@/lib/format";
 import { entryGroupDefaults, isEntryGroup, isNachweisFilter, nachweisFilters, type BelegFilter } from "./entry-filter";
 
-type EntryRow = Entry & { id: string; amountCent: number | null };
 type Row = { entry: EntryRow; document?: undefined } | { entry?: undefined; document: DocumentItem };
 type Editor = { entry?: EntryRow; documentId?: string };
 type SortKey = "datum" | "amountCent";
