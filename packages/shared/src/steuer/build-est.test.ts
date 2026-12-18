@@ -202,6 +202,21 @@ test("preserves sub-euro expenses and cent-to-euro sums without dropping Einz or
   expect(xml).toContain("<E0200201>0</E0200201>");
 });
 
+test.each([99, 100])("preserves rounded Annex N totals and source IDs with %i items", (count) => {
+  const rows = Array.from({ length: count }, (_, index) => ({
+    ...meta,
+    id: `cost-${index}`,
+    titel: `Bewerbung ${index}`,
+    kind: "n.sonstige" as const,
+    payload: { betrag_cent: 149, art: "bewerbung" as const },
+  }));
+  const { eingaben } = berechne(2025, profile, { angaben }, rows, [], keinKalender);
+  const { xml, trace } = buildEst(2025, eingaben, ticket, "validiere");
+  expect(xml.match(/<E0205406>/g)).toHaveLength(count === 99 ? 99 : 1);
+  expect(xml).toContain(`<E0204803>${count * 2}</E0204803>`);
+  expect(trace.E0205406?.ref).toEqual({ entryIds: rows.map(({ id }) => id).toSorted((a, b) => a.localeCompare(b)) });
+});
+
 function kapSoFixture(jahr: SupportedTaxYear) {
   const rows = [
     {

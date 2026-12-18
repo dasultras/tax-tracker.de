@@ -40,7 +40,7 @@ test("prüft Anlage N, öffnet die PDF-Vorschau und zeigt Änderungen am Entwurf
   const path = "/api/v1/years/2022";
   const created = await page.request.post(`${path}/entries`, { data: entry });
   expect(created.ok()).toBe(true);
-  const { id } = await created.json();
+  const { id, updatedAt } = await created.json();
   try {
     await page.goto("/app/erklaerung");
     await page.getByRole("combobox", { name: "Steuerjahr" }).click();
@@ -80,6 +80,7 @@ test("prüft Anlage N, öffnet die PDF-Vorschau und zeigt Änderungen am Entwurf
     await page.unroute(`**${path}/preview.pdf`);
 
     const updated = await page.request.put(`${path}/entries/${id}`, {
+      headers: { "x-expected-updated-at": updatedAt },
       data: {
         ...entry,
         payload: { ...entry.payload, betrag_cent: 13_000 },
@@ -214,6 +215,21 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   await page.goto("/app/erklaerung?jahr=2023");
   await page.getByLabel("Zertifikat", { exact: true }).selectOption({ label: "ELSTER-Test (Test)" });
   await expect(page.getByRole("radio", { name: /Verbindlich an ELSTER senden/ })).toBeDisabled();
+  await page.getByRole("button", { name: "Testübermittlung starten …" }).click();
+  await page.getByLabel("Passwort des Zertifikats").fill(fixturePin);
+  const addedInOtherTab = await page.request.post("/api/v1/years/2023/entries", { data: entry });
+  expect(addedInOtherTab.ok()).toBe(true);
+  try {
+    await page.getByRole("button", { name: "Test senden" }).click();
+    await expect(
+      page.getByText("Die Angaben wurden geändert. Prüfe die aktuelle Erklärung vor der Übermittlung."),
+    ).toBeVisible();
+    await capturePrMedia(page, "elster-uebermittlung-veraltet");
+  } finally {
+    await page.request.delete(`/api/v1/years/2023/entries/${(await addedInOtherTab.json()).id}`);
+  }
+  await page.reload();
+  await page.getByLabel("Zertifikat", { exact: true }).selectOption({ label: "ELSTER-Test (Test)" });
   await page.getByRole("button", { name: "Testübermittlung starten …" }).click();
   await page.getByLabel("Passwort des Zertifikats").fill(fixturePin);
   await page.getByRole("button", { name: "Test senden" }).click();

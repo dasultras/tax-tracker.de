@@ -1,9 +1,17 @@
+import { isDeepStrictEqual } from "node:util";
 import { EntrySchema, type Entry } from "@tax-tracker/shared/contracts/entry";
 import type { Profile } from "@tax-tracker/shared/contracts/profile";
 import type { KalenderSumme } from "@tax-tracker/shared/steuer/kalender";
 import { YearAngabenSchema, type YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
 import { entries, submissions, taxYears } from "@tax-tracker/shared/db/schema";
-import { berechne, commuteAmounts, eingabenSha256, tripFare, type TaxEntry } from "@tax-tracker/shared/steuer/berechne";
+import {
+  arbeitsmittelEffect,
+  berechne,
+  commuteAmounts,
+  eingabenSha256,
+  tripFare,
+  type TaxEntry,
+} from "@tax-tracker/shared/steuer/berechne";
 import {
   JAHRESWERTE,
   supportedTaxYearSchema,
@@ -129,6 +137,16 @@ export function yearStatus(
   return latestValid && latestValid.eingabenSha256 === currentHash ? "geprueft" : "entwurf";
 }
 
+function arbeitsmittelForYear(db: YearReader, yearId: string) {
+  return db.query.entries
+    .findMany({
+      where: (row, { and, eq }) => and(eq(row.taxYearId, yearId), eq(row.kind, "n.arbeitsmittel")),
+    })
+    .sync()
+    .map(serializeEntry)
+    .filter((entry) => entry.kind === "n.arbeitsmittel");
+}
+
 export function allArbeitsmittel(db: YearReader, userId: string) {
   return db.query.taxYears
     .findMany({
@@ -136,15 +154,7 @@ export function allArbeitsmittel(db: YearReader, userId: string) {
       columns: { id: true },
     })
     .sync()
-    .flatMap(({ id }) =>
-      db.query.entries
-        .findMany({
-          where: (row, { and, eq }) => and(eq(row.taxYearId, id), eq(row.kind, "n.arbeitsmittel")),
-        })
-        .sync()
-        .map(serializeEntry),
-    )
-    .filter((entry) => entry.kind === "n.arbeitsmittel");
+    .flatMap(({ id }) => arbeitsmittelForYear(db, id));
 }
 
 // INVARIANT: one API process owns the SQLite database and its in-flight transmissions.
@@ -165,6 +175,29 @@ export function assertTaxYearWritable(db: YearReader, yearId: string): void {
     })
     .sync();
   if (unconfirmed) throw new ConflictError(UNCONFIRMED_TRANSMISSION_MESSAGE);
+}
+
+export function assertArbeitsmittelYearsWritable(
+  db: YearReader,
+  year: TaxYear,
+  before: readonly Entry[],
+  after: readonly Entry[] = [],
+): void {
+  const previous = before.filter((entry) => entry.kind === "n.arbeitsmittel");
+  const next = after.filter((entry) => entry.kind === "n.arbeitsmittel");
+  if (!previous.length && !next.length) return;
+  const otherYears = db.query.taxYears
+    .findMany({
+      columns: { id: true, jahr: true },
+      where: (row, { and, eq, ne }) => and(eq(row.userId, year.userId), ne(row.id, year.id)),
+    })
+    .sync();
+  for (const other of otherYears) {
+    const jahr = parseTaxYear(other.jahr);
+    const oldEffects = previous.map((entry) => arbeitsmittelEffect(jahr, entry)).filter(Boolean);
+    const newEffects = next.map((entry) => arbeitsmittelEffect(jahr, entry)).filter(Boolean);
+    if (!isDeepStrictEqual(oldEffects, newEffects)) assertTaxYearWritable(db, other.id);
+  }
 }
 
 export function insertTaxYear(db: YearWriter, userId: string, jahr: number, angaben = defaultAngaben): TaxYear {
@@ -253,6 +286,7 @@ export function deleteTaxYear(userId: string, jahr: number): void {
         })
         .sync();
       if (sent) throw new ConflictError("Für dieses Steuerjahr liegt bereits eine Übermittlung vor.");
+      assertArbeitsmittelYearsWritable(tx, year, arbeitsmittelForYear(tx, year.id));
       database.$client.run("delete from submissions where tax_year_id = ? and mode != 'sende'", [year.id]);
       database.$client.run("delete from tax_years where id = ?", [year.id]);
     },
@@ -390,17 +424,15 @@ function yearDetails(db: YearReader, year: TaxYear, profile: Profile | null, equ
   };
 }
 
-export function getTaxYear(userId: string, jahr: number) {
-  const year = requireTaxYear(database, userId, jahr);
-  return getCompleteProfile(userId).then((profile) =>
-    database.transaction((tx) =>
-      yearDetails(tx, findTaxYear(tx, userId, jahr) ?? year, profile, allArbeitsmittel(tx, userId)),
-    ),
+export async function getTaxYear(userId: string, jahr: number) {
+  const profile = getCompleteProfile(userId);
+  return database.transaction((tx) =>
+    yearDetails(tx, requireTaxYear(tx, userId, jahr), profile, allArbeitsmittel(tx, userId)),
   );
 }
 
 export async function listTaxYears(userId: string) {
-  const profile = await getCompleteProfile(userId);
+  const profile = getCompleteProfile(userId);
   return database.transaction((tx) => {
     const equipment = allArbeitsmittel(tx, userId);
     return tx.query.taxYears

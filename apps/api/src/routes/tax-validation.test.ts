@@ -98,10 +98,10 @@ function request(pathname: string, init?: RequestInit) {
   return app.handle(new Request(new URL(pathname, API_URL).href, init));
 }
 
-function yearRequest(suffix: string, method = "GET", body?: object) {
+function yearRequest(suffix: string, method = "GET", body?: object, headers?: Record<string, string>) {
   return request(path + suffix, {
     method,
-    headers: { cookie, ...(body ? { "content-type": "application/json" } : {}) },
+    headers: { cookie, ...(body ? { "content-type": "application/json" } : {}), ...headers },
     body: body ? JSON.stringify(body) : undefined,
   });
 }
@@ -244,7 +244,18 @@ test("records a successful ELSTER check with hints and invalidates it after an e
   });
   const entry = await yearRequest("/entries", "POST", equipment);
   expect(entry.status).toBe(200);
-  const id = await entryId(entry);
+  const body: unknown = await entry.json();
+  if (
+    !body ||
+    typeof body !== "object" ||
+    !("id" in body) ||
+    typeof body.id !== "string" ||
+    !("updatedAt" in body) ||
+    typeof body.updatedAt !== "string"
+  ) {
+    throw new Error("Missing entry ID or timestamp");
+  }
+  const { id, updatedAt } = body;
   expect(await (await yearRequest("")).json()).toMatchObject({ status: "entwurf" });
   const checked = await yearRequest("/validate", "POST");
   expect(checked.status).toBe(200);
@@ -257,8 +268,14 @@ test("records a successful ELSTER check with hints and invalidates it after an e
   expect(row).toMatchObject({ eingabenSha256: expect.stringMatching(/^[0-9a-f]{64}$/), ericCode: 610001003 });
   expect(await (await yearRequest("")).json()).toMatchObject({ status: "geprueft" });
   expect(
-    (await yearRequest(`/entries/${id}`, "PUT", { ...equipment, payload: { ...equipment.payload, betrag_cent: 3600 } }))
-      .status,
+    (
+      await yearRequest(
+        `/entries/${id}`,
+        "PUT",
+        { ...equipment, payload: { ...equipment.payload, betrag_cent: 3600 } },
+        { "x-expected-updated-at": updatedAt },
+      )
+    ).status,
   ).toBe(200);
   expect(await (await yearRequest("/validation")).json()).toMatchObject({
     status: "entwurf",
@@ -399,12 +416,19 @@ test("streams an inline RAM PDF only to a web session, including when a caller h
   expect(blocked.map(({ status }) => status)).toEqual([401, 401, 401]);
 });
 
-function submit(body: object, headers: Record<string, string> = { cookie }) {
+async function currentHash(): Promise<string> {
+  const view: unknown = await (await yearRequest("/validation")).json();
+  return view && typeof view === "object" && "eingabenSha256" in view && typeof view.eingabenSha256 === "string"
+    ? view.eingabenSha256
+    : "0".repeat(64);
+}
+
+async function submit(body: object, headers: Record<string, string> = { cookie }) {
   return testApp.handle(
     new Request(new URL(`${path}/submit`, API_URL).href, {
       method: "POST",
       headers: { ...headers, "content-type": "application/json" },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ eingabenSha256: await currentHash(), ...body }),
     }),
   );
 }
@@ -592,6 +616,66 @@ test("rejects unusable submissions before calling ELSTER", async () => {
   if (!existing) database.$client.run("delete from user where id = ?", [other!.id]);
 });
 
+test("attributes amounts and quantities to the ELSTER fields that receive them", async () => {
+  await readyYear();
+  const examples = [
+    { ...equipment, kind: "kap.ohne_abzug", payload: { quelle_label: "Broker", inland: false, ertraege_cent: 12_300 } },
+    { ...equipment, kind: "est1a.lohnersatz", payload: { ausland: true, betrag_cent: 22_055 } },
+    { ...equipment, kind: "n.reise", payload: { tage: 1, fahrtkosten_cent: 1001, erstattung_cent: 100 } },
+    { ...equipment, kind: "n.verpflegung", payload: { tage_8h: 2, tage_anab: 0, tage_24h: 0 } },
+    { ...equipment, kind: "vor.kv_meldung", payload: { kv_basis_cent: 20_000, pv_cent: 5000 } },
+    {
+      ...equipment,
+      kind: "lstb",
+      payload: {
+        arbeitgeber_label: "AG",
+        steuerklasse: 6,
+        brutto_cent: 888_888,
+        lohnsteuer_cent: 100_000,
+        soli_cent: 0,
+        kist_cent: 0,
+        rv_an_cent: 0,
+        rv_ag_cent: 0,
+        kv_an_cent: 0,
+        pv_an_cent: 0,
+        av_an_cent: 0,
+      },
+    },
+  ];
+  const responses = await Promise.all(examples.map((entry) => yearRequest("/entries", "POST", entry)));
+  expect(responses.map(({ status }) => status)).toEqual(examples.map(() => 200));
+  const view: unknown = await (await yearRequest("/validation")).json();
+  if (!view || typeof view !== "object" || !("herleitung" in view) || !Array.isArray(view.herleitung)) {
+    throw new Error("Missing ELSTER field breakdown");
+  }
+  const { herleitung } = view;
+  expect(herleitung).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ feldkennung: "E1901702", betragCent: 12_300 }),
+      expect.objectContaining({ feldkennung: "E0103910", betragCent: 22_000 }),
+      expect.objectContaining({ feldkennung: "E0205518", betragCent: 1100 }),
+      expect.objectContaining({ feldkennung: "E0205201", wert: 2, einheit: "tage" }),
+      expect.objectContaining({ feldkennung: "E0200203", betragCent: 888_800 }),
+    ]),
+  );
+  for (const feldkennung of ["E1900701", "E0104801", "E2001203", "E0200201"]) {
+    expect(herleitung).not.toContainEqual(expect.objectContaining({ feldkennung }));
+  }
+});
+
+test("rejects a changed declaration before submitting to ELSTER", async () => {
+  process.env.ERIC_HERSTELLER_ID = "12345";
+  await readyYear();
+  const certificate = insertCertificate();
+  const requests = mockSubmit({ code: 0 });
+  const eingabenSha256 = await currentHash();
+  expect((await yearRequest("/entries", "POST", equipment)).status).toBe(200);
+  const response = await submit({ mode: "sende", certificateId: certificate.id, pin, confirmed: true, eingabenSha256 });
+  expect(response.status).toBe(409);
+  expect(requests).toEqual([]);
+  expect(database.query.submissions.findMany().sync()).toEqual([]);
+});
+
 test("maps a wrong PIN to a safe error without storing a submission", async () => {
   process.env.ERIC_HERSTELLER_ID = "12345";
   await readyYear();
@@ -656,7 +740,7 @@ test("locks the year only after an accepted real transmission and never from a t
   expect((await yearRequest("/entries", "POST", equipment)).status).toBe(409);
   expect((await yearRequest("", "PUT", { beruf: "Neu" })).status).not.toBe(200);
   expect((await yearRequest("", "DELETE")).status).toBe(409);
-  expect((await yearRequest("/validate", "POST")).status).not.toBe(200);
+  expect((await yearRequest("/validate", "POST")).status).toBe(409);
   expect((await yearRequest("/preview.pdf")).status).toBe(409);
   expect((await submit(input)).status).toBe(409);
 });
@@ -702,6 +786,32 @@ test("discards a preview that finishes after the year was transmitted", async ()
   release();
   expect(sent.status).toBe(200);
   expect((await preview).status).toBe(409);
+});
+
+test("discards a validation that finishes after the year was transmitted", async () => {
+  process.env.ERIC_HERSTELLER_ID = "12345";
+  await readyYear();
+  const certificate = insertCertificate();
+  const { promise: released, resolve: release } = Promise.withResolvers<void>();
+  const { promise: started, resolve: start } = Promise.withResolvers<void>();
+  setEricFetcher(async (incoming) => {
+    if (new URL(incoming.url).pathname === "/validate") {
+      start();
+      await released;
+    }
+    return Response.json({ code: 0, fehler: [], hinweise: [] });
+  });
+  const validation = yearRequest("/validate", "POST");
+  await Promise.race([started, validation]);
+  const sent = await submit({ mode: "sende", certificateId: certificate.id, pin, confirmed: true }).finally(release);
+  expect(sent.status).toBe(200);
+  expect((await validation).status).toBe(409);
+  expect(
+    database.query.submissions
+      .findMany()
+      .sync()
+      .map(({ mode }) => mode),
+  ).toEqual(["sende"]);
 });
 
 test("rejects duplicate sends and year mutations while a transmission is in progress", async () => {

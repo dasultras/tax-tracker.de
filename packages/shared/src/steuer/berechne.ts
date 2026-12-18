@@ -39,6 +39,12 @@ export function eingabenSha256(
     rows
       .map(({ id, kind, titel, datum, payload }) => [id, kind, titel, datum ?? null, payload])
       .toSorted(([a], [b]) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0));
+  const depreciation = allArbeitsmittel
+    .toSorted((a, b) => a.id.localeCompare(b.id))
+    .flatMap((entry) => {
+      const effect = arbeitsmittelEffect(jahr, entry);
+      return effect ? [{ id: entry.id, ...effect }] : [];
+    });
   // WHY: the employment period reaches the ELSTER XML only through the kalender summary, the KI name never.
   const elsterProfile = profile && {
     ...profile,
@@ -47,15 +53,7 @@ export function eingabenSha256(
   return createHash("sha256")
     .update(
       JSON.stringify(
-        canonical([
-          EST_MAPPING_VERSION,
-          jahr,
-          elsterProfile,
-          angaben,
-          content(entries),
-          content(allArbeitsmittel),
-          kalender,
-        ]),
+        canonical([EST_MAPPING_VERSION, jahr, elsterProfile, angaben, content(entries), depreciation, kalender]),
       ),
     )
     .digest("hex");
@@ -135,7 +133,10 @@ export function tripFare(payload: TaxEntry<"n.reise">["payload"]) {
   return { cent: payload.km_gefahren * rate, rate, km: payload.km_gefahren };
 }
 
-function afa(jahr: SupportedTaxYear, { datum, payload }: Arbeitsmittel): { cent: number; missingDuration: boolean } {
+function afa(
+  jahr: SupportedTaxYear,
+  { datum, payload }: Pick<Arbeitsmittel, "datum" | "payload">,
+): { cent: number; missingDuration: boolean } {
   const purchase = parseISO(datum);
   const purchaseYear = getYear(purchase);
   if (arbeitsmittelGwg(jahr, datum, payload).sofort) {
@@ -152,6 +153,12 @@ function afa(jahr: SupportedTaxYear, { datum, payload }: Arbeitsmittel): { cent:
       Math.round((payload.betrag_cent * before) / totalMonths),
     missingDuration: false,
   };
+}
+
+export function arbeitsmittelEffect(jahr: SupportedTaxYear, entry: Extract<Entry, { kind: "n.arbeitsmittel" }>) {
+  const { cent, missingDuration } = afa(jahr, entry);
+  if (missingDuration) return { missingDuration };
+  return cent ? { datum: entry.datum, titel: entry.titel, cent } : undefined;
 }
 
 export function berechne<P extends Profile | null>(

@@ -304,6 +304,24 @@ test("hashes canonical tax input and invalidates after an ELSTER-relevant profil
   ).not.toBe(hash);
 });
 
+test("hashes only equipment relevant to the selected year", () => {
+  const purchase = { ...device, datum: "2023-02-01" };
+  const future = { ...device, id: "future", datum: "2025-01-01" };
+  const exhausted = {
+    ...device,
+    id: "exhausted",
+    datum: "2022-01-01",
+    payload: { ...device.payload, nutzungsdauer_jahre: 2 },
+  };
+  const gwg = { ...device, id: "gwg", payload: { ...device.payload, betrag_cent: 5000 } };
+  const incomplete = { ...device, id: "incomplete", payload: { ...device.payload, nutzungsdauer_jahre: undefined } };
+  const currentHash = eingabenSha256(2024, profile, angaben, [], [purchase], keinKalender);
+  expect(eingabenSha256(2024, profile, angaben, [], [purchase, future, exhausted, gwg], keinKalender)).toBe(
+    currentHash,
+  );
+  expect(eingabenSha256(2024, profile, angaben, [], [purchase, incomplete], keinKalender)).not.toBe(currentHash);
+});
+
 const sale = (
   id: string,
   jahr: SupportedTaxYear,

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/server";
 import {
   DOCUMENT_MAX_BYTES,
@@ -124,10 +124,13 @@ function upload(file: File, klasse?: string) {
   return request(prefix, { method: "POST", body });
 }
 
-function entryRequest(path: string, method: "POST" | "PUT", documentId?: string) {
+function entryRequest(path: string, method: "POST" | "PUT", documentId?: string, expectedUpdatedAt?: string) {
   return request(path, {
     method,
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      ...(expectedUpdatedAt && { "x-expected-updated-at": expectedUpdatedAt }),
+    },
     body: JSON.stringify({
       kind: "offen",
       titel: "Testbeleg",
@@ -264,7 +267,9 @@ test("encrypts receipts, returns linked entries on duplicates and protects conte
   });
   expect(await (await request(prefix, {}, "Bob")).json()).toEqual({ documents: [] });
   expect((await request(path, { method: "DELETE" })).status).toBe(409);
-  expect((await entryRequest(`${yearPath}/${entry.id}`, "PUT")).status).toBe(200);
+  expect(
+    (await entryRequest(`${yearPath}/${entry.id}`, "PUT", undefined, responseString(linkedBody, "updatedAt"))).status,
+  ).toBe(200);
 
   const submission = database
     .insert(submissions)
@@ -301,22 +306,54 @@ test("encrypts receipts, returns linked entries on duplicates and protects conte
   expect((await request(`${path}/content`)).status).toBe(404);
 });
 
+test("promotes a duplicate receipt to class B without replacing its object", async () => {
+  const file = new File([pdf, "\nPrivate"], "Privat.pdf", { type: "application/pdf" });
+  const first = DocumentUploadResponseSchema.parse(await (await upload(file, "C")).json());
+  const second = DocumentUploadResponseSchema.parse(await (await upload(file, "B")).json());
+  expect(second).toEqual({ ...first, duplicate: true, document: { ...first.document, klasse: "B" } });
+  expect(DocumentUploadResponseSchema.parse(await (await upload(file, "C")).json())).toEqual(second);
+  expect(objects.size).toBe(1);
+  expect((await request(`${prefix}/${first.document.id}`, { method: "DELETE" })).status).toBe(204);
+});
+
 test("cleans up the losing object from simultaneous uploads", async () => {
   const file = new File([pdf, "\nConcurrent"], "Gleichzeitig.pdf", { type: "application/pdf" });
   const previousWrites = writes;
-  const writesReady = Promise.withResolvers<void>();
+  const firstWrite = Promise.withResolvers<void>();
+  const secondWrite = Promise.withResolvers<void>();
+  const releaseSecond = Promise.withResolvers<void>();
+  const storedClasses: string[] = [];
   waitForConcurrentWrite = () => {
-    if (writes - previousWrites === 2) writesReady.resolve();
-    return writesReady.promise;
+    if (writes - previousWrites === 1) {
+      firstWrite.resolve();
+      return secondWrite.promise;
+    }
+    secondWrite.resolve();
+    return releaseSecond.promise;
   };
-  const [firstResponse, secondResponse] = await Promise.all([upload(file), upload(file)]).finally(() => {
-    waitForConcurrentWrite = undefined;
+  const removeObject = storage.delete;
+  const cleanup = spyOn(storage, "delete").mockImplementation(async (path) => {
+    const row = database.query.documents.findFirst().sync();
+    if (row) storedClasses.push(row.klasse);
+    await removeObject(path);
   });
-  expect([firstResponse.status, secondResponse.status].toSorted()).toEqual([200, 201]);
+  const firstUpload = upload(file, "C");
+  await Promise.race([firstWrite.promise, firstUpload]);
+  const secondUpload = upload(file, "B");
+  const firstResponse = await firstUpload.finally(releaseSecond.resolve);
+  const secondResponse = await secondUpload.finally(() => {
+    waitForConcurrentWrite = undefined;
+    cleanup.mockRestore();
+  });
+  expect([firstResponse.status, secondResponse.status]).toEqual([201, 200]);
   const first = DocumentUploadResponseSchema.parse(await firstResponse.json());
   const second = DocumentUploadResponseSchema.parse(await secondResponse.json());
-  expect(first.document).toEqual(second.document);
-  expect(first.document.klasse).toBe("C");
+  expect(first.document.id).toBe(second.document.id);
+  expect(second.duplicate).toBe(true);
+  expect(second.document.klasse).toBe("B");
+  expect(storedClasses).toEqual(["B"]);
+  const persisted = DocumentUploadResponseSchema.parse(await (await upload(file, "C")).json());
+  expect(persisted.document).toEqual(second.document);
   expect(writes - previousWrites).toBe(2);
   expect(objects.size).toBe(1);
   expect((await request(`${prefix}/${first.document.id}`, { method: "DELETE" })).status).toBe(204);

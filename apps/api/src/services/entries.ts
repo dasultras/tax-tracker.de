@@ -5,6 +5,7 @@ import { database } from "../db";
 import { kalenderSummeFuer } from "./kalender";
 import { readProfile } from "./profile";
 import {
+  assertArbeitsmittelYearsWritable,
   assertTaxYearWritable,
   ConflictError,
   findTaxYear,
@@ -85,6 +86,7 @@ export function createEntry(userId: string, jahr: number, input: unknown) {
           return normalized;
         }
       }
+      assertArbeitsmittelYearsWritable(tx, year, [], [entry]);
       return serializeEntry(
         tx
           .insert(entries)
@@ -120,6 +122,7 @@ export function updateEntry(
       }
       const titel = options?.redactTitel?.(existing.titel) === entry.titel ? existing.titel : entry.titel;
       const content = entryContent({ ...entry, titel, documentId: resolvedDocumentId });
+      assertArbeitsmittelYearsWritable(tx, year, [serializeEntry(existing)], [{ ...entry, titel }]);
       const now = Date.now();
       const updatedAt = new Date(now > existing.updatedAt.getTime() ? now : existing.updatedAt.getTime() + 1);
       database.$client.run(
@@ -148,6 +151,7 @@ export function deleteEntry(userId: string, jahr: number, id: string): void {
       const year = requireTaxYear(tx, userId, jahr);
       const entry = requireEntry(tx, year.id, id);
       assertTaxYearWritable(tx, year.id);
+      assertArbeitsmittelYearsWritable(tx, year, [serializeEntry(entry)]);
       database.$client.run("delete from entries where id = ?", [entry.id]);
     },
     { behavior: "immediate" },

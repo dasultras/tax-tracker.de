@@ -278,14 +278,14 @@ describe("profile", () => {
         bank: false,
         stnr13: true,
       });
-      expect(await getCompleteProfile(userId)).toBeNull();
+      expect(getCompleteProfile(userId)).toBeNull();
       const validation = await request("/api/v1/years/2022/validate", { method: "POST", headers: { cookie } });
       expect(validation.status).toBe(422);
       expect(await validation.text()).toContain("Vervollständige zuerst dein Steuerprofil.");
     } finally {
       expect((await putProfile(profile)).status).toBe(200);
     }
-    expect(await getCompleteProfile(userId)).toEqual(profile);
+    expect(getCompleteProfile(userId)).toEqual(profile);
   });
 
   test("still checks the fields a draft fills in", async () => {
