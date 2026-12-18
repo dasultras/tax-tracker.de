@@ -11,7 +11,7 @@ import {
 } from "@tax-tracker/shared/steuer/bundesland";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { cn } from "cn";
-import { ChevronDown, ChevronUp, EyeOff, Pencil, Plus, RotateCcw, Trash2, Undo2 } from "lucide-react";
+import { ChevronDown, ChevronUp, CircleAlert, EyeOff, Pencil, Plus, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
   type ComponentProps,
@@ -411,6 +411,7 @@ function OfficeCombobox({ offices, onPick }: { offices: Office[]; onPick: () => 
           : isDirty
             ? undefined
             : elsterError;
+  const showOfficeWarning = !errorText && Boolean(plzLand && bufaLand && plzLand !== bufaLand);
 
   return (
     <Field data-invalid={Boolean(errorText)}>
@@ -445,7 +446,9 @@ function OfficeCombobox({ offices, onPick }: { offices: Office[]; onPick: () => 
         }}
         aria-invalid={Boolean(errorText)}
         aria-required
-        aria-describedby={errorText ? `${id}-error` : `${id}-description`}
+        aria-describedby={
+          errorText ? `${id}-error` : showOfficeWarning ? `${id}-description ${id}-warning` : `${id}-description`
+        }
       />
       <FieldDescription id={`${id}-description`}>
         {selected ? (
@@ -459,10 +462,17 @@ function OfficeCombobox({ offices, onPick }: { offices: Office[]; onPick: () => 
         ) : (
           "Tippe den Ort oder die vierstellige Finanzamtsnummer."
         )}
-        {!errorText && plzLand && bufaLand && plzLand !== bufaLand ? (
-          <span className="block">{bufaPlzHinweis}</span>
-        ) : null}
       </FieldDescription>
+      {showOfficeWarning ? (
+        <p
+          id={`${id}-warning`}
+          role="status"
+          className="flex items-start gap-2 rounded-lg border border-warning/25 bg-warning-subtle px-3 py-2 text-xs leading-relaxed text-warning"
+        >
+          <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+          <span>{bufaPlzHinweis}</span>
+        </p>
+      ) : null}
       <FieldError id={`${id}-error`}>{errorText}</FieldError>
     </Field>
   );
