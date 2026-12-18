@@ -25,6 +25,7 @@ import { acknowledgeEricNotice } from "./services/eric-notice";
 import { setEricFetcher } from "./services/eric";
 import { createEntry, listEntries } from "./services/entries";
 import { saveProfile } from "./services/profile";
+import { getValidation } from "./services/tax-validation";
 import { defaultAngaben, getTaxYear, upsertTaxYear } from "./services/tax-years";
 
 const { API_URL } = parseEnv(process.env);
@@ -598,6 +599,37 @@ function resultId(response: unknown): string {
   if (typeof value !== "string") throw new Error("Missing ID");
   return value;
 }
+
+test("collapses Class B errors and hints independently, including year field references", async () => {
+  const { user, tokens } = await authorizeClient("mcp@tax-tracker.local", [mcpStatusScope, mcpTaxReadScope]);
+  const jahr = 2025;
+  saveProfile(user.id, {
+    person: { name: "Muster", vorname: "Alex", geburtsdatum: "2026-01-01" },
+    adresse: { strasse: "Rue du Test", hausnr: "1", ort: "Brüssel", staat: "Belgien" },
+    bufa: "9101",
+    bank: { keine: true },
+    religion: [
+      { ab: "2020-01-01", code: "03" },
+      { ab: "2024-12-31", code: "11" },
+    ],
+    staetten: [],
+  });
+  try {
+    upsertTaxYear(user.id, jahr, { ...defaultAngaben, antraege: { kist_kap: true } });
+    expect((await getValidation(user.id, jahr)).serverMeldungen).toMatchObject({
+      fehler: [{ code: "religion-bundesland" }, { code: "geburtsdatum-zukunft" }],
+      hinweise: [{ code: "adresse-ausland" }, { code: "kap-kist-antrag-ohne-pflicht" }],
+    });
+    const response = await postMcp("tools/call", { name: "get_year_status", arguments: { jahr } }, tokens.access_token);
+    const generic = [{ code: "profile", ref: { profile: "profile" } }];
+    expect(await rpcResult(response)).toMatchObject({
+      result: { structuredContent: { serverMeldungen: { fehler: generic, hinweise: generic } } },
+    });
+  } finally {
+    database.$client.run("delete from tax_years where user_id = ? and jahr = ?", [user.id, jahr]);
+    database.$client.run("delete from profiles where user_id = ?", [user.id]);
+  }
+});
 
 test("isolates account data and keeps Class B plaintext out of every MCP tool response", async () => {
   const taxScopes = [mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope];
@@ -1205,13 +1237,18 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       isError: true,
       structuredContent: { status: 422, message: expect.stringContaining("mehr als einem Jahr") },
     });
-    expect(await call("get_year_status", { jahr })).toMatchObject({
+    const kapStatus = await call("get_year_status", { jahr });
+    expect(kapStatus).toMatchObject({
       structuredContent: {
         summary: { kap: { eintraege: 1, ertraegeCent: 120_000 } },
         vorschau: { kap: { ertraegeCent: 120_000, steuerabzugCent: 5_275 }, so: { eintraege: 0 } },
-        serverMeldungen: { fehler: [{ code: "kap-antrag", ref: { angabe: "kap" } }] },
+        serverMeldungen: {
+          fehler: [{ code: "kap-antrag", ref: { angabe: "kap" } }],
+          hinweise: [{ code: "profile", ref: { profile: "profile" } }],
+        },
       },
     });
+    expect(JSON.stringify(kapStatus)).not.toMatch(/kap-kist-antrag|kist_kap|Kirchensteuer/);
     expect(
       await call("update_year_angaben", { jahr, beruf: "Softwareentwickler", kap: { guenstiger: true } }),
     ).toMatchObject({

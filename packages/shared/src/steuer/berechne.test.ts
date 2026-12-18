@@ -745,6 +745,50 @@ test("checks Mindestvorsorgepauschale, kist_kap, untaxed KAP and assessed loss i
   ]);
 });
 
+const checkProfile = (taxProfile: Profile | null, entries: TaxEntry[], kist_kap = false) =>
+  berechne(2025, taxProfile, { angaben: { ...angaben, antraege: { kist_kap } } }, entries, [], keinKalender);
+
+test("checks birth dates against the tax year and flags foreign residence", () => {
+  const atYearEnd = { ...profile, person: { ...profile.person, geburtsdatum: "2025-12-31" } };
+  const abroad = {
+    ...profile,
+    person: { ...profile.person, geburtsdatum: "2026-01-01" },
+    adresse: { ...profile.adresse, staat: "Belgien" },
+  };
+  expect(checkProfile(atYearEnd, [])).toMatchObject({ fehler: [], hinweise: [] });
+  expect(checkProfile(abroad, [])).toMatchObject({
+    fehler: [{ code: "geburtsdatum-zukunft", klasse: "B", ref: { profile: "person.geburtsdatum" } }],
+    hinweise: [{ code: "adresse-ausland", klasse: "B", ref: { profile: "adresse.staat" } }],
+  });
+});
+
+test("distinguishes full and partial church tax liability without changing the assessment type", () => {
+  const fullYear = { ...profile, religion: [{ ab: "2020-01-01", code: "03" }] };
+  const partial = { ...profile, religion: [...fullYear.religion, { ab: "2025-03-01", code: "11" }] };
+  const wages = { ...salary, payload: { ...salary.payload, kist_cent: 0 } };
+  const bank = certificate("bank", { ertraege_cent: 20_000, kapest_cent: 5_000 });
+  const application = { code: "kap-kist-antrag", klasse: "B", ref: { angabe: "antraege.kist_kap" } };
+  const full = checkProfile(fullYear, [wages, bank]);
+  expect(full.hinweise).toMatchObject([
+    { code: "religion-kist-fehlt", klasse: "B", ref: { profile: "religion" } },
+    { ...application, text: expect.stringContaining("Bei Kirchensteuerpflicht") },
+  ]);
+  expect(full.vorschau.veranlagung.art).toBe("antrag");
+  expect(checkProfile(partial, [wages, bank]).hinweise).toMatchObject([
+    { ...application, text: expect.stringContaining("Sofern die Erträge in Monaten") },
+  ]);
+  expect(checkProfile(fullYear, [bank], true).hinweise).toEqual([]);
+  expect(checkProfile(fullYear, [untaxed(20_000)]).hinweise).toEqual([]);
+  expect(checkProfile(profile, [wages, bank]).hinweise).toEqual([]);
+
+  const withheld = certificate("bank", { ...bank.payload, kist_cent: 450 });
+  expect(checkProfile(profile, [withheld], true).hinweise).toMatchObject([
+    { code: "religion-kap-kist", klasse: "B", ref: { profile: "religion" } },
+    { code: "kap-kist-antrag-ohne-pflicht", klasse: "B", ref: { angabe: "antraege.kist_kap" } },
+  ]);
+  expect(checkProfile(null, [withheld], true).hinweise).toEqual([]);
+});
+
 const calculateReligion = (bufa: string, ab: string) =>
   berechne(
     2025,
@@ -781,7 +825,7 @@ test("applies the NRW exit month rule and rejects unsupported states even at yea
   expect(calculateReligion("5101", "2024-12-31").eingaben.religion).toEqual(Array(12).fill("11"));
   for (const exit of ["2025-01-01", "2025-03-02", "2024-12-31"]) {
     expect(calculateReligion("9101", exit).fehler).toMatchObject([
-      { code: "religion-bundesland", ref: { profile: "religion" } },
+      { code: "religion-bundesland", klasse: "B", ref: { profile: "religion" } },
     ]);
   }
   expect(

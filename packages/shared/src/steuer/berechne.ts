@@ -13,7 +13,7 @@ const EST_MAPPING_VERSION = 2;
 
 type Arbeitsmittel = TaxEntry<"n.arbeitsmittel">;
 export type TaxRef = { entryIds: string[] } | { profile: string } | { angabe: string };
-export type ServerMeldung = { code: string; text: string; ref: TaxRef };
+export type ServerMeldung = { code: string; text: string; ref: TaxRef; klasse?: "B" };
 
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
@@ -264,6 +264,7 @@ export function berechne<P extends Profile | null>(
   ) {
     fehler.push({
       code: "religion-bundesland",
+      klasse: "B",
       text: "Unterjährige Religionsänderungen werden nur für NRW (BuFa 5xxx) unterstützt. Die Monatsregeln zur Kirchensteuer unterscheiden sich je nach Bundesland.",
       ref: { profile: "religion" },
     });
@@ -389,12 +390,66 @@ export function berechne<P extends Profile | null>(
       text: "Die Steuerklasse 3 oder 4 passt üblicherweise nicht zur Einzelveranlagung einer ledigen Person.",
       ref: { entryIds: invalidClasses.map(({ id }) => id) },
     });
-  if (profile && religion.every((code) => code === "11") && lohn.kistCent > 0)
-    hinweise.push({
-      code: "religion-kist",
-      text: "Die Lohnsteuerbescheinigung enthält Kirchensteuer. Prüfe die Religionsangaben für dieses Jahr.",
-      ref: { profile: "religion" },
-    });
+  if (profile) {
+    if (profile.person.geburtsdatum > `${jahr}-12-31`)
+      fehler.push({
+        code: "geburtsdatum-zukunft",
+        klasse: "B",
+        text: "Das Geburtsdatum liegt nach dem gewählten Steuerjahr. Prüfe das Geburtsdatum im Profil.",
+        ref: { profile: "person.geburtsdatum" },
+      });
+    if (profile.adresse.staat !== undefined)
+      hinweise.push({
+        code: "adresse-ausland",
+        klasse: "B",
+        text: "Im Profil ist ein Wohnsitz im Ausland hinterlegt. Tax-Tracker erstellt eine Erklärung für unbeschränkt Steuerpflichtige (ESt 1 A) – prüfe, ob unbeschränkte Steuerpflicht vorliegt (§ 1 Abs. 1 oder Abs. 3 EStG).",
+        ref: { profile: "adresse.staat" },
+      });
+
+    const kistPflicht = religion.some((code) => code !== "11");
+    const ganzjaehrig = religion.every((code) => code !== "11");
+    if (!kistPflicht && lohn.kistCent > 0)
+      hinweise.push({
+        code: "religion-kist",
+        klasse: "B",
+        text: "Die Lohnsteuerbescheinigung enthält Kirchensteuer. Prüfe die Religionsangaben für dieses Jahr.",
+        ref: { profile: "religion" },
+      });
+    if (ganzjaehrig && lohn.lohnsteuerCent > 0 && lohn.kistCent === 0)
+      hinweise.push({
+        code: "religion-kist-fehlt",
+        klasse: "B",
+        text: "Laut Profil besteht für dieses Jahr Kirchensteuerpflicht, die Lohnsteuerbescheinigung enthält aber keine Kirchensteuer. Prüfe Zeile 6 der Bescheinigung und deine Religionsangaben.",
+        ref: { profile: "religion" },
+      });
+    if (
+      kistPflicht &&
+      !year.angaben.antraege.kist_kap &&
+      kapBescheinigungen.some(({ payload }) => payload.kapest_cent > 0 && payload.kist_cent === 0)
+    )
+      hinweise.push({
+        code: "kap-kist-antrag",
+        klasse: "B",
+        text: ganzjaehrig
+          ? "Mindestens eine Steuerbescheinigung weist Kapitalertragsteuer ohne Kirchensteuer aus. Bei Kirchensteuerpflicht (z. B. mit Sperrvermerk) ist die Festsetzung der Kirchensteuer auf Kapitalerträge erforderlich (§ 51a Abs. 2d EStG)."
+          : "Mindestens eine Steuerbescheinigung weist Kapitalertragsteuer ohne Kirchensteuer aus. Sofern die Erträge in Monaten mit Kirchensteuerpflicht zugeflossen sind, ist die Festsetzung der Kirchensteuer auf Kapitalerträge erforderlich (§ 51a Abs. 2d EStG).",
+        ref: { angabe: "antraege.kist_kap" },
+      });
+    if (!kistPflicht && kapBescheinigungen.some(({ payload }) => payload.kist_cent > 0))
+      hinweise.push({
+        code: "religion-kap-kist",
+        klasse: "B",
+        text: "Mindestens eine Steuerbescheinigung enthält Kirchensteuer. Prüfe die Religionsangaben für dieses Jahr oder nutze die Überprüfung des Steuereinbehalts.",
+        ref: { profile: "religion" },
+      });
+    if (!kistPflicht && year.angaben.antraege.kist_kap)
+      hinweise.push({
+        code: "kap-kist-antrag-ohne-pflicht",
+        klasse: "B",
+        text: "Die Festsetzung der Kirchensteuer auf Kapitalerträge ist angehakt, laut Profil besteht für dieses Jahr aber keine Kirchensteuerpflicht. Prüfe Antrag und Religionsangaben.",
+        ref: { angabe: "antraege.kist_kap" },
+      });
+  }
   if (missingStaetten.length)
     fehler.push({
       code: "taetigkeitsstaette",
