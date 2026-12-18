@@ -316,8 +316,6 @@ export const SUMMEN: Record<Anlage, number> = {
   SO: summe(BELEGE, "SO"),
 };
 
-const OFFENE_BELEGE = BELEGE.filter((beleg) => beleg.anlage === null).length;
-
 /** Jahreswerte für den Veranlagungszeitraum 2025. */
 export const JAHRESWERTE = {
   arbeitnehmerPauschbetrag: 1230,
@@ -455,45 +453,3 @@ export const ERKLAERUNG: Record<Anlage, readonly Erklaerungszeile[]> = {
     { feld: "E0304703", titel: "Gewinn / Verlust", wert: euro.format(SUMMEN.SO), herkunft: "berechnet", belege: 1 },
   ],
 };
-
-export type Schweregrad = "fehler" | "hinweis";
-
-export interface Pruefmeldung {
-  id: string;
-  schweregrad: Schweregrad;
-  feld: string;
-  titel: string;
-  text: string;
-  /** Reiter der Erklärung, in dem das Feld liegt */
-  ziel: "haupt" | Anlage;
-  /** Gesetzt, wenn der Punkt außerhalb der Erklärung erledigt wird */
-  href?: string;
-}
-
-export const PRUEFMELDUNGEN: readonly Pruefmeldung[] = [
-  {
-    id: "p-stnr",
-    schweregrad: "fehler",
-    feld: "Vorsatz/StNr",
-    titel: "Steuernummer fehlt",
-    text: "Ohne Steuernummer nimmt ELSTER die Erklärung nicht an. Trag sie im Hauptvordruck selbst ein.",
-    ziel: "haupt",
-  },
-  {
-    id: "p-kist",
-    schweregrad: "hinweis",
-    feld: "E0107601",
-    titel: "Gezahlte Kirchensteuer nicht angegeben",
-    text: "Laut Lohnsteuerbescheinigung wurde Kirchensteuer einbehalten, in der Anlage Sonderausgaben steht aber kein Betrag.",
-    ziel: "N",
-  },
-  {
-    id: "p-offen",
-    schweregrad: "hinweis",
-    feld: "Belege",
-    titel: `${OFFENE_BELEGE} Belege ohne Zuordnung`,
-    text: "Belege ohne Anlage werden nicht übermittelt. Ordne sie zu oder lass sie bewusst weg.",
-    ziel: "N",
-    href: "/app/belege?filter=offen",
-  },
-];
