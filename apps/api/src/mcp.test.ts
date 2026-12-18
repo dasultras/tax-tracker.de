@@ -925,6 +925,28 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
         herkunft: entry.herkunft,
       }),
     ).toMatchObject({ structuredContent: { titel: "Parkplatz [geschwärzt] und [geschwärzt]2024" } });
+    const { tokens: writeOnlyTokens } = await authorizeClient("mcp@tax-tracker.local", [
+      mcpStatusScope,
+      mcpTaxWriteScope,
+    ]);
+    const writeOnly = writeOnlyTokens.access_token;
+    const writeOnlyUpdate = await call(
+      "update_entry",
+      {
+        jahr: 2024,
+        id: workplaceEntry.id,
+        kind: entry.kind,
+        titel: "Parkplatz [geschwärzt] und [geschwärzt]2024",
+        datum: "2024-05-03",
+        payload: entry.payload,
+        herkunft: entry.herkunft,
+      },
+      writeOnly,
+    );
+    expect(writeOnlyUpdate).toHaveProperty("structuredContent", {
+      id: workplaceEntry.id,
+      updatedAt: expect.any(String),
+    });
     expect(listEntries(owner.id, 2024)[0]?.titel).toBe(workplaceEntry.titel);
     expect(await call("list_documents")).toMatchObject({
       structuredContent: {
@@ -1014,7 +1036,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     const priorDesk = await call("add_entry", {
       jahr: 2022,
       kind: "n.arbeitsmittel",
-      titel: "Schreibtisch",
+      titel: `Schreibtisch ${profile.staetten[0]!.label}`,
       datum: "2022-01-10",
       payload: { betrag_cent: 120_000, ust_pct: 19, beruflicher_anteil_pct: 100, nutzungsdauer_jahre: 3 },
       herkunft: "beleg",
@@ -1029,6 +1051,8 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       typeof priorDesk.structuredContent.id !== "string"
     )
       throw new Error("Missing prior desk ID");
+    expect(priorDesk).toMatchObject({ structuredContent: { titel: "Schreibtisch [geschwärzt]" } });
+    expect(listEntries(owner.id, 2022)[0]?.titel).toBe(`Schreibtisch ${profile.staetten[0]!.label}`);
     upsertTaxYear(owner.id, jahr, {
       ...defaultAngaben,
       ergaenzend: "vertieft",
@@ -1043,12 +1067,19 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
             feldkennung: "E0204403",
             entryIds: expect.arrayContaining([priorDesk.structuredContent.id, id]),
             posten: expect.arrayContaining([
-              expect.objectContaining({ id: priorDesk.structuredContent.id, kaufdatum: "2022-01-10", afaCent: 40_000 }),
+              expect.objectContaining({
+                id: priorDesk.structuredContent.id,
+                titel: "Schreibtisch [geschwärzt]",
+                kaufdatum: "2022-01-10",
+                afaCent: 40_000,
+              }),
             ]),
           }),
         ]),
       },
     });
+    const writeOnlyAngaben = await call("update_year_angaben", { jahr }, writeOnly);
+    expect(writeOnlyAngaben).toHaveProperty("structuredContent", { jahr, updated: true });
     expect(await call("get_year_status")).toMatchObject({
       structuredContent: { years: expect.arrayContaining([expect.objectContaining({ jahr, status: "entwurf" })]) },
     });
@@ -1250,6 +1281,8 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     expect(await call("validate_year", { jahr })).toMatchObject({
       structuredContent: { ...failedValidation, valid: false },
     });
+    const writeOnlyValidation = await call("validate_year", { jahr }, writeOnly);
+    expect(writeOnlyValidation).toHaveProperty("structuredContent", { jahr, valid: false, stale: false });
     expect(await call("get_year_status", { jahr })).toMatchObject({ structuredContent: failedValidation });
     setEricFetcher(async () => Response.json({ message: rawEricText }, { status: 503 }));
     expect(await call("validate_year", { jahr })).toMatchObject({ isError: true, structuredContent: { status: 502 } });
