@@ -138,9 +138,20 @@ export function createDocumentService(storage: DocumentStorage = documentStorage
 
       const sha256 = Bun.SHA256.hash(bytes, "hex");
       const findDuplicate = () =>
-        database.query.documents
-          .findFirst({ where: (row, { and, eq }) => and(eq(row.userId, userId), eq(row.sha256, sha256)) })
-          .sync();
+        database.transaction(
+          (tx) => {
+            if (klasse === "B") {
+              database.$client.run(
+                "update documents set klasse = 'B' where user_id = ? and sha256 = ? and klasse = 'C'",
+                [userId, sha256],
+              );
+            }
+            return tx.query.documents
+              .findFirst({ where: (row, { and, eq }) => and(eq(row.userId, userId), eq(row.sha256, sha256)) })
+              .sync();
+          },
+          { behavior: "immediate" },
+        );
       const duplicateResponse = (row: DocumentRow) => ({
         duplicate: true,
         document: metadata(row),
@@ -156,27 +167,30 @@ export function createDocumentService(storage: DocumentStorage = documentStorage
       let row: DocumentRow | undefined;
       try {
         await client.write(storageKey, ciphertext);
-        row = database
-          .insert(documents)
-          .values({
-            id,
-            userId,
-            storageKey,
-            sha256,
-            mime,
-            size: file.size,
-            filename: sanitizeFilename(file.name),
-            klasse,
-            via: "web",
-          })
-          .onConflictDoNothing({ target: [documents.userId, documents.sha256] })
+        const insert = database.insert(documents).values({
+          id,
+          userId,
+          storageKey,
+          sha256,
+          mime,
+          size: file.size,
+          filename: sanitizeFilename(file.name),
+          klasse,
+          via: "web",
+        });
+        const target = [documents.userId, documents.sha256];
+        row = (
+          klasse === "B"
+            ? insert.onConflictDoUpdate({ target, set: { klasse } })
+            : insert.onConflictDoNothing({ target })
+        )
           .returning()
           .get();
       } catch (error) {
         await client.delete(storageKey).catch(() => logEvent("error", "document_upload_cleanup_failed", {}));
         throw error;
       }
-      if (row) return { duplicate: false, document: metadata(row), linkedEntries: [] };
+      if (row?.id === id) return { duplicate: false, document: metadata(row), linkedEntries: [] };
 
       await client.delete(storageKey).catch(() => logEvent("error", "document_duplicate_cleanup_failed", {}));
       const existing = findDuplicate();
