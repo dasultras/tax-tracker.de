@@ -200,6 +200,10 @@ test("seals an uploaded certificate and stores only metadata and the sealed PFX"
 
 test("lists own certificates newest first and keeps a custom label", async () => {
   expect((await upload({ file: new File([pfx], "alt.pfx"), pin, label: "  Altes Zertifikat " })).status).toBe(201);
+  // Make ordering deterministic when both uploads land in the same timestamp tick.
+  database.$client.run("update certificates set created_at = created_at - 1 where user_id = ?", [
+    session("Alice").userId,
+  ]);
   const testCertificate = new File([Buffer.from("test certificate")], "test-softidnr-pse.pfx");
   expect((await upload({ file: testCertificate, pin, label: "" })).status).toBe(201);
   expect((await upload({ file: new File([pfx], "bob.pfx"), pin }, session("Bob").cookie)).status).toBe(201);
