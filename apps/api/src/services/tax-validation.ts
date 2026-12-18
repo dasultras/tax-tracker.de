@@ -44,7 +44,7 @@ function profileStrings(value: unknown): string[] {
   return [];
 }
 
-export function previousAddressValues(addresses: ProfileDraft["fruehere_adressen"] = []) {
+function previousAddressValues(addresses: ProfileDraft["fruehere_adressen"] = []) {
   return addresses.flatMap(({ id: _id, bis: _bis, ...address }) => [
     ...profileStrings(address),
     ...(address.ort && address.ort.length > 20 ? [address.ort.slice(0, 20)] : []),

@@ -6,7 +6,7 @@ import {
 } from "@modelcontextprotocol/server";
 import { EntrySchema } from "@tax-tracker/shared/contracts/entry";
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
-import type { Profile } from "@tax-tracker/shared/contracts/profile";
+import type { Profile, ProfileDraft } from "@tax-tracker/shared/contracts/profile";
 import { migrateDatabase } from "@tax-tracker/shared/db";
 import {
   certificates,
@@ -20,7 +20,7 @@ import { makeSignature } from "better-auth/crypto";
 import { app } from "./app";
 import { auth, mcpResource, oauthIssuer } from "./auth";
 import { database } from "./db";
-import { redactServerMeldungen } from "./mcp";
+import { redactPrivateLabels, redactServerMeldungen } from "./mcp";
 import { REFERENCE_TOPICS } from "./mcp-reference";
 import { acknowledgeEricNotice } from "./services/eric-notice";
 import { setEricFetcher } from "./services/eric";
@@ -1438,4 +1438,27 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     database.$client.run("delete from documents where id in (?, ?, ?)", [classBDocId, classCDocId, classCIbanDocId]);
     database.$client.run("delete from profiles where user_id = ?", [owner.id]);
   }
+});
+
+test("redacts previous address text fields without stripping house numbers or suffixes from titles", () => {
+  const draft = {
+    person: {},
+    adresse: { strasse: "Marktstraße", hausnr: "5", plz: "47051", ort: "Duisburg" },
+    fruehere_adressen: [
+      {
+        id: "old",
+        bis: "2023-06-30",
+        strasse: "Altweg",
+        hausnr: "12",
+        hausnr_zusatz: "a",
+        plz: "46535",
+        ort: "Dinslaken",
+      },
+    ],
+    bank: { keine: true },
+    religion: [],
+    staetten: [],
+  } satisfies ProfileDraft;
+  expect(redactPrivateLabels("USB-A Kabel 12 Altweg", draft)).toBe("USB-A Kabel 12 [geschwärzt]");
+  expect(redactPrivateLabels("Fahrt 46535 Dinslaken", draft)).toBe("Fahrt [geschwärzt] [geschwärzt]");
 });

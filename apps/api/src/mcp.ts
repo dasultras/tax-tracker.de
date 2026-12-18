@@ -49,12 +49,7 @@ import { createEntry, deleteEntry, listEntries, updateEntry } from "./services/e
 import { getHealth } from "./services/health";
 import { addAusnahme, addRegel, deleteAusnahme, deleteRegel, getKalenderUebersicht } from "./services/kalender";
 import { getProfile, getProfileStatus } from "./services/profile";
-import {
-  getValidation,
-  previousAddressValues,
-  profileRedactionValues,
-  validateTaxYear,
-} from "./services/tax-validation";
+import { getValidation, profileRedactionValues, validateTaxYear } from "./services/tax-validation";
 import {
   defaultAngaben,
   getTaxYear,
@@ -284,17 +279,37 @@ export function redactServerMeldungen({
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+function previousAddressTextValues(addresses: ProfileDraft["fruehere_adressen"] = []): string[] {
+  return [
+    ...new Set(
+      addresses
+        .flatMap(({ strasse, ergaenzung, plz, plz_ausland, ort, staat }) => [
+          strasse,
+          ergaenzung,
+          plz,
+          plz_ausland,
+          ort,
+          ort && ort.length > 20 ? ort.slice(0, 20) : undefined,
+          staat,
+        ])
+        .flatMap((value) => {
+          const trimmed = value?.trim();
+          return trimmed && trimmed.length >= 3 ? [trimmed] : [];
+        }),
+    ),
+  ].toSorted((a, b) => b.length - a.length);
+}
+
 // WHY: Stätte names may be as short as "VW" (also in "VW2025"), so they match between non-letters instead of the 3-character minimum.
-function redactPrivateLabels(text: string, profile: ProfileDraft | null): string {
+export function redactPrivateLabels(text: string, profile: ProfileDraft | null): string {
   if (!profile) return text;
   let sanitized = profile.staetten.reduce((result, { label }) => {
     const staetteName = label?.trim();
     if (!staetteName) return result;
     return result.replaceAll(new RegExp(`(?<!\\p{L})${escapeRegExp(staetteName)}(?!\\p{L})`, "giu"), "[geschwärzt]");
   }, text);
-  for (const value of previousAddressValues(profile.fruehere_adressen).toSorted((a, b) => b.length - a.length)) {
-    const pattern = value.length < 3 ? `(?<![\\p{L}\\d])${escapeRegExp(value)}(?![\\p{L}\\d])` : escapeRegExp(value);
-    sanitized = sanitized.replaceAll(new RegExp(pattern, "giu"), "[geschwärzt]");
+  for (const value of previousAddressTextValues(profile.fruehere_adressen)) {
+    sanitized = sanitized.replaceAll(new RegExp(escapeRegExp(value), "gi"), "[geschwärzt]");
   }
   return sanitized;
 }
