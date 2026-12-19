@@ -11,7 +11,12 @@ import type { DocumentList } from "@tax-tracker/shared/contracts/document";
 import type { Entry } from "@tax-tracker/shared/contracts/entry";
 import { formatGermanDate } from "@tax-tracker/shared/german-date";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
-import type { KalenderSumme, KalenderTag, Tagesart } from "@tax-tracker/shared/steuer/kalender";
+import {
+  kalenderSumme,
+  type KalenderSumme,
+  type KalenderTag,
+  type Tagesart,
+} from "@tax-tracker/shared/steuer/kalender";
 import { cn } from "cn";
 import { CalendarCheck, CalendarRange, ChevronLeft, ChevronRight, Plus, Receipt, Repeat, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -100,6 +105,7 @@ function periodText(ab: string, bis: string | undefined): string {
 export function KalenderView({
   jahr,
   kalender,
+  wohnorte,
   staetten,
   belege,
   documents,
@@ -107,6 +113,7 @@ export function KalenderView({
 }: {
   jahr: SupportedTaxYear;
   kalender: Kalender;
+  wohnorte?: readonly { id: string; label: string }[];
   staetten: Staette[];
   belege: Beleg[];
   documents: DocumentList["documents"] | null;
@@ -268,12 +275,8 @@ export function KalenderView({
   }
 
   const monthDays = kalender.tage.filter(({ datum }) => Number(datum.slice(5, 7)) - 1 === monat);
-  const counts = new Map<string, number>();
-  for (const tag of monthDays) {
-    if (tag.art === "frei") continue;
-    const key = tag.art === "fahrt" ? `fahrt:${tag.staette_id}` : tag.art;
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
+  const summe = ansicht === "monat" ? kalenderSumme(monthDays) : kalender.summe;
+  const summaryDays = ansicht === "monat" ? monthDays : kalender.tage;
 
   return (
     <div className="grid gap-6">
@@ -436,20 +439,24 @@ export function KalenderView({
           <Surface className="grid gap-3">
             <SurfaceTitle>{ansicht === "monat" ? `${MONATE[monat]} · Tage` : `${jahr} · Tage`}</SurfaceTitle>
             <ul className="grid gap-2 text-sm">
-              {staetten.map((staette, index) => (
-                <Legend key={staette.id} color={staetteColor(index)} label={`Fahrt · ${staette.label}`}>
-                  {ansicht === "monat"
-                    ? (counts.get(`fahrt:${staette.id}`) ?? 0)
-                    : (kalender.summe.fahrten[staette.id]?.tage ?? 0)}
-                </Legend>
-              ))}
+              {(wohnorte?.length ?? 0) > 1
+                ? summe.strecken.map(({ staette_id, wohnort_id, tage }) => (
+                    <Legend
+                      key={JSON.stringify([staette_id, wohnort_id])}
+                      color={staetteColor(Math.max(0, staetteIndex(staette_id)))}
+                      label={`${wohnorte?.find((row) => row.id === (wohnort_id ?? ""))?.label ?? "Wohnort"} → ${staetteName(staette_id)}`}
+                    >
+                      {tage}
+                    </Legend>
+                  ))
+                : staetten.map((staette, index) => (
+                    <Legend key={staette.id} color={staetteColor(index)} label={`Fahrt · ${staette.label}`}>
+                      {summe.fahrten[staette.id]?.tage ?? 0}
+                    </Legend>
+                  ))}
               {(["homeoffice", "dienstreise", "urlaub", "krank", "feiertag"] as const).map((art) => (
                 <Legend key={art} className={ART_CLASSES[art]} label={ART_LABELS[art]}>
-                  {ansicht === "monat"
-                    ? (counts.get(art) ?? 0)
-                    : art === "homeoffice"
-                      ? kalender.summe.homeofficeTage
-                      : kalender.tage.filter((tag) => tag.art === art).length}
+                  {summaryDays.filter((tag) => tag.art === art).length}
                 </Legend>
               ))}
             </ul>
@@ -555,6 +562,7 @@ export function KalenderView({
             <EntryForm
               jahr={jahr}
               documents={documents}
+              wohnorte={wohnorte}
               staetten={staetten}
               initialKind="offen"
               initialDatum={dialog.datum}
@@ -628,7 +636,7 @@ function Legend({
         className={cn("size-2.5 shrink-0 rounded-[3px] border border-border", className)}
         style={color ? { backgroundColor: color, borderColor: color } : undefined}
       />
-      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <span className="min-w-0 flex-1 break-words">{label}</span>
       <span className="font-mono tabular-nums">{children}</span>
     </li>
   );

@@ -57,13 +57,14 @@ test("derives Fahrtage from rules, NRW holidays and exceptions per user", () => 
     regeln: [],
     ausnahmen: [],
     fahrten: {},
+    strecken: [],
     homeofficeTage: 0,
   });
   expect(() => deleteAusnahme(other, urlaub.id)).toThrow("Die Ausnahme gibt es nicht.");
 
   deleteAusnahme(owner, urlaub.id);
   deleteRegel(owner, regel.id);
-  expect(getKalender(owner, 2025).summe).toEqual({ fahrten: {}, homeofficeTage: 0 });
+  expect(getKalender(owner, 2025).summe).toEqual({ fahrten: {}, strecken: [], homeofficeTage: 0 });
 });
 
 test("replaces an exception in place and keeps Fahrten inside the employment period", () => {

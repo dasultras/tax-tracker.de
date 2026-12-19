@@ -269,9 +269,13 @@ try {
     const ganzesJahr = { von: `${jahr}-01-01`, bis: `${jahr}-12-31` };
     const kalender = {
       fahrten: { office: { ...ganzesJahr, tage: 100 }, treffpunkt: { ...ganzesJahr, tage: 20 } },
+      strecken: [
+        { staette_id: "office", ...ganzesJahr, tage: 100 },
+        { staette_id: "treffpunkt", ...ganzesJahr, tage: 20 },
+      ],
       homeofficeTage: jahr >= 2023 ? 40 : 30,
     };
-    const keinKalender = { fahrten: {}, homeofficeTage: 0 };
+    const keinKalender = { fahrten: {}, strecken: [], homeofficeTage: 0 };
     const angaben = {
       beruf: "Ingenieur",
       antraege: { spar_zulage: true, kist_kap: true },

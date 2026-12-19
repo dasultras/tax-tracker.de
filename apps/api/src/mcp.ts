@@ -279,20 +279,45 @@ export function redactServerMeldungen({
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+function previousAddressTextValues(addresses: ProfileDraft["fruehere_adressen"] = []): string[] {
+  return [
+    ...new Set(
+      addresses
+        .flatMap(({ strasse, ergaenzung, plz, plz_ausland, ort, staat }) => [
+          strasse,
+          ergaenzung,
+          plz,
+          plz_ausland,
+          ort,
+          ort && ort.length > 20 ? ort.slice(0, 20) : undefined,
+          staat,
+        ])
+        .flatMap((value) => {
+          const trimmed = value?.trim();
+          return trimmed && trimmed.length >= 3 ? [trimmed] : [];
+        }),
+    ),
+  ].toSorted((a, b) => b.length - a.length);
+}
+
 // WHY: Stätte names may be as short as "VW" (also in "VW2025"), so they match between non-letters instead of the 3-character minimum.
-function redactStaettenNames(text: string, profile: ProfileDraft | null): string {
+export function redactPrivateLabels(text: string, profile: ProfileDraft | null): string {
   if (!profile) return text;
-  return profile.staetten.reduce((result, { label }) => {
+  let sanitized = profile.staetten.reduce((result, { label }) => {
     const staetteName = label?.trim();
     if (!staetteName) return result;
     return result.replaceAll(new RegExp(`(?<!\\p{L})${escapeRegExp(staetteName)}(?!\\p{L})`, "giu"), "[geschwärzt]");
   }, text);
+  for (const value of previousAddressTextValues(profile.fruehere_adressen)) {
+    sanitized = sanitized.replaceAll(new RegExp(escapeRegExp(value), "gi"), "[geschwärzt]");
+  }
+  return sanitized;
 }
 
 function redactDocumentFilename(filename: string, profile: ProfileDraft | null): string {
   if (!profile) return filename;
   const secrets = profileRedactionValues(profile).filter((value) => value.length >= 3);
-  let sanitized = redactStaettenNames(filename, profile);
+  let sanitized = redactPrivateLabels(filename, profile);
   for (const secret of secrets) {
     const pattern = new RegExp(escapeRegExp(secret), "gi");
     sanitized = sanitized.replaceAll(pattern, "[geschwärzt]");
@@ -401,7 +426,7 @@ function registerTaxReadTools(server: McpServer, { userId }: { userId: string })
           herleitung: herleitung.map(({ posten, ...field }) => ({
             ...field,
             ...(posten && {
-              posten: posten.map((item) => ({ ...item, titel: redactStaettenNames(item.titel, profile) })),
+              posten: posten.map((item) => ({ ...item, titel: redactPrivateLabels(item.titel, profile) })),
             }),
           })),
           serverMeldungen: redactServerMeldungen(serverMeldungen),
@@ -432,7 +457,7 @@ function registerTaxReadTools(server: McpServer, { userId }: { userId: string })
               createdAt,
               linkedEntries: linkedEntries.map((entry) => ({
                 ...entry,
-                titel: redactStaettenNames(entry.titel, profile),
+                titel: redactPrivateLabels(entry.titel, profile),
               })),
               linkedSubmission,
             }),
@@ -455,7 +480,7 @@ function registerTaxReadTools(server: McpServer, { userId }: { userId: string })
           return {
             entries: listEntries(userId, jahr, { kind }).map((entry) => ({
               ...entry,
-              titel: redactStaettenNames(entry.titel, profile),
+              titel: redactPrivateLabels(entry.titel, profile),
             })),
           };
         } catch (error) {
@@ -483,7 +508,7 @@ function registerTaxWriteTools(
       toolResult(async () => {
         const profile = await getProfile(userId);
         const entry = createEntry(userId, jahr, saveInput(fields, via));
-        return { ...entry, titel: redactStaettenNames(entry.titel, profile) };
+        return { ...entry, titel: redactPrivateLabels(entry.titel, profile) };
       }),
   );
   server.registerTool(
@@ -498,7 +523,7 @@ function registerTaxWriteTools(
     ({ jahr, id, expected_updated_at, ...fields }) =>
       toolResult(async () => {
         const profile = await getProfile(userId);
-        const redactTitel = (titel: string) => redactStaettenNames(titel, profile);
+        const redactTitel = (titel: string) => redactPrivateLabels(titel, profile);
         const entry = updateEntry(userId, jahr, id, saveInput(fields, via), {
           expectedUpdatedAt: expected_updated_at,
           preserveDocumentId: fields.document_id === undefined,

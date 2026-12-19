@@ -40,6 +40,7 @@ import {
 import { toast } from "sonner";
 import { InfoHint } from "@/components/app/info-hint";
 import {
+  wohnortOptionen,
   noReligion,
   normalizeValues,
   ProfileValuesSchema,
@@ -85,6 +86,7 @@ const officeHint = "Dein aktuelles Wohnsitz-Finanzamt. Nach einem Umzug gilt das
 const blockLabels: Record<string, string> = {
   person: "Persönliche Daten",
   adresse: "Anschrift",
+  fruehere_adressen: "Frühere Anschriften",
   bufa: "Finanzamt",
   bank: "Bankverbindung",
   staetten: "Tätigkeitsstätten",
@@ -102,7 +104,7 @@ type Adresse = ProfileDraft["adresse"];
 type ProfileField = FieldPath<ProfileValues>;
 const ElsterErrors = createContext<Record<string, ElsterError>>({});
 // WHY: react-hook-form compares list rows by index, so undo after removing a row would restore another row's value
-const listRow = /^(religion|staetten)\./;
+const listRow = /^(religion|staetten|fruehere_adressen)\./;
 
 const pickedAddressKeys = [
   "strasse",
@@ -593,45 +595,46 @@ function AddressSource() {
   );
 }
 
-function AddressSection({ open }: { open: boolean }) {
+function AddressFields({ name, open = false }: { name: "adresse" | `fruehere_adressen.${number}`; open?: boolean }) {
   const fieldsId = useId();
   const { control, setValue, setError, clearErrors, setFocus } = useFormContext<ProfileValues>();
-  const adresse = useWatch({ control, name: "adresse" });
-  const { errors } = useFormState({ control, name: "adresse" });
+  const adresse = useWatch({ control, name }) ?? {};
+  const { errors } = useFormState({ control, name });
   const lines = addressLines(adresse);
-  const [manual, setManual] = useState(lines.length > 0 && !ProfileSchema.shape.adresse.safeParse(adresse).success);
+  const [manual, setManual] = useState(
+    lines.length > 0 && !ProfileSchema.shape.adresse.strip().safeParse(adresse).success,
+  );
   const [abroad, setAbroad] = useState(adresse.staat !== undefined || adresse.plz_ausland !== undefined);
-  const forced = open || Boolean(errors.adresse);
+  const forced = open || Boolean(get(errors, name));
   const showFields = manual || forced;
 
   function pick(suggestion: Adresse) {
-    for (const key of pickedAddressKeys) setValue(`adresse.${key}`, suggestion[key], { shouldDirty: true });
-    clearErrors("adresse");
+    for (const key of pickedAddressKeys) setValue(`${name}.${key}`, suggestion[key], { shouldDirty: true });
+    clearErrors(name);
     setAbroad(suggestion.staat !== undefined);
     setManual(!ProfileSchema.shape.adresse.safeParse(suggestion).success);
     if (suggestion.plz || suggestion.staat) return;
-    flushSync(() => setError("adresse.plz", { type: "server", message: unknownPostcode }));
-    setFocus("adresse.plz");
+    flushSync(() => setError(`${name}.plz`, { type: "server", message: unknownPostcode }));
+    setFocus(`${name}.plz`);
   }
 
   function chooseAbroad(next: boolean) {
     setAbroad(next);
-    clearErrors("adresse.plz");
+    clearErrors(`${name}.plz`);
     for (const key of next ? (["plz"] as const) : (["plz_ausland", "staat"] as const))
-      setValue(`adresse.${key}`, undefined, { shouldDirty: true });
+      setValue(`${name}.${key}`, undefined, { shouldDirty: true });
   }
 
   function toggleFields() {
     if (showFields) return setManual(false);
     flushSync(() => setManual(true));
-    setFocus("adresse.strasse");
+    setFocus(`${name}.strasse`);
   }
 
   return (
-    <Surface className="grid gap-4">
-      <SurfaceTitle>Anschrift</SurfaceTitle>
+    <>
       <AddressSearch
-        label="Adresse"
+        label={name === "adresse" ? "Adresse" : "Frühere Adresse"}
         display={lines.join(", ")}
         fieldsId={fieldsId}
         fieldsOpen={showFields}
@@ -666,30 +669,81 @@ function AddressSection({ open }: { open: boolean }) {
           </div>
         </FieldSet>
         <div className={grid}>
-          <ProfileInput name="adresse.strasse" label="Straße" />
+          <ProfileInput name={`${name}.strasse`} label="Straße" />
           <ProfileInput
-            name="adresse.hausnr"
+            name={`${name}.hausnr`}
             label="Hausnummer"
             inputMode="numeric"
             invalidMessage="Gib 1 bis 4 Ziffern ein. Buchstaben gehören in den Zusatz."
           />
-          <ProfileInput name="adresse.hausnr_zusatz" label="Hausnummernzusatz" optional />
-          <ProfileInput name="adresse.ergaenzung" label="Adresszusatz" optional />
+          <ProfileInput name={`${name}.hausnr_zusatz`} label="Hausnummernzusatz" optional />
+          <ProfileInput name={`${name}.ergaenzung`} label="Adresszusatz" optional />
           {abroad ? (
-            <ProfileInput key="plz_ausland" name="adresse.plz_ausland" label="Postleitzahl" optional />
+            <ProfileInput key="plz_ausland" name={`${name}.plz_ausland`} label="Postleitzahl" optional />
           ) : (
             <ProfileInput
               key="plz"
-              name="adresse.plz"
+              name={`${name}.plz`}
               label="Postleitzahl"
               inputMode="numeric"
               invalidMessage="Gib eine deutsche Postleitzahl mit 5 Ziffern ein."
             />
           )}
-          <ProfileInput name="adresse.ort" label="Ort" autoComplete="address-level2" />
-          {abroad ? <ProfileInput name="adresse.staat" label="Staat" autoComplete="country-name" /> : null}
+          <ProfileInput name={`${name}.ort`} label="Ort" autoComplete="address-level2" />
+          {abroad ? <ProfileInput name={`${name}.staat`} label="Staat" autoComplete="country-name" /> : null}
         </div>
       </div>
+    </>
+  );
+}
+
+function AddressSection({ open }: { open: boolean }) {
+  const { control } = useFormContext<ProfileValues>();
+  const previous = useFieldArray({ control, name: "fruehere_adressen" });
+  const [current, addresses] = useWatch({ control, name: ["adresse", "fruehere_adressen"] });
+  const start = wohnortOptionen(current, addresses).at(-1)?.von;
+  return (
+    <Surface className="grid gap-4">
+      <div className="flex items-center justify-between gap-2">
+        <SurfaceTitle>Anschrift</SurfaceTitle>
+        {start && <Badge variant="secondary">Gültig ab {formatGermanDate(start)}</Badge>}
+      </div>
+      <AddressFields name="adresse" open={open} />
+      {previous.fields.map(({ id }, index) => (
+        <fieldset key={id} className="grid min-w-0 gap-4 border-t pt-4" aria-label={`Frühere Adresse ${index + 1}`}>
+          <div className="flex items-start gap-3">
+            <div className="min-w-0 flex-1">
+              <AddressFields name={`fruehere_adressen.${index}`} />
+            </div>
+            <Button
+              type="button"
+              className="mt-6"
+              variant="ghost"
+              size="icon"
+              aria-label={`Frühere Adresse ${index + 1} entfernen`}
+              onClick={() => previous.remove(index)}
+            >
+              <Trash2 aria-hidden="true" />
+            </Button>
+          </div>
+          <div className={grid}>
+            <ProfileDateInput
+              name={`fruehere_adressen.${index}.bis`}
+              label="Gewohnt bis"
+              customMessage="Für dieses Datum ist schon ein Umzug eingetragen."
+            />
+          </div>
+        </fieldset>
+      ))}
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="w-fit text-muted-foreground"
+        onClick={() => previous.append({ id: crypto.randomUUID(), bis: "" })}
+      >
+        <Plus aria-hidden="true" /> Frühere Adresse hinzufügen (Umzug)
+      </Button>
       <AddressSource />
     </Surface>
   );
@@ -847,6 +901,7 @@ function WorkplacesSection({ jahr }: { jahr: SupportedTaxYear }) {
   const { control } = useFormContext<ProfileValues>();
   const staetten = useFieldArray({ control, name: "staetten" });
   const values = useWatch({ control, name: "staetten" });
+  const [current, previous] = useWatch({ control, name: ["adresse", "fruehere_adressen"] });
   const { errors, defaultValues } = useFormState({ control, name: "staetten" });
   const [today] = useState(() => new Date().toLocaleDateString("sv-SE"));
   const [showEnded, setShowEnded] = useState(false);
@@ -867,6 +922,7 @@ function WorkplacesSection({ jahr }: { jahr: SupportedTaxYear }) {
         <FieldDescription>Eine Stätte je Arbeitsverhältnis, mit Beschäftigungszeitraum.</FieldDescription>
       </div>
       <StaettenTimeline
+        wohnorte={wohnortOptionen(current, previous)}
         jahr={jahr}
         today={today}
         lanes={values.flatMap(({ id, label, von, bis }) => {

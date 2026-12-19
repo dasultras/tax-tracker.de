@@ -42,6 +42,7 @@ function tageFuer(db: KalenderReader, userId: string, jahr: number, profile: Pro
   const kalender = readKalender(db, userId);
   const tage = kalenderTage(jahr, {
     ...kalender,
+    wohnorte: profile?.fruehere_adressen ?? [],
     staetten: profile?.staetten ?? [],
     feiertage: new Set(feiertage(jahr, profile?.bufa).map(({ datum }) => datum)),
   });

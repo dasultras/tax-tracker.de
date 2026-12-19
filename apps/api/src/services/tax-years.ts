@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { EntrySchema, type Entry } from "@tax-tracker/shared/contracts/entry";
 import type { Profile } from "@tax-tracker/shared/contracts/profile";
-import type { KalenderSumme } from "@tax-tracker/shared/steuer/kalender";
+import { findFahrtStrecke, type KalenderSumme } from "@tax-tracker/shared/steuer/kalender";
 import { YearAngabenSchema, type YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
 import { entries, submissions, taxYears } from "@tax-tracker/shared/db/schema";
 import {
@@ -312,7 +312,7 @@ function entryAmountCent(entry: Entry, rates: Jahreswerte, kalender: KalenderSum
     case "offen":
       return entry.payload.betrag_cent ?? null;
     case "n.wege": {
-      const tage = kalender.fahrten[entry.payload.staette_id]?.tage ?? 0;
+      const tage = findFahrtStrecke(kalender, entry.payload.staette_id, entry.payload.wohnort_id)?.tage ?? 0;
       const { car, other } = commuteAmounts({ ...entry.payload, tage }, rates);
       return Math.max(car + Math.min(other, rates.entfernung_hoechstbetrag_cent), entry.payload.oepnv_kosten_cent ?? 0);
     }

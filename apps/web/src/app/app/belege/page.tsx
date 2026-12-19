@@ -2,6 +2,7 @@ import { EntrySchema } from "@tax-tracker/shared/contracts/entry";
 import type { Metadata } from "next";
 import { isEntryGroup, isNachweisFilter } from "@/components/app/entry-filter";
 import { BelegeView } from "@/components/app/belege-view";
+import { wohnortOptionen } from "@/components/app/profile-values";
 import { profileApi } from "@/components/app/profile-data";
 import { TransmittedNotice } from "@/components/app/tax-year";
 import { loadTaxYear, requestTaxYear } from "@/components/app/tax-year-data";
@@ -23,7 +24,8 @@ export default async function BelegePage({
     profileApi.get().catch(() => null),
     api.api.v1.documents.get().catch(() => null),
   ]);
-  const staetten = profileResult?.data?.profile?.staetten.map(({ id, label }) => ({ id, label })) ?? [];
+  const profile = profileResult?.data?.profile;
+  const staetten = profile?.staetten.map(({ id, label }) => ({ id, label })) ?? [];
 
   const locked = year?.status === "uebermittelt";
   return (
@@ -33,6 +35,7 @@ export default async function BelegePage({
       entries={year?.entries ?? []}
       documents={documentResult?.data?.documents ?? null}
       staetten={staetten}
+      wohnorte={profile ? wohnortOptionen(profile.adresse, profile.fruehere_adressen) : []}
       filter={filter}
       locked={locked}
       notice={locked ? <TransmittedNotice /> : null}

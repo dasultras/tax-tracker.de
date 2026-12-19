@@ -9,6 +9,7 @@ import {
 } from "@tax-tracker/shared/contracts/profile";
 import { open, seal } from "@tax-tracker/shared/crypto";
 import { profiles } from "@tax-tracker/shared/db/schema";
+import { wohnortZeitraeume } from "@tax-tracker/shared/steuer/kalender";
 import { parseEnv } from "@tax-tracker/shared/env";
 import { database } from "../db";
 import { checkValue, type EricCheckKind } from "./eric";
@@ -83,9 +84,17 @@ export async function getProfileStatus(userId: string): Promise<ProfileStatus> {
   const missing = profile ? missingProfileBlocks(profile) : new Set<string>();
   const complete = (block: string) => profile !== null && !missing.has(block);
   return {
+    ...(profile?.fruehere_adressen?.length
+      ? {
+          wohnorte: wohnortZeitraeume(profile.fruehere_adressen).map((period, index) => ({
+            ...period,
+            name: period.id ? `Früherer Wohnort ${index + 1}` : "Aktueller Wohnort",
+          })),
+        }
+      : {}),
     filled: {
       person: complete("person"),
-      adresse: complete("adresse"),
+      adresse: complete("adresse") && complete("fruehere_adressen"),
       bufa: complete("bufa"),
       "person.idnr": profile?.person.idnr !== undefined,
       telefon: profile?.telefon !== undefined,

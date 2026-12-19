@@ -1,4 +1,19 @@
 import { ProfileDraftSchema, type ProfileDraft } from "@tax-tracker/shared/contracts/profile";
+import { formatGermanDate } from "@tax-tracker/shared/german-date";
+import { wohnortZeitraeume } from "@tax-tracker/shared/steuer/kalender";
+
+export function wohnortOptionen(adresse: ProfileDraft["adresse"], previous: ProfileDraft["fruehere_adressen"]) {
+  const dated = previous?.filter(({ bis }) => bis && formatGermanDate(bis));
+  if (!dated?.length) return [];
+  return wohnortZeitraeume(dated).map(({ id, von, bis }, i) => {
+    const home = id ? dated.find((row) => row.id === id) : adresse;
+    const ort = home?.ort;
+    const duplicate = ort && [adresse, ...dated].some((row) => row !== home && row.ort === ort);
+    const fallback = id ? `Wohnort ${i + 1}` : "Aktueller Wohnort";
+    const label = duplicate ? `${ort} (${bis ? "bis " + formatGermanDate(bis) : "aktuell"})` : ort || fallback;
+    return { id: id ?? "", label, von, bis };
+  });
+}
 
 type Religion = ProfileDraft["religion"];
 type ReligionRow = Religion[number] & { austritt: string | null };
@@ -58,6 +73,7 @@ export function fromReligionRows(rows: ReligionRow[]): Religion {
 export function toProfileValues(profile: ProfileDraft): ProfileValues {
   return {
     ...profile,
+    fruehere_adressen: profile.fruehere_adressen ?? [],
     person: { ...profile.person, geburtsdatum: profile.person.geburtsdatum ?? "" },
     bufa: profile.bufa ?? "",
     religion: toReligionRows(profile.religion),
@@ -73,6 +89,9 @@ export function normalizeValues(values: ProfileValues): ProfileValues {
     ...values,
     person: { ...values.person, geburtsdatum: values.person.geburtsdatum || undefined },
     bufa: values.bufa || undefined,
+    fruehere_adressen: values.fruehere_adressen?.length
+      ? values.fruehere_adressen.map(({ bis, ...address }) => ({ ...address, bis: bis || undefined }))
+      : undefined,
     bank: values.bank.keine ? { keine: true } : values.bank,
     staetten: values.staetten.map(({ von, bis, ki_name, ...staette }) => ({
       ...staette,

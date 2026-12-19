@@ -3,10 +3,11 @@ import { addMonths, getMonth, getYear, parseISO, startOfMonth } from "date-fns";
 import type { Entry } from "../contracts/entry";
 import { staetteKiName, type Profile } from "../contracts/profile";
 import type { YearAngaben } from "../contracts/tax-year";
+import { formatGermanDate } from "../german-date";
 import { bufaPlzHinweis, bundeslandAusBufa, bundeslandAusPlz } from "./bundesland";
 import type { RoundingMode } from "./felder";
 import { arbeitsmittelGwg, JAHRESWERTE, type Jahreswerte, type SupportedTaxYear } from "./jahreswerte";
-import type { KalenderSumme } from "./kalender";
+import { findFahrtStrecke, type KalenderSumme } from "./kalender";
 
 export type TaxEntry<K extends Entry["kind"] = Entry["kind"]> = Extract<Entry, { kind: K }> & { id: string };
 // WHY: Revalidate saved PDFs when the ELSTER mapping changes, including effective religion months.
@@ -46,9 +47,10 @@ export function eingabenSha256(
       const effect = arbeitsmittelEffect(jahr, entry);
       return effect ? [{ id: entry.id, ...effect }] : [];
     });
-  // WHY: the employment period reaches the ELSTER XML only through the kalender summary, the KI name never.
+  // WHY: employment and residence periods reach the ELSTER XML only through the kalender summary, the KI name never.
   const elsterProfile = profile && {
     ...profile,
+    fruehere_adressen: undefined,
     staetten: profile.staetten.map(({ ki_name: _kiName, von: _von, bis: _bis, ...staette }) => staette),
   };
   return createHash("sha256")
@@ -178,8 +180,17 @@ export function berechne<P extends Profile | null>(
     .filter((entry) => entry.kind === "n.wege")
     .map((entry) => ({
       ...entry,
-      payload: { ...entry.payload, ...(kalender.fahrten[entry.payload.staette_id] ?? keineFahrt) },
-    }));
+      payload: {
+        ...entry.payload,
+        ...(findFahrtStrecke(kalender, entry.payload.staette_id, entry.payload.wohnort_id) ?? keineFahrt),
+      },
+    }))
+    .toSorted(
+      (a, b) =>
+        a.payload.von.localeCompare(b.payload.von) ||
+        a.payload.bis.localeCompare(b.payload.bis) ||
+        a.id.localeCompare(b.id),
+    );
   const homeoffice = sorted
     .filter((entry) => entry.kind === "n.homeoffice")
     .map((entry) => ({
@@ -293,13 +304,30 @@ export function berechne<P extends Profile | null>(
     ({ payload: { km, km_pkw, km_sammel, km_oepnv } }) => km !== km_pkw + km_sammel + km_oepnv,
   );
   const doppelteWege = wege.filter(({ id, payload }) =>
-    wege.some((other) => other.id !== id && other.payload.staette_id === payload.staette_id),
+    wege.some(
+      (other) =>
+        other.id !== id &&
+        other.payload.staette_id === payload.staette_id &&
+        other.payload.wohnort_id === payload.wohnort_id,
+    ),
   );
   const ohneFahrtage = wege.filter(({ payload }) => payload.tage === 0);
   const missingStaetten = profile
     ? wege.filter(({ payload }) => !profile.staetten.some(({ id }) => id === payload.staette_id))
     : [];
   const missingStaettenIds = new Set(missingStaetten.map(({ id }) => id));
+  const missingHomes = profile
+    ? wege.filter(
+        ({ payload }) => payload.wohnort_id && !profile.fruehere_adressen?.some(({ id }) => id === payload.wohnort_id),
+      )
+    : [];
+  if (missingHomes.length)
+    fehler.push({
+      code: "wohnort",
+      klasse: "B",
+      text: "Der Wohnort für diesen Arbeitsweg fehlt im Profil.",
+      ref: { entryIds: missingHomes.map(({ id }) => id) },
+    });
   if (badDistance.length)
     fehler.push({
       code: "wege-km",
@@ -309,7 +337,7 @@ export function berechne<P extends Profile | null>(
   if (doppelteWege.length)
     fehler.push({
       code: "wege-doppelt",
-      text: "Je Tätigkeitsstätte ist nur ein Arbeitsweg möglich. Die Fahrtage kommen aus dem Kalender.",
+      text: "Je Wohnort und Tätigkeitsstätte ist nur ein Arbeitsweg möglich. Die Fahrtage kommen aus dem Kalender.",
       ref: { entryIds: doppelteWege.map(({ id }) => id) },
     });
   if (ohneFahrtage.length)
@@ -330,13 +358,18 @@ export function berechne<P extends Profile | null>(
       text: "Es ist nur ein Homeoffice-Eintrag je Jahr möglich. Die Homeoffice-Tage kommen aus dem Kalender.",
       ref: { entryIds: homeoffice.map(({ id }) => id) },
     });
-  for (const [staetteId, { tage }] of Object.entries(kalender.fahrten)) {
-    if (wege.some(({ payload }) => payload.staette_id === staetteId)) continue;
+  for (const route of kalender.strecken) {
+    const { staette_id: staetteId, wohnort_id, von, bis, tage } = route;
+    if (wege.some(({ payload }) => payload.staette_id === staetteId && payload.wohnort_id === wohnort_id)) continue;
+    const period =
+      wohnort_id || kalender.strecken.some((other) => other !== route && other.staette_id === staetteId)
+        ? ` (${formatGermanDate(von)?.slice(0, 6)}–${formatGermanDate(bis)?.slice(0, 6)})`
+        : "";
     const index = profile?.staetten.findIndex(({ id }) => id === staetteId) ?? -1;
     const name = index >= 0 && profile ? `zu „${staetteKiName(profile.staetten[index]!, index)}“ ` : "";
     hinweise.push({
       code: "kalender-fahrten",
-      text: `Laut Kalender fährst du an ${tage} Tagen ${name}zur Arbeit. Leg dafür einen Arbeitsweg an, damit sie zählen.`,
+      text: `Laut Kalender fährst du an ${tage} Tagen ${name}zur Arbeit${period}. Leg dafür einen Arbeitsweg an, damit sie zählen.`,
       ref: { entryIds: [] },
     });
   }

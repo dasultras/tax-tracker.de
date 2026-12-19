@@ -61,13 +61,30 @@ const staetteSchema = z.strictObject({
 const staettePeriodValid = ({ von, bis }: { von?: string; bis?: string }) => !von || !bis || von <= bis;
 const staettePeriodInvalid = { message: "bis must not be before von", path: ["bis"] };
 
+// UPSTREAM: ERiC rule 101100053 rejects an address without postcode unless a country is given
+const hasPostcodeOrCountry = ({ plz, staat }: z.infer<typeof adresseSchema>) =>
+  plz !== undefined || staat !== undefined;
+const missingPostcode = { message: "plz is required unless staat is set", path: ["plz"] };
+const previousAddress = adresseSchema.extend({ id: z.string().min(1), bis: z.iso.date() });
+function uniqueAddresses(rows: { id: string; bis?: string }[], ctx: z.RefinementCtx) {
+  for (const key of ["id", "bis"] as const) {
+    const seen = new Set<string>();
+    rows.forEach((row, index) => {
+      const value = row[key];
+      if (!value) return;
+      if (seen.has(value)) ctx.addIssue({ code: "custom", path: [index, key], message: "duplicate " + key });
+      seen.add(value);
+    });
+  }
+}
+
 const profileShape = {
   person: personSchema,
-  // UPSTREAM: ERiC rule 101100053 rejects an address without postcode unless a country is given
-  adresse: adresseSchema.refine(({ plz, staat }) => plz !== undefined || staat !== undefined, {
-    message: "plz is required unless staat is set",
-    path: ["plz"],
-  }),
+  adresse: adresseSchema.refine(hasPostcodeOrCountry, missingPostcode),
+  fruehere_adressen: z
+    .array(previousAddress.refine(hasPostcodeOrCountry, missingPostcode))
+    .superRefine(uniqueAddresses)
+    .optional(),
   telefon: xmlText(25).optional(),
   bufa: bufaSchema,
   stnr13: z
@@ -96,6 +113,10 @@ export const ProfileDraftSchema = z
     ...profileShape,
     person: personSchema.partial({ name: true, vorname: true, geburtsdatum: true }),
     adresse: adresseSchema.partial({ strasse: true, hausnr: true, ort: true }),
+    fruehere_adressen: z
+      .array(previousAddress.partial({ strasse: true, hausnr: true, ort: true, bis: true }))
+      .superRefine(uniqueAddresses)
+      .optional(),
     bufa: bufaSchema.optional(),
     bank: bankSchema,
     staetten: z.array(staetteSchema.partial({ von: true }).refine(staettePeriodValid, staettePeriodInvalid)),
@@ -109,6 +130,16 @@ export function missingProfileBlocks(profile: ProfileDraft): Set<string> {
 }
 
 export const ProfileStatusSchema = z.object({
+  wohnorte: z
+    .array(
+      z.object({
+        id: z.string().optional(),
+        name: z.string(),
+        von: z.iso.date().optional(),
+        bis: z.iso.date().optional(),
+      }),
+    )
+    .optional(),
   filled: z.record(z.string(), z.boolean()),
   staetten: z.array(
     z.object({ id: z.string(), name: z.string(), von: z.iso.date().optional(), bis: z.iso.date().optional() }),

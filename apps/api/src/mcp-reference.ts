@@ -175,7 +175,7 @@ const entries: Record<Entry["kind"], EntryGuidance> = {
       (rates) =>
         `Einfache Entfernung zur ersten Tätigkeitsstätte in vollen km. Bis km 20 gelten ${rates.entfernung_bis_20_km_cent} Cent/km, ab km 21 ${rates.entfernung_ab_21_km_cent} Cent/km. Höchstens ${euro(rates.entfernung_hoechstbetrag_cent)} jährlich, außer für eigene oder überlassene Kraftwagen.`,
       "Steuerfreie Sammelbeförderung ausnehmen. Tatsächliche ÖPNV-Kosten im Jahresvergleich berücksichtigen.",
-      "Je Stätte ein Eintrag mit staette_id aus get_profile_status. Fahrtage aus get_kalender. km_pkw + km_sammel + km_oepnv muss km ergeben.",
+      "Je Strecke aus get_kalender.strecken ein Eintrag mit staette_id und ggf. wohnort_id aus get_profile_status. Für die aktuelle Anschrift wohnort_id weglassen. Fahrtage kommen aus dem Kalender. km_pkw + km_sammel + km_oepnv muss km ergeben.",
     ],
     rueckfragen: [
       "Zu welcher Stätte führen die Fahrten und wie verteilen sich die einfachen Kilometer?",
