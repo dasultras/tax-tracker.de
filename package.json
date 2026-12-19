@@ -33,5 +33,6 @@
     "concurrently": "^10.1.0",
     "oxlint": "1.94.0",
     "typescript": "^6.0.3"
-  }
+  },
+  "version": "0.1.0"
 }
