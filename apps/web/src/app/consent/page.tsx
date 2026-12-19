@@ -1,5 +1,6 @@
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
 import { parseEnv } from "@tax-tracker/shared/env";
+import { TriangleAlert } from "lucide-react";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
@@ -17,7 +18,11 @@ const scopeLabels = new Map([
   ["offline_access", "Die Verbindung ohne erneute Anmeldung verlängern"],
 ]);
 
-type ConsentDetails = { name: string; origin: string; scopes: string[]; oauthQuery: string };
+type ConsentDetails = {
+  name: string;
+  scopes: string[];
+  oauthQuery: string;
+} & ({ registration: "cimd"; origin: string } | { registration: "dcr"; redirectUri: string });
 
 export default async function ConsentPage({
   searchParams,
@@ -48,7 +53,26 @@ export default async function ConsentPage({
           <p className="mt-2 text-muted-foreground">Diese Anwendung möchte sich mit deinem Tax-Tracker verbinden.</p>
           <div className="mt-6 border-y py-4">
             <p className="font-semibold break-all">{details.name}</p>
-            <p className="mt-1 text-sm break-all text-muted-foreground">{details.origin}</p>
+            <dl className="mt-2">
+              <dt className="text-xs font-medium text-muted-foreground">
+                {details.registration === "dcr" ? "Weiterleitungsadresse" : "Herkunft des Metadatendokuments"}
+              </dt>
+              <dd className="mt-0.5 text-sm break-all text-foreground">
+                {details.registration === "dcr" ? details.redirectUri : details.origin}
+              </dd>
+            </dl>
+            {details.registration === "dcr" && (
+              <div className="mt-3 rounded-lg border border-warning/25 bg-warning-subtle px-3 py-2 text-sm">
+                <h2 className="flex items-center gap-2 font-semibold text-warning">
+                  <TriangleAlert aria-hidden="true" className="size-4 shrink-0" />
+                  Ungeprüfte Client-Identität
+                </h2>
+                <p className="mt-1">
+                  Bei der dynamischen Registrierung gibt die Anwendung Namen und Anbieter selbst an. Prüfe vor der
+                  Freigabe die Weiterleitungsadresse oben.
+                </p>
+              </div>
+            )}
           </div>
           <h2 className="mt-6 text-sm font-semibold">Angefragte Berechtigungen</h2>
           <ul className="mt-2 mb-6 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
