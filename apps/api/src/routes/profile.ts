@@ -1,9 +1,9 @@
-import { ProfileDraftSchema } from "@tax-tracker/shared/contracts/profile";
+import { CommuteRequestSchema, ProfileDraftSchema } from "@tax-tracker/shared/contracts/profile";
 import { Elysia, t } from "elysia";
 import { authMacro } from "../auth";
 import { logEvent } from "../logger";
 import { requireEricNotice } from "../services/eric-notice";
-import { searchAddresses } from "../services/addresses";
+import { calculateCommuteDistance, searchAddresses } from "../services/addresses";
 import { listAllFinanzaemter, listFinanzaemter, listLandnummern, makeStnr13 } from "../services/eric";
 import { checkProfile, getProfile, saveProfile } from "../services/profile";
 import { yearResponse } from "./tax-years";
@@ -61,6 +61,30 @@ export const profileRoutes = new Elysia({ prefix: "/api/v1/profile" })
         return adressen ? { adressen } : status(502, { error: "Address search unavailable" });
       }),
     { auth: true, body: t.Object({ q: t.String({ minLength: 3, maxLength: 200 }) }) },
+  )
+  .post(
+    "/entfernung",
+    ({ user, body, set, status }) =>
+      yearResponse(async () => {
+        set.headers["cache-control"] = "no-store";
+        requireEricNotice(user.id);
+        const profile = await getProfile(user.id);
+        const workplace = profile?.staetten.find(({ id }) => id === body.staette_id);
+        const home = body.wohnort_id
+          ? profile?.fruehere_adressen?.find(({ id }) => id === body.wohnort_id)
+          : profile?.adresse;
+        if (!workplace?.strasse?.trim() || !workplace.ort?.trim())
+          return status(422, { error: "Speichere die Tätigkeitsstätte mit Straße und Ort im Profil." });
+        if (!home?.strasse?.trim() || !home.ort?.trim())
+          return status(422, { error: "Speichere den Wohnort mit Straße und Ort im Profil." });
+        const distance = await calculateCommuteDistance(home, workplace);
+        if (distance === "unresolved")
+          return status(422, { error: "Keine Strecke gefunden. Prüfe die Adressen im Profil." });
+        if (distance === "unavailable")
+          return status(502, { error: "Die Entfernungsberechnung ist gerade nicht verfügbar." });
+        return distance;
+      }),
+    { auth: true, body: CommuteRequestSchema },
   )
   .post(
     "/steuernummer",

@@ -164,16 +164,28 @@ test("trennt Pendlerstrecken bei Umzug und späterem Stellenwechsel", async ({ p
     ],
   };
   expect((await page.request.put("/api/v1/profile", { data: draft })).ok()).toBe(true);
+  let calculations = 0;
+  page.on("request", (request) => {
+    if (request.url().endsWith("/profile/entfernung")) calculations++;
+  });
+  const calculate = { name: "Entfernung berechnen" };
   await page.goto("/app/profil?jahr=2025");
   const save = page.getByRole("button", { name: "Speichern", exact: true });
   await expect(save).toBeHidden();
+  await page.getByRole("button", { name: /^Westlager/ }).click();
+  expect(calculations).toBe(0);
+  await page.getByRole("button", calculate).click();
+  await expect(page.getByText("18 km · kürzeste Strecke: 18,4 km, abgerundet")).toBeVisible();
   await page.getByRole("button", { name: "Frühere Adresse hinzufügen (Umzug)" }).click();
   await page.getByRole("combobox", { name: "Frühere Adresse", exact: true }).fill("Hauptstraße 12a");
   await page.getByRole("option", { name: /^Hauptstraße 12a/ }).click();
   await page.getByLabel("Gewohnt bis").fill("15.06.2025");
   await expect(page.getByText("Gültig ab 16.06.2025")).toBeVisible();
+  await expect(page.getByRole("button", calculate).first()).toBeDisabled();
+  await expect(page.getByText("Speichere zuerst das Profil.").first()).toBeVisible();
   await save.click();
   await expect(save).toBeHidden();
+  await expect(page.getByRole("button", calculate).first()).toBeEnabled();
   await page.goto("/app/profil?jahr=2025");
   await expect(
     page.getByRole("img", { name: /Dinslaken bis 15.06.2025, Duisburg seit 16.06.2025, Nordbau AG/ }),
@@ -187,6 +199,12 @@ test("trennt Pendlerstrecken bei Umzug und späterem Stellenwechsel", async ({ p
     /Duisburg → Nordbau AG\s*16.06.–30.09./,
     /Duisburg → Westlager\s*01.10.–31.12./,
   ]);
+  expect(calculations).toBe(1);
+  const rows = routes.getByRole("listitem");
+  await rows.nth(0).getByRole("button", calculate).click();
+  await expect(rows.nth(0).getByRole("status")).toContainText("12 km · kürzeste Strecke: 12,7 km");
+  await rows.nth(1).getByRole("button", calculate).click();
+  await expect(rows.nth(1).getByRole("status")).toContainText("18 km · kürzeste Strecke: 18,4 km");
   await page.getByRole("button", { name: "Beendet · 1" }).click();
   await expect(page.getByRole("button", { name: /^Nordbau AG/ })).toBeVisible();
   await page.evaluate("window.scrollTo(0, 0)");
@@ -222,10 +240,18 @@ test("trennt Pendlerstrecken bei Umzug und späterem Stellenwechsel", async ({ p
     await dialog.getByLabel("Eintragsart").selectOption("n.wege");
     await dialog.getByLabel("Titel", { exact: true }).fill(`Arbeitsweg ab ${label}`);
     await dialog.getByLabel("Wohnort").selectOption({ label });
+    await expect(dialog.getByRole("button", calculate)).toBeDisabled();
     await dialog.getByLabel("Tätigkeitsstätte", { exact: true }).selectOption("werk");
-    await dialog.getByLabel("Einfache Entfernung (km)").fill(String(km));
-    await dialog.getByLabel("Davon mit dem Pkw (km)").fill(String(km));
-    if (km === 12) await capturePrMedia(page, "belege-wohnort");
+    const car = dialog.getByLabel("Davon mit dem Pkw (km)");
+    await car.fill(String(km));
+    await dialog.getByRole("button", calculate).click();
+    await expect(dialog.getByText(`Vorschlag übernommen: ${km} km`, { exact: false })).toBeVisible();
+    await expect(dialog.getByLabel("Einfache Entfernung (km)")).toHaveValue(String(km));
+    await expect(car).toHaveValue(String(km));
+    if (km === 12) {
+      await dialog.getByText(/Nur auf Klick/).scrollIntoViewIfNeeded();
+      await capturePrMedia(page, "belege-wohnort");
+    }
     const saved = page.waitForResponse(
       (response) =>
         response.request().method() === "POST" && /\/api\/v1\/years\/2025\/entries\/?$/.test(response.url()),

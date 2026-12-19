@@ -38,6 +38,7 @@ import {
   useWatch,
 } from "react-hook-form";
 import { toast } from "sonner";
+import { CommuteDistance, CommuteSource } from "@/components/app/commute-distance";
 import { InfoHint } from "@/components/app/info-hint";
 import {
   wohnortOptionen,
@@ -770,7 +771,17 @@ function periodText(von: string | undefined, bis: string | undefined): string {
     : `seit ${formatGermanDate(period.von)}`;
 }
 
-function WorkplaceEntry({ index, ended, onRemove }: { index: number; ended: boolean; onRemove: () => void }) {
+function WorkplaceEntry({
+  index,
+  ended,
+  onRemove,
+  children,
+}: {
+  index: number;
+  ended: boolean;
+  onRemove: () => void;
+  children: ReactNode;
+}) {
   const fieldsId = useId();
   const bodyId = useId();
   const { control, getValues, setValue, clearErrors, setFocus } = useFormContext<ProfileValues>();
@@ -888,6 +899,7 @@ function WorkplaceEntry({ index, ended, onRemove }: { index: number; ended: bool
           optional
           placeholder={`z. B. Hauptjob, sonst „Stätte ${index + 1}“`}
         />
+        {children}
         <Button type="button" variant="ghost" className="h-auto w-fit whitespace-normal" onClick={onRemove}>
           <Trash2 aria-hidden="true" /> Tätigkeitsstätte entfernen
         </Button>
@@ -902,7 +914,12 @@ function WorkplacesSection({ jahr }: { jahr: SupportedTaxYear }) {
   const staetten = useFieldArray({ control, name: "staetten" });
   const values = useWatch({ control, name: "staetten" });
   const [current, previous] = useWatch({ control, name: ["adresse", "fruehere_adressen"] });
-  const { errors, defaultValues } = useFormState({ control, name: "staetten" });
+  const { errors, defaultValues, dirtyFields } = useFormState({
+    control,
+    name: ["staetten", "adresse", "fruehere_adressen"],
+  });
+  const unsaved = Boolean(dirtyFields.adresse || dirtyFields.fruehere_adressen || dirtyFields.staetten);
+  const wohnorte = wohnortOptionen(current, previous);
   const [today] = useState(() => new Date().toLocaleDateString("sv-SE"));
   const [showEnded, setShowEnded] = useState(false);
   const rows = staetten.fields.map(({ id: key }, index) => {
@@ -912,7 +929,9 @@ function WorkplacesSection({ jahr }: { jahr: SupportedTaxYear }) {
   const ended = rows.filter((row) => row.ended);
   const endedOpen = showEnded || ended.some(({ index }) => Boolean(errors.staetten?.[index]));
   const entry = ({ key, index, ended: isEnded }: (typeof rows)[number]) => (
-    <WorkplaceEntry key={key} index={index} ended={isEnded} onRemove={() => staetten.remove(index)} />
+    <WorkplaceEntry key={key} index={index} ended={isEnded} onRemove={() => staetten.remove(index)}>
+      {!wohnorte.length && <CommuteDistance key={String(unsaved)} staetteId={values[index]?.id} unsaved={unsaved} />}
+    </WorkplaceEntry>
   );
 
   return (
@@ -922,7 +941,8 @@ function WorkplacesSection({ jahr }: { jahr: SupportedTaxYear }) {
         <FieldDescription>Eine Stätte je Arbeitsverhältnis, mit Beschäftigungszeitraum.</FieldDescription>
       </div>
       <StaettenTimeline
-        wohnorte={wohnortOptionen(current, previous)}
+        wohnorte={wohnorte}
+        unsaved={unsaved}
         jahr={jahr}
         today={today}
         lanes={values.flatMap(({ id, label, von, bis }) => {
@@ -960,7 +980,12 @@ function WorkplacesSection({ jahr }: { jahr: SupportedTaxYear }) {
       >
         <Plus aria-hidden="true" /> Tätigkeitsstätte hinzufügen
       </Button>
-      {staetten.fields.length > 0 ? <AddressSource /> : null}
+      {staetten.fields.length > 0 && (
+        <>
+          <AddressSource />
+          <CommuteSource />
+        </>
+      )}
     </Surface>
   );
 }

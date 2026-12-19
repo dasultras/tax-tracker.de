@@ -10,6 +10,7 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { get, type Resolver, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
+import { CommuteDistance, CommuteSource } from "@/components/app/commute-distance";
 import { DocumentPane } from "@/components/app/beleg-inspector";
 import {
   ENTRY_FIELDS,
@@ -129,6 +130,10 @@ export function EntryForm({
           bruttoCent: betragCent,
         }
       : undefined;
+  const [staetteId, wohnortId, km] = useWatch({
+    control,
+    name: ["payload.staette_id", "payload.wohnort_id", "payload.km"],
+  });
   const previousHome = entry?.kind === "n.wege" ? entry.payload.wohnort_id : undefined;
   const fields: EntryFieldSpec[] = [
     ...(kind === "n.reise" && !firmenwagen ? TRAVEL_FIELDS[travelMode] : []),
@@ -303,6 +308,22 @@ export function EntryForm({
                 {specs.map(field)}
               </FormSection>
             ),
+          )}
+          {kind === "n.wege" && (
+            <div className="grid gap-2">
+              <CommuteDistance
+                key={JSON.stringify([staetteId, wohnortId])}
+                staetteId={staetten.some(({ id }) => id === staetteId) ? staetteId : undefined}
+                wohnortId={wohnortId}
+                currentKm={km}
+                onApply={(distance) => {
+                  // A late response must not overwrite a manual edit.
+                  if (getValues("payload.km") === km)
+                    setValue("payload.km", distance, { shouldDirty: true, shouldValidate: true });
+                }}
+              />
+              <CommuteSource />
+            </div>
           )}
           {gwg ? (
             <div

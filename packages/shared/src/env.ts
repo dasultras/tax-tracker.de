@@ -43,6 +43,7 @@ const envSchema = z
     ERIC_URL: httpUrlSchema.optional(),
     OPENPLZ_URL: httpUrlSchema.default("https://openplzapi.org"),
     PHOTON_URL: httpUrlSchema.default("https://photon.komoot.io"),
+    VALHALLA_URL: httpUrlSchema.default("https://valhalla1.openstreetmap.de/route"),
     WEB_ORIGIN: httpUrlSchema.default("http://localhost:3000"),
     EXTRA_WEB_ORIGINS: originListSchema.default([]),
     DATABASE_PATH: z.string().min(1).optional(),

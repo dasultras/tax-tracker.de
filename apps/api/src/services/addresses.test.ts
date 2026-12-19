@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { parseOpenPlz, parseOpenPlzQuery, parsePhoton, splitHouseNumber } from "./addresses";
+import {
+  calculateCommuteDistance,
+  setAddressFetcher,
+  parseOpenPlz,
+  parseOpenPlzQuery,
+  parsePhoton,
+  splitHouseNumber,
+} from "./addresses";
 
 const feature = (properties: Record<string, string>) => ({
   type: "Feature",
@@ -99,5 +106,57 @@ describe("parsePhoton", () => {
   test("rejects a response that is not a feature collection", () => {
     expect(parsePhoton({ message: "rate limited" })).toBeNull();
     expect(parsePhoton(null)).toBeNull();
+  });
+});
+
+describe("calculateCommuteDistance", () => {
+  const from = { strasse: "Hauptstraße", hausnr: "12", hausnr_zusatz: "a", plz: "46535", ort: "Dinslaken" };
+  const to = { strasse: "Werkweg 8", plz: "46535", ort: "Dinslaken" };
+
+  test.each([
+    [12.99, 12, 13],
+    [0.61, 0, 0.6],
+  ])("requests the shortest driving route and floors %p km before display rounding", async (length, km, routeKm) => {
+    const calls: Request[] = [];
+    setAddressFetcher(async (request) => {
+      calls.push(request);
+      if (request.method === "POST") return Response.json({ trip: { summary: { length } } });
+      const coordinates = calls.length === 1 ? [6.73, 51.56] : [6.74, 51.57];
+      return Response.json({ features: [{ geometry: { coordinates } }] });
+    });
+    expect(await calculateCommuteDistance(from, to)).toEqual({ km, routeKm });
+    expect(calls.map((request) => request.headers.get("user-agent"))).toEqual([
+      "tax-tracker",
+      "tax-tracker",
+      "tax-tracker",
+    ]);
+    const url = new URL(calls[0]!.url);
+    expect(url.pathname).toBe("/api/");
+    expect([...url.searchParams]).toEqual([
+      ["q", "Hauptstraße 12a, 46535 Dinslaken"],
+      ["lang", "de"],
+      ["limit", "1"],
+      ["layer", "house"],
+      ["layer", "street"],
+    ]);
+    expect(calls[2]!.url).toBe("https://valhalla1.openstreetmap.de/route");
+    expect(await calls[2]!.json()).toEqual({
+      locations: [
+        { lat: 51.56, lon: 6.73 },
+        { lat: 51.57, lon: 6.74 },
+      ],
+      costing: "auto",
+      costing_options: { auto: { shortest: true } },
+      units: "kilometers",
+    });
+  });
+
+  test("rejects invalid coordinates and negative lengths", async () => {
+    setAddressFetcher(async () => Response.json({ features: [{ geometry: { coordinates: ["6", 51] } }] }));
+    expect(await calculateCommuteDistance(from, to)).toBe("unresolved");
+    setAddressFetcher(async (req) =>
+      Response.json(req.method === "GET" ? { features: [feature({})] } : { trip: { summary: { length: -1 } } }),
+    );
+    expect(await calculateCommuteDistance(from, to)).toBe("unavailable");
   });
 });
