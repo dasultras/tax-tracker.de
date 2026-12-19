@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import {
   CLIENT_CAPABILITIES_META_KEY,
   LATEST_PROTOCOL_VERSION,
@@ -34,6 +34,9 @@ const authorizationEndpoint = "/api/auth/oauth2/authorize";
 const tokenEndpoint = "/api/auth/oauth2/token";
 const redirectUri = "https://mcp-client.example/callback";
 const clientId = "integration-mcp-client";
+const otherClientId = "other-mcp-client";
+const refreshLifetimeMs = 30 * 86_400_000;
+const offlineScopes = [mcpStatusScope, mcpTaxReadScope, "offline_access"];
 const verifier = "integration-pkce-verifier-01234567890-abcdefgh";
 const createdUsers: string[] = [];
 
@@ -62,7 +65,7 @@ async function rpcResult(response: Response): Promise<unknown> {
   return JSON.parse(data?.slice(6) ?? body);
 }
 
-async function authorizeClient(email: string, scopes?: string[]) {
+async function authorizeClient(email: string, scopes?: string[], consentScopes?: string[]) {
   const { internalAdapter, authCookies, secret } = await auth.$context;
   const existing = (await internalAdapter.findUserByEmail(email))?.user;
   const user =
@@ -96,7 +99,7 @@ async function authorizeClient(email: string, scopes?: string[]) {
   expect(consentDetails.status).toBe(200);
   expect(consentDetails.headers.get("cache-control")).toBe("no-store");
   const detailsBody = await consentDetails.json();
-  const expectedScopes = scopes ?? [mcpStatusScope, mcpTaxReadScope];
+  const expectedScopes = scopes?.join(" ").trim() ? scopes : [mcpStatusScope, mcpTaxReadScope];
   expect(detailsBody).toMatchObject({ name: "Integration Client", scopes: expectedScopes });
   const tamperedScope = new URLSearchParams(consentUrl.search);
   tamperedScope.set("scope", `${expectedScopes.join(" ")} extra:scope`);
@@ -105,7 +108,7 @@ async function authorizeClient(email: string, scopes?: string[]) {
   const consent = await request("/api/auth/oauth2/consent", {
     method: "POST",
     headers: { cookie, origin: oauthIssuer, "content-type": "application/json" },
-    body: JSON.stringify({ accept: true, oauth_query: consentUrl.search.slice(1) }),
+    body: JSON.stringify({ accept: true, scope: consentScopes?.join(" "), oauth_query: consentUrl.search.slice(1) }),
   });
   expect(consent.status).toBe(200);
   const consentBody = await consent.json();
@@ -132,14 +135,43 @@ async function authorizeClient(email: string, scopes?: string[]) {
       resource: mcpResource,
     }),
   });
-  expect(exchange.status).toBe(200);
-  const tokens = await exchange.json();
+  const tokens = await readTokens(exchange);
+  return { user, cookie, authorizeQuery, tokens };
+}
+
+async function readTokens(response: Response) {
+  expect(response.status).toBe(200);
+  const tokens = await response.json();
   if (!tokens || typeof tokens !== "object" || !("access_token" in tokens) || typeof tokens.access_token !== "string") {
     throw new Error("Missing OAuth tokens");
   }
   const access_token = tokens.access_token;
   const refresh_token = "refresh_token" in tokens ? tokens.refresh_token : undefined;
-  return { user, cookie, authorizeQuery, tokens: { access_token, refresh_token } };
+  expect("expires_in" in tokens && tokens.expires_in).toBe(3600);
+  const scope = "scope" in tokens ? tokens.scope : undefined;
+  return { access_token, refresh_token, scope };
+}
+
+function requestRefresh(token: unknown, overrides: { client_id?: string; resource?: string; scope?: string } = {}) {
+  if (typeof token !== "string") throw new Error("Missing refresh token");
+  return request(tokenEndpoint, {
+    method: "POST",
+    body: new URLSearchParams({
+      grant_type: "refresh_token",
+      client_id: clientId,
+      refresh_token: token,
+      resource: mcpResource,
+      ...overrides,
+    }),
+  });
+}
+
+async function expectRefreshError(response: Response, error: string) {
+  expect(response.status).toBe(400);
+  const body = await response.json();
+  expect(body).toMatchObject({ error });
+  expect(body).not.toHaveProperty("access_token");
+  expect(body).not.toHaveProperty("refresh_token");
 }
 
 beforeAll(() => {
@@ -149,24 +181,26 @@ beforeAll(() => {
     .values({ id: "mcp", identifier: mcpResource, name: "MCP" })
     .onConflictDoNothing()
     .run();
-  database
-    .insert(oauthClient)
-    .values({
-      id: clientId,
-      clientId,
-      redirectUris: [redirectUri],
-      tokenEndpointAuthMethod: "none",
-      grantTypes: ["authorization_code", "refresh_token"],
-      scopes: [mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope, "offline_access"],
-      requirePKCE: true,
-      name: "Integration Client",
-    })
-    .run();
-  database.insert(oauthClientResource).values({ id: clientId, clientId, resourceId: mcpResource }).run();
+  for (const id of [clientId, otherClientId]) {
+    database
+      .insert(oauthClient)
+      .values({
+        id,
+        clientId: id,
+        redirectUris: [redirectUri],
+        tokenEndpointAuthMethod: "none",
+        grantTypes: ["authorization_code", "refresh_token"],
+        scopes: [mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope, "offline_access"],
+        requirePKCE: true,
+        name: "Integration Client",
+      })
+      .run();
+    database.insert(oauthClientResource).values({ id, clientId: id, resourceId: mcpResource }).run();
+  }
 });
 
 afterAll(() => {
-  database.$client.run("delete from oauth_client where id = ?", [clientId]);
+  database.$client.run("delete from oauth_client where id in (?, ?)", [clientId, otherClientId]);
   for (const id of createdUsers) database.$client.run("delete from user where id = ?", [id]);
 });
 
@@ -176,6 +210,7 @@ describe("MCP OAuth", () => {
     expect(response.status).toBe(401);
     const metadataUrl = new URL("/.well-known/oauth-protected-resource/mcp", oauthIssuer);
     expect(response.headers.get("www-authenticate")).toContain(`Bearer resource_metadata="${metadataUrl}"`);
+    expect(response.headers.get("www-authenticate")).toContain('scope="mcp:status mcp:tax:read mcp:tax:write"');
   });
 
   test.each(["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"])(
@@ -202,6 +237,8 @@ describe("MCP OAuth", () => {
       token_endpoint: new URL(tokenEndpoint, oauthIssuer).href,
       registration_endpoint: new URL("/api/auth/oauth2/register", oauthIssuer).href,
       code_challenge_methods_supported: ["S256"],
+      grant_types_supported: expect.arrayContaining(["authorization_code", "refresh_token"]),
+      scopes_supported: expect.arrayContaining(["offline_access"]),
       client_id_metadata_document_supported: true,
       token_endpoint_auth_methods_supported: expect.arrayContaining(["none"]),
     });
@@ -303,6 +340,90 @@ describe("MCP OAuth", () => {
     expect((await request("/mcp", { method: "POST", headers: { origin: "https://untrusted.example" } })).status).toBe(
       403,
     );
+  });
+
+  test("requires fresh consent to extend read-only access offline", async () => {
+    const { cookie, authorizeQuery, tokens } = await authorizeClient("mcp@tax-tracker.local", [" "]);
+    expect(tokens.refresh_token).toBeUndefined();
+    authorizeQuery.set("scope", offlineScopes.join(" "));
+    authorizeQuery.set("prompt", "none");
+    const headers = { cookie, accept: "text/html" };
+    const silent = await request(`${authorizationEndpoint}?${authorizeQuery}`, { headers });
+    expect(silent.headers.get("location")).toContain("error=consent_required");
+
+    authorizeQuery.delete("prompt");
+    const interactive = await request(`${authorizationEndpoint}?${authorizeQuery}`, { headers });
+    const consent = new URL(interactive.headers.get("location") ?? "", oauthIssuer);
+    expect(consent.pathname).toBe("/consent");
+    const escalated = await request("/api/auth/oauth2/consent", {
+      method: "POST",
+      headers: { cookie, origin: oauthIssuer, "content-type": "application/json" },
+      body: JSON.stringify({ accept: true, scope: mcpTaxWriteScope, oauth_query: consent.search.slice(1) }),
+    });
+    expect(escalated.status).toBe(400);
+  });
+
+  test("issues no refresh token when consent excludes offline access", async () => {
+    const { tokens } = await authorizeClient("mcp@tax-tracker.local", offlineScopes, [mcpStatusScope, mcpTaxReadScope]);
+    expect(tokens.scope).toBe([mcpStatusScope, mcpTaxReadScope].join(" "));
+    expect(tokens.refresh_token).toBeUndefined();
+  });
+
+  test("renews expired read access without a browser session and rotates the refresh token", async () => {
+    const { tokens } = await authorizeClient("mcp@tax-tracker.local", offlineScopes);
+    const read = { name: "list_entries", arguments: { jahr: 2025 } };
+    const logs = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const issuedAt = Date.now();
+      setSystemTime(issuedAt + 3_601_000);
+      const expired = await postMcp("tools/call", read, tokens.access_token);
+      expect(expired.status).toBe(401);
+      expect(logs.mock.calls.map(([line]) => JSON.parse(line).event)).toEqual(["mcp_request", "mcp_response"]);
+
+      const renewed = await readTokens(await requestRefresh(tokens.refresh_token));
+      expect(renewed.scope).toBe(offlineScopes.join(" "));
+      expect(renewed.access_token).not.toBe(tokens.access_token);
+      expect(renewed.refresh_token).not.toBe(tokens.refresh_token);
+      expect(await rpcResult(await postMcp("tools/call", read, renewed.access_token))).toMatchObject({
+        result: { structuredContent: { entries: [] } },
+      });
+      const write = await postMcp("tools/call", { name: "add_entry", arguments: {} }, renewed.access_token);
+      expect(write.status).toBe(403);
+      expect(write.headers.get("www-authenticate")).toContain(mcpTaxWriteScope);
+
+      setSystemTime(issuedAt + refreshLifetimeMs + 1000);
+      const successor = await readTokens(await requestRefresh(renewed.refresh_token));
+      expect(successor.refresh_token).toBeString();
+    } finally {
+      logs.mockRestore();
+      setSystemTime();
+    }
+  });
+
+  test.each([
+    { reason: "another client", params: { client_id: otherClientId }, error: "invalid_grant" },
+    { reason: "another resource", params: { resource: oauthIssuer }, error: "invalid_target" },
+    { reason: "scope escalation", params: { scope: mcpTaxWriteScope }, error: "invalid_scope" },
+  ])("rejects refresh for $reason", async ({ params, error }) => {
+    const { tokens } = await authorizeClient("mcp@tax-tracker.local", offlineScopes);
+    await expectRefreshError(await requestRefresh(tokens.refresh_token, params), error);
+  });
+
+  test("rejects a refresh token after 30 days", async () => {
+    const { tokens } = await authorizeClient("mcp@tax-tracker.local", offlineScopes);
+    try {
+      setSystemTime(Date.now() + refreshLifetimeMs + 1000);
+      await expectRefreshError(await requestRefresh(tokens.refresh_token), "invalid_grant");
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("revokes the successor when a rotated refresh token is replayed", async () => {
+    const { tokens } = await authorizeClient("alice@tax-tracker.local", offlineScopes);
+    const rotated = await readTokens(await requestRefresh(tokens.refresh_token));
+    await expectRefreshError(await requestRefresh(tokens.refresh_token), "invalid_grant");
+    await expectRefreshError(await requestRefresh(rotated.refresh_token), "invalid_grant");
   });
 
   test("accepts an OAuth access token and rejects it after the user loses access", async () => {
