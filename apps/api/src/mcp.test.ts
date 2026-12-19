@@ -41,17 +41,23 @@ function request(path: string, init?: RequestInit) {
   return app.handle(new Request(new URL(path, API_URL).href, init));
 }
 
-function postMcp(method: string, params: object, token: string, headers?: Record<string, string>) {
+function postMcpBody(body: string | ReadableStream<Uint8Array>, token: string, headers?: Record<string, string>) {
   return request("/mcp", {
     method: "POST",
     headers: {
       authorization: `Bearer ${token}`,
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
-      "mcp-protocol-version": LATEST_PROTOCOL_VERSION,
       ...headers,
     },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    body,
+  });
+}
+
+function postMcp(method: string, params: object, token: string, headers?: Record<string, string>) {
+  return postMcpBody(JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), token, {
+    "mcp-protocol-version": LATEST_PROTOCOL_VERSION,
+    ...headers,
   });
 }
 
@@ -265,38 +271,94 @@ describe("MCP OAuth", () => {
     }
   });
 
-  test("reports authentication progress while the MCP request body is still pending", async () => {
-    const { tokens } = await authorizeClient("mcp@tax-tracker.local");
-    const checked = Promise.withResolvers<void>();
-    const events: string[] = [];
-    const logs = spyOn(console, "log").mockImplementation((line) => {
-      const { event } = JSON.parse(line);
-      events.push(event);
-      if (event === "mcp_user_checked") checked.resolve();
+  describe("MCP body preflight", () => {
+    let token: string;
+
+    beforeAll(async () => {
+      const { tokens } = await authorizeClient("mcp@tax-tracker.local");
+      token = tokens.access_token;
     });
-    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
-    const writer = writable.getWriter();
-    try {
-      const pending = request("/mcp", {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${tokens.access_token}`,
-          "content-type": "application/json",
-          accept: "application/json, text/event-stream",
+
+    const limit = 4 * 1024 * 1024;
+    const rejectedUploads: { reason: string; headers: Record<string, string>; chunks: number[]; status: number }[] = [
+      { reason: "wrong media type", headers: { "content-type": "text/plain" }, chunks: [], status: 415 },
+      { reason: "declared overflow", headers: { "content-length": String(limit + 1) }, chunks: [], status: 413 },
+      { reason: "streamed overflow", headers: {}, chunks: [limit, 1], status: 413 },
+    ];
+    test.each(rejectedUploads)("rejects $reason before EOF without Mcp-Method", async ({ headers, chunks, status }) => {
+      const awaitingEof = Promise.withResolvers<void>();
+      let index = 0;
+      const body = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            const size = chunks[index++];
+            if (size === undefined) {
+              awaitingEof.resolve();
+              return controller.close();
+            }
+            controller.enqueue(new Uint8Array(size));
+          },
         },
-        body: readable,
+        { highWaterMark: 0 },
+      );
+      const pending = postMcpBody(body, token, headers);
+      const response = await Promise.race([pending, awaitingEof.promise]);
+      if (!response) throw new Error("Preflight waited for EOF");
+      expect(index).toBe(chunks.length);
+      expect(response.status).toBe(status);
+      expect(await response.json()).toMatchObject({ jsonrpc: "2.0", id: null, error: { code: -32000 } });
+    });
+
+    test.each([
+      { body: "", status: 400, code: -32700 },
+      { body: "{", status: 400, code: -32700 },
+      { body: "{", accept: "application/json", status: 406, code: -32000 },
+      { body: "null", status: 400, code: -32600 },
+    ])("preserves SDK errors for '$body' with status $status", async ({ body, accept, status, code }) => {
+      const response = await postMcpBody(body, token, accept ? { accept } : undefined);
+      expect(response.status).toBe(status);
+      expect(await response.json()).toMatchObject({ id: null, error: { code } });
+    });
+
+    test("terminates an aborted MCP upload with a parse error", async () => {
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          controller.error(new DOMException("Aborted", "AbortError"));
+        },
       });
-      await checked.promise;
-      expect(events).toEqual(["mcp_request", "mcp_authenticated", "mcp_user_checked"]);
-      await writer.write(new TextEncoder().encode('{"jsonrpc":"2.0","id":1,"method":"tools/list"}'));
-      await writer.close();
-      const response = await pending;
-      expect(response.headers.get("content-type")).toContain("text/event-stream");
-      expect(await rpcResult(response)).toMatchObject({ result: { tools: expect.any(Array) } });
-      expect(events.slice(-2)).toEqual(["mcp_response", "mcp_stream_end"]);
-    } finally {
-      logs.mockRestore();
-    }
+      const response = await postMcpBody(body, token);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ id: null, error: { code: -32700 } });
+    });
+
+    test("reports authentication progress while the MCP request body is still pending", async () => {
+      const checked = Promise.withResolvers<void>();
+      const events: string[] = [];
+      const logs = spyOn(console, "log").mockImplementation((line) => {
+        const { event } = JSON.parse(line);
+        events.push(event);
+        if (event === "mcp_user_checked") checked.resolve();
+      });
+      const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+      const writer = writable.getWriter();
+      try {
+        const pending = postMcpBody(readable, token);
+        await checked.promise;
+        expect(events).toEqual(["mcp_request", "mcp_authenticated", "mcp_user_checked"]);
+        await writer.write(new TextEncoder().encode('{"jsonrpc":"2.0","id":1,"method":"tools/list"}'));
+        await writer.close();
+        const response = await pending;
+        expect(response.headers.get("content-type")).toContain("text/event-stream");
+        expect(await rpcResult(response)).toMatchObject({
+          jsonrpc: "2.0",
+          id: 1,
+          result: { tools: expect.arrayContaining([expect.objectContaining({ name: "get_system_status" })]) },
+        });
+        expect(events.slice(-2)).toEqual(["mcp_response", "mcp_stream_end"]);
+      } finally {
+        logs.mockRestore();
+      }
+    });
   });
 
   test("rejects an untrusted origin", async () => {
@@ -501,6 +563,18 @@ describe("MCP OAuth", () => {
     });
     const modernVersion = "2026-07-28";
     const modernMeta = { [PROTOCOL_VERSION_META_KEY]: modernVersion, [CLIENT_CAPABILITIES_META_KEY]: {} };
+    const headers = { "mcp-protocol-version": modernVersion };
+    const modernCatalog = await postMcp("tools/list", { _meta: modernMeta }, tokens.access_token, {
+      ...headers,
+      "mcp-method": "tools/list",
+    });
+    expect(await rpcResult(modernCatalog)).toMatchObject({
+      result: { tools: [expect.objectContaining({ name: "get_system_status" })] },
+    });
+    const missingMethod = await postMcp("tools/list", { _meta: modernMeta }, tokens.access_token, headers);
+    expect(missingMethod.status).toBe(400);
+    expect(await missingMethod.json()).toMatchObject({ id: 1, error: { code: -32020 } });
+
     expect(
       await rpcResult(
         await postMcp(
