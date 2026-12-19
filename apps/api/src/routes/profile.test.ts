@@ -71,6 +71,14 @@ function searchAddress(q: string, headers: Record<string, string> = { cookie }) 
   });
 }
 
+function distance(body: object = { staette_id: "staette-1" }) {
+  return request("/api/v1/profile/entfernung", {
+    method: "POST",
+    headers: { cookie, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
 function captureLogs() {
   return (["log", "info", "warn", "error"] as const).map((method) =>
     spyOn(console, method).mockImplementation(() => {}),
@@ -197,6 +205,7 @@ describe("profile", () => {
       expect((await request("/api/v1/profile", { headers })).status).toBe(200);
       expect((await request("/api/v1/profile/finanzaemter", { headers })).status).toBe(403);
       expect((await putProfile(profile)).status).toBe(403);
+      expect((await distance()).status).toBe(403);
       expect((await request("/api/v1/years/2022/validate", { method: "POST", headers })).status).toBe(403);
       expect((await request("/api/v1/years/2022/preview.pdf", { headers })).status).toBe(403);
       expect((await acknowledge(ERIC_NOTICE_VERSION, false)).status).toBe(401);
@@ -217,6 +226,7 @@ describe("profile", () => {
   test("saves and reloads the profile encrypted per user", async () => {
     expect(await (await request("/api/v1/profile", { headers: { cookie } })).json()).toEqual({ profile: null });
 
+    expect((await distance()).status).toBe(422);
     const saved = await putProfile(profile);
     expect(saved.status).toBe(200);
     const reloaded = await request("/api/v1/profile", { headers: { cookie } });
@@ -365,6 +375,80 @@ describe("profile", () => {
     expect(await (await listAllOffices()).json()).toEqual(expected);
     expect(await (await listAllOffices()).json()).toEqual(expected);
     expect(officeRequests - before).toBe(2);
+  });
+
+  describe("commute distance", () => {
+    const point = { features: [{ geometry: { coordinates: [6.7312, 51.5634] } }] };
+
+    test("rejects unknown IDs, arbitrary addresses and incomplete drafts before calling Photon", async () => {
+      const fetcher = mock(async () => Response.json(point));
+      setAddressFetcher(fetcher);
+      await putProfile(profile);
+      const bodies = [
+        {},
+        { staette_id: "" },
+        { staette_id: "missing" },
+        { staette_id: "staette-1", wohnort_id: "" },
+        { staette_id: "staette-1", wohnort_id: "missing" },
+        { staette_id: "staette-1", adresse: profile.adresse },
+      ];
+      for (const response of await Promise.all(bodies.map(distance))) expect(response.status).toBe(422);
+      await putProfile({ ...profile, adresse: { ort: "Dinslaken" } });
+      expect((await distance()).status).toBe(422);
+      expect(fetcher).not.toHaveBeenCalled();
+    });
+
+    test("uses only the selected saved residence and workplace and never caches or logs the result", async () => {
+      const previous = {
+        id: "old",
+        bis: "2025-01-01",
+        strasse: "Marktstraße",
+        hausnr: "5",
+        plz: "47051",
+        ort: "Duisburg",
+      };
+      expect((await putProfile({ ...profile, fruehere_adressen: [previous] })).status).toBe(200);
+      const queries: (string | null)[] = [];
+      setAddressFetcher(async (req) => {
+        if (req.method === "POST") return Response.json({ trip: { summary: { length: 18.42 } } });
+        queries.push(new URL(req.url).searchParams.get("q"));
+        return Response.json(point);
+      });
+      const logs = captureLogs();
+      const response = await distance({ staette_id: "staette-1", wohnort_id: "old" });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(await response.json()).toEqual({ km: 18, routeKm: 18.4 });
+      expect(queries).toEqual(["Marktstraße 5, 47051 Duisburg", "Werkstraße 1, 46535 Dinslaken"]);
+      expect(logOutput(logs)).toBe("");
+    });
+
+    test("distinguishes missing matches and routes from outages without logging private details", async () => {
+      await putProfile(profile);
+      const logs = captureLogs();
+      setAddressFetcher(async () => Response.json({ features: [] }));
+      expect((await distance()).status).toBe(422);
+      setAddressFetcher(async (req) =>
+        req.method === "GET" ? Response.json(point) : Response.json({ error_code: 442 }, { status: 400 }),
+      );
+      expect((await distance()).status).toBe(422);
+      setAddressFetcher(async (req) =>
+        req.method === "GET" ? Response.json(point) : Response.json({ error_code: 100 }, { status: 400 }),
+      );
+      expect((await distance()).status).toBe(502);
+      setAddressFetcher(async (req) => {
+        throw new DOMException(req.url, "TimeoutError");
+      });
+      expect((await distance()).status).toBe(502);
+      setAddressFetcher(async (req) =>
+        req.method === "GET" ? Response.json(point) : new Response(await req.text(), { status: 503 }),
+      );
+      expect((await distance()).status).toBe(502);
+      const output = logOutput(logs);
+      expect(output).toContain('"service":"photon"');
+      expect(output).toContain('"service":"valhalla","status":503');
+      expect(output).not.toMatch(/Hauptstr|Werkstr|Dinslaken|46535|6\.7312|51\.5634/);
+    });
   });
 
   describe("address search", () => {

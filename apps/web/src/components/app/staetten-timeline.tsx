@@ -1,6 +1,7 @@
 import { formatGermanDate } from "@tax-tracker/shared/german-date";
 import { pendlerStreckenImJahr } from "@tax-tracker/shared/steuer/kalender";
 import { Fragment } from "react";
+import { CommuteDistance } from "@/components/app/commute-distance";
 import { cn } from "cn";
 
 type Lane = { id: string; label: string; von: string; bis?: string };
@@ -22,11 +23,13 @@ export function StaettenTimeline({
   wohnorte,
   jahr,
   today,
+  unsaved,
 }: {
   lanes: Lane[];
   wohnorte: Home[];
   jahr: number;
   today: string;
+  unsaved: boolean;
 }) {
   if (!lanes.length && !wohnorte.length) return null;
   const routes = wohnorte.length ? pendlerStreckenImJahr(jahr, lanes, wohnorte) : [];
@@ -143,6 +146,14 @@ export function StaettenTimeline({
                 <span className="font-mono text-muted-foreground tabular-nums">
                   {formatGermanDate(von)?.slice(0, 6)}–{formatGermanDate(bis)?.slice(0, 6)}
                 </span>
+                <div className="basis-full">
+                  <CommuteDistance
+                    key={String(unsaved)}
+                    staetteId={staette_id}
+                    wohnortId={wohnort_id}
+                    unsaved={unsaved}
+                  />
+                </div>
               </li>
             ))}
           </ul>

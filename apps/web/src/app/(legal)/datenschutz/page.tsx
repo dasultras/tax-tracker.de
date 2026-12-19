@@ -134,6 +134,19 @@ export default async function DatenschutzPage() {
         du kannst deine Anschrift auch selbst eingeben.
       </p>
 
+      <h3>Entfernungsberechnung (Wege zur Arbeit)</h3>
+      <p>
+        Erst wenn du in der Web-App auf „Entfernung berechnen“ klickst, sendet der Server die gespeicherten Anschriften
+        von Wohnort und Tätigkeitsstätte an Photon von komoot (photon.komoot.io). Mit den ermittelten Koordinaten fragt
+        er bei Valhalla von FOSSGIS (valhalla1.openstreetmap.de) die kürzeste Straßenverbindung ab. Beide Dienste nutzen
+        Daten von OpenStreetMap und erhalten weder deine IP-Adresse noch Angaben zu deinem Konto.
+      </p>
+      <p>
+        Tax-Tracker protokolliert weder die Anschriften noch die Koordinaten oder die Entfernung und verhindert das
+        Zwischenspeichern der Antwort mit „no-store“. Die Berechnung ist freiwillig (Art. 6 Abs. 1 lit. b DSGVO). Du
+        kannst die Entfernung auch selbst eintragen. Über MCP lässt sich die Berechnung nicht auslösen.
+      </p>
+
       <h3>ELSTER-Prüfung und Übermittlung</h3>
       <p>
         ERiC prüft deine Angaben und erstellt die PDF-Vorschau in einem getrennten Dienst auf dem Server dieser Instanz.

@@ -1398,6 +1398,14 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     uploadForm.set("file", new File(["%PDF-1.7\n%%EOF"], "test.pdf", { type: "application/pdf" }));
     uploadForm.set("klasse", "B");
     const webOnlyRequests: Array<[string, RequestInit]> = [
+      [
+        "/api/v1/profile/entfernung",
+        {
+          method: "POST",
+          headers: { authorization: `Bearer ${tokens.access_token}`, "content-type": "application/json" },
+          body: JSON.stringify({ staette_id: "werk" }),
+        },
+      ],
       ["/api/v1/profile", { method: "GET", headers: { authorization: `Bearer ${tokens.access_token}` } }],
       [
         "/api/v1/profile",
@@ -1426,7 +1434,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       ],
     ];
     const responses = await Promise.all(webOnlyRequests.map(([path, init]) => request(path, init)));
-    expect(responses.map((response) => response.status)).toEqual([401, 401, 401, 401, 401, 401, 401]);
+    for (const response of responses) expect(response.status).toBe(401);
   } finally {
     setEricFetcher(fetch);
     database.$client.run("delete from certificates where id = ?", [certificateFixture.id]);
