@@ -63,7 +63,8 @@ for (const flow of ["consent", "denial", "read-only default", "read-only refresh
     await page.getByRole("button", { name: /^Alice/ }).click();
     await expect(page.getByRole("heading", { name: "MCP-Zugriff freigeben" })).toBeVisible();
     await expect(page.getByText("Playwright MCP")).toBeVisible();
-    await expect(page.getByText("https://mcp-client.example")).toBeVisible();
+    await expect(page.getByText("Weiterleitungsadresse", { exact: true })).toBeVisible();
+    await expect(page.getByText(redirectUri, { exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Ungeprüfte Client-Identität" })).toBeVisible();
     await expect(page.getByText("Serverstatus abrufen")).toBeVisible();
     await expect(

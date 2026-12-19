@@ -921,7 +921,7 @@ async function verifyConsentDetails(request: Request) {
     if (key !== "sig" && signedKeys.has(key)) canonical.append(key, value);
   }
   canonical.sort();
-  const { secret } = await auth.$context;
+  const { secret, adapter } = await auth.$context;
   const expected = await makeSignature(canonical.toString(), secret);
   if (!constantTimeEqual(sig, expected)) return null;
 
@@ -936,14 +936,19 @@ async function verifyConsentDetails(request: Request) {
     .catch(() => null);
   if (!client) return null;
 
+  const stored = await adapter.findOne<{ clientDiscoveryId?: string | null }>({
+    model: "oauthClient",
+    where: [{ field: "clientId", value: clientId }],
+  });
   const clientUrl = URL.parse(clientId);
-  const isCimd = clientUrl?.protocol === "https:";
-  const origin = isCimd ? clientUrl.origin : redirectUri.origin;
+  const isCimd = stored?.clientDiscoveryId === "cimd" && clientUrl?.protocol === "https:";
+  const identity = isCimd
+    ? ({ registration: "cimd", origin: clientUrl.origin } as const)
+    : ({ registration: "dcr", redirectUri: redirectUri.href } as const);
   const oauthQuery = new URLSearchParams([...params].filter(([key]) => key === "sig" || signedKeys.has(key)));
   return {
     name: client.client_name || "MCP-Client",
-    registration: isCimd ? "cimd" : "dcr",
-    origin: origin === "null" ? redirectUri.protocol : origin,
+    ...identity,
     scopes: requestedScopes,
     oauthQuery: oauthQuery.toString(),
   };

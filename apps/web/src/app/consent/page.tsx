@@ -20,11 +20,9 @@ const scopeLabels = new Map([
 
 type ConsentDetails = {
   name: string;
-  registration: "cimd" | "dcr";
-  origin: string;
   scopes: string[];
   oauthQuery: string;
-};
+} & ({ registration: "cimd"; origin: string } | { registration: "dcr"; redirectUri: string });
 
 export default async function ConsentPage({
   searchParams,
@@ -55,7 +53,14 @@ export default async function ConsentPage({
           <p className="mt-2 text-muted-foreground">Diese Anwendung möchte sich mit deinem Tax-Tracker verbinden.</p>
           <div className="mt-6 border-y py-4">
             <p className="font-semibold break-all">{details.name}</p>
-            <p className="mt-1 text-sm break-all text-muted-foreground">{details.origin}</p>
+            <dl className="mt-2">
+              <dt className="text-xs font-medium text-muted-foreground">
+                {details.registration === "dcr" ? "Weiterleitungsadresse" : "Herkunft des Metadatendokuments"}
+              </dt>
+              <dd className="mt-0.5 text-sm break-all text-foreground">
+                {details.registration === "dcr" ? details.redirectUri : details.origin}
+              </dd>
+            </dl>
             {details.registration === "dcr" && (
               <div className="mt-3 rounded-lg border border-warning/25 bg-warning-subtle px-3 py-2 text-sm">
                 <h2 className="flex items-center gap-2 font-semibold text-warning">

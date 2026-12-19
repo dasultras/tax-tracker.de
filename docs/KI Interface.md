@@ -18,7 +18,7 @@ Server zusätzlich Dynamic Client Registration (DCR) an. Die Discovery nennt dan
 `MCP_ALLOW_DCR=false` entfernt diesen Eintrag und sperrt neue Registrierungen. CIMD und bestehende Clients bleiben aktiv.
 
 DCR ist öffentlich. Jeder kann einen Namen wählen. Bei DCR weist dich `/consent` auf die ungeprüfte Identität
-des Clients hin. Prüfe bei der Freigabe den angezeigten Ursprung und die
+des Clients hin. Prüfe bei der Freigabe die angezeigte Weiterleitungsadresse und die
 Berechtigungen. Better Auth begrenzt die Registrierung auf fünf Versuche pro Minute und API-Prozess.
 Das Limit gilt für alle Clients dieses Prozesses zusammen. Bei `429` die Wartezeit in `X-Retry-After` beachten.
 Bei mehreren Instanzen sollte der vorgeschaltete Proxy die Anfragen zusätzlich begrenzen.
