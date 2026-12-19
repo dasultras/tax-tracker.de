@@ -1,9 +1,8 @@
-import { beforeAll, describe, expect, setSystemTime, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
 import { migrateDatabase } from "@tax-tracker/shared/db";
 import { user } from "@tax-tracker/shared/db/schema";
 import { createAuthEndpoint } from "better-auth/api";
-import { makeSignature } from "better-auth/crypto";
 import { app } from "./app";
 import { auth, mcpResource, oauthIssuer } from "./auth";
 import { database } from "./db";
@@ -26,7 +25,7 @@ test("enabling DCR does not throttle local OIDC sign-ins", async () => {
 
 const httpsCallback = "https://mcp-client.example/callback";
 
-function register(redirectUri: string, address: string, scope?: string, grantTypes?: string[]) {
+function register(redirectUri: string, address: string, scope?: string) {
   return app.handle(
     new Request(new URL("/api/auth/oauth2/register", oauthIssuer).href, {
       method: "POST",
@@ -35,7 +34,6 @@ function register(redirectUri: string, address: string, scope?: string, grantTyp
         client_name: "MCP integration client",
         redirect_uris: [redirectUri],
         token_endpoint_auth_method: "none",
-        grant_types: grantTypes,
         scope,
       }),
     }),
@@ -57,7 +55,7 @@ async function checkRegistration(response: Response, scopes: string[]) {
   return { clientId: client.client_id, metadata: client };
 }
 
-function authorize(clientId: string, scope: string, cookie = "") {
+function authorize(clientId: string, scope: string) {
   const endpoint = new URL("/api/auth/oauth2/authorize", oauthIssuer);
   endpoint.search = new URLSearchParams({
     client_id: clientId,
@@ -69,7 +67,7 @@ function authorize(clientId: string, scope: string, cookie = "") {
     scope,
     state: "test",
   }).toString();
-  return app.handle(new Request(endpoint.href, { headers: { accept: "text/html", cookie } }));
+  return app.handle(new Request(endpoint.href, { headers: { accept: "text/html" } }));
 }
 
 test("validates public DCR metadata and limits registrations across forwarded addresses", async () => {
@@ -109,35 +107,102 @@ test("validates public DCR metadata and limits registrations across forwarded ad
   expect(Number(limited.headers.get("x-retry-after"))).toBeGreaterThan(0);
 });
 
-test.each([
-  { label: "omitted", scope: undefined },
-  { label: "read-only", scope: mcpTaxReadScope },
-])("allows offline consent for refresh-capable DCR clients with $label scope", async ({ scope }) => {
-  const { internalAdapter, authCookies, secret } = await auth.$context;
-  const member = await internalAdapter.createUser(
-    { email: "mcp@tax-tracker.local", name: "DCR test", emailVerified: true },
-    { method: "oauth" },
-  );
-  if (!member) throw new Error("Missing allowed test user");
+// WHY: public registrations share a five-per-minute in-memory bucket per API process.
+test("allows offline consent for refresh-capable DCR clients with omitted or read-only scope", async () => {
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "--no-env-file",
+      "-e",
+      `
+        import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
+        import { migrateDatabase } from "@tax-tracker/shared/db";
+        import { makeSignature } from "better-auth/crypto";
+        import { app } from "./app";
+        import { auth, mcpResource, oauthIssuer } from "./auth";
+        import { database } from "./db";
 
-  try {
-    // WHY: public registrations share a five-per-minute limit across all clients.
-    setSystemTime(Date.now() + 61_000);
-    const session = await internalAdapter.createSession(member.id);
-    if (!session) throw new Error("Missing session");
-    const signature = await makeSignature(session.token, secret);
-    const cookie = `${authCookies.sessionToken.name}=${encodeURIComponent(`${session.token}.${signature}`)}`;
-    const scopes = [mcpStatusScope, mcpTaxReadScope, "offline_access"];
-    const response = await register(httpsCallback, "192.0.2.1", scope, ["authorization_code", "refresh_token"]);
-    const { clientId } = await checkRegistration(response, scopes);
-    const consent = await authorize(clientId, scopes.join(" "), cookie);
-    const location = new URL(consent.headers.get("location") ?? "", oauthIssuer);
-    expect(location.searchParams.get("error")).toBeNull();
-    expect(location.pathname).toBe("/consent");
-  } finally {
-    setSystemTime();
-    await internalAdapter.deleteUser(member.id);
-  }
+        migrateDatabase(database);
+        const { adapter, internalAdapter, authCookies, secret } = await auth.$context;
+        const member = await internalAdapter.createUser(
+          { email: "mcp@tax-tracker.local", name: "DCR test", emailVerified: true },
+          { method: "oauth" },
+        );
+        if (!member) throw new Error("Missing allowed test user");
+        const session = await internalAdapter.createSession(member.id);
+        if (!session) throw new Error("Missing session");
+        const signature = await makeSignature(session.token, secret);
+        const cookie = \`\${authCookies.sessionToken.name}=\${encodeURIComponent(\`\${session.token}.\${signature}\`)}\`;
+        const redirectUri = "https://mcp-client.example/callback";
+        const expectedScopes = [mcpStatusScope, mcpTaxReadScope, "offline_access"];
+        const results = [];
+
+        for (const requestedScope of [undefined, mcpTaxReadScope]) {
+          const registration = await app.handle(
+            new Request(new URL("/api/auth/oauth2/register", oauthIssuer).href, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                client_name: "MCP refresh client",
+                redirect_uris: [redirectUri],
+                token_endpoint_auth_method: "none",
+                grant_types: ["authorization_code", "refresh_token"],
+                scope: requestedScope,
+              }),
+            }),
+          );
+          const client = await registration.json();
+          const stored = await adapter.findOne({
+            model: "oauthClient",
+            where: [{ field: "clientId", value: client.client_id }],
+          });
+          const authorize = (scope) => {
+            const endpoint = new URL("/api/auth/oauth2/authorize", oauthIssuer);
+            endpoint.search = new URLSearchParams({
+              client_id: client.client_id,
+              redirect_uri: redirectUri,
+              response_type: "code",
+              resource: mcpResource,
+              code_challenge_method: "S256",
+              code_challenge: "a".repeat(43),
+              scope,
+              state: "test",
+            }).toString();
+            return app.handle(new Request(endpoint.href, { headers: { accept: "text/html", cookie } }));
+          };
+          const consentLocation = new URL((await authorize(expectedScopes.join(" "))).headers.get("location") ?? "", oauthIssuer);
+          const writeLocation = new URL((await authorize(mcpTaxWriteScope)).headers.get("location") ?? "", oauthIssuer);
+          results.push({
+            status: registration.status,
+            responseScope: client.scope,
+            storedScopes: stored?.scopes ?? null,
+            consentPath: consentLocation.pathname,
+            consentError: consentLocation.searchParams.get("error"),
+            writeError: writeLocation.searchParams.get("error"),
+          });
+        }
+        console.log(JSON.stringify(results));
+      `,
+    ],
+    {
+      cwd: import.meta.dir,
+      env: { ...process.env, MCP_ALLOW_DCR: "true", DATABASE_PATH: ":memory:" },
+      stdout: "pipe",
+    },
+  );
+  const output = await new Response(child.stdout).text();
+  expect(await child.exited).toBe(0);
+  const expectedScopes = [mcpStatusScope, mcpTaxReadScope, "offline_access"];
+  expect(JSON.parse(output)).toEqual(
+    [0, 1].map(() => ({
+      status: 201,
+      responseScope: expectedScopes.join(" "),
+      storedScopes: expectedScopes,
+      consentPath: "/consent",
+      consentError: null,
+      writeError: "invalid_scope",
+    })),
+  );
 });
 
 test("disables DCR discovery and registration without disabling CIMD", async () => {

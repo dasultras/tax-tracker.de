@@ -51,8 +51,9 @@ Fehlt `offline_access` bei einer älteren DCR-Client-ID, muss sich der Client ne
 
 Das Access Token gilt eine Stunde. Zum Verlängern sendet der Client `grant_type=refresh_token` mit
 `client_id`, `refresh_token` und derselben `resource` an den Token Endpoint. Er speichert beide neuen Tokens
-zusammen. Jedes neue Refresh Token gilt wieder 30 Tage. Der Client darf es nur einmal einlösen, auch bei
-parallelen Anfragen. Wer das alte Token erneut verwendet, macht auch den Nachfolger ungültig.
+zusammen. Jedes neue Refresh Token gilt wieder 30 Tage. Der Client darf pro Credential immer nur einen Refresh
+gleichzeitig ausführen. Erkennt der Server ein bereits rotiertes Refresh Token als Replay, macht er auch den
+Nachfolger ungültig.
 
 Claude und Codex haben sich in früheren Live-Tests über CIMD verbunden. Der DCR-Test mit Playwright umfasst
 Registrierung, Anmeldung, Freigabe und Ablehnung. Ein vollständiger Live-Test mit Muse und ChatGPT Web steht aus.
