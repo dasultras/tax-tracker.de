@@ -937,10 +937,12 @@ async function verifyConsentDetails(request: Request) {
   if (!client) return null;
 
   const clientUrl = URL.parse(clientId);
-  const origin = clientUrl?.protocol === "https:" ? clientUrl.origin : redirectUri.origin;
+  const isCimd = clientUrl?.protocol === "https:";
+  const origin = isCimd ? clientUrl.origin : redirectUri.origin;
   const oauthQuery = new URLSearchParams([...params].filter(([key]) => key === "sig" || signedKeys.has(key)));
   return {
     name: client.client_name || "MCP-Client",
+    registration: isCimd ? "cimd" : "dcr",
     origin: origin === "null" ? redirectUri.protocol : origin,
     scopes: requestedScopes,
     oauthQuery: oauthQuery.toString(),

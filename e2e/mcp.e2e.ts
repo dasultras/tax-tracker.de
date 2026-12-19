@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "../packages/shared/src/contracts/health";
 import { acknowledgeEricNotice } from "./eric-notice";
+import { capturePrMedia } from "./pr-media";
 
 const redirectUri = "https://mcp-client.example/callback";
 
@@ -63,6 +64,7 @@ for (const flow of ["consent", "denial", "read-only default", "read-only refresh
     await expect(page.getByRole("heading", { name: "MCP-Zugriff freigeben" })).toBeVisible();
     await expect(page.getByText("Playwright MCP")).toBeVisible();
     await expect(page.getByText("https://mcp-client.example")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Ungeprüfte Client-Identität" })).toBeVisible();
     await expect(page.getByText("Serverstatus abrufen")).toBeVisible();
     await expect(
       page.getByText("Steuerjahre, Profilstatus, Jahreswerte, Einträge und Beleg-Metadaten lesen"),
@@ -73,6 +75,7 @@ for (const flow of ["consent", "denial", "read-only default", "read-only refresh
     await expect(page.getByText("Die Verbindung ohne erneute Anmeldung verlängern")).toBeVisible({
       visible: !useDefaults,
     });
+    if (flow === "consent") await capturePrMedia(page, "mcp-consent-dcr-unverified");
     await page.getByRole("button", { name: accept ? "Zugriff erlauben" : "Ablehnen" }).click();
 
     await expect(page).toHaveURL(new RegExp(`^${redirectUri}\\?`));

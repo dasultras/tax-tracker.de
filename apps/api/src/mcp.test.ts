@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { createCimdClientDiscovery } from "@better-auth/cimd";
 import {
   CLIENT_CAPABILITIES_META_KEY,
   LATEST_PROTOCOL_VERSION,
@@ -71,7 +72,7 @@ async function rpcResult(response: Response): Promise<unknown> {
   return JSON.parse(data?.slice(6) ?? body);
 }
 
-async function authorizeClient(email: string, scopes?: string[], consentScopes?: string[]) {
+async function authorizeClient(email: string, scopes?: string[], consentScopes?: string[], id = clientId) {
   const { internalAdapter, authCookies, secret } = await auth.$context;
   const existing = (await internalAdapter.findUserByEmail(email))?.user;
   const user =
@@ -85,7 +86,7 @@ async function authorizeClient(email: string, scopes?: string[], consentScopes?:
   const cookie = `${authCookies.sessionToken.name}=${encodeURIComponent(`${session.token}.${signature}`)}`;
 
   const authorizeQuery = new URLSearchParams({
-    client_id: clientId,
+    client_id: id,
     response_type: "code",
     prompt: "consent",
     redirect_uri: redirectUri,
@@ -134,7 +135,7 @@ async function authorizeClient(email: string, scopes?: string[], consentScopes?:
     method: "POST",
     body: new URLSearchParams({
       grant_type: "authorization_code",
-      client_id: clientId,
+      client_id: id,
       code: code ?? "",
       redirect_uri: redirectUri,
       code_verifier: verifier,
@@ -142,7 +143,7 @@ async function authorizeClient(email: string, scopes?: string[], consentScopes?:
     }),
   });
   const tokens = await readTokens(exchange);
-  return { user, cookie, authorizeQuery, tokens };
+  return { user, cookie, authorizeQuery, tokens, detailsBody };
 }
 
 async function readTokens(response: Response) {
@@ -248,6 +249,40 @@ describe("MCP OAuth", () => {
       client_id_metadata_document_supported: true,
       token_endpoint_auth_methods_supported: expect.arrayContaining(["none"]),
     });
+  });
+
+  test("identifies a stored DCR client during write consent", async () => {
+    const scopes = [mcpStatusScope, mcpTaxWriteScope];
+    const { detailsBody, tokens } = await authorizeClient("mcp@tax-tracker.local", scopes);
+    expect(detailsBody).toMatchObject({ registration: "dcr", origin: "https://mcp-client.example" });
+    expect(tokens.scope).toBe(scopes.join(" "));
+  });
+
+  test("identifies a CIMD client by its metadata origin during write consent", async () => {
+    const id = "https://publisher.example/client.json";
+    const provider = (await auth.$context).getPlugin("oauth-provider");
+    const discovery = provider?.options.extensions?.find((extension) => extension.clientDiscovery)?.clientDiscovery;
+    if (!discovery || Array.isArray(discovery)) throw new Error("Missing CIMD discovery");
+    const cimd = createCimdClientDiscovery({
+      metadataProfile: "mcp-2026-07-28",
+      fetchClientMetadataResource: async () =>
+        Response.json({
+          client_id: id,
+          client_name: "Integration Client",
+          redirect_uris: [redirectUri],
+          token_endpoint_auth_method: "none",
+        }),
+    });
+    const resolver = spyOn(discovery, "resolve").mockImplementation(cimd.resolve);
+    try {
+      const scopes = [mcpStatusScope, mcpTaxWriteScope];
+      const { detailsBody, tokens } = await authorizeClient("mcp@tax-tracker.local", scopes, undefined, id);
+      expect(detailsBody).toMatchObject({ registration: "cimd", origin: "https://publisher.example" });
+      expect(tokens.scope).toBe(scopes.join(" "));
+    } finally {
+      resolver.mockRestore();
+      database.$client.run("delete from oauth_client where client_id = ?", [id]);
+    }
   });
 
   test("rejects an invalid bearer token", async () => {
