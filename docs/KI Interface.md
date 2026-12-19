@@ -34,7 +34,7 @@ Authorization Code mit S256-PKCE und die Zustimmung unter `/consent`. Der Client
 | `mcp:tax:write`  | Einträge, Kalender und Jahresangaben ändern, Schemata abrufen und mit ERiC prüfen             |
 | `offline_access` | Refresh Token für Clients mit dem Grant `refresh_token`                                       |
 
-Ohne `scope` gelten bei der DCR-Registrierung und bei der Autorisierung jeweils `mcp:status mcp:tax:read`.
+Ohne `scope` gilt bei der Autorisierung immer `mcp:status mcp:tax:read`. Das ist auch die Basis für DCR ohne `scope`.
 Bei einer expliziten Liste ergänzt die Registrierung den erforderlichen Scope `mcp:status`.
 Beim Autorisieren muss die Liste alle gewünschten Scopes einschließlich `mcp:status` enthalten.
 Ein DCR-Client mit Schreibzugriff muss bei beiden Schritten die benötigten Scopes angeben, etwa
@@ -42,6 +42,17 @@ Ein DCR-Client mit Schreibzugriff muss bei beiden Schritten die benötigten Scop
 `invalid_scope`. Der Client muss sich dafür erneut registrieren. Die App begrenzt die registrierten Scopes
 ausdrücklich, weil [Better Auth](https://better-auth.com/docs/plugins/oauth-provider/clients) sonst die gesamte
 erlaubte Liste speichert.
+
+Für eine Verbindung ohne erneute Anmeldung geben DCR- und CIMD-Clients in `grant_types` die Werte
+`authorization_code` und `refresh_token` an. Bei DCR ergänzt der Server dann `offline_access` in der
+registrierten Scope-Liste, auch wenn `scope` fehlt oder nur Tool-Scopes enthält. Der Client muss
+`offline_access` bei der Autorisierung anfordern. Erst mit deiner Zustimmung erhält er ein Refresh Token.
+Fehlt `offline_access` bei einer älteren DCR-Client-ID, muss sich der Client neu registrieren und erneut um Zustimmung bitten.
+
+Das Access Token gilt eine Stunde. Zum Verlängern sendet der Client `grant_type=refresh_token` mit
+`client_id`, `refresh_token` und derselben `resource` an den Token Endpoint. Er speichert beide neuen Tokens
+zusammen. Jedes neue Refresh Token gilt wieder 30 Tage. Der Client darf es nur einmal einlösen, auch bei
+parallelen Anfragen. Wer das alte Token erneut verwendet, macht auch den Nachfolger ungültig.
 
 Claude und Codex haben sich in früheren Live-Tests über CIMD verbunden. Der DCR-Test mit Playwright umfasst
 Registrierung, Anmeldung, Freigabe und Ablehnung. Ein vollständiger Live-Test mit Muse und ChatGPT Web steht aus.

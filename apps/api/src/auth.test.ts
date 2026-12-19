@@ -1,8 +1,9 @@
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
 import { migrateDatabase } from "@tax-tracker/shared/db";
 import { user } from "@tax-tracker/shared/db/schema";
 import { createAuthEndpoint } from "better-auth/api";
+import { makeSignature } from "better-auth/crypto";
 import { app } from "./app";
 import { auth, mcpResource, oauthIssuer } from "./auth";
 import { database } from "./db";
@@ -23,67 +24,72 @@ test("enabling DCR does not throttle local OIDC sign-ins", async () => {
   expect((await signIn()).status).toBe(400);
 });
 
-test("validates public DCR metadata and limits registrations across forwarded addresses", async () => {
-  const endpoint = new URL("/api/auth/oauth2/register", oauthIssuer);
-  const httpsCallback = "https://mcp-client.example/callback";
-  const loopbackCallback = "http://127.0.0.1:49152/callback";
-  const explicitScopes = [mcpTaxReadScope, mcpTaxWriteScope, "offline_access"];
-  const register = (redirectUri: string, address: string, scope?: string) =>
-    app.handle(
-      new Request(endpoint.href, {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-forwarded-for": address },
-        body: JSON.stringify({
-          client_name: "MCP integration client",
-          redirect_uris: [redirectUri],
-          token_endpoint_auth_method: "none",
-          scope,
-        }),
+const httpsCallback = "https://mcp-client.example/callback";
+
+function register(redirectUri: string, address: string, scope?: string, grantTypes?: string[]) {
+  return app.handle(
+    new Request(new URL("/api/auth/oauth2/register", oauthIssuer).href, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-forwarded-for": address },
+      body: JSON.stringify({
+        client_name: "MCP integration client",
+        redirect_uris: [redirectUri],
+        token_endpoint_auth_method: "none",
+        grant_types: grantTypes,
+        scope,
       }),
-    );
-  const omitted = await register(httpsCallback, "192.0.2.1");
-  expect(omitted.status).toBe(201);
-  const defaultMetadata = await omitted.json();
-  if (
-    !defaultMetadata ||
-    typeof defaultMetadata !== "object" ||
-    !("client_id" in defaultMetadata) ||
-    typeof defaultMetadata.client_id !== "string"
-  ) {
+    }),
+  );
+}
+
+async function checkRegistration(response: Response, scopes: string[]) {
+  expect(response.status).toBe(201);
+  const client = await response.json();
+  if (!client || typeof client !== "object" || !("client_id" in client) || typeof client.client_id !== "string")
     throw new Error("Missing registered client ID");
-  }
-  const clientId = defaultMetadata.client_id;
-  expect(defaultMetadata).toMatchObject({
-    redirect_uris: [httpsCallback],
-    token_endpoint_auth_method: "none",
-    scope: [mcpStatusScope, mcpTaxReadScope].join(" "),
-  });
-  const registered = await (
-    await auth.$context
-  ).adapter.findOne<{ scopes: string[] }>({
+  const { adapter } = await auth.$context;
+  const stored = await adapter.findOne<{ scopes: string[] }>({
     model: "oauthClient",
-    where: [{ field: "clientId", value: clientId }],
+    where: [{ field: "clientId", value: client.client_id }],
   });
-  expect(registered?.scopes).toEqual([mcpStatusScope, mcpTaxReadScope]);
-  const authorize = new URL("/api/auth/oauth2/authorize", oauthIssuer);
-  authorize.search = new URLSearchParams({
+  expect(client).toHaveProperty("scope", scopes.join(" "));
+  expect(stored?.scopes).toEqual(scopes);
+  return { clientId: client.client_id, metadata: client };
+}
+
+function authorize(clientId: string, scope: string, cookie = "") {
+  const endpoint = new URL("/api/auth/oauth2/authorize", oauthIssuer);
+  endpoint.search = new URLSearchParams({
     client_id: clientId,
     redirect_uri: httpsCallback,
     response_type: "code",
     resource: mcpResource,
     code_challenge_method: "S256",
     code_challenge: "a".repeat(43),
-    scope: mcpTaxWriteScope,
+    scope,
     state: "test",
   }).toString();
-  const denied = await app.handle(new Request(authorize.href, { headers: { accept: "text/html" } }));
-  expect(denied.headers.get("location")).toContain("error=invalid_scope");
+  return app.handle(new Request(endpoint.href, { headers: { accept: "text/html", cookie } }));
+}
+
+test("validates public DCR metadata and limits registrations across forwarded addresses", async () => {
+  const loopbackCallback = "http://127.0.0.1:49152/callback";
+  const explicitScopes = [mcpTaxReadScope, mcpTaxWriteScope, "offline_access"];
+  const omitted = await register(httpsCallback, "192.0.2.1");
+  const { clientId, metadata } = await checkRegistration(omitted, [mcpStatusScope, mcpTaxReadScope]);
+  expect(metadata).toMatchObject({
+    redirect_uris: [httpsCallback],
+    grant_types: ["authorization_code"],
+    token_endpoint_auth_method: "none",
+  });
+  const denials = await Promise.all([mcpTaxWriteScope, "offline_access"].map((scope) => authorize(clientId, scope)));
+  for (const denied of denials) {
+    expect(denied.headers.get("location")).toContain("error=invalid_scope");
+  }
 
   const explicit = await register(loopbackCallback, "192.0.2.2", explicitScopes.join(" "));
-  expect(explicit.status).toBe(201);
-  const explicitMetadata = await explicit.json();
+  const { metadata: explicitMetadata } = await checkRegistration(explicit, [mcpStatusScope, ...explicitScopes]);
   expect(explicitMetadata).toHaveProperty("redirect_uris", [loopbackCallback]);
-  expect(explicitMetadata).toHaveProperty("scope", [mcpStatusScope, ...explicitScopes].join(" "));
 
   const unsafeRedirects = [
     "http://mcp-client.example/callback",
@@ -101,6 +107,37 @@ test("validates public DCR metadata and limits registrations across forwarded ad
   const limited = await register(httpsCallback, "192.0.2.6");
   expect(limited.status).toBe(429);
   expect(Number(limited.headers.get("x-retry-after"))).toBeGreaterThan(0);
+});
+
+test.each([
+  { label: "omitted", scope: undefined },
+  { label: "read-only", scope: mcpTaxReadScope },
+])("allows offline consent for refresh-capable DCR clients with $label scope", async ({ scope }) => {
+  const { internalAdapter, authCookies, secret } = await auth.$context;
+  const member = await internalAdapter.createUser(
+    { email: "mcp@tax-tracker.local", name: "DCR test", emailVerified: true },
+    { method: "oauth" },
+  );
+  if (!member) throw new Error("Missing allowed test user");
+
+  try {
+    // WHY: public registrations share a five-per-minute limit across all clients.
+    setSystemTime(Date.now() + 61_000);
+    const session = await internalAdapter.createSession(member.id);
+    if (!session) throw new Error("Missing session");
+    const signature = await makeSignature(session.token, secret);
+    const cookie = `${authCookies.sessionToken.name}=${encodeURIComponent(`${session.token}.${signature}`)}`;
+    const scopes = [mcpStatusScope, mcpTaxReadScope, "offline_access"];
+    const response = await register(httpsCallback, "192.0.2.1", scope, ["authorization_code", "refresh_token"]);
+    const { clientId } = await checkRegistration(response, scopes);
+    const consent = await authorize(clientId, scopes.join(" "), cookie);
+    const location = new URL(consent.headers.get("location") ?? "", oauthIssuer);
+    expect(location.searchParams.get("error")).toBeNull();
+    expect(location.pathname).toBe("/consent");
+  } finally {
+    setSystemTime();
+    await internalAdapter.deleteUser(member.id);
+  }
 });
 
 test("disables DCR discovery and registration without disabling CIMD", async () => {
