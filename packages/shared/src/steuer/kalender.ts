@@ -15,7 +15,6 @@ export type KalenderTag = {
 export type KalenderEingaben = {
   staetten: readonly { id: string; von?: string; bis?: string }[];
   wohnorte?: readonly Wohnort[];
-  legacyWohnortId?: string | null;
   regeln: readonly GespeicherteRegel[];
   ausnahmen: readonly GespeicherteAusnahme[];
   feiertage: ReadonlySet<string>;
@@ -24,7 +23,6 @@ export type KalenderEingaben = {
 export type Fahrtzeitraum = { von: string; bis: string; tage: number };
 export type FahrtStrecke = Fahrtzeitraum & { staette_id: string; wohnort_id: string };
 export type KalenderSumme = {
-  legacyWohnortId?: string;
   strecken: FahrtStrecke[];
   fahrten: Record<string, Fahrtzeitraum>;
   homeofficeTage: number;
@@ -46,14 +44,8 @@ export function aktuelleAdresse<T extends Wohnort>(rows: readonly T[]) {
   return open.length === 1 ? open[0] : undefined;
 }
 
-export function wohnortZeitraeume(adressen: readonly Wohnort[] = [], legacyWohnortId?: string | null): Wohnort[] {
-  const open = adressen.filter((row) => !row.bis);
-  const current =
-    open.length === 1
-      ? open[0]
-      : open.every((row) => !row.von || row.id === legacyWohnortId)
-        ? open.find((row) => row.id === legacyWohnortId)
-        : undefined;
+export function wohnortZeitraeume(adressen: readonly Wohnort[] = []): Wohnort[] {
+  const current = aktuelleAdresse(adressen);
   const periods: Wohnort[] = [];
   let start: string | undefined;
   for (const row of adressen.toSorted(byEnd)) {
@@ -88,9 +80,8 @@ export function pendlerStreckenImJahr(
 }
 
 export function findFahrtStrecke(kalender: KalenderSumme, staetteId: string, wohnortId?: string) {
-  const id = wohnortId ?? kalender.legacyWohnortId;
-  if (!id) return;
-  return kalender.strecken.find((s) => s.staette_id === staetteId && s.wohnort_id === id);
+  if (!wohnortId) return;
+  return kalender.strecken.find((s) => s.staette_id === staetteId && s.wohnort_id === wohnortId);
 }
 
 const within = (datum: string, ab?: string, bis?: string) => (!ab || ab <= datum) && (!bis || datum <= bis);
@@ -120,7 +111,7 @@ function tag(datum: string, date: Date, eingaben: KalenderEingaben): KalenderTag
 }
 
 export function kalenderTage(jahr: number, eingaben: KalenderEingaben): KalenderTag[] {
-  const periods = wohnortZeitraeume(eingaben.wohnorte, eingaben.legacyWohnortId);
+  const periods = wohnortZeitraeume(eingaben.wohnorte);
   const start = parseISO(`${jahr}-01-01`);
   return eachDayOfInterval({ start, end: addDays(parseISO(`${jahr + 1}-01-01`), -1) }).map((date) => {
     const day = tag(formatISO(date, { representation: "date" }), date, eingaben);

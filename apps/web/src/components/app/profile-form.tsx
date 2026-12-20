@@ -723,7 +723,7 @@ function AddressFields({ name, target }: { name: `adressen.${number}`; target?: 
   );
 }
 
-function AddressSection({ focus, legacyWohnortId }: { focus?: string; legacyWohnortId: string | null }) {
+function AddressSection({ focus }: { focus?: string }) {
   const { control, setValue, setFocus, trigger } = useFormContext<ProfileValues>();
   const { fields, append, remove } = useFieldArray({ control, name: "adressen", keyName: "key" });
   const addresses = useWatch({ control, name: "adressen" });
@@ -733,10 +733,7 @@ function AddressSection({ focus, legacyWohnortId }: { focus?: string; legacyWohn
   const add = useRef<HTMLButtonElement>(null);
   const single = fields.length === 1;
   const current = aktuelleAdresse(addresses);
-  const periods = wohnortZeitraeume(
-    addresses.filter((row) => !row.bis || formatGermanDate(row.bis)),
-    legacyWohnortId,
-  );
+  const periods = wohnortZeitraeume(addresses.filter((row) => !row.bis || formatGermanDate(row.bis)));
   const listError = errors.adressen?.root?.message ?? errors.adressen?.message ?? elster.adressen?.text;
   const rows = fields.map((field, index) => ({ field, index })).toSorted((a, b) => byEnd(b.field, a.field));
   const [addedId, setAddedId] = useState<string>();
@@ -1049,12 +1046,10 @@ function WorkplaceEntry({
 }
 
 function WorkplacesSection({
-  legacyWohnortId,
   jahr,
   commuteDistances,
 }: {
   jahr: SupportedTaxYear;
-  legacyWohnortId: string | null;
   commuteDistances: CommuteDistance[];
 }) {
   const endedId = useId();
@@ -1067,7 +1062,7 @@ function WorkplacesSection({
     name: ["staetten", "adressen"],
   });
   const unsaved = Boolean(dirtyFields.adressen || dirtyFields.staetten);
-  const wohnorte = wohnortOptionen(addresses, legacyWohnortId);
+  const wohnorte = wohnortOptionen(addresses);
   const [today] = useState(() => new Date().toLocaleDateString("sv-SE"));
   const [showEnded, setShowEnded] = useState(false);
   const rows = staetten.fields.map(({ id: key }, index) => {
@@ -1290,7 +1285,6 @@ function ElsterSummary() {
 }
 
 type ProfileFormProps = {
-  legacyWohnortId: string | null;
   commuteDistances: CommuteDistance[];
   profile: ProfileDraft | null;
   offices: Office[];
@@ -1309,14 +1303,7 @@ export function ProfileForm({
   );
 }
 
-function ProfileEditor({
-  legacyWohnortId,
-  profile,
-  commuteDistances: initialDistances,
-  offices,
-  jahr,
-  focus,
-}: ProfileFormProps) {
+function ProfileEditor({ profile, commuteDistances: initialDistances, offices, jahr, focus }: ProfileFormProps) {
   const router = useRouter();
   const [bescheid, setBescheid] = useState("");
   const [converting, setConverting] = useState(false);
@@ -1477,7 +1464,7 @@ function ProfileEditor({
             </div>
           </Surface>
 
-          <AddressSection key={discards} focus={focus} legacyWohnortId={legacyWohnortId} />
+          <AddressSection key={discards} focus={focus} />
 
           <Surface className="grid gap-4">
             <SurfaceTitle>Finanzamt &amp; Steuernummer</SurfaceTitle>
@@ -1656,7 +1643,7 @@ function ProfileEditor({
             </Button>
           </Surface>
 
-          <WorkplacesSection legacyWohnortId={legacyWohnortId} jahr={jahr} commuteDistances={commuteDistances} />
+          <WorkplacesSection jahr={jahr} commuteDistances={commuteDistances} />
 
           <SavePill
             saved={toProfileValues(saved ?? emptyProfile)}

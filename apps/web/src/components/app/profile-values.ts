@@ -1,4 +1,4 @@
-import { ProfileInputSchema, type CommuteDistance, type ProfileDraft } from "@tax-tracker/shared/contracts/profile";
+import { ProfileDraftSchema, type CommuteDistance, type ProfileDraft } from "@tax-tracker/shared/contracts/profile";
 import { formatGermanDate } from "@tax-tracker/shared/german-date";
 import { aktuelleAdresse, wohnortAm, wohnortZeitraeume } from "@tax-tracker/shared/steuer/kalender";
 
@@ -6,11 +6,8 @@ export function commuteKm(distances: readonly CommuteDistance[], staetteId?: str
   return distances.find((row) => row.staette_id === staetteId && row.wohnort_id === wohnortId)?.km;
 }
 
-export function wohnortOptionen(rows: ProfileDraft["adressen"], legacyWohnortId?: string | null) {
-  const periods = wohnortZeitraeume(
-    rows.filter((row) => !row.bis || formatGermanDate(row.bis)),
-    legacyWohnortId,
-  );
+export function wohnortOptionen(rows: ProfileDraft["adressen"]) {
+  const periods = wohnortZeitraeume(rows.filter((row) => !row.bis || formatGermanDate(row.bis)));
   const towns = new Map(rows.map(({ id, ort }) => [id, ort]));
   return periods.map((period, i) => {
     const ort = towns.get(period.id);
@@ -32,9 +29,9 @@ type ReligionRow = Religion[number] & { austritt: string | null };
 export type ProfileValues = Omit<ProfileDraft, "religion"> & { religion: ReligionRow[] };
 
 export const noReligion = "11";
-const religionChange = ProfileInputSchema.shape.religion.element;
+const religionChange = ProfileDraftSchema.shape.religion.element;
 
-export const ProfileValuesSchema = ProfileInputSchema.safeExtend({
+export const ProfileValuesSchema = ProfileDraftSchema.safeExtend({
   religion: religionChange
     .extend({ austritt: religionChange.shape.ab.nullable() })
     .array()

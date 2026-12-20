@@ -12,11 +12,11 @@ Nach [ADR 0009](0009-wohnort-historie-und-pendlerstrecken.md) stand eine fehlend
 ## Optionen
 
 - Die aktuelle Anschrift getrennt halten und bei jedem Umzug betroffene Einträge umschreiben.
-- Allen Wohnadressen feste IDs geben und die Zuordnung alter Einträge beim Lesen auflösen.
+- Allen Wohnadressen feste IDs und eigene Zeiträume in einer gemeinsamen Liste geben.
 
 ## Entscheidung
 
-Wir speichern die Adressen mit Zeiträumen in einer Liste im verschlüsselten Profil. Die offene Zeile bestimmt die Postanschrift, der Fahrtag den Wohnort im Kalender. Für alte Einträge ohne ID merkt sich das Profil die ID der damaligen Anschrift.
+Wir speichern die Adressen mit stabilen IDs und Zeiträumen in einer Liste im verschlüsselten Profil. Die offene Zeile bestimmt die Postanschrift, der Fahrtag den Wohnort im Kalender. Arbeitswege referenzieren immer die konkrete `wohnort_id`.
 
 ### Konsequenzen
 

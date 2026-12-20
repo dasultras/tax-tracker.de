@@ -1014,9 +1014,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     for (const value of privateValues) {
       expect(wireBody).not.toContain(value);
     }
-    expect(body).not.toMatch(
-      /legacyWohnortId|legacy_wohnort_id|commute_distances|commuteDistances|fingerprint|87654321/,
-    );
+    expect(body).not.toMatch(/commute_distances|commuteDistances|fingerprint|87654321/);
     expect(body).not.toContain(fingerprint);
     expect(body).not.toContain(certificateLabel);
     expect(body).not.toContain(encryptedPfx.toString("base64"));
@@ -1034,7 +1032,6 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
   const fingerprint = "v1:" + "f".repeat(64);
   const stored = {
     ...profile,
-    legacy_wohnort_id: "home",
     commute_distances: [{ wohnort_id: "home", staette_id: profile.staetten[0]!.id, km: 87654321, fingerprint }],
   };
   const encrypted = seal(JSON.stringify(stored), DATA_KEY, `profiles:${owner.id}`);

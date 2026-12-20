@@ -1,4 +1,4 @@
-import { ProfileInputSchema } from "@tax-tracker/shared/contracts/profile";
+import { ProfileDraftSchema } from "@tax-tracker/shared/contracts/profile";
 import { Elysia, t } from "elysia";
 import { database } from "../db";
 import { authMacro } from "../auth";
@@ -6,7 +6,7 @@ import { logEvent } from "../logger";
 import { requireEricNotice } from "../services/eric-notice";
 import { searchAddresses } from "../services/addresses";
 import { listAllFinanzaemter, listFinanzaemter, listLandnummern, makeStnr13 } from "../services/eric";
-import { readProfile, saveWebProfile } from "../services/profile";
+import { checkProfile, readProfile, saveWebProfile } from "../services/profile";
 import { yearResponse } from "./tax-years";
 
 export const profileRoutes = new Elysia({ prefix: "/api/v1/profile" })
@@ -25,17 +25,16 @@ export const profileRoutes = new Elysia({ prefix: "/api/v1/profile" })
       yearResponse(async () => {
         set.headers["cache-control"] = "no-store";
         requireEricNotice(user.id);
-        const result = await saveWebProfile(user.id, body);
-        if (result.kind === "saved") return result.data;
-        if (result.kind === "conflict")
-          return status(409, { message: "Das Profil wurde zwischenzeitlich geändert. Lade die Seite neu." });
-        if (result.reason === "eric") {
-          for (const { path } of result.errors)
-            logEvent("warn", "profile_check_failed", { field: path, reason: "eric" });
-        }
-        return status(422, { type: "validation" as const, errors: result.errors });
+        const errors = await checkProfile(body);
+        if (errors.length === 0)
+          return (
+            (await saveWebProfile(user.id, body)) ??
+            status(409, { message: "Das Profil wurde zwischenzeitlich geändert. Lade die Seite neu." })
+          );
+        for (const { path } of errors) logEvent("warn", "profile_check_failed", { field: path, reason: "eric" });
+        return status(422, { type: "validation" as const, errors });
       }),
-    { auth: true, body: ProfileInputSchema },
+    { auth: true, body: ProfileDraftSchema },
   )
   .get(
     "/finanzaemter",

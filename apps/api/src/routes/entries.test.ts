@@ -442,7 +442,7 @@ describe("tax years and entries", () => {
   });
 });
 
-test("keeps an omitted residence bound across retries, edits and a move without rewriting old rows", () => {
+test("binds pre-profile commutes on first profile save and preserves residence across retries, edits and moves", () => {
   const userId = sessions.get("Alice")!.userId;
   database.$client.run("delete from profiles where user_id = ?", [userId]);
   const base = {
@@ -467,18 +467,15 @@ test("keeps an omitted residence bound across retries, edits and a move without 
       ausnahme: { art: "fahrt", staette_id: wege.payload.staette_id, ab: "2022-03-30", bis: "2022-04-02" },
     })
     .run();
-  saveProfile(userId, { ...base, adressen: [{ id: "home" }] });
+  database.$client.run("delete from profiles where user_id = ?", [userId]);
   const input = { ...wege, idempotencyKey: "commute-2022" };
   const { id } = createEntry(userId, 2022, input);
-  database.$client.run("update entries set payload=? where id=?", [JSON.stringify(wege.payload), id]);
+  saveProfile(userId, { ...base, adressen: [{ id: "home" }] });
   saveProfile(userId, { ...base, adressen: [{ id: "home", bis: "2022-03-31" }, { id: "new" }] });
   const expected = { id, payload: { wohnort_id: "home", km: 25 } };
   expect(createEntry(userId, 2022, input)).toMatchObject(expected);
   expect(listEntries(userId, 2022)).toContainEqual(
     expect.objectContaining({ id, amountCent: 1580, payload: expect.objectContaining(expected.payload) }),
-  );
-  expect(database.query.entries.findFirst({ where: (row, { eq }) => eq(row.id, id) }).sync()?.payload).toEqual(
-    wege.payload,
   );
   expect(updateEntry(userId, 2022, id, wege)).toMatchObject(expected);
   const next = createEntry(userId, 2022, { ...wege, payload: { ...wege.payload, km: 20, km_oepnv: 0 } });

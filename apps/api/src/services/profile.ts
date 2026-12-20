@@ -1,9 +1,7 @@
 import {
-  AddressDraftSchema,
   CommuteDistanceSchema,
   NonEmptyStringSchema,
   missingProfileBlocks,
-  ProfileDraftFields,
   ProfileDraftSchema,
   ProfileSchema,
   staetteKiName,
@@ -41,18 +39,7 @@ function aad(userId: string): string {
 
 const cachedDistance = CommuteDistanceSchema.extend({ fingerprint: NonEmptyStringSchema.regex(/^v\d+:[a-f0-9]{64}$/) });
 const StoredProfileSchema = ProfileDraftSchema.safeExtend({
-  legacy_wohnort_id: NonEmptyStringSchema,
   commute_distances: cachedDistance.array().optional(),
-});
-const LegacyProfileSchema = ProfileDraftFields.omit({ adressen: true }).extend({
-  adresse: AddressDraftSchema,
-  fruehere_adressen: AddressDraftSchema.extend({
-    id: NonEmptyStringSchema,
-    bis: ProfileDraftFields.shape.adressen.element.shape.bis,
-  })
-    .array()
-    .optional(),
-  commute_distances: cachedDistance.partial({ wohnort_id: true }).array().optional(),
 });
 type StoredProfile = ReturnType<typeof StoredProfileSchema.parse>;
 
@@ -61,39 +48,19 @@ function snapshot(db: Pick<typeof database, "query">, userId: string) {
 }
 
 function decode(blob: Uint8Array, userId: string): StoredProfile {
-  const raw: unknown = JSON.parse(Buffer.from(open(blob, dataKey(), aad(userId))).toString("utf8"));
-  if (typeof raw === "object" && raw && "adressen" in raw) return StoredProfileSchema.parse(raw);
-  const { adresse, fruehere_adressen: history = [], commute_distances, ...profile } = LegacyProfileSchema.parse(raw);
-  const homes = new Map(history.map((row) => [row.id, row]));
-  const dated = history.filter((row) => row.bis);
-  if (homes.size !== history.length || new Set(dated.map((row) => row.bis)).size !== dated.length)
-    throw new Error("Invalid address history");
-  let id = "aktuell";
-  for (let suffix = 2; homes.has(id); suffix++) id = "aktuell-" + suffix;
-  const current = { ...adresse, id };
-  homes.set(id, current);
-  const periods = wohnortZeitraeume([...dated, current]);
-  const adressen = periods.map((period) => ({ ...homes.get(period.id), ...period }));
-  if (periods.at(-1)?.id !== id) adressen.push({ ...current, von: undefined, bis: undefined });
-  return StoredProfileSchema.parse({
-    ...profile,
-    legacy_wohnort_id: id,
-    adressen: [...adressen, ...history.filter((row) => !row.bis)],
-    commute_distances: commute_distances?.map((row) => ({ ...row, wohnort_id: row.wohnort_id ?? id })),
-  });
+  return StoredProfileSchema.parse(JSON.parse(Buffer.from(open(blob, dataKey(), aad(userId))).toString("utf8")));
 }
 
-function project({ commute_distances = [], legacy_wohnort_id, ...profile }: StoredProfile) {
+function project({ commute_distances = [], ...profile }: StoredProfile) {
   return {
     profile,
-    legacyWohnortId: legacy_wohnort_id,
     commuteDistances: commute_distances.map(({ staette_id, wohnort_id, km }) => ({ staette_id, wohnort_id, km })),
   };
 }
 
 export function readProfile(db: Pick<typeof database, "query">, userId: string) {
   const blob = snapshot(db, userId);
-  return blob ? project(decode(blob, userId)) : { profile: null, legacyWohnortId: null, commuteDistances: [] };
+  return blob ? project(decode(blob, userId)) : { profile: null, commuteDistances: [] };
 }
 
 export type ProfileSnapshot = ReturnType<typeof readProfile>;
@@ -136,37 +103,28 @@ function writeProfile(db: Pick<typeof database, "insert">, userId: string, profi
   return stored;
 }
 
+function bindUnassignedCommutes(userId: string, wohnortId: string): void {
+  database.$client.run(
+    "update entries set payload = json_set(payload, '$.wohnort_id', ?) where kind = 'n.wege' and json_extract(payload, '$.wohnort_id') is null and tax_year_id in (select id from tax_years where user_id = ?)",
+    [wohnortId, userId],
+  );
+}
+
 export function saveProfile(userId: string, profile: ProfileDraft): ProfileDraft {
-  const legacy_wohnort_id = readProfile(database, userId).legacyWohnortId ?? aktuelleAdresse(profile.adressen)!.id;
-  return project(writeProfile(database, userId, { ...profile, legacy_wohnort_id })).profile;
+  return database.transaction(
+    (tx) => {
+      const first = !snapshot(tx, userId);
+      const stored = writeProfile(tx, userId, profile);
+      if (first) bindUnassignedCommutes(userId, aktuelleAdresse(profile.adressen)!.id);
+      return project(stored).profile;
+    },
+    { behavior: "immediate" },
+  );
 }
 
-function deletedLegacyIdErrors(previous: StoredProfile | undefined, profile: ProfileDraft): FieldError[] {
-  if (!previous || previous.adressen.some(({ id }) => id === previous.legacy_wohnort_id)) return [];
-  const index = profile.adressen.findIndex(({ id }) => id === previous.legacy_wohnort_id);
-  return index === -1
-    ? []
-    : [
-        {
-          path: `adressen.${index}.id`,
-          message: "Die Kennung einer entfernten Adresse kann nicht wiederverwendet werden.",
-        },
-      ];
-}
-
-type SaveWebProfileResult =
-  | { kind: "saved"; data: ReturnType<typeof project> }
-  | { kind: "conflict" }
-  | { kind: "invalid"; reason: "identity" | "eric"; errors: FieldError[] };
-
-export async function saveWebProfile(userId: string, profile: ProfileDraft): Promise<SaveWebProfileResult> {
+export async function saveWebProfile(userId: string, profile: ProfileDraft) {
   const before = snapshot(database, userId);
   const previous = before ? decode(before, userId) : undefined;
-  const identityErrors = deletedLegacyIdErrors(previous, profile);
-  if (identityErrors.length > 0) return { kind: "invalid", reason: "identity", errors: identityErrors };
-  const ericErrors = await checkProfile(profile);
-  if (ericErrors.length > 0) return { kind: "invalid", reason: "eric", errors: ericErrors };
-  const legacy_wohnort_id = previous?.legacy_wohnort_id ?? aktuelleAdresse(profile.adressen)!.id;
   const known = new Map(previous?.commute_distances?.map(({ fingerprint, km }) => [fingerprint, km]));
   const homes = new Map(profile.adressen.map((row) => [row.id, row]));
   const workplaces = new Map<string, ProfileDraft["staetten"][number] | null>();
@@ -211,26 +169,25 @@ export async function saveWebProfile(userId: string, profile: ProfileDraft): Pro
     return km === undefined ? [] : [{ staette_id, wohnort_id, fingerprint, km }];
   });
   return database.transaction(
-    (tx): SaveWebProfileResult => {
+    (tx) => {
       const current = snapshot(tx, userId);
-      if (before ? !current || !Buffer.from(before).equals(current) : current) return { kind: "conflict" };
-      return {
-        kind: "saved",
-        data: project(writeProfile(tx, userId, { ...profile, legacy_wohnort_id, commute_distances })),
-      };
+      if (before ? !current || !Buffer.from(before).equals(current) : current) return null;
+      const stored = writeProfile(tx, userId, { ...profile, commute_distances });
+      if (!before) bindUnassignedCommutes(userId, aktuelleAdresse(profile.adressen)!.id);
+      return project(stored);
     },
     { behavior: "immediate" },
   );
 }
 
 export async function getProfileStatus(userId: string): Promise<ProfileStatus> {
-  const { profile, legacyWohnortId } = readProfile(database, userId);
+  const { profile } = readProfile(database, userId);
   const missing = profile ? missingProfileBlocks(profile) : new Set<string>();
   const complete = (block: string) => profile !== null && !missing.has(block);
   return {
     ...(profile
       ? {
-          wohnorte: wohnortZeitraeume(profile.adressen, legacyWohnortId).map((period, index) => ({
+          wohnorte: wohnortZeitraeume(profile.adressen).map((period, index) => ({
             ...period,
             name: period.bis ? `Früherer Wohnort ${index + 1}` : "Aktueller Wohnort",
           })),
