@@ -11,7 +11,7 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { get, type Resolver, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
-import { commuteKm } from "@/components/app/profile-values";
+import { commuteKm, wohnortAmDatum, type WohnortOption } from "@/components/app/profile-values";
 import { DocumentPane } from "@/components/app/beleg-inspector";
 import {
   ENTRY_FIELDS,
@@ -55,7 +55,7 @@ export function EntryForm({
   documentId?: string;
   documents: DocumentList["documents"] | null;
   commuteDistances: CommuteDistance[];
-  wohnorte?: readonly { id: string; label: string }[];
+  wohnorte?: readonly WohnortOption[];
   staetten: StaettenOptions;
   initialKind: Entry["kind"];
   initialDatum?: string;
@@ -138,8 +138,22 @@ export function EntryForm({
     control,
     name: ["payload.staette_id", "payload.wohnort_id"],
   });
+  const homeManual = useRef(false);
   const kmSource = useRef<"manual" | "automatic" | null>(null);
-  const suggestedKm = commuteKm(commuteDistances, staetteId, wohnortId);
+  const defaultWohnort = !entry && kind === "n.wege" ? (wohnortAmDatum(wohnorte, datum) ?? "") : "";
+  const effectiveWohnortId = !entry && kind === "n.wege" ? (wohnortId ?? defaultWohnort) : wohnortId;
+  useEffect(() => {
+    if (entry || kind !== "n.wege") {
+      homeManual.current = false;
+      return;
+    }
+    if (homeManual.current) return;
+    const matched = wohnortAmDatum(wohnorte, datum);
+    if (matched !== undefined && getValues("payload.wohnort_id") !== matched) {
+      setValue("payload.wohnort_id", matched);
+    }
+  }, [entry, kind, datum, wohnorte, getValues, setValue]);
+  const suggestedKm = commuteKm(commuteDistances, staetteId, effectiveWohnortId);
   useEffect(() => {
     if (entry) return;
     if (kind !== "n.wege") {
@@ -159,7 +173,7 @@ export function EntryForm({
   const fields: EntryFieldSpec[] = [
     ...(kind === "n.reise" && !firmenwagen ? TRAVEL_FIELDS[travelMode] : []),
     ...(kind === "n.wege" && ((wohnorte?.length ?? 0) > 1 || previousHome)
-      ? [wohnortField(wohnorte ?? [], previousHome)]
+      ? [wohnortField(wohnorte ?? [], previousHome, defaultWohnort)]
       : []),
     ...ENTRY_FIELDS[kind].filter((spec) => !(jahr === 2022 && spec.name === "payload.kein_anderer_arbeitsplatz")),
   ];
@@ -215,12 +229,16 @@ export function EntryForm({
       key={spec.name}
       control={control}
       spec={spec}
-      onKmChange={
+      onUserChange={
         spec.name === "payload.km"
           ? () => {
               kmSource.current = "manual";
             }
-          : undefined
+          : spec.name === "payload.wohnort_id"
+            ? () => {
+                homeManual.current = true;
+              }
+            : undefined
       }
       staetten={spec.name === "payload.staette_id" ? staetten : undefined}
     />
@@ -404,6 +422,7 @@ export function EntryForm({
             disabled={isSubmitting || !unsaved}
             className={cn(unsaved && "text-background hover:bg-background/15 hover:text-background")}
             onClick={() => {
+              homeManual.current = false;
               kmSource.current = null;
               reset();
               setTravelMode(initialTravelMode);

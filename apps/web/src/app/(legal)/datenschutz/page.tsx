@@ -136,10 +136,10 @@ export default async function DatenschutzPage() {
 
       <h3>Entfernungsberechnung (Wege zur Arbeit)</h3>
       <p>
-        Beim Speichern deines Profils berechnet unser Server automatisch fehlende oder geänderte Arbeitswege. Er sendet
-        die Anschriften von Wohnort und Tätigkeitsstätte an Photon von komoot (photon.komoot.io). FOSSGIS Valhalla
-        (valhalla1.openstreetmap.de) erhält die Koordinaten und schlägt eine Fahrstrecke vor. Beide Dienste nutzen
-        OpenStreetMap und erhalten weder die IP-Adresse deines Geräts noch Angaben zu deinem Konto.
+        Beim Speichern deines Profils berechnet unser Server automatisch fehlende oder geänderte Arbeitswege.
+        Standardmäßig sendet er die Anschriften von Wohnort und Tätigkeitsstätte an Photon von komoot (photon.komoot.io)
+        und die Koordinaten für den Streckenvorschlag an FOSSGIS Valhalla (valhalla1.openstreetmap.de). Beide Dienste
+        nutzen OpenStreetMap und erhalten weder die IP-Adresse deines Geräts noch Angaben zu deinem Konto.
       </p>
       <p>
         Wir speichern die vollen Kilometer mit den zugehörigen Adresskennungen und einem Prüfwert verschlüsselt im

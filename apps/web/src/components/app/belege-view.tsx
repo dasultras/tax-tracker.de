@@ -35,6 +35,7 @@ import {
 } from "@/components/app/document-upload";
 import { ENTRY_LABELS, SELECT_CLASS, type StaettenOptions } from "@/components/app/entry-fields";
 import { EntryForm, type EntryNav } from "@/components/app/entry-form";
+import type { WohnortOption } from "@/components/app/profile-values";
 import { ScreenHeader } from "@/components/app/screen";
 import type { EntryRow } from "@/components/app/tax-year-data";
 import { Amount, HerkunftMark } from "@/components/data-marks";
@@ -101,7 +102,7 @@ export function BelegeView({
   entries: readonly EntryRow[];
   documents: DocumentList["documents"] | null;
   commuteDistances: CommuteDistance[];
-  wohnorte?: readonly { id: string; label: string }[];
+  wohnorte?: readonly WohnortOption[];
   staetten: StaettenOptions;
   jahr: SupportedTaxYear;
   filter: BelegFilter;

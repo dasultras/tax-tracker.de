@@ -8,6 +8,8 @@ import {
   ProfileValuesSchema,
   toProfileValues,
   toReligionRows,
+  wohnortAmDatum,
+  wohnortOptionen,
 } from "./profile-values";
 
 const angaben: YearAngaben = {
@@ -174,4 +176,13 @@ test("treats a cleared birth date, office and KI name as unset", () => {
   expect(normalized.bufa).toBeUndefined();
   expect(normalized.staetten[0]?.ki_name).toBeUndefined();
   expect(ProfileValuesSchema.safeParse(normalized).success).toBe(true);
+});
+
+test("matches the home option active on a given date", () => {
+  const options = wohnortOptionen({ ort: "Duisburg" }, [{ id: "alt-1", ort: "Dinslaken", bis: "2025-06-15" }]);
+  expect(wohnortAmDatum(options, "2025-01-08")).toBe("alt-1");
+  expect(wohnortAmDatum(options, "2025-06-15")).toBe("alt-1");
+  expect(wohnortAmDatum(options, "2025-06-16")).toBe("");
+  expect(wohnortAmDatum(options, undefined)).toBeUndefined();
+  expect(wohnortAmDatum(options.slice(0, 1), "2025-01-08")).toBeUndefined();
 });

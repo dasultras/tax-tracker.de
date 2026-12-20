@@ -11,9 +11,22 @@ type Fetcher = (request: Request) => Promise<Response>;
 const { OPENPLZ_URL, PHOTON_URL, VALHALLA_URL } = parseEnv(process.env);
 let fetcher: Fetcher = fetch;
 
+const MAX_DEFERRED_ROUTES = 512;
+const deferredRoutes = new Set<string>();
+
 // WHY: tests must never reach the public address or routing services
 export function setAddressFetcher(next: Fetcher): void {
   fetcher = next;
+  deferredRoutes.clear();
+}
+
+function deferRoute(fingerprint: string): void {
+  deferredRoutes.delete(fingerprint);
+  deferredRoutes.add(fingerprint);
+  if (deferredRoutes.size > MAX_DEFERRED_ROUTES) {
+    const oldest = deferredRoutes.values().next().value;
+    if (oldest !== undefined) deferredRoutes.delete(oldest);
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -247,13 +260,24 @@ export async function calculateDistances(jobs: ReadonlyMap<string, Route>): Prom
     return point;
   }
 
-  const queue = [...jobs].slice(0, 8).values();
+  const prioritized: [string, Route][] = [];
+  for (const entry of jobs) {
+    if (!deferredRoutes.has(entry[0])) prioritized.push(entry);
+  }
+  for (const fingerprint of deferredRoutes) {
+    const route = jobs.get(fingerprint);
+    if (route) prioritized.push([fingerprint, route]);
+  }
+  const queue = prioritized.slice(0, 8).values();
   async function worker(): Promise<void> {
     const job = queue.next();
     if (job.done || expired() || stopped.has("valhalla")) return;
     const [fingerprint, [home, work]] = job.value;
     const locations = await Promise.all([geocode(home), geocode(work)]);
-    if (!locations[0] || !locations[1]) return worker();
+    if (!locations[0] || !locations[1]) {
+      deferRoute(fingerprint);
+      return worker();
+    }
     const body = new TextEncoder().encode(
       JSON.stringify({
         locations,
@@ -280,6 +304,8 @@ export async function calculateDistances(jobs: ReadonlyMap<string, Route>): Prom
       publicQueue = publicQueue.then(route);
       await Promise.race([publicQueue, done]);
     } else await route();
+    if (result.has(fingerprint)) deferredRoutes.delete(fingerprint);
+    else deferRoute(fingerprint);
     return worker();
   }
   await Promise.all([worker(), worker()]);

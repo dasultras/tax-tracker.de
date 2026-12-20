@@ -41,9 +41,10 @@ export function EricNotice({ accountId }: { accountId: string }) {
       <div className="max-w-[70ch] space-y-3 text-sm leading-relaxed">
         <p>Bitte bestätige die Hinweise zum Profil und zu ERiC. Den Versand an ELSTER bestätigst du separat.</p>
         <p>
-          Beim Speichern des Profils fragt unser Server fehlende oder geänderte Arbeitswege automatisch ab. Photon
-          erhält die Anschriften, FOSSGIS Valhalla die Koordinaten. Beide Dienste erhalten weder die IP-Adresse deines
-          Geräts noch Angaben zu deinem Konto. Wir speichern die Kilometer verschlüsselt im Profil.{" "}
+          Beim Speichern des Profils fragt unser Server fehlende oder geänderte Arbeitswege automatisch ab.
+          Standardmäßig erhält Photon die Anschriften und FOSSGIS Valhalla die Koordinaten. Beide Dienste erhalten weder
+          die IP-Adresse deines Geräts noch Angaben zu deinem Konto. Wir speichern die Kilometer verschlüsselt im
+          Profil.{" "}
           <a href="/datenschutz" className="underline underline-offset-2">
             Datenschutzerklärung
           </a>

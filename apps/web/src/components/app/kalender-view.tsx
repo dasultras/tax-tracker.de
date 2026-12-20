@@ -26,6 +26,7 @@ import { useRef, useState, useTransition, type FormEvent, type ReactNode, type S
 import { toast } from "sonner";
 import { ENTRY_LABELS } from "@/components/app/entry-fields";
 import { EntryForm } from "@/components/app/entry-form";
+import type { WohnortOption } from "@/components/app/profile-values";
 import { Surface, SurfaceTitle, ScreenHeader } from "@/components/app/screen";
 import { staetteColor } from "@/components/app/staetten-timeline";
 import { Button } from "@/components/ui/button";
@@ -116,7 +117,7 @@ export function KalenderView({
   jahr: SupportedTaxYear;
   kalender: Kalender;
   commuteDistances: CommuteDistance[];
-  wohnorte?: readonly { id: string; label: string }[];
+  wohnorte?: readonly WohnortOption[];
   staetten: Staette[];
   belege: Beleg[];
   documents: DocumentList["documents"] | null;

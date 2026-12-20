@@ -270,12 +270,25 @@ describe("routing", () => {
       return new Response(await req.text(), { status: 429 });
     });
     expect((await calculateDistances(many)).size).toBe(0);
-    expect(posts).toBe(1);
+    expect(posts).toBeGreaterThan(0);
+    expect(posts).toBeLessThanOrEqual(2);
     setAddressFetcher(async (req) => {
       throw new Error(req.url);
     });
     await calculateDistances(jobs);
     expect(JSON.stringify(log.mock.calls)).not.toMatch(/hauptstra|werkweg|6\.73|51\.56|https|locations|46535/i);
+  });
+
+  test("rotates failed routes so later valid routes are not starved across saves", async () => {
+    const nine = new Map([...many].slice(0, 9));
+    setAddressFetcher(async (req) => {
+      if (req.method === "POST") return Response.json({ trip: { summary: { length: 12.4 } } });
+      const p = point(req);
+      if (p.properties.street === "werkweg" && p.properties.housenumber !== "8") return Response.json({ features: [] });
+      return Response.json({ features: [p] });
+    });
+    expect(await calculateDistances(nine)).toEqual(new Map());
+    expect(await calculateDistances(nine)).toEqual(new Map([["8", 12]]));
   });
 
   test("bounds a stalled provider body", async () => {

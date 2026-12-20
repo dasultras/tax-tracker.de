@@ -228,9 +228,9 @@ test("trennt Pendlerstrecken bei Umzug und späterem Stellenwechsel", async ({ p
   const calendar = page.getByRole("dialog", { name: "Beleg erfassen" });
   await calendar.getByLabel("Eintragsart").selectOption("n.wege");
   await calendar.getByLabel("Tätigkeitsstätte", { exact: true }).selectOption("werk");
-  await expect(calendar.getByLabel("Einfache Entfernung (km)")).toHaveValue("18");
-  await calendar.getByLabel("Wohnort").selectOption({ label: "Dinslaken" });
   await expect(calendar.getByLabel("Einfache Entfernung (km)")).toHaveValue("12");
+  await calendar.getByLabel("Wohnort").selectOption({ label: "Duisburg" });
+  await expect(calendar.getByLabel("Einfache Entfernung (km)")).toHaveValue("18");
   await calendar.getByRole("button", { name: "Verwerfen" }).click();
   await page.goto("/app/belege?jahr=2025");
   const dialog = page.getByRole("dialog");

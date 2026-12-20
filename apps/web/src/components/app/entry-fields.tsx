@@ -43,11 +43,11 @@ export type EntryFieldSpec = {
 
 export type StaettenOptions = readonly Pick<Profile["staetten"][number], "id" | "label">[];
 
-export function wohnortField(wohnorte: StaettenOptions, previous?: string): EntryFieldSpec {
+export function wohnortField(wohnorte: StaettenOptions, previous?: string, defaultValue = ""): EntryFieldSpec {
   const options = wohnorte.map(({ id, label }) => [id, label] as const);
   if (!options.length) options.push(["", "Aktueller Wohnort"]);
   if (previous && !wohnorte.some(({ id }) => id === previous)) options.push([previous, "Wohnort fehlt im Profil"]);
-  return { name: "payload.wohnort_id", label: "Wohnort", type: "select", options, defaultValue: "" };
+  return { name: "payload.wohnort_id", label: "Wohnort", type: "select", options, defaultValue };
 }
 
 const euro = (name: FieldPath<Entry>, label: string, optional = false, nr?: string): EntryFieldSpec => ({
@@ -317,12 +317,12 @@ export const SELECT_CLASS =
 export function EntryField({
   control,
   spec: fieldSpec,
-  onKmChange,
+  onUserChange,
   staetten,
 }: {
   control: Control<Entry>;
   spec: EntryFieldSpec;
-  onKmChange?: () => void;
+  onUserChange?: () => void;
   staetten?: StaettenOptions;
 }) {
   const id = useId();
@@ -395,6 +395,7 @@ export function EntryField({
           className={SELECT_CLASS}
           value={String(value ?? "")}
           onChange={(event) => {
+            onUserChange?.();
             const option = spec.options.find(([key]) => String(key) === event.target.value);
             onChange(option?.[0] ?? (staetten?.length ? event.target.value : undefined));
           }}
@@ -443,7 +444,7 @@ export function EntryField({
           type={spec.type}
           value={typeof value === "number" || typeof value === "string" ? value : ""}
           onChange={(event) => {
-            onKmChange?.();
+            onUserChange?.();
             const next = event.target.value;
             onChange(next === "" ? undefined : spec.type === "number" ? event.target.valueAsNumber : next);
           }}

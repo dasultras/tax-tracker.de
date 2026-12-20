@@ -19,6 +19,13 @@ export function wohnortOptionen(adresse: ProfileDraft["adresse"], previous: Prof
   });
 }
 
+export type WohnortOption = ReturnType<typeof wohnortOptionen>[number];
+
+export function wohnortAmDatum(wohnorte: readonly WohnortOption[] | undefined, datum: string | undefined) {
+  if (!datum || !wohnorte || wohnorte.length <= 1) return undefined;
+  return wohnorte.find(({ von, bis }) => (!von || von <= datum) && (!bis || datum <= bis))?.id;
+}
+
 type Religion = ProfileDraft["religion"];
 type ReligionRow = Religion[number] & { austritt: string | null };
 export type ProfileValues = Omit<ProfileDraft, "religion"> & { religion: ReligionRow[] };
