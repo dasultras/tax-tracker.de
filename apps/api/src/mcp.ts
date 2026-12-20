@@ -284,45 +284,69 @@ export function redactServerMeldungen({
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-function addressTextValues(addresses: ProfileDraft["adressen"]): string[] {
-  return [
-    ...new Set(
-      addresses
-        .flatMap(({ strasse, ergaenzung, plz, plz_ausland, ort, staat }) => [
-          strasse,
-          ergaenzung,
-          plz,
-          plz_ausland,
-          ort,
-          ort && ort.length > 20 ? ort.slice(0, 20) : undefined,
-          staat,
-        ])
-        .flatMap((value) => {
-          const trimmed = value?.trim();
-          return trimmed && trimmed.length >= 3 ? [trimmed] : [];
-        }),
-    ),
-  ].toSorted((a, b) => b.length - a.length);
+function addressTextValues(addresses: ProfileDraft["adressen"]): { broad: string[]; exact: string[] } {
+  const broad = new Set<string>();
+  const exact = new Set<string>();
+  for (const { strasse, ergaenzung, plz, plz_ausland, ort, staat } of addresses) {
+    for (const value of [
+      strasse,
+      ergaenzung,
+      plz,
+      plz_ausland,
+      ort,
+      ort && ort.length > 20 ? ort.slice(0, 20) : undefined,
+      staat,
+    ]) {
+      const trimmed = value?.trim();
+      if (trimmed && trimmed.length >= 3) broad.add(trimmed);
+    }
+    const city = ort?.trim();
+    if (city && city.length === 2) exact.add(city);
+  }
+  return {
+    broad: [...broad].toSorted((a, b) => b.length - a.length),
+    exact: [...exact].toSorted((a, b) => b.length - a.length),
+  };
 }
 
-// WHY: Stätte names may be as short as "VW" (also in "VW2025"), so they match between non-letters instead of the 3-character minimum.
+// WHY: Stätte names ("VW") and short city names ("Au") match between non-letters; matching all patterns on original text prevents partial matches from hiding house numbers.
 export function redactPrivateLabels(text: string, profile: ProfileDraft | null): string {
   if (!profile) return text;
-  let sanitized = profile.staetten.reduce((result, { label }) => {
-    const staetteName = label?.trim();
-    if (!staetteName) return result;
-    return result.replaceAll(new RegExp(`(?<!\\p{L})${escapeRegExp(staetteName)}(?!\\p{L})`, "giu"), "[geschwärzt]");
-  }, text);
+  const patterns: RegExp[] = [];
   for (const { strasse, hausnr, hausnr_zusatz } of profile.adressen) {
-    if (!strasse || !hausnr) continue;
-    const suffix = hausnr_zusatz ? `\\s*${escapeRegExp(hausnr_zusatz)}` : "";
-    const full = new RegExp(`${escapeRegExp(strasse)}\\s*${hausnr}${suffix}(?!\\d)`, "giu");
-    sanitized = sanitized.replaceAll(full, "[geschwärzt]");
+    const street = strasse?.trim();
+    if (!street || !hausnr) continue;
+    const suffix = hausnr_zusatz?.trim() ? `(?:[\\s_-]*${escapeRegExp(hausnr_zusatz.trim())}(?![\\p{L}\\d]))?` : "";
+    patterns.push(new RegExp(`${escapeRegExp(street)}[\\s_-]*${hausnr}${suffix}(?!\\d)`, "giu"));
   }
-  for (const value of addressTextValues(profile.adressen)) {
-    sanitized = sanitized.replaceAll(new RegExp(escapeRegExp(value), "gi"), "[geschwärzt]");
+  for (const { label } of profile.staetten) {
+    const staetteName = label?.trim();
+    if (staetteName) patterns.push(new RegExp(`(?<!\\p{L})${escapeRegExp(staetteName)}(?!\\p{L})`, "giu"));
   }
-  return sanitized;
+  const { broad, exact } = addressTextValues(profile.adressen);
+  for (const value of broad) patterns.push(new RegExp(escapeRegExp(value), "gi"));
+  for (const value of exact) patterns.push(new RegExp(`(?<!\\p{L})${escapeRegExp(value)}(?!\\p{L})`, "giu"));
+  const spans: Array<[number, number]> = [];
+  for (const pattern of patterns) {
+    for (const match of text.matchAll(pattern)) {
+      if (match[0].length > 0) spans.push([match.index, match.index + match[0].length]);
+    }
+  }
+  if (spans.length === 0) return text;
+  spans.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  const merged: Array<[number, number]> = [spans[0]!];
+  for (const [start, end] of spans.slice(1)) {
+    const last = merged.at(-1)!;
+    if (start < last[1]) last[1] = Math.max(last[1], end);
+    else merged.push([start, end]);
+  }
+  let sanitized = "";
+  let cursor = 0;
+  for (const [start, end] of merged) {
+    sanitized += text.slice(cursor, start) + "[geschwärzt]";
+    cursor = end;
+  }
+  return sanitized + text.slice(cursor);
 }
 
 function redactDocumentFilename(filename: string, profile: ProfileDraft | null): string {

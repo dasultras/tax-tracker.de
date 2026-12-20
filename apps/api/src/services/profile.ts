@@ -141,9 +141,31 @@ export function saveProfile(userId: string, profile: ProfileDraft): ProfileDraft
   return project(writeProfile(database, userId, { ...profile, legacy_wohnort_id })).profile;
 }
 
-export async function saveWebProfile(userId: string, profile: ProfileDraft) {
+function deletedLegacyIdErrors(previous: StoredProfile | undefined, profile: ProfileDraft): FieldError[] {
+  if (!previous || previous.adressen.some(({ id }) => id === previous.legacy_wohnort_id)) return [];
+  const index = profile.adressen.findIndex(({ id }) => id === previous.legacy_wohnort_id);
+  return index === -1
+    ? []
+    : [
+        {
+          path: `adressen.${index}.id`,
+          message: "Die Kennung einer entfernten Adresse kann nicht wiederverwendet werden.",
+        },
+      ];
+}
+
+type SaveWebProfileResult =
+  | { kind: "saved"; data: ReturnType<typeof project> }
+  | { kind: "conflict" }
+  | { kind: "invalid"; reason: "identity" | "eric"; errors: FieldError[] };
+
+export async function saveWebProfile(userId: string, profile: ProfileDraft): Promise<SaveWebProfileResult> {
   const before = snapshot(database, userId);
   const previous = before ? decode(before, userId) : undefined;
+  const identityErrors = deletedLegacyIdErrors(previous, profile);
+  if (identityErrors.length > 0) return { kind: "invalid", reason: "identity", errors: identityErrors };
+  const ericErrors = await checkProfile(profile);
+  if (ericErrors.length > 0) return { kind: "invalid", reason: "eric", errors: ericErrors };
   const legacy_wohnort_id = previous?.legacy_wohnort_id ?? aktuelleAdresse(profile.adressen)!.id;
   const known = new Map(previous?.commute_distances?.map(({ fingerprint, km }) => [fingerprint, km]));
   const homes = new Map(profile.adressen.map((row) => [row.id, row]));
@@ -189,10 +211,13 @@ export async function saveWebProfile(userId: string, profile: ProfileDraft) {
     return km === undefined ? [] : [{ staette_id, wohnort_id, fingerprint, km }];
   });
   return database.transaction(
-    (tx) => {
+    (tx): SaveWebProfileResult => {
       const current = snapshot(tx, userId);
-      if (before ? !current || !Buffer.from(before).equals(current) : current) return null;
-      return project(writeProfile(tx, userId, { ...profile, legacy_wohnort_id, commute_distances }));
+      if (before ? !current || !Buffer.from(before).equals(current) : current) return { kind: "conflict" };
+      return {
+        kind: "saved",
+        data: project(writeProfile(tx, userId, { ...profile, legacy_wohnort_id, commute_distances })),
+      };
     },
     { behavior: "immediate" },
   );

@@ -6,7 +6,7 @@ import { logEvent } from "../logger";
 import { requireEricNotice } from "../services/eric-notice";
 import { searchAddresses } from "../services/addresses";
 import { listAllFinanzaemter, listFinanzaemter, listLandnummern, makeStnr13 } from "../services/eric";
-import { checkProfile, readProfile, saveWebProfile } from "../services/profile";
+import { readProfile, saveWebProfile } from "../services/profile";
 import { yearResponse } from "./tax-years";
 
 export const profileRoutes = new Elysia({ prefix: "/api/v1/profile" })
@@ -25,14 +25,15 @@ export const profileRoutes = new Elysia({ prefix: "/api/v1/profile" })
       yearResponse(async () => {
         set.headers["cache-control"] = "no-store";
         requireEricNotice(user.id);
-        const errors = await checkProfile(body);
-        if (errors.length === 0)
-          return (
-            (await saveWebProfile(user.id, body)) ??
-            status(409, { message: "Das Profil wurde zwischenzeitlich geändert. Lade die Seite neu." })
-          );
-        for (const { path } of errors) logEvent("warn", "profile_check_failed", { field: path, reason: "eric" });
-        return status(422, { type: "validation" as const, errors });
+        const result = await saveWebProfile(user.id, body);
+        if (result.kind === "saved") return result.data;
+        if (result.kind === "conflict")
+          return status(409, { message: "Das Profil wurde zwischenzeitlich geändert. Lade die Seite neu." });
+        if (result.reason === "eric") {
+          for (const { path } of result.errors)
+            logEvent("warn", "profile_check_failed", { field: path, reason: "eric" });
+        }
+        return status(422, { type: "validation" as const, errors: result.errors });
       }),
     { auth: true, body: ProfileInputSchema },
   )

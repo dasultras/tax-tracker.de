@@ -428,6 +428,31 @@ describe("profile", () => {
     expect(providerCalls).toHaveLength(0);
   });
 
+  test("rejects reintroducing a deleted legacy residence ID without egress", async () => {
+    saveProfile(userId, profile);
+    const replaced = {
+      ...profile,
+      adressen: [{ ...profile.adressen[0]!, id: "moved", hausnr: "99" }],
+    };
+    expect((await putProfile(replaced)).status).toBe(200);
+    providerCalls.length = 0;
+
+    const reused = {
+      ...profile,
+      adressen: [
+        { ...profile.adressen[0]!, id: "moved", hausnr: "99" },
+        { ...profile.adressen[0]!, id: "home", hausnr: "77", bis: "2024-12-31" },
+      ],
+    };
+    const response = await putProfile(reused);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({
+      type: "validation",
+      errors: [{ path: "adressen.1.id", message: expect.any(String) }],
+    });
+    expect(providerCalls).toHaveLength(0);
+  });
+
   test("reuses normalized addresses across moves and prunes ineligible or ambiguous pairs", async () => {
     saveProfile(userId, profile);
     const workplace = profile.staetten[0]!;

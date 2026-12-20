@@ -1737,6 +1737,7 @@ test("redacts all address text fields without stripping house numbers or suffixe
     adressen: [
       { id: "home", strasse: "Marktstraße", hausnr: "5", plz: "47051", ort: "Duisburg" },
       { id: "undated", strasse: "Rue de Test", hausnr: "8", ort: "Duisburg", plz_ausland: "BE-1000", staat: "Belgien" },
+      { id: "short", bis: "2022-12-31", strasse: "Dorfweg", hausnr: "2", plz: "79280", ort: "Au" },
       {
         id: "old",
         bis: "2023-06-30",
@@ -1749,10 +1750,14 @@ test("redacts all address text fields without stripping house numbers or suffixe
     ],
     bank: { keine: true },
     religion: [],
-    staetten: [],
+    staetten: [
+      { id: "work", label: "Nordbau Altweg", strasse: "Werkweg 1", plz: "46535", ort: "Dinslaken", von: "2023-01-01" },
+    ],
   } satisfies ProfileDraft;
   expect(redactPrivateLabels("Altweg 12a / Marktstraße 5", draft)).toBe("[geschwärzt] / [geschwärzt]");
+  expect(redactPrivateLabels("Nordbau Altweg 12a", draft)).toBe("[geschwärzt]");
   expect(redactPrivateLabels("Rue de Test 8 BE-1000 Belgien", draft)).toBe("[geschwärzt] [geschwärzt] [geschwärzt]");
   expect(redactPrivateLabels("USB-A Kabel 12 Altweg", draft)).toBe("USB-A Kabel 12 [geschwärzt]");
+  expect(redactPrivateLabels("Fahrt nach Au (Ausgaben 2025)", draft)).toBe("Fahrt nach [geschwärzt] (Ausgaben 2025)");
   expect(redactPrivateLabels("Fahrt 46535 Dinslaken", draft)).toBe("Fahrt [geschwärzt] [geschwärzt]");
 });
