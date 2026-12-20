@@ -1,4 +1,5 @@
 interface LogMeta {
+  service?: "photon" | "valhalla" | "openplz";
   method?: string;
   path?: string;
   status?: number;
@@ -11,6 +12,7 @@ interface LogMeta {
 }
 
 const ALLOWED_KEYS = [
+  "service",
   "method",
   "path",
   "status",

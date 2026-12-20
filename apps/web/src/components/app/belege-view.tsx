@@ -2,6 +2,7 @@
 
 import type { DocumentList } from "@tax-tracker/shared/contracts/document";
 import type { Entry } from "@tax-tracker/shared/contracts/entry";
+import type { CommuteDistance } from "@tax-tracker/shared/contracts/profile";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { cn } from "cn";
 import {
@@ -34,6 +35,7 @@ import {
 } from "@/components/app/document-upload";
 import { ENTRY_LABELS, SELECT_CLASS, type StaettenOptions } from "@/components/app/entry-fields";
 import { EntryForm, type EntryNav } from "@/components/app/entry-form";
+import type { WohnortOption } from "@/components/app/profile-values";
 import { ScreenHeader } from "@/components/app/screen";
 import type { EntryRow } from "@/components/app/tax-year-data";
 import { Amount, HerkunftMark } from "@/components/data-marks";
@@ -89,6 +91,7 @@ function matchesFilter(entry: Pick<Entry, "kind" | "herkunft" | "documentId">, f
 export function BelegeView({
   entries,
   documents,
+  commuteDistances,
   wohnorte,
   staetten,
   jahr,
@@ -98,7 +101,8 @@ export function BelegeView({
 }: {
   entries: readonly EntryRow[];
   documents: DocumentList["documents"] | null;
-  wohnorte?: readonly { id: string; label: string }[];
+  commuteDistances: CommuteDistance[];
+  wohnorte: readonly WohnortOption[];
   staetten: StaettenOptions;
   jahr: SupportedTaxYear;
   filter: BelegFilter;
@@ -224,6 +228,7 @@ export function BelegeView({
       entry={entry}
       documentId={documentId}
       documents={documents}
+      commuteDistances={commuteDistances}
       wohnorte={wohnorte}
       staetten={staetten}
       initialKind={initialKind}

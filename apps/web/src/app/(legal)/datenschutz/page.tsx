@@ -134,6 +134,24 @@ export default async function DatenschutzPage() {
         du kannst deine Anschrift auch selbst eingeben.
       </p>
 
+      <h3>Entfernungsberechnung (Wege zur Arbeit)</h3>
+      <p>
+        Beim Speichern deines Profils berechnet unser Server automatisch fehlende oder geänderte Arbeitswege.
+        Standardmäßig sendet er die Anschriften von Wohnort und Tätigkeitsstätte an Photon von komoot (photon.komoot.io)
+        und die Koordinaten für den Streckenvorschlag an FOSSGIS Valhalla (valhalla1.openstreetmap.de). Beide Dienste
+        nutzen OpenStreetMap und erhalten weder die IP-Adresse deines Geräts noch Angaben zu deinem Konto.
+      </p>
+      <p>
+        Wir speichern die vollen Kilometer mit den zugehörigen Adresskennungen und einem Prüfwert verschlüsselt im
+        Profil (Klasse B). Wenn du eine Anschrift änderst oder löschst oder sich die Zeiträume nicht mehr überschneiden,
+        entfällt der alte Vorschlag. Die Koordinaten bleiben nur während der Berechnung im Arbeitsspeicher. Wir
+        protokollieren weder Anschriften noch Koordinaten oder Entfernungen.
+      </p>
+      <p>
+        MCP kann diese Vorschläge weder abrufen noch berechnen lassen. Erst wenn du einen Arbeitsweg als Eintrag
+        speicherst, ist dessen Kilometerzahl über MCP verfügbar.
+      </p>
+
       <h3>ELSTER-Prüfung und Übermittlung</h3>
       <p>
         ERiC prüft deine Angaben und erstellt die PDF-Vorschau in einem getrennten Dienst auf dem Server dieser Instanz.
@@ -148,9 +166,9 @@ export default async function DatenschutzPage() {
         das Übertragungsprotokoll als verschlüsseltes PDF.
       </p>
       <p>
-        Vor der ersten ERiC-Nutzung bestätigst du die Kenntnisnahme der folgenden Hinweise. Zu deinem Konto speichert
-        Tax-Tracker die bestätigte Fassung und den Zeitpunkt. Bei einer neuen Fassung ist eine erneute Bestätigung
-        erforderlich. Die Bestätigung löst keine Übermittlung aus.
+        Vor dem Speichern des Profils und der ersten ERiC-Nutzung bestätigst du die Kenntnisnahme der Hinweise zu
+        Arbeitswegen und ERiC. Zu deinem Konto speichert Tax-Tracker die bestätigte Fassung und den Zeitpunkt. Bei einer
+        neuen Fassung ist eine erneute Bestätigung erforderlich. Die Bestätigung löst keine Übermittlung aus.
       </p>
       <EricPrivacyInformation />
 

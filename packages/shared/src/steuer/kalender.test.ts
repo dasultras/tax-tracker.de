@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { GespeicherteRegel } from "../contracts/kalender";
 import {
+  wohnortHinweis,
   wohnortZeitraeume,
   pendlerStreckenImJahr,
   kalenderSumme,
@@ -62,6 +63,7 @@ test("limits Fahrt rules to the employment period and repeats every n weeks from
 test("sums Fahrtage per Stätte with their first and last day, and Homeoffice days", () => {
   const summe = kalenderSumme(
     kalenderTage(2024, {
+      wohnorte: [{ id: "now" }],
       staetten: [{ id: "werk", von: "2020-01-01" }],
       regeln: [{ ...fahrt, wochentage: [1], ab: "2024-03-01", bis: "2024-03-31" }],
       ausnahmen: [{ id: "ho-tag", art: "homeoffice", ab: "2024-03-11", bis: "2024-03-11" }],
@@ -73,23 +75,23 @@ test("sums Fahrtage per Stätte with their first and last day, and Homeoffice da
   });
   expect(kalenderSumme([]).fahrten.constructor).toBeUndefined();
   expect(summe).toEqual({
-    strecken: [{ staette_id: "werk", von: "2024-03-04", bis: "2024-03-25", tage: 3 }],
+    strecken: [{ staette_id: "werk", wohnort_id: "now", von: "2024-03-04", bis: "2024-03-25", tage: 3 }],
     fahrten: { werk: { von: "2024-03-04", bis: "2024-03-25", tage: 3 } },
     homeofficeTage: 1,
   });
 });
 
-test("intersects unsorted moves and employment periods, skipping undated drafts", () => {
-  const homes = [{ id: "old", bis: "2025-03-31" }, { id: "draft" }, { id: "first", bis: "2024-02-29" }];
+test("intersects unsorted moves and employment periods, including leap days", () => {
+  const homes = [{ id: "old", bis: "2025-03-31" }, { id: "now" }, { id: "first", bis: "2024-02-29" }];
   expect(wohnortZeitraeume(homes)).toEqual([
     { id: "first", bis: "2024-02-29" },
     { id: "old", von: "2024-03-01", bis: "2025-03-31" },
-    { von: "2025-04-01" },
+    { id: "now", von: "2025-04-01" },
   ]);
   expect(pendlerStreckenImJahr(2025, [{ id: "new", von: "2025-07-01" }, ...eingaben.staetten], homes)).toEqual([
     { staette_id: "werk", wohnort_id: "old", von: "2025-01-01", bis: "2025-03-31" },
-    { staette_id: "werk", von: "2025-04-01", bis: "2025-06-30" },
-    { staette_id: "new", von: "2025-07-01", bis: "2025-12-31" },
+    { staette_id: "werk", wohnort_id: "now", von: "2025-04-01", bis: "2025-06-30" },
+    { staette_id: "new", wohnort_id: "now", von: "2025-07-01", bis: "2025-12-31" },
   ]);
   const tage = kalenderTage(2025, {
     ...eingaben,
@@ -102,8 +104,28 @@ test("intersects unsorted moves and employment periods, skipping undated drafts"
     fahrten: { werk: { von: "2025-03-30", bis: "2025-04-01", tage: 3 } },
     strecken: [
       { staette_id: "werk", wohnort_id: "old", von: "2025-03-30", bis: "2025-03-31", tage: 2 },
-      { staette_id: "werk", von: "2025-04-01", bis: "2025-04-01", tage: 1 },
+      { staette_id: "werk", wohnort_id: "now", von: "2025-04-01", bis: "2025-04-01", tage: 1 },
     ],
     homeofficeTage: 0,
   });
+});
+
+test("keeps unassigned trips in workplace totals only", () => {
+  const wohnorte = [
+    { id: "now", von: "2025-01-08" },
+    { id: "old", von: "2025-01-07", bis: "2025-01-07" },
+  ];
+  const sum = kalenderSumme(
+    kalenderTage(2025, { ...eingaben, wohnorte, regeln: [{ ...fahrt, ab: "2025-01-06", bis: "2025-01-08" }] }),
+  );
+  expect(sum.fahrten.werk?.tage).toBe(3);
+  expect(wohnortHinweis(sum)).toBe("Für 1 Fahrtag fehlt ein Wohnort im Profil.");
+  expect(wohnortHinweis({ ...sum, strecken: [] })).toBe("Für 3 Fahrtage fehlt ein Wohnort im Profil.");
+  expect(sum.strecken.map((s) => [s.wohnort_id, s.tage])).toEqual([
+    ["old", 1],
+    ["now", 1],
+  ]);
+  expect(wohnortZeitraeume([{ id: "draft" }, { id: "now" }, { id: "old", bis: "9999-12-31" }], "now")).toEqual([
+    { id: "old", bis: "9999-12-31" },
+  ]);
 });

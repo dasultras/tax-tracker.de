@@ -75,6 +75,7 @@ export default defineConfig({
         ERIC_URL: "http://127.0.0.1:3002",
         OPENPLZ_URL: "http://127.0.0.1:3003",
         PHOTON_URL: "http://127.0.0.1:3003",
+        VALHALLA_URL: "http://127.0.0.1:3003/route",
         ERIC_HERSTELLER_ID: live ? (process.env.ERIC_HERSTELLER_ID ?? "") : "12345",
         ...documentStorage,
       },

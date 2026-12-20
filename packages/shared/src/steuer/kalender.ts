@@ -15,40 +15,58 @@ export type KalenderTag = {
 export type KalenderEingaben = {
   staetten: readonly { id: string; von?: string; bis?: string }[];
   wohnorte?: readonly Wohnort[];
+  legacyWohnortId?: string | null;
   regeln: readonly GespeicherteRegel[];
   ausnahmen: readonly GespeicherteAusnahme[];
   feiertage: ReadonlySet<string>;
 };
 
 export type Fahrtzeitraum = { von: string; bis: string; tage: number };
-export type FahrtStrecke = Fahrtzeitraum & { staette_id: string; wohnort_id?: string };
+export type FahrtStrecke = Fahrtzeitraum & { staette_id: string; wohnort_id: string };
 export type KalenderSumme = {
+  legacyWohnortId?: string;
   strecken: FahrtStrecke[];
   fahrten: Record<string, Fahrtzeitraum>;
   homeofficeTage: number;
 };
 
-type Wohnort = { id: string; bis?: string };
-type Wohnzeitraum = { id?: string; von?: string; bis?: string };
+export type Wohnort = { id: string; von?: string; bis?: string };
+export const lastDay = "9999-12-31";
 
-export function wohnortZeitraeume(adressen: readonly Wohnort[] = []): Wohnzeitraum[] {
-  const periods: Wohnzeitraum[] = [];
-  let von: string | undefined;
-  for (const { id, bis } of adressen.toSorted((a, b) => (a.bis ?? "").localeCompare(b.bis ?? ""))) {
-    if (!bis) continue;
-    periods.push({ id, von, bis });
-    von = formatISO(addDays(parseISO(bis), 1), { representation: "date" });
+export function previousDay(date: string) {
+  return formatISO(addDays(parseISO(date), -1), { representation: "date" });
+}
+
+export function byEnd(a: Pick<Wohnort, "bis">, b: Pick<Wohnort, "bis">) {
+  return a.bis ? (b.bis ? a.bis.localeCompare(b.bis) : -1) : b.bis ? 1 : 0;
+}
+
+export function aktuelleAdresse<T extends Wohnort>(rows: readonly T[]) {
+  const open = rows.filter((row) => !row.bis);
+  return open.length === 1 ? open[0] : undefined;
+}
+
+export function wohnortZeitraeume(adressen: readonly Wohnort[] = [], legacyWohnortId?: string | null): Wohnort[] {
+  const open = adressen.filter((row) => !row.bis);
+  const current =
+    open.length === 1
+      ? open[0]
+      : open.every((row) => !row.von || row.id === legacyWohnortId)
+        ? open.find((row) => row.id === legacyWohnortId)
+        : undefined;
+  const periods: Wohnort[] = [];
+  let start: string | undefined;
+  for (const row of adressen.toSorted(byEnd)) {
+    if (!row.bis && row !== current) continue;
+    periods.push({ id: row.id, von: row.von || start, bis: row.bis || undefined });
+    if (row.bis === lastDay) break;
+    if (row.bis) start = formatISO(addDays(parseISO(row.bis), 1), { representation: "date" });
   }
-  periods.push({ von });
   return periods;
 }
 
-export function wohnortAm(datum: string, adressen: readonly Wohnort[] = []) {
-  let active: Wohnort | undefined;
-  for (const row of adressen) {
-    if (row.bis && row.bis >= datum && (!active?.bis || row.bis < active.bis)) active = row;
-  }
-  return active?.id;
+export function wohnortAm(datum: string, periods: readonly Wohnort[]) {
+  return periods.find((row) => within(datum, row.von, row.bis))?.id;
 }
 
 export function pendlerStreckenImJahr(
@@ -70,7 +88,9 @@ export function pendlerStreckenImJahr(
 }
 
 export function findFahrtStrecke(kalender: KalenderSumme, staetteId: string, wohnortId?: string) {
-  return kalender.strecken.find((s) => s.staette_id === staetteId && s.wohnort_id === wohnortId);
+  const id = wohnortId ?? kalender.legacyWohnortId;
+  if (!id) return;
+  return kalender.strecken.find((s) => s.staette_id === staetteId && s.wohnort_id === id);
 }
 
 const within = (datum: string, ab?: string, bis?: string) => (!ab || ab <= datum) && (!bis || datum <= bis);
@@ -100,11 +120,12 @@ function tag(datum: string, date: Date, eingaben: KalenderEingaben): KalenderTag
 }
 
 export function kalenderTage(jahr: number, eingaben: KalenderEingaben): KalenderTag[] {
+  const periods = wohnortZeitraeume(eingaben.wohnorte, eingaben.legacyWohnortId);
   const start = parseISO(`${jahr}-01-01`);
   return eachDayOfInterval({ start, end: addDays(parseISO(`${jahr + 1}-01-01`), -1) }).map((date) => {
     const day = tag(formatISO(date, { representation: "date" }), date, eingaben);
     if (day.art === "fahrt") {
-      const id = wohnortAm(day.datum, eingaben.wohnorte);
+      const id = wohnortAm(day.datum, periods);
       if (id) day.wohnort_id = id;
     }
     return day;
@@ -118,16 +139,17 @@ export function kalenderSumme(tage: readonly KalenderTag[]): KalenderSumme {
   for (const { datum, art, staette_id, wohnort_id } of tage) {
     if (art === "homeoffice") homeofficeTage += 1;
     if (art !== "fahrt" || !staette_id) continue;
-    const route = strecken.find((s) => s.staette_id === staette_id && s.wohnort_id === wohnort_id);
-    if (route) {
-      route.bis = datum;
-      route.tage++;
-    } else strecken.push({ staette_id, wohnort_id, von: datum, bis: datum, tage: 1 });
     const bisher = fahrten.get(staette_id);
     fahrten.set(
       staette_id,
       bisher ? { ...bisher, bis: datum, tage: bisher.tage + 1 } : { von: datum, bis: datum, tage: 1 },
     );
+    if (!wohnort_id) continue;
+    const route = strecken.find((s) => s.staette_id === staette_id && s.wohnort_id === wohnort_id);
+    if (route) {
+      route.bis = datum;
+      route.tage++;
+    } else strecken.push({ staette_id, wohnort_id, von: datum, bis: datum, tage: 1 });
   }
   // WHY: Stätte IDs like "constructor" must not resolve to inherited Object properties.
   return {
@@ -135,4 +157,10 @@ export function kalenderSumme(tage: readonly KalenderTag[]): KalenderSumme {
     fahrten: Object.assign(Object.create(null) as Record<string, Fahrtzeitraum>, Object.fromEntries(fahrten)),
     homeofficeTage,
   };
+}
+
+export function wohnortHinweis({ fahrten, strecken }: KalenderSumme) {
+  const days =
+    Object.values(fahrten).reduce((sum, f) => sum + f.tage, 0) - strecken.reduce((sum, s) => sum + s.tage, 0);
+  if (days > 0) return `Für ${days} ${days === 1 ? "Fahrtag" : "Fahrtage"} fehlt ein Wohnort im Profil.`;
 }

@@ -9,9 +9,11 @@ import {
 } from "@tax-tracker/shared/contracts/kalender";
 import type { DocumentList } from "@tax-tracker/shared/contracts/document";
 import type { Entry } from "@tax-tracker/shared/contracts/entry";
+import type { CommuteDistance } from "@tax-tracker/shared/contracts/profile";
 import { formatGermanDate } from "@tax-tracker/shared/german-date";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import {
+  wohnortHinweis,
   kalenderSumme,
   type KalenderSumme,
   type KalenderTag,
@@ -25,6 +27,7 @@ import { useRef, useState, useTransition, type FormEvent, type ReactNode, type S
 import { toast } from "sonner";
 import { ENTRY_LABELS } from "@/components/app/entry-fields";
 import { EntryForm } from "@/components/app/entry-form";
+import type { WohnortOption } from "@/components/app/profile-values";
 import { Surface, SurfaceTitle, ScreenHeader } from "@/components/app/screen";
 import { staetteColor } from "@/components/app/staetten-timeline";
 import { Button } from "@/components/ui/button";
@@ -105,6 +108,7 @@ function periodText(ab: string, bis: string | undefined): string {
 export function KalenderView({
   jahr,
   kalender,
+  commuteDistances,
   wohnorte,
   staetten,
   belege,
@@ -113,7 +117,8 @@ export function KalenderView({
 }: {
   jahr: SupportedTaxYear;
   kalender: Kalender;
-  wohnorte?: readonly { id: string; label: string }[];
+  commuteDistances: CommuteDistance[];
+  wohnorte: readonly WohnortOption[];
   staetten: Staette[];
   belege: Beleg[];
   documents: DocumentList["documents"] | null;
@@ -276,6 +281,7 @@ export function KalenderView({
 
   const monthDays = kalender.tage.filter(({ datum }) => Number(datum.slice(5, 7)) - 1 === monat);
   const summe = ansicht === "monat" ? kalenderSumme(monthDays) : kalender.summe;
+  const missingHome = wohnortHinweis(summe);
   const summaryDays = ansicht === "monat" ? monthDays : kalender.tage;
 
   return (
@@ -439,12 +445,12 @@ export function KalenderView({
           <Surface className="grid gap-3">
             <SurfaceTitle>{ansicht === "monat" ? `${MONATE[monat]} · Tage` : `${jahr} · Tage`}</SurfaceTitle>
             <ul className="grid gap-2 text-sm">
-              {(wohnorte?.length ?? 0) > 1
+              {wohnorte.length > 1
                 ? summe.strecken.map(({ staette_id, wohnort_id, tage }) => (
                     <Legend
                       key={JSON.stringify([staette_id, wohnort_id])}
                       color={staetteColor(Math.max(0, staetteIndex(staette_id)))}
-                      label={`${wohnorte?.find((row) => row.id === (wohnort_id ?? ""))?.label ?? "Wohnort"} → ${staetteName(staette_id)}`}
+                      label={`${wohnorte.find((row) => row.id === wohnort_id)?.label ?? "Wohnort"} → ${staetteName(staette_id)}`}
                     >
                       {tage}
                     </Legend>
@@ -460,6 +466,7 @@ export function KalenderView({
                 </Legend>
               ))}
             </ul>
+            {missingHome && <p className="text-sm">{missingHome}</p>}
             <p className="text-xs text-muted-foreground">Gestrichelt = Ausnahme. Alles andere folgt deinen Regeln.</p>
           </Surface>
 
@@ -562,6 +569,7 @@ export function KalenderView({
             <EntryForm
               jahr={jahr}
               documents={documents}
+              commuteDistances={commuteDistances}
               wohnorte={wohnorte}
               staetten={staetten}
               initialKind="offen"

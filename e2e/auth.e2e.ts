@@ -39,6 +39,8 @@ test("bestätigt die ELSTER-Datenschutzhinweise vor der ersten ERiC-Nutzung", as
   await page.goto("/app/profil");
   const notice = page.getByRole("region", { name: "ELSTER-Datenschutzhinweise" });
   await expect(notice.getByRole("link", { name: "Informationsschreiben der Steuerverwaltung (PDF)" })).toBeVisible();
+  await expect(notice).toContainText(/Beim Speichern.*Photon.*FOSSGIS Valhalla.*IP-Adresse.*Konto/);
+  await expect(notice.getByRole("link", { name: "Datenschutzerklärung" })).toHaveAttribute("href", "/datenschutz");
   await expect(notice.getByText("Datenschutzhinweis der Finanzverwaltung")).toBeVisible();
   await expect(page.getByLabel("Vorname", { exact: true })).toHaveCount(0);
   await capturePrMedia(page, "elster-datenschutzhinweise");

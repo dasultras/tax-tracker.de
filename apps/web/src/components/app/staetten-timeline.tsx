@@ -1,6 +1,8 @@
+import type { CommuteDistance } from "@tax-tracker/shared/contracts/profile";
 import { formatGermanDate } from "@tax-tracker/shared/german-date";
 import { pendlerStreckenImJahr } from "@tax-tracker/shared/steuer/kalender";
 import { Fragment } from "react";
+import { commuteKm, type WohnortOption } from "@/components/app/profile-values";
 import { cn } from "cn";
 
 type Lane = { id: string; label: string; von: string; bis?: string };
@@ -11,9 +13,10 @@ export function staetteColor(index: number): string {
   return laneColors[index % laneColors.length]!;
 }
 
-type Home = { id: string; label: string; von?: string; bis?: string };
-function laneText({ label, von, bis }: Home): string {
-  if (!von) return `${label} bis ${formatGermanDate(bis!)}`;
+function laneText(row: Lane | WohnortOption): string {
+  const { von, bis } = row;
+  const label = "name" in row ? row.name : row.label;
+  if (!von) return bis ? `${label} bis ${formatGermanDate(bis)}` : label;
   return `${label} ${bis ? `${formatGermanDate(von)} bis ${formatGermanDate(bis)}` : `seit ${formatGermanDate(von)}`}`;
 }
 
@@ -22,11 +25,13 @@ export function StaettenTimeline({
   wohnorte,
   jahr,
   today,
+  commuteDistances,
 }: {
   lanes: Lane[];
-  wohnorte: Home[];
+  wohnorte: WohnortOption[];
   jahr: number;
   today: string;
+  commuteDistances: CommuteDistance[];
 }) {
   if (!lanes.length && !wohnorte.length) return null;
   const routes = wohnorte.length ? pendlerStreckenImJahr(jahr, lanes, wohnorte) : [];
@@ -58,7 +63,7 @@ export function StaettenTimeline({
           </span>
         </figcaption>
         <div role="img" aria-label={rows.map(laneText).join(", ")} className="flex gap-2.5">
-          <div aria-hidden="true" className="grid w-28 shrink-0 auto-rows-[18px] gap-1.5 pt-5 sm:w-36">
+          <div aria-hidden="true" className="grid w-28 shrink-0 auto-rows-[18px] gap-1.5 pt-5 sm:w-44">
             {rows.map(({ id, label, bis }, index) => (
               <Fragment key={index < wohnorte.length ? `home-${id}` : `work-${id}`}>
                 {wohnorte.length > 0 && index === wohnorte.length && (
@@ -71,7 +76,9 @@ export function StaettenTimeline({
                   )}
                 >
                   <i className="size-2 shrink-0 rounded-[2px]" style={{ background: colorAt(index) }} />
-                  <span className="truncate">{label || `Stätte ${index + 1}`}</span>
+                  <span className="truncate" title={label}>
+                    {label || `Stätte ${index + 1}`}
+                  </span>
                 </span>
               </Fragment>
             ))}
@@ -134,17 +141,26 @@ export function StaettenTimeline({
         <section className="grid gap-2 text-sm">
           <h3 className="font-semibold">Pendlerstrecken im Steuerjahr {jahr}</h3>
           <ul className="grid divide-y">
-            {routes.map(({ staette_id, wohnort_id, von, bis }) => (
-              <li key={JSON.stringify([staette_id, wohnort_id])} className="flex flex-wrap justify-between gap-2 py-2">
-                <span>
-                  {wohnorte.find((home) => home.id === (wohnort_id ?? ""))?.label} →{" "}
-                  {lanes.find((lane) => lane.id === staette_id)?.label}
-                </span>
-                <span className="font-mono text-muted-foreground tabular-nums">
-                  {formatGermanDate(von)?.slice(0, 6)}–{formatGermanDate(bis)?.slice(0, 6)}
-                </span>
-              </li>
-            ))}
+            {routes.map(({ staette_id, wohnort_id, von, bis }) => {
+              const km = commuteKm(commuteDistances, staette_id, wohnort_id);
+              return (
+                <li
+                  key={JSON.stringify([staette_id, wohnort_id])}
+                  className="flex flex-wrap justify-between gap-2 py-2"
+                >
+                  <span>
+                    {wohnorte.find((home) => home.id === wohnort_id)?.label} →{" "}
+                    {lanes.find((lane) => lane.id === staette_id)?.label}
+                  </span>
+                  <span className="ml-auto flex gap-4 font-mono whitespace-nowrap text-muted-foreground tabular-nums">
+                    <span>
+                      {formatGermanDate(von)?.slice(0, 6)}–{formatGermanDate(bis)?.slice(0, 6)}
+                    </span>
+                    {km !== undefined && <span className="min-w-12 text-right">{km} km</span>}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}

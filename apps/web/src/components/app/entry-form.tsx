@@ -3,6 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { DocumentList } from "@tax-tracker/shared/contracts/document";
 import { EntrySchema, HERKUNFT, type Entry } from "@tax-tracker/shared/contracts/entry";
+import type { CommuteDistance } from "@tax-tracker/shared/contracts/profile";
 import { arbeitsmittelGwg, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { cn } from "cn";
 import { CalendarRange, ChevronDown, CircleCheck } from "lucide-react";
@@ -10,6 +11,7 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { get, type Resolver, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
+import { commuteKm, wohnortAmDatum, type WohnortOption } from "@/components/app/profile-values";
 import { DocumentPane } from "@/components/app/beleg-inspector";
 import {
   ENTRY_FIELDS,
@@ -39,6 +41,7 @@ export function EntryForm({
   entry: initialEntry,
   documentId,
   documents,
+  commuteDistances,
   wohnorte,
   staetten,
   initialKind,
@@ -51,7 +54,8 @@ export function EntryForm({
   entry?: EntryRow;
   documentId?: string;
   documents: DocumentList["documents"] | null;
-  wohnorte?: readonly { id: string; label: string }[];
+  commuteDistances: CommuteDistance[];
+  wohnorte: readonly WohnortOption[];
   staetten: StaettenOptions;
   initialKind: Entry["kind"];
   initialDatum?: string;
@@ -67,6 +71,8 @@ export function EntryForm({
     entry?.kind === "n.reise" && "km_gefahren" in entry.payload ? "kilometer" : "kosten",
   );
   const [travelMode, setTravelMode] = useState(initialTravelMode);
+  const [homeManual, setHomeManual] = useState(false);
+  const previousHome = entry?.kind === "n.wege" ? entry.payload.wohnort_id : undefined;
   const [resetKey, setResetKey] = useState(0);
 
   const {
@@ -78,6 +84,7 @@ export function EntryForm({
     getValues,
     getFieldState,
     reset,
+    resetField,
     formState: { errors, isSubmitting, dirtyFields },
   } = useForm<Entry>({
     defaultValues: entry
@@ -86,8 +93,18 @@ export function EntryForm({
     resolver: (values, context, options) => {
       const meta = { via: entry?.via ?? "web", idempotencyKey: requestKey };
       let input: unknown = { ...values, ...meta };
-      if (values.kind === "n.wege" && values.payload?.wohnort_id === "") {
-        input = { ...values, ...meta, payload: { ...values.payload, wohnort_id: undefined } };
+      if (values.kind === "n.wege") {
+        const id = homeManual
+          ? values.payload?.wohnort_id
+          : entry?.kind === "n.wege"
+            ? previousHome
+            : wohnortAmDatum(wohnorte, values.datum);
+        if (!id && wohnorte.length)
+          return {
+            values: {},
+            errors: { payload: { wohnort_id: { type: "required", message: "Wähle einen Wohnort." } } },
+          };
+        input = { ...values, ...meta, payload: { ...values.payload, wohnort_id: id } };
       } else if (values.kind === "n.arbeitsmittel") {
         input = { ...values, ...meta, payload: { ...values.payload, beruflicher_anteil_pct: 100 as const } };
       } else if (values.kind === "n.homeoffice" && jahr === 2022) {
@@ -129,12 +146,40 @@ export function EntryForm({
           bruttoCent: betragCent,
         }
       : undefined;
-  const previousHome = entry?.kind === "n.wege" ? entry.payload.wohnort_id : undefined;
+  const [staetteId, wohnortId] = useWatch({
+    control,
+    name: ["payload.staette_id", "payload.wohnort_id"],
+  });
+  const kmSource = useRef<"manual" | "automatic" | null>(null);
+  const editingRoute = entry?.kind === "n.wege";
+  const defaultWohnort = editingRoute ? previousHome : wohnortAmDatum(wohnorte, datum);
+  const missingHome = previousHome && !wohnorte.some((row) => row.id === previousHome);
+  const showHome =
+    kind === "n.wege" &&
+    (wohnorte.length > 1 || missingHome || (wohnorte.length > 0 && (!defaultWohnort || homeManual)));
+  useEffect(() => {
+    if (showHome && !homeManual && getValues("payload.wohnort_id") !== defaultWohnort)
+      setValue("payload.wohnort_id", defaultWohnort);
+  }, [homeManual, showHome, defaultWohnort, getValues, setValue]);
+  const suggestedKm = commuteKm(commuteDistances, staetteId, homeManual ? wohnortId : defaultWohnort);
+  useEffect(() => {
+    if (editingRoute) return;
+    if (kind !== "n.wege") {
+      kmSource.current = null;
+      return;
+    }
+    if (kmSource.current === "manual") return;
+    if (suggestedKm !== undefined && suggestedKm > 0) {
+      kmSource.current = "automatic";
+      setValue("payload.km", suggestedKm, { shouldDirty: true, shouldValidate: true });
+    } else if (kmSource.current === "automatic") {
+      kmSource.current = null;
+      resetField("payload.km");
+    }
+  }, [editingRoute, kind, suggestedKm, setValue, resetField]);
   const fields: EntryFieldSpec[] = [
     ...(kind === "n.reise" && !firmenwagen ? TRAVEL_FIELDS[travelMode] : []),
-    ...(kind === "n.wege" && ((wohnorte?.length ?? 0) > 1 || previousHome)
-      ? [wohnortField(wohnorte ?? [], previousHome)]
-      : []),
+    ...(showHome ? [wohnortField(wohnorte, previousHome)] : []),
     ...ENTRY_FIELDS[kind].filter((spec) => !(jahr === 2022 && spec.name === "payload.kein_anderer_arbeitsplatz")),
   ];
   const changed =
@@ -189,6 +234,17 @@ export function EntryForm({
       key={spec.name}
       control={control}
       spec={spec}
+      onUserChange={
+        spec.name === "payload.km"
+          ? () => {
+              kmSource.current = "manual";
+            }
+          : spec.name === "payload.wohnort_id"
+            ? () => {
+                setHomeManual(true);
+              }
+            : undefined
+      }
       staetten={spec.name === "payload.staette_id" ? staetten : undefined}
     />
   );
@@ -227,6 +283,7 @@ export function EntryForm({
           <FormSection title="Eintrag">
             <EntryField
               control={control}
+              onUserChange={() => setHomeManual(false)}
               spec={{
                 name: "kind",
                 label: "Eintragsart",
@@ -371,6 +428,8 @@ export function EntryForm({
             disabled={isSubmitting || !unsaved}
             className={cn(unsaved && "text-background hover:bg-background/15 hover:text-background")}
             onClick={() => {
+              setHomeManual(false);
+              kmSource.current = null;
               reset();
               setTravelMode(initialTravelMode);
               setResetKey(resetKey + 1);

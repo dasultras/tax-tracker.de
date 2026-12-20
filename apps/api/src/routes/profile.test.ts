@@ -1,9 +1,9 @@
-import { afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/server";
 import { mcpStatusScope } from "@tax-tracker/shared/contracts/health";
 import { ERIC_NOTICE_VERSION } from "@tax-tracker/shared/contracts/me";
 import type { Profile } from "@tax-tracker/shared/contracts/profile";
-import { open } from "@tax-tracker/shared/crypto";
+import { open, seal } from "@tax-tracker/shared/crypto";
 import { migrateDatabase } from "@tax-tracker/shared/db";
 import { oauthClient, oauthClientResource, oauthResource } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
@@ -14,7 +14,7 @@ import { database } from "../db";
 import { setAddressFetcher } from "../services/addresses";
 import { acknowledgeEricNotice } from "../services/eric-notice";
 import { setEricFetcher } from "../services/eric";
-import { getCompleteProfile, getProfileStatus } from "../services/profile";
+import { getCompleteProfile, getProfileStatus, readProfile, saveProfile } from "../services/profile";
 
 const { API_URL, DATA_KEY } = parseEnv(process.env);
 const clientId = "profile-test-client";
@@ -24,7 +24,7 @@ const invalidIban = "DE02120300000000202051";
 
 const profile: Profile = {
   person: { idnr: "86095742719", name: "Muster", vorname: "Erika", geburtsdatum: "1990-04-12" },
-  adresse: { strasse: "Hauptstraße", hausnr: "12", plz: "46535", ort: "Dinslaken" },
+  adressen: [{ id: "home", strasse: "Hauptstraße", hausnr: "12", plz: "46535", ort: "Dinslaken" }],
   telefon: "02064 123456",
   bufa: "5104",
   stnr13: "5104012345678",
@@ -172,7 +172,32 @@ beforeAll(async () => {
   acknowledgeEricNotice(userId);
 });
 
-afterEach(() => mock.restore());
+const providerCalls: Request[] = [];
+const distance = { wohnort_id: "home", staette_id: "staette-1", km: 12 };
+
+async function provider(req: Request) {
+  providerCalls.push(req);
+  if (req.method === "POST") return Response.json({ trip: { summary: { length: 12.99 } } });
+  const q = new URL(req.url).searchParams.get("q")!;
+  const [street, housenumber] = q.split(",")[0]!.split(" ");
+  return Response.json({
+    features: [
+      {
+        properties: { street, housenumber, postcode: "46535", city: "Dinslaken", countrycode: "DE" },
+        geometry: { type: "Point", coordinates: [6.7312, 51.5634] },
+      },
+    ],
+  });
+}
+
+beforeEach(() => {
+  providerCalls.length = 0;
+  setAddressFetcher(provider);
+});
+afterEach(() => {
+  setAddressFetcher(fetch);
+  mock.restore();
+});
 
 describe("profile", () => {
   test("requires a web session", async () => {
@@ -197,6 +222,7 @@ describe("profile", () => {
       expect((await request("/api/v1/profile", { headers })).status).toBe(200);
       expect((await request("/api/v1/profile/finanzaemter", { headers })).status).toBe(403);
       expect((await putProfile(profile)).status).toBe(403);
+      expect(providerCalls).toHaveLength(0);
       expect((await request("/api/v1/years/2022/validate", { method: "POST", headers })).status).toBe(403);
       expect((await request("/api/v1/years/2022/preview.pdf", { headers })).status).toBe(403);
       expect((await acknowledge(ERIC_NOTICE_VERSION, false)).status).toBe(401);
@@ -215,13 +241,26 @@ describe("profile", () => {
   });
 
   test("saves and reloads the profile encrypted per user", async () => {
-    expect(await (await request("/api/v1/profile", { headers: { cookie } })).json()).toEqual({ profile: null });
+    expect(await (await request("/api/v1/profile", { headers: { cookie } })).json()).toEqual({
+      profile: null,
+      legacyWohnortId: null,
+      commuteDistances: [],
+    });
 
+    saveProfile(userId, profile);
+    expect(await (await request("/api/v1/profile", { headers: { cookie } })).json()).toEqual({
+      profile,
+      legacyWohnortId: "home",
+      commuteDistances: [],
+    });
     const saved = await putProfile(profile);
     expect(saved.status).toBe(200);
+    expect(saved.headers.get("cache-control")).toBe("no-store");
+    expect(await saved.json()).toEqual({ profile, legacyWohnortId: "home", commuteDistances: [distance] });
     const reloaded = await request("/api/v1/profile", { headers: { cookie } });
     expect(reloaded.headers.get("cache-control")).toBe("no-store");
-    expect(await reloaded.json()).toEqual({ profile });
+    expect(await reloaded.json()).toEqual({ profile, legacyWohnortId: "home", commuteDistances: [distance] });
+    expect(providerCalls).toHaveLength(3);
 
     const row = database.$client
       .query<{ data_enc: Uint8Array }, [string]>("select data_enc from profiles where user_id = ?")
@@ -232,14 +271,22 @@ describe("profile", () => {
       if (!value) throw new Error("Missing fixture value");
       expect(stored.includes(value)).toBe(false);
     }
-    expect(JSON.parse(Buffer.from(open(stored, DATA_KEY, `profiles:${userId}`)).toString("utf8"))).toEqual(profile);
+    expect(JSON.parse(Buffer.from(open(stored, DATA_KEY, `profiles:${userId}`)).toString("utf8"))).toEqual({
+      ...profile,
+      legacy_wohnort_id: "home",
+      commute_distances: [{ ...distance, fingerprint: expect.stringMatching(/^v1:[a-f0-9]{64}$/) }],
+    });
     expect(() => open(stored, DATA_KEY, "profiles:other-user")).toThrow();
   });
 
   test("drops bank details when there is no bank account", async () => {
     const response = await putProfile({ ...profile, bank: { ...profile.bank, iban: invalidIban, keine: true } });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ profile: { ...profile, bank: { keine: true } } });
+    expect(await response.json()).toEqual({
+      profile: { ...profile, bank: { keine: true } },
+      legacyWohnortId: "home",
+      commuteDistances: [distance],
+    });
     expect((await putProfile(profile)).status).toBe(200);
   });
 
@@ -253,6 +300,7 @@ describe("profile", () => {
       type: "validation",
       errors: [{ path: "bank.iban", message: expect.any(String) }],
     });
+    expect(providerCalls).toHaveLength(0);
     expect(body).not.toContain(invalidIban);
     const output = logs.flatMap((log) => log.mock.calls.flat()).join("\n");
     expect(output).toContain("profile_check_failed");
@@ -262,7 +310,7 @@ describe("profile", () => {
   test("saves an incomplete draft but keeps it out of ELSTER validation", async () => {
     const draft = {
       person: { vorname: "Erika" },
-      adresse: {},
+      adressen: [{ id: "home" }],
       stnr13: profile.stnr13,
       bank: { keine: false },
       religion: [],
@@ -270,7 +318,11 @@ describe("profile", () => {
     };
     try {
       expect((await putProfile(draft)).status).toBe(200);
-      expect(await (await request("/api/v1/profile", { headers: { cookie } })).json()).toEqual({ profile: draft });
+      expect(await (await request("/api/v1/profile", { headers: { cookie } })).json()).toEqual({
+        profile: draft,
+        legacyWohnortId: "home",
+        commuteDistances: [],
+      });
       expect((await getProfileStatus(userId)).filled).toMatchObject({
         person: false,
         adresse: false,
@@ -278,18 +330,18 @@ describe("profile", () => {
         bank: false,
         stnr13: true,
       });
-      expect(getCompleteProfile(userId)).toBeNull();
+      expect(getCompleteProfile(readProfile(database, userId))).toBeNull();
       const validation = await request("/api/v1/years/2022/validate", { method: "POST", headers: { cookie } });
       expect(validation.status).toBe(422);
       expect(await validation.text()).toContain("Vervollständige zuerst dein Steuerprofil.");
     } finally {
       expect((await putProfile(profile)).status).toBe(200);
     }
-    expect(getCompleteProfile(userId)).toEqual(profile);
+    expect(getCompleteProfile(readProfile(database, userId))).toEqual(profile);
   });
 
   test("still checks the fields a draft fills in", async () => {
-    const draft = { person: {}, adresse: {}, bank: { keine: false }, religion: [], staetten: [] };
+    const draft = { person: {}, adressen: [{ id: "home" }], bank: { keine: false }, religion: [], staetten: [] };
     const iban = await putProfile({ ...draft, bank: { keine: false, iban: invalidIban } });
     expect(iban.status).toBe(422);
     expect(await iban.json()).toMatchObject({ errors: [{ path: "bank.iban" }] });
@@ -310,6 +362,7 @@ describe("profile", () => {
 
   test("exposes only filled flags and the KI name and period of each Tätigkeitsstätte as status", async () => {
     expect(await getProfileStatus(userId)).toEqual({
+      wohnorte: [{ id: "home", name: "Aktueller Wohnort" }],
       filled: {
         person: true,
         adresse: true,
@@ -367,6 +420,138 @@ describe("profile", () => {
     expect(officeRequests - before).toBe(2);
   });
 
+  test("rejects cache injection and anonymous saves without egress and removes the old endpoint", async () => {
+    expect((await putProfile({ ...profile, commute_distances: [distance] })).status).toBe(422);
+    expect((await putProfile({ ...profile, legacyWohnortId: "home", commuteDistances: [distance] })).status).toBe(422);
+    expect((await putProfile(profile, {})).status).toBe(401);
+    expect((await request("/api/v1/profile/entfernung", { method: "POST", headers: { cookie } })).status).toBe(404);
+    expect(providerCalls).toHaveLength(0);
+  });
+
+  test("reuses normalized addresses across moves and prunes ineligible or ambiguous pairs", async () => {
+    saveProfile(userId, profile);
+    const workplace = profile.staetten[0]!;
+    await putProfile(profile, { cookie, "x-forwarded-for": "192.0.2.1", forwarded: "for=192.0.2.1" });
+    expect(providerCalls).toHaveLength(3);
+    for (const req of providerCalls)
+      expect([...req.headers.keys()].toSorted()).toEqual(
+        req.method === "POST" ? ["user-agent", "x-client-id"] : ["user-agent"],
+      );
+    providerCalls.length = 0;
+    const updated = {
+      ...profile,
+      adressen: [{ ...profile.adressen[0]!, ort: " DINSLAKEN " }],
+      staetten: [{ ...workplace, strasse: "werkstraße   1", label: "Neu" }],
+    };
+    expect(await (await putProfile(updated)).json()).toMatchObject({
+      legacyWohnortId: "home",
+      commuteDistances: [distance],
+    });
+    expect(providerCalls).toHaveLength(0);
+    const moved = {
+      ...profile,
+      adressen: [
+        { ...profile.adressen[0]!, hausnr: "13" },
+        { ...profile.adressen[0]!, id: "current", bis: "2020-01-01" },
+      ],
+    };
+    const old = { ...distance, wohnort_id: "current" };
+    expect(await (await putProfile(moved)).json()).toMatchObject({
+      legacyWohnortId: "home",
+      commuteDistances: [distance, old],
+    });
+    expect(providerCalls).toHaveLength(3);
+    providerCalls.length = 0;
+    const later = { ...moved, staetten: [{ ...workplace, von: "2020-01-02" }] };
+    expect(await (await putProfile(later)).json()).toMatchObject({
+      legacyWohnortId: "home",
+      commuteDistances: [distance],
+    });
+    expect(await (await putProfile({ ...moved, staetten: [workplace, workplace] })).json()).toMatchObject({
+      legacyWohnortId: "home",
+      commuteDistances: [],
+    });
+    expect(await (await putProfile({ ...profile, staetten: [] })).json()).toMatchObject({
+      legacyWohnortId: "home",
+      commuteDistances: [],
+    });
+    expect(providerCalls).toHaveLength(0);
+  });
+
+  test("prioritizes open workplaces and the most recent overlaps within the route budget", async () => {
+    saveProfile(userId, profile);
+    const workplace = profile.staetten[0]!;
+    const staetten = Array.from({ length: 10 }, (_, i) => ({
+      ...workplace,
+      id: String(i),
+      strasse: "Werkweg " + i,
+      bis: i === 0 ? undefined : "202" + i + "-12-31",
+    }));
+    const queries: string[] = [];
+    setAddressFetcher(async (req) => {
+      queries.push(new URL(req.url).searchParams.get("q")!.split(",")[0]!);
+      return Response.json({ features: [] });
+    });
+    const saved = await putProfile({
+      ...profile,
+      staetten,
+      adressen: [...profile.adressen, { ...profile.adressen[0]!, hausnr: "37", id: "past", bis: "2019-12-31" }],
+    });
+    expect(saved.status).toBe(200);
+    expect(queries).toEqual([
+      "hauptstraße 12",
+      "werkweg 0",
+      "werkweg 9",
+      "werkweg 8",
+      "werkweg 7",
+      "werkweg 6",
+      "werkweg 5",
+      "werkweg 4",
+      "werkweg 3",
+    ]);
+  });
+
+  test("saves during an outage, drops stale distances and fills only missing routes on retry", async () => {
+    saveProfile(userId, profile);
+    await putProfile(profile);
+    const changed = { ...profile, adressen: [{ ...profile.adressen[0]!, hausnr: "42" }] };
+    setAddressFetcher(async () => new Response(null, { status: 503 }));
+    const saved = await putProfile(changed);
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toEqual({ profile: changed, legacyWohnortId: "home", commuteDistances: [] });
+    setAddressFetcher(provider);
+    expect(await (await putProfile(changed)).json()).toMatchObject({
+      legacyWohnortId: "home",
+      commuteDistances: [distance],
+    });
+    providerCalls.length = 0;
+    const second = { ...profile.staetten[0]!, id: "constructor" };
+    expect(await (await putProfile({ ...changed, staetten: [...profile.staetten, second] })).json()).toMatchObject({
+      legacyWohnortId: "home",
+      commuteDistances: expect.arrayContaining([distance, { ...distance, staette_id: "constructor" }]),
+    });
+    expect(providerCalls).toHaveLength(0);
+  });
+
+  test.each([true, false])("rejects the late save during concurrent writes (initial %p)", async (initial) => {
+    if (initial) database.$client.run("delete from profiles where user_id = ?", [userId]);
+    else saveProfile(userId, profile);
+    const started = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    setAddressFetcher(async () => {
+      started.resolve();
+      await gate.promise;
+      return Response.json({ features: [] });
+    });
+    const slow = putProfile(profile);
+    await Promise.race([started.promise, slow]);
+    const winner = { ...profile, staetten: [] };
+    expect((await putProfile(winner)).status).toBe(200);
+    gate.resolve();
+    expect((await slow).status).toBe(409);
+    expect(getCompleteProfile(readProfile(database, userId))).toEqual(winner);
+  });
+
   describe("address search", () => {
     const query = "Hauptstraße 14a Dinslaken";
     const photonDinslaken = {
@@ -391,6 +576,8 @@ describe("profile", () => {
     function routeUpstreams(openPlz: Upstream, photon: Upstream) {
       const calls: URL[] = [];
       setAddressFetcher(async (incoming) => {
+        expect(incoming.redirect).toBe("error");
+        expect([...incoming.headers]).toEqual([["user-agent", "tax-tracker"]]);
         const url = new URL(incoming.url);
         calls.push(url);
         return url.pathname === "/de/FullTextSearch" ? openPlz() : photon();
@@ -463,7 +650,7 @@ describe("profile", () => {
 
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ adressen: [] });
-      expect(logOutput(logs)).toContain('"path":"/api/"');
+      expect(logOutput(logs)).toContain('"service":"photon"');
       expect(logOutput(logs)).not.toContain("Hauptstr");
     });
 
@@ -477,8 +664,8 @@ describe("profile", () => {
 
         expect(response.status).toBe(502);
         expect(body).not.toContain("Hauptstraße");
-        expect(logOutput(logs)).toContain('"event":"address_search_unavailable","path":"/de/FullTextSearch"');
-        expect(logOutput(logs)).toContain('"event":"address_search_unavailable","path":"/api/"');
+        expect(logOutput(logs)).toContain('"event":"address_search_unavailable","service":"openplz"');
+        expect(logOutput(logs)).toContain('"event":"address_search_unavailable","service":"photon"');
         expect(logOutput(logs)).not.toContain("Hauptstr");
         expect(logOutput(logs)).not.toContain("Dinslaken");
       },
@@ -513,6 +700,80 @@ describe("profile", () => {
 
     expect((await request("/api/v1/profile", { headers: { authorization } })).status).toBe(401);
     expect((await putProfile(profile, { authorization })).status).toBe(401);
+    expect(providerCalls).toHaveLength(0);
     expect((await request("/api/v1/profile/finanzaemter", { headers: { authorization } })).status).toBe(401);
   });
+});
+
+test("rejects ambiguous periods and server metadata before external checks", async () => {
+  ericDown = true;
+  try {
+    const result = await putProfile({ ...profile, adressen: [...profile.adressen, { id: "second" }] });
+    expect(result.status).toBe(422);
+    expect(await result.json()).toMatchObject({ errors: [{ path: "adressen.0.bis" }, { path: "adressen.1.bis" }] });
+    expect((await putProfile({ ...profile, legacyWohnortId: "spoof" })).status).toBe(422);
+    expect((await putProfile({ ...profile, legacy_wohnort_id: "spoof" })).status).toBe(422);
+    expect(providerCalls).toHaveLength(0);
+  } finally {
+    ericDown = false;
+  }
+});
+
+test("decodes encrypted legacy drafts without writing and reuses their route after repair", async () => {
+  const { adressen, ...rest } = profile;
+  const { id: _, ...adresse } = adressen[0]!;
+  const aad = `profiles:${userId}`;
+  const headers = { cookie };
+  const get = async () => (await request("/api/v1/profile", { headers })).json();
+  const read = () => database.query.profiles.findFirst({ where: (row, { eq }) => eq(row.userId, userId) }).sync()!;
+  const legacy = (extra: object) =>
+    database.$client.run("update profiles set data_enc=? where user_id=?", [
+      seal(JSON.stringify({ ...rest, adresse, ...extra }), DATA_KEY!, aad),
+      userId,
+    ]);
+  saveProfile(userId, profile);
+  legacy({});
+  expect(await get()).toMatchObject({
+    legacyWohnortId: "aktuell",
+    profile: { adressen: [{ ...adresse, id: "aktuell" }] },
+  });
+  await putProfile(profile);
+  const {
+    commute_distances: [{ fingerprint }],
+  } = JSON.parse(Buffer.from(open(read().dataEnc, DATA_KEY!, aad)).toString());
+  providerCalls.length = 0;
+  legacy({
+    fruehere_adressen: [{ id: "draft" }, { id: "aktuell", bis: "2024-06-30" }, { id: "first", bis: "2024-02-29" }],
+    commute_distances: [{ fingerprint, km: 12, staette_id: "staette-1" }],
+  });
+  const before = read();
+  const rows = [
+    { id: "first", bis: "2024-02-29" },
+    { id: "aktuell", von: "2024-03-01", bis: "2024-06-30" },
+    { ...adresse, id: "aktuell-2", von: "2024-07-01" },
+  ];
+  const expected = {
+    legacyWohnortId: "aktuell-2",
+    profile: { ...rest, adressen: [...rows, { id: "draft" }] },
+    commuteDistances: [{ ...distance, wohnort_id: "aktuell-2" }],
+  };
+  expect(await get()).toEqual(expected);
+  expect(await get()).toEqual(expected);
+  expect(read()).toEqual(before);
+  expect((await getProfileStatus(userId)).wohnorte?.map((row) => row.id)).toEqual(["first", "aktuell", "aktuell-2"]);
+  const saved = await putProfile({ ...rest, adressen: rows });
+  expect(await saved.json()).toMatchObject({
+    legacyWohnortId: "aktuell-2",
+    commuteDistances: expected.commuteDistances,
+  });
+  const replacement = { ...adresse, id: "new-home" };
+  const moved = await putProfile({ ...rest, adressen: [replacement] });
+  expect(await moved.json()).toMatchObject({
+    profile: { adressen: [replacement] },
+    legacyWohnortId: "aktuell-2",
+    commuteDistances: [{ ...distance, wohnort_id: replacement.id }],
+  });
+  expect(await get()).toMatchObject({ legacyWohnortId: "aktuell-2" });
+  expect(providerCalls).toHaveLength(0);
+  database.$client.run("delete from profiles where user_id = ?", [userId]);
 });

@@ -162,7 +162,7 @@ for (const flow of ["consent", "denial", "read-only default", "read-only refresh
       const response = await page.request.put("/api/v1/profile", {
         data: {
           person: { name: "Muster", vorname: "Alex", geburtsdatum: "1990-01-01" },
-          adresse: { strasse: "Musterstraße", hausnr: "1", plz: "46535", ort: "Dinslaken" },
+          adressen: [{ id: "home", strasse: "Musterstraße", hausnr: "1", plz: "46535", ort: "Dinslaken" }],
           bufa: "5201",
           bank: { keine: true },
           religion: [],

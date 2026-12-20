@@ -25,7 +25,7 @@ const { eingaben, fehler } = berechne(
   jahr,
   {
     person: { idnr: "86095742719", name: "Muster", vorname: "Alex", geburtsdatum: "1990-01-21" },
-    adresse: { strasse: "Musterstraße", hausnr: "1", plz: "46535", ort: "Dinslaken" },
+    adressen: [{ id: "home", strasse: "Musterstraße", hausnr: "1", plz: "46535", ort: "Dinslaken" }],
     bufa,
     bank: { keine: true },
     religion: [{ ab: "1990-01-01", code: "11" }],

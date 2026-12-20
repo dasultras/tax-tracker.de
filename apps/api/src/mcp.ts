@@ -284,7 +284,7 @@ export function redactServerMeldungen({
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-function previousAddressTextValues(addresses: ProfileDraft["fruehere_adressen"] = []): string[] {
+function addressTextValues(addresses: ProfileDraft["adressen"]): string[] {
   return [
     ...new Set(
       addresses
@@ -313,7 +313,13 @@ export function redactPrivateLabels(text: string, profile: ProfileDraft | null):
     if (!staetteName) return result;
     return result.replaceAll(new RegExp(`(?<!\\p{L})${escapeRegExp(staetteName)}(?!\\p{L})`, "giu"), "[geschwärzt]");
   }, text);
-  for (const value of previousAddressTextValues(profile.fruehere_adressen)) {
+  for (const { strasse, hausnr, hausnr_zusatz } of profile.adressen) {
+    if (!strasse || !hausnr) continue;
+    const suffix = hausnr_zusatz ? `\\s*${escapeRegExp(hausnr_zusatz)}` : "";
+    const full = new RegExp(`${escapeRegExp(strasse)}\\s*${hausnr}${suffix}(?!\\d)`, "giu");
+    sanitized = sanitized.replaceAll(full, "[geschwärzt]");
+  }
+  for (const value of addressTextValues(profile.adressen)) {
     sanitized = sanitized.replaceAll(new RegExp(escapeRegExp(value), "gi"), "[geschwärzt]");
   }
   return sanitized;
@@ -372,7 +378,7 @@ function registerTaxReadTools(server: McpServer, { userId }: { userId: string })
     {
       title: "Profilstatus und Tätigkeitsstätten",
       description:
-        "Zeigt ausgefüllte Profilbereiche und je Tätigkeitsstätte ID, KI-Namen und Beschäftigungszeitraum. Fehlende Stammdaten in der Web-App ergänzen.",
+        "Zeigt ausgefüllte Profilbereiche, Tätigkeitsstätten mit KI-Namen und Wohnorte mit neutralen Namen, jeweils mit ID und Zeitraum. Fehlende Stammdaten in der Web-App ergänzen.",
       annotations: readOnly,
     },
     () => toolResult(() => getProfileStatus(userId)),
@@ -739,7 +745,7 @@ function registerPrompts(server: McpServer) {
               "1. Rufe get_profile_status (Tätigkeitsstätten und Zeiträume) und get_kalender für das Jahr auf.",
               "2. Erfrage regelmäßige Fahr- und Homeoffice-Wochentage und lege sie mit add_tagesregel an.",
               "3. Erfrage Urlaub, Krankheit, Dienstreisen und einzelne Abweichungen und lege sie mit add_ausnahme an.",
-              "4. Prüfe die berechneten Summen erneut mit get_kalender und prüfe über list_entries + get_entry_schema, ob passende n.wege- bzw. n.homeoffice-Einträge vorhanden sind.",
+              "4. Prüfe die berechneten Summen erneut mit get_kalender und prüfe über list_entries + get_entry_schema, ob passende n.wege- bzw. n.homeoffice-Einträge vorhanden sind. Übernimm für n.wege staette_id und wohnort_id direkt aus get_kalender.strecken.",
               STBERG_HINWEIS,
             ].join("\n"),
           },

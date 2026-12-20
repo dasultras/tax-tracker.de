@@ -44,22 +44,16 @@ function profileStrings(value: unknown): string[] {
   return [];
 }
 
-function previousAddressValues(addresses: ProfileDraft["fruehere_adressen"] = []) {
-  return addresses.flatMap(({ id: _id, bis: _bis, ...address }) => [
-    ...profileStrings(address),
-    ...(address.ort && address.ort.length > 20 ? [address.ort.slice(0, 20)] : []),
-  ]);
-}
-
 export function profileRedactionValues(profile: ProfileDraft): string[] {
-  const { staetten, fruehere_adressen, ...rest } = profile;
+  const { staetten, adressen, ...rest } = profile;
   const staettenPrivate = staetten.map(({ label, strasse, plz, ort }) => ({ label, strasse, plz, ort }));
   const raw = [
     ...profileStrings(rest),
-    ...previousAddressValues(fruehere_adressen),
+    ...adressen.flatMap(({ strasse, hausnr, hausnr_zusatz, ergaenzung, plz, plz_ausland, ort, staat }) =>
+      profileStrings([strasse, hausnr, hausnr_zusatz, ergaenzung, plz, plz_ausland, ort, ort?.slice(0, 20), staat]),
+    ),
     ...profileStrings(staettenPrivate),
     profile.person.geburtsdatum?.split("-").toReversed().join(".") ?? "",
-    profile.adresse.ort?.slice(0, 20) ?? "",
   ];
   return [
     ...new Set(
@@ -108,10 +102,12 @@ export function redactMeldungen(meldungen: readonly EricMeldung[], trace: EstTra
   });
 }
 
-function readValidation<P extends Profile | null>(userId: string, jahr: SupportedTaxYear, profile: P) {
+function readValidation(userId: string, jahr: SupportedTaxYear) {
   return database.transaction((tx) => {
     const year = findTaxYear(tx, userId, jahr);
-    const kalender = kalenderSummeFuer(tx, userId, jahr, profile ?? readProfile(tx, userId));
+    const snapshot = readProfile(tx, userId);
+    const profile = getCompleteProfile(snapshot);
+    const kalender = kalenderSummeFuer(tx, userId, jahr, snapshot);
     const entries = year ? readYearEntries(tx, year, kalender) : [];
     const equipment = allArbeitsmittel(tx, userId);
     const angaben = year?.angaben ?? defaultAngaben;
@@ -207,7 +203,7 @@ function serializeSubmission(row: typeof submissions.$inferSelect, currentHash: 
 }
 
 export async function getValidation(userId: string, jahr: SupportedTaxYear) {
-  return readValidation(userId, jahr, getCompleteProfile(userId)).view;
+  return readValidation(userId, jahr).view;
 }
 
 async function runEric(jahr: SupportedTaxYear, xml: string, preview: boolean) {
@@ -224,13 +220,13 @@ async function runEric(jahr: SupportedTaxYear, xml: string, preview: boolean) {
 
 export async function validateTaxYear(userId: string, jahr: SupportedTaxYear) {
   requireEricNotice(userId);
-  const profile = getCompleteProfile(userId);
+  const { eingaben, hash, view } = readValidation(userId, jahr);
+  const { profile } = eingaben;
   if (!profile) throw new TaxYearError(422, "Vervollständige zuerst dein Steuerprofil.");
   const year = ensureTaxYear(userId, jahr);
   assertTaxYearWritable(database, year.id);
-  const { eingaben, hash, view } = readValidation(userId, jahr, profile);
   const ticket = randomUUID().replaceAll("-", "");
-  const { xml, trace } = buildEst(jahr, eingaben, ticket, "validiere");
+  const { xml, trace } = buildEst(jahr, { ...eingaben, profile }, ticket, "validiere");
   const result = await runEric(jahr, xml, false);
   const meldungen = redactMeldungen(
     [
@@ -241,7 +237,6 @@ export async function validateTaxYear(userId: string, jahr: SupportedTaxYear) {
     profile,
   );
 
-  const currentProfile = getCompleteProfile(userId);
   const row = database.transaction(
     (tx) => {
       if (findTaxYear(tx, userId, jahr)?.id !== year.id) {
@@ -267,7 +262,7 @@ export async function validateTaxYear(userId: string, jahr: SupportedTaxYear) {
     },
     { behavior: "immediate" },
   );
-  const current = readValidation(userId, jahr, currentProfile);
+  const current = readValidation(userId, jahr);
   return {
     status: current.view.status,
     vorschau: current.view.vorschau,
@@ -284,13 +279,13 @@ export async function previewTaxYear(userId: string, jahr: SupportedTaxYear) {
     if (year && wasSent(database, year.id)) throw new ConflictError("Nutze das archivierte Übertragungsprotokoll.");
   }
 
-  const profile = getCompleteProfile(userId);
+  const { eingaben, view } = readValidation(userId, jahr);
+  const { profile } = eingaben;
   if (!profile) throw new TaxYearError(422, "Vervollständige zuerst dein Steuerprofil.");
   assertPreviewAvailable();
-  const { eingaben, view } = readValidation(userId, jahr, profile);
   if (view.serverMeldungen.fehler.length) throw new TaxYearError(422, "Korrigiere zuerst die offenen Fehler.");
   const ticket = randomUUID().replaceAll("-", "");
-  const { xml } = buildEst(jahr, eingaben, ticket, "validiere");
+  const { xml } = buildEst(jahr, { ...eingaben, profile }, ticket, "validiere");
   const result = await runEric(jahr, xml, true);
   assertPreviewAvailable();
   if (!isValidEricCode(result.code) || result.fehler.length) {
@@ -369,8 +364,8 @@ export async function submitTaxYear(
   documents: ReturnType<typeof createDocumentService>,
 ) {
   requireEricNotice(userId);
-  const profile = getCompleteProfile(userId);
-  const { eingaben, hash, view } = readValidation(userId, jahr, profile);
+  const { eingaben, hash, view } = readValidation(userId, jahr);
+  const { profile } = eingaben;
   if (hash !== confirmedHash) {
     throw new ConflictError("Die Angaben wurden geändert. Prüfe die aktuelle Erklärung vor der Übermittlung.");
   }
@@ -458,7 +453,7 @@ export async function submitTaxYear(
         row.protokollDocumentId = protokollDocumentId;
       }
     }
-    const current = readValidation(userId, jahr, profile);
+    const current = readValidation(userId, jahr);
     return { status: current.view.status, valid, submission: serializeSubmission(row, current.hash) };
   } finally {
     submittingTaxYears.delete(year.id);

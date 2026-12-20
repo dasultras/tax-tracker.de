@@ -18,7 +18,7 @@ test("übermittelt eine Neuaufnahme ohne Steuernummer mit Testmerker an den ELST
   const profile = await page.request.put("/api/v1/profile", {
     data: {
       person: { idnr: "86095742719", name: "Muster", vorname: "Alex", geburtsdatum: "1990-01-21" },
-      adresse: { strasse: "Musterstraße", hausnr: "1", plz: "46535", ort: "Dinslaken" },
+      adressen: [{ id: "home", strasse: "Musterstraße", hausnr: "1", plz: "46535", ort: "Dinslaken" }],
       bufa: "1096",
       bank: { keine: true },
       religion: [{ ab: "1990-01-01", code: "11" }],

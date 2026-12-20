@@ -1,7 +1,13 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { missingProfileBlocks, ProfileSchema, type ProfileDraft } from "@tax-tracker/shared/contracts/profile";
+import {
+  missingProfileBlocks,
+  AddressSchema,
+  type AddressDraft,
+  type CommuteDistance,
+  type ProfileDraft,
+} from "@tax-tracker/shared/contracts/profile";
 import { formatGermanDate, parseGermanDate } from "@tax-tracker/shared/german-date";
 import {
   bufaPlzHinweis,
@@ -10,6 +16,7 @@ import {
   type Bundesland,
 } from "@tax-tracker/shared/steuer/bundesland";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
+import { aktuelleAdresse, byEnd, previousDay, wohnortZeitraeume } from "@tax-tracker/shared/steuer/kalender";
 import { cn } from "cn";
 import { ChevronDown, ChevronUp, CircleAlert, EyeOff, Pencil, Plus, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -40,6 +47,7 @@ import {
 import { toast } from "sonner";
 import { InfoHint } from "@/components/app/info-hint";
 import {
+  commuteKm,
   wohnortOptionen,
   noReligion,
   normalizeValues,
@@ -81,12 +89,10 @@ const unknownPostcode = "Für diese Adresse kennt die Suche keine Postleitzahl. 
 const normalizeIban = (value: string) => value.replace(/\s/g, "").toUpperCase();
 const trim = (value: string) => value.trim();
 const resolveProfile = zodResolver(ProfileValuesSchema);
-const emptyProfile: ProfileDraft = { person: {}, adresse: {}, bank: { keine: false }, religion: [], staetten: [] };
 const officeHint = "Dein aktuelles Wohnsitz-Finanzamt. Nach einem Umzug gilt das neue Finanzamt.";
 const blockLabels: Record<string, string> = {
   person: "Persönliche Daten",
-  adresse: "Anschrift",
-  fruehere_adressen: "Frühere Anschriften",
+  adressen: "Anschrift",
   bufa: "Finanzamt",
   bank: "Bankverbindung",
   staetten: "Tätigkeitsstätten",
@@ -100,11 +106,11 @@ const religionOptions = [
 ] as const;
 
 type Office = { bufaNr: string; name: string; land: string };
-type Adresse = ProfileDraft["adresse"];
+type Adresse = AddressDraft;
 type ProfileField = FieldPath<ProfileValues>;
 const ElsterErrors = createContext<Record<string, ElsterError>>({});
 // WHY: react-hook-form compares list rows by index, so undo after removing a row would restore another row's value
-const listRow = /^(religion|staetten|fruehere_adressen)\./;
+const listRow = /^(religion|staetten|adressen)\./;
 
 const pickedAddressKeys = [
   "strasse",
@@ -116,6 +122,7 @@ const pickedAddressKeys = [
   "ort",
   "staat",
 ] as const;
+const addressFields = new Set<string>([...pickedAddressKeys, "von", "bis"]);
 const fold = (value: string) =>
   value
     .normalize("NFD")
@@ -292,6 +299,7 @@ function ProfileDateInput({
   hint,
   optional,
   customMessage,
+  description,
 }: {
   name: FieldPathByValue<ProfileValues, string | null | undefined>;
   label: string;
@@ -299,6 +307,7 @@ function ProfileDateInput({
   hint?: string;
   optional?: boolean;
   customMessage?: string;
+  description?: string;
 }) {
   const id = useId();
   const { control } = useFormContext<ProfileValues>();
@@ -333,7 +342,7 @@ function ProfileDateInput({
         aria-required={!optional}
         aria-describedby={message ? `${id}-error` : `${id}-description`}
       />
-      <FieldDescription id={`${id}-description`}>TT.MM.JJJJ</FieldDescription>
+      <FieldDescription id={`${id}-description`}>{description ?? "TT.MM.JJJJ"}</FieldDescription>
       {message ? <FieldError id={`${id}-error`}>{message}</FieldError> : null}
     </Field>
   );
@@ -398,7 +407,7 @@ function OfficeCombobox({ offices, onPick }: { offices: Office[]; onPick: () => 
   } = useController({ control, name: "bufa" });
   const elsterError = useContext(ElsterErrors).bufa?.text;
   const [query, setQuery] = useState<string | null>(null);
-  const [ort, plz, staat] = useWatch({ control, name: ["adresse.ort", "adresse.plz", "adresse.staat"] });
+  const { ort, plz, staat } = aktuelleAdresse(useWatch({ control, name: "adressen" })) ?? {};
   const plzLand = staat ? undefined : bundeslandAusPlz(plz);
   const bufaLand = bundeslandAusBufa(value);
   const town = !value && !staat ? ort : undefined;
@@ -582,7 +591,7 @@ function AddressSearch({
 function AddressSource() {
   return (
     <p className="text-xs text-muted-foreground">
-      Die Adresssuche läuft über diesen Server. Deine IP-Adresse wird nicht weitergegeben. Adressdaten ©{" "}
+      Adress- und Routendaten ©{" "}
       <a
         href="https://www.openstreetmap.org/copyright"
         target="_blank"
@@ -595,24 +604,31 @@ function AddressSource() {
   );
 }
 
-function AddressFields({ name, open = false }: { name: "adresse" | `fruehere_adressen.${number}`; open?: boolean }) {
+function AddressFields({ name, target }: { name: `adressen.${number}`; target?: string }) {
   const fieldsId = useId();
   const { control, setValue, setError, clearErrors, setFocus } = useFormContext<ProfileValues>();
   const adresse = useWatch({ control, name }) ?? {};
   const { errors } = useFormState({ control, name });
   const lines = addressLines(adresse);
-  const [manual, setManual] = useState(
-    lines.length > 0 && !ProfileSchema.shape.adresse.strip().safeParse(adresse).success,
+  const [manual, setManual] = useState(lines.length > 0 && !AddressSchema.strip().safeParse(adresse).success);
+  const [abroad, setAbroad] = useState(
+    target === "plz"
+      ? false
+      : target === "plz_ausland" ||
+          target === "staat" ||
+          adresse.staat !== undefined ||
+          adresse.plz_ausland !== undefined,
   );
-  const [abroad, setAbroad] = useState(adresse.staat !== undefined || adresse.plz_ausland !== undefined);
-  const forced = open || Boolean(get(errors, name));
+  const forced =
+    Boolean(target && target !== "von" && target !== "bis") ||
+    pickedAddressKeys.some((key) => get(errors, `${name}.${key}`));
   const showFields = manual || forced;
 
   function pick(suggestion: Adresse) {
     for (const key of pickedAddressKeys) setValue(`${name}.${key}`, suggestion[key], { shouldDirty: true });
     clearErrors(name);
     setAbroad(suggestion.staat !== undefined);
-    setManual(!ProfileSchema.shape.adresse.safeParse(suggestion).success);
+    setManual(!AddressSchema.safeParse(suggestion).success);
     if (suggestion.plz || suggestion.staat) return;
     flushSync(() => setError(`${name}.plz`, { type: "server", message: unknownPostcode }));
     setFocus(`${name}.plz`);
@@ -634,7 +650,7 @@ function AddressFields({ name, open = false }: { name: "adresse" | `fruehere_adr
   return (
     <>
       <AddressSearch
-        label={name === "adresse" ? "Adresse" : "Frühere Adresse"}
+        label="Adresse"
         display={lines.join(", ")}
         fieldsId={fieldsId}
         fieldsOpen={showFields}
@@ -697,59 +713,169 @@ function AddressFields({ name, open = false }: { name: "adresse" | `fruehere_adr
   );
 }
 
-function AddressSection({ open }: { open: boolean }) {
-  const { control } = useFormContext<ProfileValues>();
-  const previous = useFieldArray({ control, name: "fruehere_adressen" });
-  const [current, addresses] = useWatch({ control, name: ["adresse", "fruehere_adressen"] });
-  const start = wohnortOptionen(current, addresses).at(-1)?.von;
+function AddressSection({ focus, legacyWohnortId }: { focus?: string; legacyWohnortId: string | null }) {
+  const { control, setValue, trigger } = useFormContext<ProfileValues>();
+  const { fields, append, remove } = useFieldArray({ control, name: "adressen", keyName: "key" });
+  const addresses = useWatch({ control, name: "adressen" });
+  const { errors, isSubmitted } = useFormState({ control, name: "adressen" });
+  const elster = useContext(ElsterErrors);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const add = useRef<HTMLButtonElement>(null);
+  const single = fields.length === 1;
+  const current = aktuelleAdresse(addresses);
+  const periods = wohnortZeitraeume(
+    addresses.filter((row) => !row.bis || formatGermanDate(row.bis)),
+    legacyWohnortId,
+  );
+  const listError = errors.adressen?.root?.message ?? errors.adressen?.message ?? elster.adressen?.text;
+  const rows = fields.map((field, index) => ({ field, index })).toSorted((a, b) => byEnd(b.field, a.field));
+  const [addedId, setAddedId] = useState<string>();
+  const others = addresses.filter((row) => row.id !== addedId);
+  const previous = addedId && aktuelleAdresse(others);
+  const previousIndex = previous ? addresses.indexOf(previous) : -1;
+  const previousPeriod =
+    previous &&
+    wohnortZeitraeume(others.filter((row) => !row.bis || formatGermanDate(row.bis))).find(
+      (row) => row.id === previous.id,
+    );
+
   return (
-    <Surface className="grid gap-4">
-      <div className="flex items-center justify-between gap-2">
-        <SurfaceTitle>Anschrift</SurfaceTitle>
-        {start && <Badge variant="secondary">Gültig ab {formatGermanDate(start)}</Badge>}
-      </div>
-      <AddressFields name="adresse" open={open} />
-      {previous.fields.map(({ id }, index) => (
-        <fieldset key={id} className="grid min-w-0 gap-4 border-t pt-4" aria-label={`Frühere Adresse ${index + 1}`}>
-          <div className="flex items-start gap-3">
-            <div className="min-w-0 flex-1">
-              <AddressFields name={`fruehere_adressen.${index}`} />
+    <Surface
+      id="adressen"
+      aria-label="Anschrift"
+      tabIndex={-1}
+      aria-describedby={listError ? "adressen-error" : undefined}
+      className="grid min-w-0 gap-4"
+    >
+      <SurfaceTitle>Anschrift</SurfaceTitle>
+      {listError && <FieldError id="adressen-error">{listError}</FieldError>}
+      {rows.map(({ field, index }) => {
+        const row = addresses[index] ?? field;
+        const name = `adressen.${index}` as const;
+        const target = [focus, ...Object.keys(elster)]
+          .find((path) => path?.startsWith(name + ".") && addressFields.has(path.slice(name.length + 1)))
+          ?.slice(name.length + 1);
+        const error = errors.adressen?.[index];
+        const open = single || Boolean(error || target) || !(collapsed[field.key] ?? Boolean(field.bis));
+        const bodyId = `address-${index}`;
+        const period = periods.find((item) => item.id === row.id);
+        const start = period?.von && formatGermanDate(period.von);
+        const end = row.bis && formatGermanDate(row.bis);
+        const before = row.von && formatGermanDate(row.von) && previousDay(row.von);
+        const move =
+          row.id === addedId &&
+          before &&
+          formatGermanDate(before) &&
+          previousPeriod &&
+          !row.bis &&
+          (!previousPeriod.von || before >= previousPeriod.von);
+        const showDates =
+          !single || field.von || field.bis || error?.von || error?.bis || target === "von" || target === "bis";
+        return (
+          <div key={field.key} className={cn("min-w-0", !single && "rounded-lg border")}>
+            {!single && (
+              <button
+                type="button"
+                className="flex w-full min-w-0 items-center gap-2 rounded-lg px-4 py-3 text-left"
+                aria-expanded={open}
+                aria-controls={bodyId}
+                onClick={() => setCollapsed({ ...collapsed, [field.key]: open })}
+              >
+                <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                  <span className="min-w-0 font-semibold break-words">{addressLines(row).join(", ") || "Adresse"}</span>
+                  {current === row && (
+                    <Badge variant="secondary" className="bg-accent-subtle text-accent-subtle-foreground">
+                      Aktuell
+                    </Badge>
+                  )}
+                  {!open && (end || start) && (
+                    <span className="text-sm text-muted-foreground tabular-nums">
+                      {end ? (start ? `${start}–${end}` : `bis ${end}`) : `seit ${start}`}
+                    </span>
+                  )}
+                </span>
+                {open ? (
+                  <ChevronUp aria-hidden="true" className="size-4 shrink-0" />
+                ) : (
+                  <ChevronDown aria-hidden="true" className="size-4 shrink-0" />
+                )}
+              </button>
+            )}
+            <div id={bodyId} hidden={!open} className={cn("grid min-w-0 gap-4", !single && "border-t p-4")}>
+              <AddressFields key={target} name={name} target={target} />
+              {showDates && (
+                <div className={grid}>
+                  <ProfileDateInput
+                    name={`${name}.von`}
+                    label="Gewohnt seit"
+                    optional
+                    description={!row.von && period ? (start ? `Ab ${start}` : "Beginn offen") : undefined}
+                  />
+                  <ProfileDateInput
+                    name={`${name}.bis`}
+                    label="Gewohnt bis"
+                    optional
+                    customMessage={
+                      error?.bis?.message === "bis must not be before von"
+                        ? "Das Ende darf nicht vor dem Beginn liegen."
+                        : undefined
+                    }
+                  />
+                </div>
+              )}
+              {move && (
+                <Button
+                  type="button"
+                  variant="link"
+                  className="h-auto w-fit max-w-full justify-start px-0 text-left whitespace-normal"
+                  onClick={() => {
+                    setValue(`adressen.${previousIndex}.bis`, before, { shouldDirty: true });
+                    setCollapsed({ ...collapsed, [fields[previousIndex]!.key]: false });
+                    void trigger("adressen");
+                  }}
+                >
+                  Bisherige Adresse am Vortag beenden
+                </Button>
+              )}
+              {!single && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="w-fit text-muted-foreground"
+                  onClick={() => {
+                    remove(index);
+                    add.current?.focus();
+                    if (isSubmitted) void trigger("adressen");
+                  }}
+                >
+                  <Trash2 aria-hidden="true" /> Adresse entfernen
+                </Button>
+              )}
             </div>
-            <Button
-              type="button"
-              className="mt-6"
-              variant="ghost"
-              size="icon"
-              aria-label={`Frühere Adresse ${index + 1} entfernen`}
-              onClick={() => previous.remove(index)}
-            >
-              <Trash2 aria-hidden="true" />
-            </Button>
           </div>
-          <div className={grid}>
-            <ProfileDateInput
-              name={`fruehere_adressen.${index}.bis`}
-              label="Gewohnt bis"
-              customMessage="Für dieses Datum ist schon ein Umzug eingetragen."
-            />
-          </div>
-        </fieldset>
-      ))}
+        );
+      })}
       <Button
+        ref={add}
         type="button"
         variant="ghost"
         size="sm"
         className="w-fit text-muted-foreground"
-        onClick={() => previous.append({ id: crypto.randomUUID(), bis: "" })}
+        onClick={() => {
+          const id = crypto.randomUUID();
+          setAddedId(id);
+          flushSync(() => append({ id }, { shouldFocus: false }));
+          document.querySelector<HTMLInputElement>(`#address-${fields.length} [role="combobox"]`)?.focus();
+        }}
       >
-        <Plus aria-hidden="true" /> Frühere Adresse hinzufügen (Umzug)
+        <Plus aria-hidden="true" /> Adresse hinzufügen
       </Button>
       <AddressSource />
     </Surface>
   );
 }
 
-// WHY: a Tätigkeitsstätte stores street and house number in one xmlText(25) field
 function workplaceStreet({ strasse, hausnr, hausnr_zusatz }: Adresse): string {
   const street = [strasse, `${hausnr ?? ""}${hausnr_zusatz ?? ""}`].filter(Boolean).join(" ");
   return street.length > 25 ? street.replace(/([sS])traße(?!\p{L})/u, "$1tr.") : street;
@@ -770,7 +896,17 @@ function periodText(von: string | undefined, bis: string | undefined): string {
     : `seit ${formatGermanDate(period.von)}`;
 }
 
-function WorkplaceEntry({ index, ended, onRemove }: { index: number; ended: boolean; onRemove: () => void }) {
+function WorkplaceEntry({
+  index,
+  ended,
+  onRemove,
+  km,
+}: {
+  index: number;
+  ended: boolean;
+  onRemove: () => void;
+  km?: number;
+}) {
   const fieldsId = useId();
   const bodyId = useId();
   const { control, getValues, setValue, clearErrors, setFocus } = useFormContext<ProfileValues>();
@@ -837,6 +973,9 @@ function WorkplaceEntry({ index, ended, onRemove }: { index: number; ended: bool
           </span>
           {address ? <span className="text-sm break-words text-muted-foreground">{address}</span> : null}
         </span>
+        {km !== undefined && (
+          <span className="shrink-0 font-mono text-sm text-muted-foreground tabular-nums">{km} km</span>
+        )}
         {open ? (
           <ChevronUp aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         ) : (
@@ -896,13 +1035,26 @@ function WorkplaceEntry({ index, ended, onRemove }: { index: number; ended: bool
   );
 }
 
-function WorkplacesSection({ jahr }: { jahr: SupportedTaxYear }) {
+function WorkplacesSection({
+  legacyWohnortId,
+  jahr,
+  commuteDistances,
+}: {
+  jahr: SupportedTaxYear;
+  legacyWohnortId: string | null;
+  commuteDistances: CommuteDistance[];
+}) {
   const endedId = useId();
   const { control } = useFormContext<ProfileValues>();
   const staetten = useFieldArray({ control, name: "staetten" });
   const values = useWatch({ control, name: "staetten" });
-  const [current, previous] = useWatch({ control, name: ["adresse", "fruehere_adressen"] });
-  const { errors, defaultValues } = useFormState({ control, name: "staetten" });
+  const addresses = useWatch({ control, name: "adressen" });
+  const { errors, defaultValues, dirtyFields } = useFormState({
+    control,
+    name: ["staetten", "adressen"],
+  });
+  const unsaved = Boolean(dirtyFields.adressen || dirtyFields.staetten);
+  const wohnorte = wohnortOptionen(addresses, legacyWohnortId);
   const [today] = useState(() => new Date().toLocaleDateString("sv-SE"));
   const [showEnded, setShowEnded] = useState(false);
   const rows = staetten.fields.map(({ id: key }, index) => {
@@ -912,7 +1064,15 @@ function WorkplacesSection({ jahr }: { jahr: SupportedTaxYear }) {
   const ended = rows.filter((row) => row.ended);
   const endedOpen = showEnded || ended.some(({ index }) => Boolean(errors.staetten?.[index]));
   const entry = ({ key, index, ended: isEnded }: (typeof rows)[number]) => (
-    <WorkplaceEntry key={key} index={index} ended={isEnded} onRemove={() => staetten.remove(index)} />
+    <WorkplaceEntry
+      key={key}
+      index={index}
+      ended={isEnded}
+      onRemove={() => staetten.remove(index)}
+      km={
+        unsaved || wohnorte.length !== 1 ? undefined : commuteKm(commuteDistances, values[index]?.id, wohnorte[0]?.id)
+      }
+    />
   );
 
   return (
@@ -922,7 +1082,8 @@ function WorkplacesSection({ jahr }: { jahr: SupportedTaxYear }) {
         <FieldDescription>Eine Stätte je Arbeitsverhältnis, mit Beschäftigungszeitraum.</FieldDescription>
       </div>
       <StaettenTimeline
-        wohnorte={wohnortOptionen(current, previous)}
+        wohnorte={wohnorte.length > 1 ? wohnorte : []}
+        commuteDistances={unsaved ? [] : commuteDistances}
         jahr={jahr}
         today={today}
         lanes={values.flatMap(({ id, label, von, bis }) => {
@@ -960,7 +1121,7 @@ function WorkplacesSection({ jahr }: { jahr: SupportedTaxYear }) {
       >
         <Plus aria-hidden="true" /> Tätigkeitsstätte hinzufügen
       </Button>
-      {staetten.fields.length > 0 ? <AddressSource /> : null}
+      {staetten.fields.length > 0 && <AddressSource />}
     </Surface>
   );
 }
@@ -1115,7 +1276,14 @@ function ElsterSummary() {
   );
 }
 
-type ProfileFormProps = { profile: ProfileDraft | null; offices: Office[]; jahr: SupportedTaxYear; focus?: string };
+type ProfileFormProps = {
+  legacyWohnortId: string | null;
+  commuteDistances: CommuteDistance[];
+  profile: ProfileDraft | null;
+  offices: Office[];
+  jahr: SupportedTaxYear;
+  focus?: string;
+};
 
 export function ProfileForm({
   elsterErrors,
@@ -1128,11 +1296,26 @@ export function ProfileForm({
   );
 }
 
-function ProfileEditor({ profile, offices, jahr, focus }: ProfileFormProps) {
+function ProfileEditor({
+  legacyWohnortId,
+  profile,
+  commuteDistances: initialDistances,
+  offices,
+  jahr,
+  focus,
+}: ProfileFormProps) {
   const router = useRouter();
   const [bescheid, setBescheid] = useState("");
   const [converting, setConverting] = useState(false);
   const [conversionError, setConversionError] = useState("");
+  const [commuteDistances, setCommuteDistances] = useState(initialDistances);
+  const [emptyProfile] = useState<ProfileDraft>(() => ({
+    person: {},
+    adressen: [{ id: crypto.randomUUID() }],
+    bank: { keine: false },
+    religion: [],
+    staetten: [],
+  }));
   const [saved, setSaved] = useState(profile);
   const [noNumber, setNoNumber] = useState(confirmedNoNumber(profile));
   const [discards, setDiscards] = useState(0);
@@ -1146,7 +1329,7 @@ function ProfileEditor({ profile, offices, jahr, focus }: ProfileFormProps) {
   const { control, register, handleSubmit, setValue, setError, clearErrors, getValues, reset, formState } = form;
   const { isSubmitting } = formState;
   const bankKeineError = get(formState.dirtyFields, "bank.keine") ? undefined : elsterErrors["bank.keine"]?.text;
-  const addressTarget = /^adresse(\.|$)/;
+
   const noBank = useWatch({ control, name: "bank.keine" });
   const bufa = useWatch({ control, name: "bufa" }) ?? "";
   const religion = useFieldArray({ control, name: "religion" });
@@ -1155,6 +1338,13 @@ function ProfileEditor({ profile, offices, jahr, focus }: ProfileFormProps) {
 
   useEffect(() => {
     if (!focus) return;
+    if (/^adresse(n)?(\.|$)/.test(focus)) {
+      const match = /^adressen\.(0|[1-9]\d*)\.(\w+)$/.exec(focus);
+      if (!match || !form.getValues("adressen")[Number(match[1])] || !addressFields.has(match[2]!)) {
+        document.getElementById("adressen")?.focus();
+        return;
+      }
+    }
     form.setFocus(focus as ProfileField);
     // WHY: group refs like religion have no single input, so setFocus leaves the focus unchanged
     if (document.activeElement === document.body) document.getElementById("elster-profilfehler")?.focus();
@@ -1213,6 +1403,10 @@ function ProfileEditor({ profile, offices, jahr, focus }: ProfileFormProps) {
       }
       try {
         const { data, error } = await getBrowserApi().api.v1.profile.put(payload);
+        if (error?.status === 409) {
+          toast.error(error.value.message);
+          return;
+        }
         if (error?.status === 422 && error.value && "errors" in error.value) {
           for (const { path, message } of error.value.errors)
             setError(path as ProfileField, { type: "server", message });
@@ -1220,8 +1414,9 @@ function ProfileEditor({ profile, offices, jahr, focus }: ProfileFormProps) {
           return;
         }
         if (data) {
-          reset(toProfileValues(payload));
-          setSaved(payload);
+          reset(toProfileValues(data.profile));
+          setSaved(data.profile);
+          setCommuteDistances(data.commuteDistances);
           toast.success(
             missing.length
               ? `Profil gespeichert. Für ELSTER fehlen noch: ${missing.join(", ")}.`
@@ -1237,7 +1432,10 @@ function ProfileEditor({ profile, offices, jahr, focus }: ProfileFormProps) {
       }
       toast.error(saveFailed);
     },
-    () => toast.error("Prüf die markierten Felder."),
+    (errors) => {
+      if (errors.adressen?.root || errors.adressen?.message) document.getElementById("adressen")?.focus();
+      toast.error("Prüf die markierten Felder.");
+    },
   );
 
   return (
@@ -1266,10 +1464,7 @@ function ProfileEditor({ profile, offices, jahr, focus }: ProfileFormProps) {
             </div>
           </Surface>
 
-          <AddressSection
-            key={discards}
-            open={addressTarget.test(focus ?? "") || Object.keys(elsterErrors).some((name) => addressTarget.test(name))}
-          />
+          <AddressSection key={discards} focus={focus} legacyWohnortId={legacyWohnortId} />
 
           <Surface className="grid gap-4">
             <SurfaceTitle>Finanzamt &amp; Steuernummer</SurfaceTitle>
@@ -1448,7 +1643,7 @@ function ProfileEditor({ profile, offices, jahr, focus }: ProfileFormProps) {
             </Button>
           </Surface>
 
-          <WorkplacesSection jahr={jahr} />
+          <WorkplacesSection legacyWohnortId={legacyWohnortId} jahr={jahr} commuteDistances={commuteDistances} />
 
           <SavePill
             saved={toProfileValues(saved ?? emptyProfile)}

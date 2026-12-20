@@ -1,6 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
 import { EntrySchema, type Entry } from "@tax-tracker/shared/contracts/entry";
-import type { Profile } from "@tax-tracker/shared/contracts/profile";
 import { findFahrtStrecke, type KalenderSumme } from "@tax-tracker/shared/steuer/kalender";
 import { YearAngabenSchema, type YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
 import { entries, submissions, taxYears } from "@tax-tracker/shared/db/schema";
@@ -20,7 +19,7 @@ import {
 } from "@tax-tracker/shared/steuer/jahreswerte";
 import { database } from "../db";
 import { kalenderSummeFuer } from "./kalender";
-import { getCompleteProfile, readProfile } from "./profile";
+import { getCompleteProfile, type ProfileSnapshot, readProfile } from "./profile";
 
 export class TaxYearError extends Error {
   constructor(
@@ -382,6 +381,7 @@ export function readYearEntries(db: YearReader, year: TaxYear, kalender: Kalende
     .sync()
     .map((row) => {
       const entry = serializeEntry(row);
+      if (entry.kind === "n.wege" && kalender.legacyWohnortId) entry.payload.wohnort_id ??= kalender.legacyWohnortId;
       return { ...entry, amountCent: entryAmountCent(entry, rates, kalender) };
     });
 }
@@ -407,8 +407,14 @@ export function yearSummary(
   };
 }
 
-function yearDetails(db: YearReader, year: TaxYear, profile: Profile | null, equipment: TaxEntry<"n.arbeitsmittel">[]) {
-  const kalender = kalenderSummeFuer(db, year.userId, year.jahr, profile ?? readProfile(db, year.userId));
+function yearDetails(
+  db: YearReader,
+  year: TaxYear,
+  snapshot: ProfileSnapshot,
+  equipment: TaxEntry<"n.arbeitsmittel">[],
+) {
+  const profile = getCompleteProfile(snapshot);
+  const kalender = kalenderSummeFuer(db, year.userId, year.jahr, snapshot);
   const yearEntries = readYearEntries(db, year, kalender);
   const { vorschau, fehler } = berechne(year.jahr, profile, year, yearEntries, equipment, kalender);
   const validations = validationSubmissions(db, year.id);
@@ -425,15 +431,14 @@ function yearDetails(db: YearReader, year: TaxYear, profile: Profile | null, equ
 }
 
 export async function getTaxYear(userId: string, jahr: number) {
-  const profile = getCompleteProfile(userId);
   return database.transaction((tx) =>
-    yearDetails(tx, requireTaxYear(tx, userId, jahr), profile, allArbeitsmittel(tx, userId)),
+    yearDetails(tx, requireTaxYear(tx, userId, jahr), readProfile(tx, userId), allArbeitsmittel(tx, userId)),
   );
 }
 
 export async function listTaxYears(userId: string) {
-  const profile = getCompleteProfile(userId);
   return database.transaction((tx) => {
+    const snapshot = readProfile(tx, userId);
     const equipment = allArbeitsmittel(tx, userId);
     return tx.query.taxYears
       .findMany({
@@ -445,7 +450,7 @@ export async function listTaxYears(userId: string) {
         const { entries: _entries, ...details } = yearDetails(
           tx,
           serializeTaxYear(year, supportedTaxYearSchema.parse(year.jahr)),
-          profile,
+          snapshot,
           equipment,
         );
         return details;

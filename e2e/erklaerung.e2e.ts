@@ -16,7 +16,7 @@ async function loginWithProfile(page: Page) {
     const response = await page.request.put("/api/v1/profile", {
       data: {
         person: { name: "Muster", vorname: "Alex", geburtsdatum: "1990-01-01" },
-        adresse: { strasse: "Musterstraße", hausnr: "1", plz: "46535", ort: "Dinslaken" },
+        adressen: [{ id: "home", strasse: "Musterstraße", hausnr: "1", plz: "46535", ort: "Dinslaken" }],
         bufa: "5201",
         bank: { keine: false, iban: "DE89370400440532013000" },
         religion: [],
@@ -121,7 +121,14 @@ test("zeigt ELSTER-Fehler mit Feldnamen und direkt am Feld in Profil und Jahresa
   const { id } = await created.json();
   const { angaben } = await (await page.request.get(path)).json();
   try {
-    const withTitle = { ...profile, person: { ...profile.person, titel: "Mockfehler" } };
+    const withTitle = {
+      ...profile,
+      adressen: [
+        { ...profile.adressen[0], id: "old", bis: "2024-12-31" },
+        { ...profile.adressen[0], strasse: "Mockfehler" },
+      ],
+      person: { ...profile.person, titel: "Mockfehler" },
+    };
     expect((await page.request.put("/api/v1/profile", { data: withTitle })).ok()).toBe(true);
     expect((await page.request.put(path, { data: { ...angaben, beruf: "Mockfehler" } })).ok()).toBe(true);
 
@@ -134,22 +141,29 @@ test("zeigt ELSTER-Fehler mit Feldnamen und direkt am Feld in Profil und Jahresa
     await expect(page.getByText("Rohtext")).toHaveCount(0);
     await capturePrMedia(page, "elster-fehler-mit-feldname");
 
-    await page.getByRole("link", { name: "Zum Profil" }).click();
+    await page.getByRole("link", { name: "Zum Profil" }).first().click();
     await expect(page).toHaveURL("/app/profil?jahr=2025&feld=person.titel");
     const title = page.getByLabel(/^Titel/);
     await expect(title).toBeFocused();
     await expect(title).toHaveAttribute("aria-invalid", "true");
     await expect(page.getByRole("alert").filter({ hasText: titleMessage })).toBeVisible();
     const summary = page.getByRole("region", { name: "Fehler aus der letzten Prüfung" });
-    await expect(summary.getByRole("listitem")).toHaveText(["Titel"]);
+    await expect(summary.getByRole("listitem")).toHaveText(["Titel", "Straße"]);
     await capturePrMedia(page, "elster-fehler-am-profilfeld");
     await title.fill("Dr.");
     await expect(page.getByRole("alert").filter({ hasText: titleMessage })).toHaveCount(0);
-    await expect(summary).toHaveCount(0);
+    await expect(summary.getByRole("listitem")).toHaveText(["Straße"]);
     await page.goto("/app/profil?jahr=2025&feld=religion");
     await expect(summary).toBeFocused();
     await page.goto("/app/profil?jahr=2025&feld=adresse.strasse");
-    await expect(page.getByLabel(/^Straße/)).toBeFocused();
+    await expect(page.getByRole("region", { name: "Anschrift" })).toBeFocused();
+    await page.goto("/app/erklaerung?jahr=2025");
+    await page.getByRole("link", { name: "Zum Profil" }).last().click();
+    await expect(page).toHaveURL("/app/profil?jahr=2025&feld=adressen.1.strasse");
+    const street = page.locator('[name="adressen.1.strasse"]');
+    await expect(street).toBeFocused();
+    await capturePrMedia(page, "elster-adressfehler");
+    await street.fill("Musterstraße");
     await title.fill("Dr.");
     const profileRecheck = recheckResponse(page);
     await page.getByRole("button", { name: "Speichern", exact: true }).click();
