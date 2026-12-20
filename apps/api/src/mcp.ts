@@ -941,14 +941,12 @@ async function verifyConsentDetails(request: Request) {
     where: [{ field: "clientId", value: clientId }],
   });
   const clientUrl = URL.parse(clientId);
-  const isCimd = stored?.clientDiscoveryId === "cimd" && clientUrl?.protocol === "https:";
-  const identity = isCimd
-    ? ({ registration: "cimd", origin: clientUrl.origin } as const)
-    : ({ registration: "dcr", redirectUri: redirectUri.href } as const);
   const oauthQuery = new URLSearchParams([...params].filter(([key]) => key === "sig" || signedKeys.has(key)));
   return {
     name: client.client_name || "MCP-Client",
-    ...identity,
+    ...(stored?.clientDiscoveryId === "cimd" && clientUrl?.protocol === "https:"
+      ? { registration: "cimd" as const, origin: clientUrl.origin }
+      : { registration: "dcr" as const, redirectUri: redirectUri.href }),
     scopes: requestedScopes,
     oauthQuery: oauthQuery.toString(),
   };

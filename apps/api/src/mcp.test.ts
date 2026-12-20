@@ -38,6 +38,7 @@ const clientId = "integration-mcp-client";
 const otherClientId = "other-mcp-client";
 const refreshLifetimeMs = 30 * 86_400_000;
 const offlineScopes = [mcpStatusScope, mcpTaxReadScope, "offline_access"];
+const writeScopes = [mcpStatusScope, mcpTaxWriteScope];
 const verifier = "integration-pkce-verifier-01234567890-abcdefgh";
 const createdUsers: string[] = [];
 
@@ -76,9 +77,10 @@ async function authorizeClient(
   email: string,
   scopes?: string[],
   consentScopes?: string[],
-  id = clientId,
-  callbackUri = redirectUri,
+  client?: { id: string; redirectUri?: string },
 ) {
+  const id = client?.id ?? clientId;
+  const callbackUri = client?.redirectUri ?? redirectUri;
   const { internalAdapter, authCookies, secret } = await auth.$context;
   const existing = (await internalAdapter.findUserByEmail(email))?.user;
   const user =
@@ -258,11 +260,10 @@ describe("MCP OAuth", () => {
   });
 
   test("identifies a stored DCR client with full redirect URI during write consent", async () => {
-    const scopes = [mcpStatusScope, mcpTaxWriteScope];
-    const { detailsBody, tokens } = await authorizeClient("mcp@tax-tracker.local", scopes);
+    const { detailsBody, tokens } = await authorizeClient("mcp@tax-tracker.local", writeScopes);
     expect(detailsBody).toMatchObject({ registration: "dcr", redirectUri });
     expect(detailsBody).not.toHaveProperty("origin");
-    expect(tokens.scope).toBe(scopes.join(" "));
+    expect(tokens.scope).toBe(writeScopes.join(" "));
   });
 
   test("preserves full native redirect URI and keeps non-CIMD https clients unverified", async () => {
@@ -283,13 +284,10 @@ describe("MCP OAuth", () => {
       .run();
     database.insert(oauthClientResource).values({ id, clientId: id, resourceId: mcpResource }).run();
     try {
-      const { detailsBody } = await authorizeClient(
-        "mcp@tax-tracker.local",
-        [mcpStatusScope],
-        undefined,
+      const { detailsBody } = await authorizeClient("mcp@tax-tracker.local", [mcpStatusScope], undefined, {
         id,
-        nativeCallback,
-      );
+        redirectUri: nativeCallback,
+      });
       expect(detailsBody).toMatchObject({ registration: "dcr", redirectUri: nativeCallback });
       expect(detailsBody).not.toHaveProperty("origin");
     } finally {
@@ -314,10 +312,9 @@ describe("MCP OAuth", () => {
     });
     const resolver = spyOn(discovery, "resolve").mockImplementation(cimd.resolve);
     try {
-      const scopes = [mcpStatusScope, mcpTaxWriteScope];
-      const { detailsBody, tokens } = await authorizeClient("mcp@tax-tracker.local", scopes, undefined, id);
+      const { detailsBody, tokens } = await authorizeClient("mcp@tax-tracker.local", writeScopes, undefined, { id });
       expect(detailsBody).toMatchObject({ registration: "cimd", origin: "https://publisher.example" });
-      expect(tokens.scope).toBe(scopes.join(" "));
+      expect(tokens.scope).toBe(writeScopes.join(" "));
     } finally {
       resolver.mockRestore();
       database.$client.run("delete from oauth_client where client_id = ?", [id]);

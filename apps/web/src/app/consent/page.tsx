@@ -44,6 +44,7 @@ export default async function ConsentPage({
     : null;
   if (response?.status === 401) redirect(`/login?${query}`);
   const details: ConsentDetails | null = response?.ok ? await response.json() : null;
+  const isDcr = details?.registration === "dcr";
   const legal = await loadLegalConfig();
 
   return (
@@ -55,13 +56,13 @@ export default async function ConsentPage({
             <p className="font-semibold break-all">{details.name}</p>
             <dl className="mt-2">
               <dt className="text-xs font-medium text-muted-foreground">
-                {details.registration === "dcr" ? "Weiterleitungsadresse" : "Herkunft des Metadatendokuments"}
+                {isDcr ? "Weiterleitungsadresse" : "Herkunft des Metadatendokuments"}
               </dt>
               <dd className="mt-0.5 text-sm break-all text-foreground">
-                {details.registration === "dcr" ? details.redirectUri : details.origin}
+                {isDcr ? details.redirectUri : details.origin}
               </dd>
             </dl>
-            {details.registration === "dcr" && (
+            {isDcr && (
               <div className="mt-3 rounded-lg border border-warning/25 bg-warning-subtle px-3 py-2 text-sm">
                 <h2 className="flex items-center gap-2 font-semibold text-warning">
                   <TriangleAlert aria-hidden="true" className="size-4 shrink-0" />

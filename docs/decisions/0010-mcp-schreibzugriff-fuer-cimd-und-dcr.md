@@ -7,7 +7,7 @@ date: 2026-12-19
 
 ## Kontext
 
-Auch wer einen Chat mit reinem DCR-Support nutzt, soll Steuerdaten erfassen und korrigieren können. Bei öffentlicher DCR kann jeder einen vertraut klingenden Namen wählen. Bei CIMD stammen die Metadaten von der HTTPS-Adresse der Client-ID.
+Auch Clients, die nur DCR unterstützen, sollen Steuerdaten im Chat erfassen und korrigieren können. DCR-Clients wählen ihren Namen selbst. Bei CIMD stammen die Metadaten von der HTTPS-Adresse der Client-ID.
 
 ## Optionen
 
@@ -16,7 +16,7 @@ Auch wer einen Chat mit reinem DCR-Support nutzt, soll Steuerdaten erfassen und 
 
 ## Entscheidung
 
-Wir erlauben [`mcp:tax:write`](../../apps/api/src/auth.ts) für beide Wege, damit die Erfassung im Chat unabhängig vom Registrierungsverfahren funktioniert. Der Client muss den Scope bei der Autorisierung anfordern, bei DCR zusätzlich bei der Registrierung. Wer mit einem freigeschalteten Konto angemeldet ist, entscheidet über die Freigabe.
+Wir erlauben `mcp:tax:write` für CIMD und DCR nach ausdrücklicher Freigabe. Die Schritte für beide Registrierungswege stehen im [KI Interface](../KI%20Interface.md#verbinden-und-autorisierung).
 
 ### Konsequenzen
 
