@@ -17,7 +17,8 @@ empfiehlt zuerst bekannte Client-Daten, dann Client ID Metadata Documents (CIMD)
 Server zusätzlich Dynamic Client Registration (DCR) an. Die Discovery nennt dann einen `registration_endpoint`.
 `MCP_ALLOW_DCR=false` entfernt diesen Eintrag und sperrt neue Registrierungen. CIMD und bestehende Clients bleiben aktiv.
 
-DCR ist öffentlich. Jeder kann einen Namen wählen. Prüfe bei der Freigabe den angezeigten Ursprung und die
+DCR ist öffentlich, und Clients wählen ihren Namen selbst. `/consent` kennzeichnet ihre Identität als ungeprüft.
+Prüfe vor der Freigabe die angezeigte Weiterleitungsadresse und die
 Berechtigungen. Better Auth begrenzt die Registrierung auf fünf Versuche pro Minute und API-Prozess.
 Das Limit gilt für alle Clients dieses Prozesses zusammen. Bei `429` die Wartezeit in `X-Retry-After` beachten.
 Bei mehreren Instanzen sollte der vorgeschaltete Proxy die Anfragen zusätzlich begrenzen.
@@ -34,14 +35,27 @@ Authorization Code mit S256-PKCE und die Zustimmung unter `/consent`. Der Client
 | `mcp:tax:write`  | Einträge, Kalender und Jahresangaben ändern, Schemata abrufen und mit ERiC prüfen             |
 | `offline_access` | Refresh Token für Clients mit dem Grant `refresh_token`                                       |
 
-Ohne `scope` gelten bei der DCR-Registrierung und bei der Autorisierung jeweils `mcp:status mcp:tax:read`.
+Ohne `scope` gilt bei der Autorisierung immer `mcp:status mcp:tax:read`. Das ist auch die Basis für DCR ohne `scope`.
 Bei einer expliziten Liste ergänzt die Registrierung den erforderlichen Scope `mcp:status`.
 Beim Autorisieren muss die Liste alle gewünschten Scopes einschließlich `mcp:status` enthalten.
+CIMD- und DCR-Clients erhalten `mcp:tax:write` nur mit deiner ausdrücklichen Zustimmung.
 Ein DCR-Client mit Schreibzugriff muss bei beiden Schritten die benötigten Scopes angeben, etwa
 `mcp:status mcp:tax:read mcp:tax:write`. Eine spätere Erweiterung über die registrierten Scopes hinaus führt zu
 `invalid_scope`. Der Client muss sich dafür erneut registrieren. Die App begrenzt die registrierten Scopes
 ausdrücklich, weil [Better Auth](https://better-auth.com/docs/plugins/oauth-provider/clients) sonst die gesamte
 erlaubte Liste speichert.
+
+Für eine Verbindung ohne erneute Anmeldung geben DCR- und CIMD-Clients in `grant_types` die Werte
+`authorization_code` und `refresh_token` an. Bei DCR ergänzt der Server dann `offline_access` in der
+registrierten Scope-Liste, auch wenn `scope` fehlt oder nur Tool-Scopes enthält. Der Client muss
+`offline_access` bei der Autorisierung anfordern. Erst mit deiner Zustimmung erhält er ein Refresh Token.
+Fehlt `offline_access` bei einer älteren DCR-Client-ID, muss sich der Client neu registrieren und erneut um Zustimmung bitten.
+
+Das Access Token gilt eine Stunde. Zum Verlängern sendet der Client `grant_type=refresh_token` mit
+`client_id`, `refresh_token` und derselben `resource` an den Token Endpoint. Er speichert beide neuen Tokens
+zusammen. Jedes neue Refresh Token gilt wieder 30 Tage. Der Client darf pro Credential immer nur einen Refresh
+gleichzeitig ausführen. Erkennt der Server ein bereits rotiertes Refresh Token als Replay, macht er auch den
+Nachfolger ungültig.
 
 Claude und Codex haben sich in früheren Live-Tests über CIMD verbunden. Der DCR-Test mit Playwright umfasst
 Registrierung, Anmeldung, Freigabe und Ablehnung. Ein vollständiger Live-Test mit Muse und ChatGPT Web steht aus.

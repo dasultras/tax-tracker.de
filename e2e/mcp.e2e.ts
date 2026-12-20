@@ -2,10 +2,11 @@ import { createHash, randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "../packages/shared/src/contracts/health";
 import { acknowledgeEricNotice } from "./eric-notice";
+import { capturePrMedia } from "./pr-media";
 
 const redirectUri = "https://mcp-client.example/callback";
 
-for (const flow of ["consent", "denial", "read-only default"] as const) {
+for (const flow of ["consent", "denial", "read-only default", "read-only refresh"] as const) {
   test(`MCP OAuth ${flow}`, async ({ page, request }) => {
     const unauthenticated = await request.post("/mcp");
     expect(unauthenticated.status()).toBe(401);
@@ -23,21 +24,24 @@ for (const flow of ["consent", "denial", "read-only default"] as const) {
       await authorizationServer.json();
     expect(code_challenge_methods_supported).toContain("S256");
 
-    const readOnly = flow === "read-only default";
+    const useDefaults = flow === "read-only default";
+    const readOnly = useDefaults || flow === "read-only refresh";
     const accept = flow !== "denial";
-    const scope = [mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope, "offline_access"].join(" ");
+    const scope = [mcpStatusScope, mcpTaxReadScope, ...(readOnly ? [] : [mcpTaxWriteScope]), "offline_access"].join(
+      " ",
+    );
     const registration = await request.post(registration_endpoint, {
       data: {
         client_name: "Playwright MCP",
         redirect_uris: [redirectUri],
         token_endpoint_auth_method: "none",
         grant_types: ["authorization_code", "refresh_token"],
-        scope: readOnly ? undefined : scope,
+        scope: useDefaults ? undefined : readOnly ? mcpTaxReadScope : scope,
       },
     });
     expect(registration.status()).toBe(201);
     const { client_id, scope: registeredScope } = await registration.json();
-    expect(registeredScope).toBe(readOnly ? [mcpStatusScope, mcpTaxReadScope].join(" ") : scope);
+    expect(registeredScope).toBe(scope);
     const verifier = randomBytes(32).toString("base64url");
     const state = randomBytes(16).toString("hex");
     const authorize = new URL(authorization_endpoint);
@@ -46,7 +50,7 @@ for (const flow of ["consent", "denial", "read-only default"] as const) {
       response_type: "code",
       redirect_uri: redirectUri,
       resource,
-      ...(readOnly ? {} : { scope: registeredScope }),
+      ...(useDefaults ? {} : { scope: registeredScope }),
       state,
       code_challenge: createHash("sha256").update(verifier).digest("base64url"),
       code_challenge_method: "S256",
@@ -59,7 +63,9 @@ for (const flow of ["consent", "denial", "read-only default"] as const) {
     await page.getByRole("button", { name: /^Alice/ }).click();
     await expect(page.getByRole("heading", { name: "MCP-Zugriff freigeben" })).toBeVisible();
     await expect(page.getByText("Playwright MCP")).toBeVisible();
-    await expect(page.getByText("https://mcp-client.example")).toBeVisible();
+    await expect(page.getByText("Anbieter ungeprüft (veraltete Anmeldeart) – Adresse prüfen.")).toBeVisible();
+    await expect(page.getByText("Weiterleitungsadresse", { exact: true })).toBeVisible();
+    await expect(page.getByText(redirectUri, { exact: true })).toBeVisible();
     await expect(page.getByText("Serverstatus abrufen")).toBeVisible();
     await expect(
       page.getByText("Steuerjahre, Profilstatus, Jahreswerte, Einträge und Beleg-Metadaten lesen"),
@@ -67,6 +73,10 @@ for (const flow of ["consent", "denial", "read-only default"] as const) {
     await expect(
       page.getByText("Einträge und Jahresangaben bearbeiten sowie Erklärungen mit ELSTER prüfen"),
     ).toBeVisible({ visible: !readOnly });
+    await expect(page.getByText("Die Verbindung ohne erneute Anmeldung verlängern")).toBeVisible({
+      visible: !useDefaults,
+    });
+    if (flow === "consent") await capturePrMedia(page, "mcp-consent-dcr-unverified");
     await page.getByRole("button", { name: accept ? "Zugriff erlauben" : "Ablehnen" }).click();
 
     await expect(page).toHaveURL(new RegExp(`^${redirectUri}\\?`));
@@ -92,14 +102,26 @@ for (const flow of ["consent", "denial", "read-only default"] as const) {
       },
     });
     expect(token.ok()).toBeTruthy();
-    const { access_token, refresh_token, token_type } = await token.json();
+    const { access_token, refresh_token, token_type, scope: grantedScope } = await token.json();
+    expect(grantedScope).toBe(useDefaults ? [mcpStatusScope, mcpTaxReadScope].join(" ") : scope);
     expect(token_type.toLowerCase()).toBe("bearer");
-    if (readOnly) expect(refresh_token).toBeUndefined();
+    if (useDefaults) expect(refresh_token).toBeUndefined();
     else expect(refresh_token).toEqual(expect.any(String));
+    let accessToken = access_token;
+    if (flow === "read-only refresh") {
+      const refresh = await request.post(token_endpoint, {
+        form: { grant_type: "refresh_token", client_id, refresh_token, resource },
+      });
+      expect(refresh.status()).toBe(200);
+      const rotated = await refresh.json();
+      expect(rotated.refresh_token).toEqual(expect.any(String));
+      expect(rotated.refresh_token).not.toBe(refresh_token);
+      accessToken = rotated.access_token;
+    }
     function toolRequest(name: string, args: object = {}) {
       return request.post(resource, {
         headers: {
-          authorization: `Bearer ${access_token}`,
+          authorization: `Bearer ${accessToken}`,
           accept: "application/json, text/event-stream",
           "mcp-protocol-version": "2025-11-25",
         },

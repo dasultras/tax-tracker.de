@@ -14,7 +14,8 @@ const env = parseEnv(process.env);
 const allowedEmails = new Set(env.AUTH_ALLOWED_EMAILS);
 const dynamicBaseURL = env.EXTRA_WEB_ORIGINS.length > 0;
 const defaultClientScopes = [mcpStatusScope, mcpTaxReadScope];
-const additionalClientScopes = [mcpTaxWriteScope, "offline_access"];
+const offlineAccessScope = "offline_access";
+const additionalClientScopes = [mcpTaxWriteScope, offlineAccessScope];
 const mcpScopes = [...defaultClientScopes, ...additionalClientScopes];
 export const oauthIssuer = new URL(env.BETTER_AUTH_URL).origin;
 export const mcpResource = new URL("/mcp", oauthIssuer).href;
@@ -75,7 +76,14 @@ export const auth = betterAuth({
       // UPSTREAM: Better Auth stores the entire allowed set even when a DCR client requests fewer scopes.
       const requested = typeof ctx.body.scope === "string" ? ctx.body.scope.trim() : "";
       const requestedScopes = requested ? requested.split(" ") : defaultClientScopes;
-      const scopes = mcpScopes.filter((scope) => scope === mcpStatusScope || requestedScopes.includes(scope));
+      const allowsRefresh =
+        "grant_types" in client && Array.isArray(client.grant_types) && client.grant_types.includes("refresh_token");
+      const scopes = mcpScopes.filter(
+        (scope) =>
+          scope === mcpStatusScope ||
+          requestedScopes.includes(scope) ||
+          (allowsRefresh && scope === offlineAccessScope),
+      );
       const saved = await ctx.context.adapter.update({
         model: "oauthClient",
         where: [{ field: "clientId", value: client.client_id }],

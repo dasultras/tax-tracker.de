@@ -1,7 +1,12 @@
 import { requireMcpAuth } from "@better-auth/mcp";
 import {
   createMcpHandler,
+  DEFAULT_MAX_REQUEST_BODY_SIZE,
+  isJsonContentType,
+  JSONRPC_VERSION,
   McpServer,
+  PARSE_ERROR,
+  readRequestBody,
   ResourceNotFoundError,
   ResourceTemplate,
   type CallToolResult,
@@ -799,7 +804,7 @@ function logMcp(request: Request, event: string, status?: number) {
   });
 }
 
-async function requiredToolScope(request: Request, granted: ReadonlySet<string>): Promise<string | null> {
+function requiredToolScope(request: Request, granted: ReadonlySet<string>, body: unknown): string | null {
   if (request.method !== "POST") return null;
   const trace = traces.get(request);
   const headerMethod = request.headers.get("mcp-method");
@@ -809,15 +814,15 @@ async function requiredToolScope(request: Request, granted: ReadonlySet<string>)
     const headerName = request.headers.get("mcp-name");
     return headerName ? scopeForTool(headerName, granted) : null;
   }
-  const body: unknown = await request
-    .clone()
-    .json()
-    .catch(() => null);
   if (!body || typeof body !== "object" || !("method" in body)) return null;
   if (trace && typeof body.method === "string" && loggedMethods.has(body.method)) trace.rpcMethod = body.method;
   if (body.method !== "tools/call") return null;
   if (!("params" in body) || !body.params || typeof body.params !== "object" || !("name" in body.params)) return null;
   return typeof body.params.name === "string" ? scopeForTool(body.params.name, granted) : null;
+}
+
+function bodyError(status: number, code: number, message: string): Response {
+  return Response.json({ jsonrpc: JSONRPC_VERSION, id: null, error: { code, message } }, { status });
 }
 
 const protectedRequest = requireMcpAuth(
@@ -834,8 +839,32 @@ const protectedRequest = requireMcpAuth(
     const { client_id, azp, scope } = claims;
     const via = (typeof client_id === "string" && client_id) || (typeof azp === "string" && azp) || "mcp";
     const granted = new Set(typeof scope === "string" ? scope.split(" ") : []);
+    let sdkRequest = request;
+    let parsedBody: unknown;
+    if (
+      request.method === "POST" &&
+      !request.headers.has("mcp-method") &&
+      isJsonContentType(request.headers.get("content-type"))
+    ) {
+      const body = await readRequestBody(request).catch(() => null);
+      if (!body) return bodyError(400, PARSE_ERROR, "Parse error: the request body could not be read");
+      if (body.tooLarge) {
+        return bodyError(
+          413,
+          -32000,
+          `Payload Too Large: Request body must not exceed ${DEFAULT_MAX_REQUEST_BODY_SIZE} bytes`,
+        );
+      }
+      try {
+        parsedBody = JSON.parse(body.text);
+      } catch {
+        // WHY: The SDK checks legacy Accept before reporting invalid JSON.
+        sdkRequest = new Request(request, { method: request.method, body: "" });
+      }
+    }
+
     // WHY: Challenge before the MCP SDK turns missing-tool failures into JSON-RPC errors instead of HTTP 403.
-    const needed = await requiredToolScope(request, granted);
+    const needed = requiredToolScope(request, granted, parsedBody);
     if (needed && !granted.has(needed)) throw createInsufficientScopeError([needed]);
 
     const canReadTax = granted.has(mcpTaxReadScope);
@@ -873,7 +902,7 @@ const protectedRequest = requireMcpAuth(
         return server;
       },
       { legacy: "stateless" },
-    ).fetch(request);
+    ).fetch(sdkRequest, { parsedBody });
   },
   { resource: mcpResource, issuer: oauthIssuer, requiredScopes: [mcpStatusScope], challengeScopes: scopes },
 );
@@ -892,7 +921,7 @@ async function verifyConsentDetails(request: Request) {
     if (key !== "sig" && signedKeys.has(key)) canonical.append(key, value);
   }
   canonical.sort();
-  const { secret } = await auth.$context;
+  const { secret, adapter } = await auth.$context;
   const expected = await makeSignature(canonical.toString(), secret);
   if (!constantTimeEqual(sig, expected)) return null;
 
@@ -907,12 +936,17 @@ async function verifyConsentDetails(request: Request) {
     .catch(() => null);
   if (!client) return null;
 
+  const stored = await adapter.findOne<{ clientDiscoveryId?: string | null }>({
+    model: "oauthClient",
+    where: [{ field: "clientId", value: clientId }],
+  });
   const clientUrl = URL.parse(clientId);
-  const origin = clientUrl?.protocol === "https:" ? clientUrl.origin : redirectUri.origin;
   const oauthQuery = new URLSearchParams([...params].filter(([key]) => key === "sig" || signedKeys.has(key)));
   return {
     name: client.client_name || "MCP-Client",
-    origin: origin === "null" ? redirectUri.protocol : origin,
+    ...(stored?.clientDiscoveryId === "cimd" && clientUrl?.protocol === "https:"
+      ? { registration: "cimd" as const, origin: clientUrl.origin }
+      : { registration: "dcr" as const, redirectUri: redirectUri.href }),
     scopes: requestedScopes,
     oauthQuery: oauthQuery.toString(),
   };
@@ -935,7 +969,10 @@ export const mcp = new Elysia()
       // WHY: DPoP proofs bind to the public resource URL even behind the Next.js rewrite proxy.
       const target = new URL(mcpResource);
       target.search = new URL(request.url).search;
-      const incoming = request.url === target.href ? request : new Request(target.href, request);
+      // WHY: Passing the Request as init makes Bun tee the upload before the SDK can reject it.
+      const { method, headers, body, signal } = request;
+      const incoming =
+        request.url === target.href ? request : new Request(target.href, { method, headers, body, signal });
       traces.set(incoming, { requestId: crypto.randomUUID(), startedAt: performance.now() });
       logMcp(incoming, "mcp_request");
       try {
