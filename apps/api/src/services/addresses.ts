@@ -89,24 +89,28 @@ export function parsePhoton(body: unknown): AddressSuggestion[] | null {
 }
 
 async function fetchSuggestions(
+  service: "openplz" | "photon",
   url: URL,
   timeoutMs: number,
   parse: (body: unknown) => AddressSuggestion[] | null,
 ): Promise<AddressSuggestion[] | null> {
-  const path = url.pathname;
   try {
     const response = await fetcher(
-      new Request(url.href, { headers: { "user-agent": "tax-tracker" }, signal: AbortSignal.timeout(timeoutMs) }),
+      new Request(url.href, {
+        redirect: "error",
+        headers: { "user-agent": "tax-tracker" },
+        signal: AbortSignal.timeout(timeoutMs),
+      }),
     );
     if (!response.ok) {
-      logEvent("warn", "address_search_unavailable", { path, status: response.status });
+      logEvent("warn", "address_search_unavailable", { service, status: response.status });
       return null;
     }
     const suggestions = parse(await response.json());
-    if (!suggestions) logEvent("warn", "address_search_unavailable", { path, reason: "unexpected_response" });
+    if (!suggestions) logEvent("warn", "address_search_unavailable", { service, reason: "unexpected_response" });
     return suggestions;
-  } catch (error) {
-    logEvent("warn", "address_search_unavailable", { path, reason: error instanceof Error ? error.name : "unknown" });
+  } catch {
+    logEvent("warn", "address_search_unavailable", { service, reason: "request_failed" });
     return null;
   }
 }
@@ -115,7 +119,7 @@ function searchOpenPlz(query: string): Promise<AddressSuggestion[] | null> {
   const { searchTerm, houseNumber } = parseOpenPlzQuery(query);
   const url = new URL("de/FullTextSearch", OPENPLZ_URL);
   url.search = new URLSearchParams({ searchTerm, pageSize: "6" }).toString();
-  return fetchSuggestions(url, 2_000, (body) => parseOpenPlz(body, houseNumber));
+  return fetchSuggestions("openplz", url, 2_000, (body) => parseOpenPlz(body, houseNumber));
 }
 
 function photonUrl(query: string, limit: number): URL {
@@ -135,72 +139,149 @@ function photonUrl(query: string, limit: number): URL {
 export async function searchAddresses(query: string): Promise<AddressSuggestion[] | null> {
   const official = await searchOpenPlz(query);
   if (official?.length) return official;
-  return (await fetchSuggestions(photonUrl(query, 6), 2_500, parsePhoton)) ?? official;
+  return (await fetchSuggestions("photon", photonUrl(query, 6), 2_500, parsePhoton)) ?? official;
 }
 
-function addressQuery({ strasse, hausnr, hausnr_zusatz, plz, plz_ausland, ort, staat }: AddressSuggestion) {
-  const street = [strasse, `${hausnr ?? ""}${hausnr_zusatz ?? ""}`].filter(Boolean).join(" ");
-  return [street, [plz ?? plz_ausland, ort].filter(Boolean).join(" "), staat].filter(Boolean).join(", ");
+function canonical(value: unknown): string {
+  return text(value)?.normalize("NFC").replace(/\s+/g, " ").toLowerCase() ?? "";
 }
 
-// INVARIANT: never log request URLs, bodies or thrown errors. All three can contain Class B data.
-async function commuteRequest(service: "photon" | "valhalla", request: Request): Promise<unknown> {
-  try {
-    const response = await fetcher(request);
-    if (response.ok) return await response.json();
-    if (service === "valhalla" && response.status === 400) {
-      // Valhalla also uses HTTP 400 for malformed requests. Only routing failures are user-correctable.
-      const body: unknown = await response.json();
-      if (isRecord(body) && (body.error_code === 170 || body.error_code === 171 || body.error_code === 442))
-        return "unresolved";
+function canonicalStreet(value: unknown, country: string) {
+  const street = canonical(value);
+  return country === "deutschland" ? street.replace(/str(?:\.|asse)$/, "straße") : street;
+}
+
+export function routingAddress({ strasse, hausnr, hausnr_zusatz, plz, plz_ausland, ort, staat }: AddressSuggestion) {
+  const city = canonical(ort);
+  const postcode = canonical(plz ?? plz_ausland);
+  const country = canonical(staat) || (plz ? "deutschland" : "");
+  const line = canonical(strasse);
+  if (!city || !line || (!postcode && !country)) return;
+  const match = !hausnr && /^(.+?)\s+(\d+\s*(?:[a-z]|[-/]\w+)?)$/.exec(line);
+  const street = canonicalStreet(match ? match[1] : line, country);
+  const number = canonical(match ? match[2] : (hausnr ?? "") + (hausnr_zusatz ?? "")).replaceAll(" ", "");
+  return { street, number, postcode, city, country };
+}
+
+type RoutingAddress = NonNullable<ReturnType<typeof routingAddress>>;
+export type Route = readonly [RoutingAddress, RoutingAddress];
+type Point = { lon: number; lat: number };
+
+function photonPoint(body: unknown, address: RoutingAddress): Point | undefined {
+  if (!isRecord(body) || !Array.isArray(body.features)) return;
+  const first: unknown = body.features[0];
+  if (!isRecord(first) || !isRecord(first.properties) || !isRecord(first.geometry)) return;
+  const { properties: p, geometry } = first;
+  const street = p.street ?? (p.type === "street" ? p.name : undefined);
+  if (canonicalStreet(street, address.country) !== address.street || canonical(p.city) !== address.city) return;
+  if (address.postcode && canonical(p.postcode) !== address.postcode) return;
+  if (address.number && canonical(p.housenumber).replaceAll(" ", "") !== address.number) return;
+  const country = canonical(p.countrycode) === "de" ? "deutschland" : canonical(p.country ?? p.countrycode);
+  if (address.country && (country || !address.postcode) && country !== address.country) return;
+  if (geometry.type !== "Point" || !Array.isArray(geometry.coordinates)) return;
+  const [lon, lat] = geometry.coordinates;
+  if (!Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lon) > 180 || Math.abs(lat) > 90) return;
+  return { lon, lat };
+}
+
+const publicValhalla = new URL(VALHALLA_URL).hostname === "valhalla1.openstreetmap.de";
+let publicQueue = Promise.resolve();
+let nextStart = 0;
+
+export async function calculateDistances(jobs: ReadonlyMap<string, Route>): Promise<Map<string, number>> {
+  const result = new Map<string, number>();
+  if (!jobs.size) return result;
+  const budgetMs = 3000;
+  const budget = AbortSignal.timeout(budgetMs);
+  const deadline = performance.now() + budgetMs;
+  const done = new Promise<void>((resolve) => budget.addEventListener("abort", () => resolve(), { once: true }));
+  const expired = () => budget.aborted || performance.now() >= deadline;
+  const stopped = new Set<string>();
+  const points = new Map<string, Promise<Point | undefined>>();
+
+  async function request(
+    service: "photon" | "valhalla",
+    url: string,
+    body?: Uint8Array<ArrayBuffer>,
+  ): Promise<unknown> {
+    if (expired() || stopped.has(service)) return;
+    const signal = AbortSignal.any([budget, AbortSignal.timeout(body ? 1500 : 1200)]);
+    try {
+      const aborted = new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+      const response = await Promise.race([
+        aborted,
+        fetcher(
+          new Request(url, {
+            method: body ? "POST" : "GET",
+            body,
+            redirect: "error",
+            signal,
+            headers: { "user-agent": "tax-tracker", ...(body ? { "x-client-id": "tax-tracker" } : {}) },
+          }),
+        ),
+      ]);
+      if (!response) return;
+      if (response.status === 429) stopped.add(service);
+      if (!response.ok) {
+        logEvent("warn", "commute_unavailable", { service, status: response.status });
+        return;
+      }
+      const data: unknown = await Promise.race([aborted, response.json()]);
+      if (!signal.aborted) return data;
+    } catch {
+      logEvent("warn", "commute_unavailable", { service, reason: signal.aborted ? "timeout" : "request_failed" });
     }
-    logEvent("warn", "commute_unavailable", { service, status: response.status });
-  } catch {
-    logEvent("warn", "commute_unavailable", { service, reason: request.signal.aborted ? "timeout" : "request_failed" });
   }
-  return null;
-}
 
-async function geocode(address: AddressSuggestion) {
-  const body = await commuteRequest(
-    "photon",
-    new Request(photonUrl(addressQuery(address), 1).href, {
-      headers: { "user-agent": "tax-tracker" },
-      signal: AbortSignal.timeout(4_000),
-    }),
-  );
-  if (!isRecord(body) || !Array.isArray(body.features)) return "unavailable";
-  const first = body.features[0];
-  const coordinates = isRecord(first) && isRecord(first.geometry) ? first.geometry.coordinates : null;
-  if (!Array.isArray(coordinates)) return "unresolved";
-  const [lon, lat] = coordinates;
-  return Number.isFinite(lon) && Number.isFinite(lat) && Math.abs(lon) <= 180 && Math.abs(lat) <= 90
-    ? { lat, lon }
-    : "unresolved";
-}
+  function geocode(address: RoutingAddress) {
+    const { street, number, postcode, city, country } = address;
+    const query = [[street, number].filter(Boolean).join(" "), [postcode, city].filter(Boolean).join(" "), country]
+      .filter(Boolean)
+      .join(", ");
+    const key = JSON.stringify(address);
+    let point = points.get(key);
+    if (!point) {
+      point = request("photon", photonUrl(query, 1).href).then((body) => photonPoint(body, address));
+      points.set(key, point);
+    }
+    return point;
+  }
 
-export async function calculateCommuteDistance(from: AddressSuggestion, to: AddressSuggestion) {
-  const locations = await Promise.all([geocode(from), geocode(to)]);
-  if (locations.includes("unavailable")) return "unavailable";
-  if (locations.includes("unresolved")) return "unresolved";
-  const body = await commuteRequest(
-    "valhalla",
-    new Request(VALHALLA_URL, {
-      method: "POST",
-      headers: { "user-agent": "tax-tracker", "content-type": "application/json" },
-      body: JSON.stringify({
+  const queue = [...jobs].slice(0, 8).values();
+  async function worker(): Promise<void> {
+    const job = queue.next();
+    if (job.done || expired() || stopped.has("valhalla")) return;
+    const [fingerprint, [home, work]] = job.value;
+    const locations = await Promise.all([geocode(home), geocode(work)]);
+    if (!locations[0] || !locations[1]) return worker();
+    const body = new TextEncoder().encode(
+      JSON.stringify({
         locations,
         costing: "auto",
         costing_options: { auto: { shortest: true } },
         units: "kilometers",
       }),
-      signal: AbortSignal.timeout(6_000),
-    }),
-  );
-  if (body === "unresolved") return body;
-  const summary = isRecord(body) && isRecord(body.trip) ? body.trip.summary : null;
-  const length = isRecord(summary) ? summary.length : null;
-  if (typeof length !== "number" || !Number.isFinite(length) || length < 0) return "unavailable";
-  // § 9 Abs. 1 Satz 3 Nr. 4 Satz 2 EStG counts full kilometres before display rounding.
-  return { km: Math.floor(length), routeKm: Math.round(length * 10) / 10 };
+    );
+    async function route() {
+      if (publicValhalla) {
+        const wait = nextStart - performance.now();
+        if (nextStart >= deadline || expired() || stopped.has("valhalla")) return;
+        if (wait > 0) await Bun.sleep(Math.ceil(wait));
+        if (expired()) return;
+        nextStart = performance.now() + 1000;
+      }
+      const data = await request("valhalla", VALHALLA_URL, body);
+      const summary = isRecord(data) && isRecord(data.trip) ? data.trip.summary : null;
+      const length = isRecord(summary) ? summary.length : null;
+      if (typeof length === "number" && length >= 0 && Number.isSafeInteger(Math.floor(length)))
+        result.set(fingerprint, Math.floor(length));
+    }
+    if (publicValhalla) {
+      publicQueue = publicQueue.then(route);
+      await Promise.race([publicQueue, done]);
+    } else await route();
+    return worker();
+  }
+  await Promise.all([worker(), worker()]);
+  return result;
 }

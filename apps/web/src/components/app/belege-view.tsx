@@ -2,6 +2,7 @@
 
 import type { DocumentList } from "@tax-tracker/shared/contracts/document";
 import type { Entry } from "@tax-tracker/shared/contracts/entry";
+import type { CommuteDistance } from "@tax-tracker/shared/contracts/profile";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { cn } from "cn";
 import {
@@ -89,6 +90,7 @@ function matchesFilter(entry: Pick<Entry, "kind" | "herkunft" | "documentId">, f
 export function BelegeView({
   entries,
   documents,
+  commuteDistances,
   wohnorte,
   staetten,
   jahr,
@@ -98,6 +100,7 @@ export function BelegeView({
 }: {
   entries: readonly EntryRow[];
   documents: DocumentList["documents"] | null;
+  commuteDistances: CommuteDistance[];
   wohnorte?: readonly { id: string; label: string }[];
   staetten: StaettenOptions;
   jahr: SupportedTaxYear;
@@ -224,6 +227,7 @@ export function BelegeView({
       entry={entry}
       documentId={documentId}
       documents={documents}
+      commuteDistances={commuteDistances}
       wohnorte={wohnorte}
       staetten={staetten}
       initialKind={initialKind}

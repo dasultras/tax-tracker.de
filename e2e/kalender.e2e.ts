@@ -149,6 +149,7 @@ test("erfasst Belege am Kalendertag und zeigt sie dort", async ({ page }) => {
 });
 
 test("trennt Pendlerstrecken bei Umzug und späterem Stellenwechsel", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
   await signIn(page);
   await clearKalender(page);
   const workplace = { strasse: "Werkweg 8", plz: "46535", ort: "Dinslaken" };
@@ -164,29 +165,22 @@ test("trennt Pendlerstrecken bei Umzug und späterem Stellenwechsel", async ({ p
     ],
   };
   expect((await page.request.put("/api/v1/profile", { data: draft })).ok()).toBe(true);
-  let calculations = 0;
-  page.on("request", (request) => {
-    if (request.url().endsWith("/profile/entfernung")) calculations++;
-  });
-  const calculate = { name: "Entfernung berechnen" };
   await page.goto("/app/profil?jahr=2025");
   const save = page.getByRole("button", { name: "Speichern", exact: true });
   await expect(save).toBeHidden();
-  await page.getByRole("button", { name: /^Westlager/ }).click();
-  expect(calculations).toBe(0);
-  await page.getByRole("button", calculate).click();
-  await expect(page.getByText("18 km · kürzeste Strecke: 18,4 km, abgerundet")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Westlager/ })).toContainText("18 km");
+  await expect(page.getByRole("button", { name: "Entfernung berechnen" })).toHaveCount(0);
   await page.getByRole("button", { name: "Frühere Adresse hinzufügen (Umzug)" }).click();
   await page.getByRole("combobox", { name: "Frühere Adresse", exact: true }).fill("Hauptstraße 12a");
   await page.getByRole("option", { name: /^Hauptstraße 12a/ }).click();
   await page.getByLabel("Gewohnt bis").fill("15.06.2025");
   await expect(page.getByText("Gültig ab 16.06.2025")).toBeVisible();
-  await expect(page.getByRole("button", calculate).first()).toBeDisabled();
-  await expect(page.getByText("Speichere zuerst das Profil.").first()).toBeVisible();
+  await expect(page.getByText("18 km", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Speichere zuerst das Profil.")).toHaveCount(0);
   await save.click();
   await expect(save).toBeHidden();
-  await expect(page.getByRole("button", calculate).first()).toBeEnabled();
-  await page.goto("/app/profil?jahr=2025");
+  await expect(page.getByText("12 km", { exact: true })).toBeVisible();
+  await page.reload();
   await expect(
     page.getByRole("img", { name: /Dinslaken bis 15.06.2025, Duisburg seit 16.06.2025, Nordbau AG/ }),
   ).toBeVisible();
@@ -199,12 +193,9 @@ test("trennt Pendlerstrecken bei Umzug und späterem Stellenwechsel", async ({ p
     /Duisburg → Nordbau AG\s*16.06.–30.09./,
     /Duisburg → Westlager\s*01.10.–31.12./,
   ]);
-  expect(calculations).toBe(1);
-  const rows = routes.getByRole("listitem");
-  await rows.nth(0).getByRole("button", calculate).click();
-  await expect(rows.nth(0).getByRole("status")).toContainText("12 km · kürzeste Strecke: 12,7 km");
-  await rows.nth(1).getByRole("button", calculate).click();
-  await expect(rows.nth(1).getByRole("status")).toContainText("18 km · kürzeste Strecke: 18,4 km");
+  await expect(routes.getByText(/^\d+ km$/)).toHaveText(["12 km", "18 km", "18 km"]);
+  await expect(routes.getByRole("status")).toHaveCount(0);
+  await expect(routes.getByRole("button")).toHaveCount(0);
   await page.getByRole("button", { name: "Beendet · 1" }).click();
   await expect(page.getByRole("button", { name: /^Nordbau AG/ })).toBeVisible();
   await page.evaluate("window.scrollTo(0, 0)");
@@ -232,25 +223,52 @@ test("trennt Pendlerstrecken bei Umzug und späterem Stellenwechsel", async ({ p
   const newDays = await count("Duisburg → Nordbau AG");
   expect(await count("Duisburg → Westlager")).toBeGreaterThan(0);
   await capturePrMedia(page, "kalender-strecken");
+  await page.getByRole("button", { name: /^08\.01\.2025: / }).click();
+  await page.getByRole("button", { name: "Beleg erfassen …" }).click();
+  const calendar = page.getByRole("dialog", { name: "Beleg erfassen" });
+  await calendar.getByLabel("Eintragsart").selectOption("n.wege");
+  await calendar.getByLabel("Tätigkeitsstätte", { exact: true }).selectOption("werk");
+  await expect(calendar.getByLabel("Einfache Entfernung (km)")).toHaveValue("18");
+  await calendar.getByLabel("Wohnort").selectOption({ label: "Dinslaken" });
+  await expect(calendar.getByLabel("Einfache Entfernung (km)")).toHaveValue("12");
+  await calendar.getByRole("button", { name: "Verwerfen" }).click();
   await page.goto("/app/belege?jahr=2025");
   const dialog = page.getByRole("dialog");
   const created: string[] = [];
+  const home = dialog.getByLabel("Wohnort");
+  const work = dialog.getByLabel("Tätigkeitsstätte", { exact: true });
+  const distance = dialog.getByLabel("Einfache Entfernung (km)");
   async function addRoute(label: string, km: number) {
     await page.getByRole("button", { name: "Eintrag erfassen" }).click();
     await dialog.getByLabel("Eintragsart").selectOption("n.wege");
     await dialog.getByLabel("Titel", { exact: true }).fill(`Arbeitsweg ab ${label}`);
-    await dialog.getByLabel("Wohnort").selectOption({ label });
-    await expect(dialog.getByRole("button", calculate)).toBeDisabled();
-    await dialog.getByLabel("Tätigkeitsstätte", { exact: true }).selectOption("werk");
+    await home.selectOption({ label });
+    await work.selectOption("werk");
+    await expect(distance).toHaveValue(String(km));
     const car = dialog.getByLabel("Davon mit dem Pkw (km)");
     await car.fill(String(km));
-    await dialog.getByRole("button", calculate).click();
-    await expect(dialog.getByText(`Vorschlag übernommen: ${km} km`, { exact: false })).toBeVisible();
-    await expect(dialog.getByLabel("Einfache Entfernung (km)")).toHaveValue(String(km));
-    await expect(car).toHaveValue(String(km));
     if (km === 12) {
-      await dialog.getByText(/Nur auf Klick/).scrollIntoViewIfNeeded();
+      await home.selectOption({ label: "Duisburg" });
+      await expect(distance).toHaveValue("18");
+      await home.selectOption({ label });
+      await work.selectOption("lager");
+      await expect(distance).toHaveValue("");
+      await work.selectOption("werk");
+      await expect(distance).toHaveValue("12");
+      await distance.scrollIntoViewIfNeeded();
       await capturePrMedia(page, "belege-wohnort");
+      await distance.fill("17");
+      await home.selectOption({ label: "Duisburg" });
+      await expect(distance).toHaveValue("17");
+      await distance.clear();
+      await home.selectOption({ label });
+      await expect(distance).toHaveValue("");
+      await distance.fill("12");
+      await home.selectOption({ label: "Duisburg" });
+      await expect(distance).toHaveValue("12");
+      await home.selectOption({ label });
+      await expect(car).toHaveValue("12");
+      await expect(dialog.getByText(/Vorschlag übernommen|Entfernung berechnen/)).toHaveCount(0);
     }
     const saved = page.waitForResponse(
       (response) =>
@@ -263,6 +281,9 @@ test("trennt Pendlerstrecken bei Umzug und späterem Stellenwechsel", async ({ p
   try {
     await addRoute("Dinslaken", 12);
     await addRoute("Duisburg", 18);
+    await page.getByRole("button", { name: "Arbeitsweg ab Dinslaken bearbeiten" }).click();
+    await home.selectOption({ label: "Duisburg" });
+    await expect(distance).toHaveValue("12");
     const entries = await (await page.request.get("/api/v1/years/2025/entries?kind=n.wege")).json();
     expect(entries).toEqual(
       expect.arrayContaining([

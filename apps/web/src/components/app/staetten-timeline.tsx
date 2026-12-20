@@ -1,7 +1,8 @@
+import type { CommuteDistance } from "@tax-tracker/shared/contracts/profile";
 import { formatGermanDate } from "@tax-tracker/shared/german-date";
 import { pendlerStreckenImJahr } from "@tax-tracker/shared/steuer/kalender";
 import { Fragment } from "react";
-import { CommuteDistance } from "@/components/app/commute-distance";
+import { commuteKm } from "@/components/app/profile-values";
 import { cn } from "cn";
 
 type Lane = { id: string; label: string; von: string; bis?: string };
@@ -23,13 +24,13 @@ export function StaettenTimeline({
   wohnorte,
   jahr,
   today,
-  unsaved,
+  commuteDistances,
 }: {
   lanes: Lane[];
   wohnorte: Home[];
   jahr: number;
   today: string;
-  unsaved: boolean;
+  commuteDistances: CommuteDistance[];
 }) {
   if (!lanes.length && !wohnorte.length) return null;
   const routes = wohnorte.length ? pendlerStreckenImJahr(jahr, lanes, wohnorte) : [];
@@ -137,25 +138,26 @@ export function StaettenTimeline({
         <section className="grid gap-2 text-sm">
           <h3 className="font-semibold">Pendlerstrecken im Steuerjahr {jahr}</h3>
           <ul className="grid divide-y">
-            {routes.map(({ staette_id, wohnort_id, von, bis }) => (
-              <li key={JSON.stringify([staette_id, wohnort_id])} className="flex flex-wrap justify-between gap-2 py-2">
-                <span>
-                  {wohnorte.find((home) => home.id === (wohnort_id ?? ""))?.label} →{" "}
-                  {lanes.find((lane) => lane.id === staette_id)?.label}
-                </span>
-                <span className="font-mono text-muted-foreground tabular-nums">
-                  {formatGermanDate(von)?.slice(0, 6)}–{formatGermanDate(bis)?.slice(0, 6)}
-                </span>
-                <div className="basis-full">
-                  <CommuteDistance
-                    key={String(unsaved)}
-                    staetteId={staette_id}
-                    wohnortId={wohnort_id}
-                    unsaved={unsaved}
-                  />
-                </div>
-              </li>
-            ))}
+            {routes.map(({ staette_id, wohnort_id, von, bis }) => {
+              const km = commuteKm(commuteDistances, staette_id, wohnort_id);
+              return (
+                <li
+                  key={JSON.stringify([staette_id, wohnort_id])}
+                  className="flex flex-wrap justify-between gap-2 py-2"
+                >
+                  <span>
+                    {wohnorte.find((home) => home.id === (wohnort_id ?? ""))?.label} →{" "}
+                    {lanes.find((lane) => lane.id === staette_id)?.label}
+                  </span>
+                  <span className="ml-auto flex gap-4 font-mono whitespace-nowrap text-muted-foreground tabular-nums">
+                    <span>
+                      {formatGermanDate(von)?.slice(0, 6)}–{formatGermanDate(bis)?.slice(0, 6)}
+                    </span>
+                    {km !== undefined && <span className="min-w-12 text-right">{km} km</span>}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}

@@ -58,10 +58,13 @@ const staetteSchema = z.strictObject({
     .optional(),
 });
 
-export const CommuteRequestSchema = z.strictObject({
-  staette_id: z.string("Wähle eine Tätigkeitsstätte.").min(1, "Wähle eine Tätigkeitsstätte."),
-  wohnort_id: z.string("Wähle einen Wohnort.").min(1, "Wähle einen Wohnort.").optional(),
+export const NonEmptyStringSchema = z.string().min(1);
+export const CommuteDistanceSchema = z.strictObject({
+  staette_id: NonEmptyStringSchema,
+  wohnort_id: NonEmptyStringSchema.optional(),
+  km: z.int().nonnegative(),
 });
+export type CommuteDistance = z.infer<typeof CommuteDistanceSchema>;
 
 const staettePeriodValid = ({ von, bis }: { von?: string; bis?: string }) => !von || !bis || von <= bis;
 const staettePeriodInvalid = { message: "bis must not be before von", path: ["bis"] };

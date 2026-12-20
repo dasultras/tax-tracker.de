@@ -36,6 +36,7 @@ export default async function ProfilePage({
       {result?.data ? (
         <ProfileForm
           profile={result.data.profile}
+          commuteDistances={result.data.commuteDistances}
           offices={offices?.data?.finanzaemter ?? []}
           jahr={year}
           elsterErrors={elsterErrors}

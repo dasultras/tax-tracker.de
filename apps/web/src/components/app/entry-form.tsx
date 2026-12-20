@@ -3,6 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { DocumentList } from "@tax-tracker/shared/contracts/document";
 import { EntrySchema, HERKUNFT, type Entry } from "@tax-tracker/shared/contracts/entry";
+import type { CommuteDistance } from "@tax-tracker/shared/contracts/profile";
 import { arbeitsmittelGwg, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { cn } from "cn";
 import { CalendarRange, ChevronDown, CircleCheck } from "lucide-react";
@@ -10,7 +11,7 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { get, type Resolver, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
-import { CommuteDistance, CommuteSource } from "@/components/app/commute-distance";
+import { commuteKm } from "@/components/app/profile-values";
 import { DocumentPane } from "@/components/app/beleg-inspector";
 import {
   ENTRY_FIELDS,
@@ -40,6 +41,7 @@ export function EntryForm({
   entry: initialEntry,
   documentId,
   documents,
+  commuteDistances,
   wohnorte,
   staetten,
   initialKind,
@@ -52,6 +54,7 @@ export function EntryForm({
   entry?: EntryRow;
   documentId?: string;
   documents: DocumentList["documents"] | null;
+  commuteDistances: CommuteDistance[];
   wohnorte?: readonly { id: string; label: string }[];
   staetten: StaettenOptions;
   initialKind: Entry["kind"];
@@ -79,6 +82,7 @@ export function EntryForm({
     getValues,
     getFieldState,
     reset,
+    resetField,
     formState: { errors, isSubmitting, dirtyFields },
   } = useForm<Entry>({
     defaultValues: entry
@@ -130,10 +134,27 @@ export function EntryForm({
           bruttoCent: betragCent,
         }
       : undefined;
-  const [staetteId, wohnortId, km] = useWatch({
+  const [staetteId, wohnortId] = useWatch({
     control,
-    name: ["payload.staette_id", "payload.wohnort_id", "payload.km"],
+    name: ["payload.staette_id", "payload.wohnort_id"],
   });
+  const kmSource = useRef<"manual" | "automatic" | null>(null);
+  const suggestedKm = commuteKm(commuteDistances, staetteId, wohnortId);
+  useEffect(() => {
+    if (entry) return;
+    if (kind !== "n.wege") {
+      kmSource.current = null;
+      return;
+    }
+    if (kmSource.current === "manual") return;
+    if (suggestedKm !== undefined && suggestedKm > 0) {
+      kmSource.current = "automatic";
+      setValue("payload.km", suggestedKm, { shouldDirty: true, shouldValidate: true });
+    } else if (kmSource.current === "automatic") {
+      kmSource.current = null;
+      resetField("payload.km");
+    }
+  }, [entry, kind, suggestedKm, setValue, resetField]);
   const previousHome = entry?.kind === "n.wege" ? entry.payload.wohnort_id : undefined;
   const fields: EntryFieldSpec[] = [
     ...(kind === "n.reise" && !firmenwagen ? TRAVEL_FIELDS[travelMode] : []),
@@ -194,6 +215,13 @@ export function EntryForm({
       key={spec.name}
       control={control}
       spec={spec}
+      onKmChange={
+        spec.name === "payload.km"
+          ? () => {
+              kmSource.current = "manual";
+            }
+          : undefined
+      }
       staetten={spec.name === "payload.staette_id" ? staetten : undefined}
     />
   );
@@ -309,22 +337,6 @@ export function EntryForm({
               </FormSection>
             ),
           )}
-          {kind === "n.wege" && (
-            <div className="grid gap-2">
-              <CommuteDistance
-                key={JSON.stringify([staetteId, wohnortId])}
-                staetteId={staetten.some(({ id }) => id === staetteId) ? staetteId : undefined}
-                wohnortId={wohnortId}
-                currentKm={km}
-                onApply={(distance) => {
-                  // A late response must not overwrite a manual edit.
-                  if (getValues("payload.km") === km)
-                    setValue("payload.km", distance, { shouldDirty: true, shouldValidate: true });
-                }}
-              />
-              <CommuteSource />
-            </div>
-          )}
           {gwg ? (
             <div
               role="status"
@@ -392,6 +404,7 @@ export function EntryForm({
             disabled={isSubmitting || !unsaved}
             className={cn(unsaved && "text-background hover:bg-background/15 hover:text-background")}
             onClick={() => {
+              kmSource.current = null;
               reset();
               setTravelMode(initialTravelMode);
               setResetKey(resetKey + 1);

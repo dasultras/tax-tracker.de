@@ -30,6 +30,7 @@ Nicht rein gehören Fachregeln (sie stehen im [Datenmodell](../Datenmodell.md)),
 | [0008](0008-arbeitstage-aus-dem-kalender.md)            | Fahrt- und Homeoffice-Tage kommen aus einem Kalender                 |
 | [0009](0009-wohnort-historie-und-pendlerstrecken.md)    | Wohnort und Tätigkeitsstätte bestimmen die Pendlerstrecke            |
 | [0010](0010-mcp-schreibzugriff-fuer-cimd-und-dcr.md)    | CIMD- und DCR-Clients dürfen nach Freigabe über MCP schreiben        |
+| [0011](0011-pendlerstrecken-im-profil.md)               | Pendlerstrecken werden verschlüsselt im Profil gespeichert           |
 
 ## Vorlage
 

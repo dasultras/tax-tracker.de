@@ -1,6 +1,10 @@
-import { ProfileDraftSchema, type ProfileDraft } from "@tax-tracker/shared/contracts/profile";
+import { ProfileDraftSchema, type CommuteDistance, type ProfileDraft } from "@tax-tracker/shared/contracts/profile";
 import { formatGermanDate } from "@tax-tracker/shared/german-date";
 import { wohnortZeitraeume } from "@tax-tracker/shared/steuer/kalender";
+
+export function commuteKm(distances: readonly CommuteDistance[], staetteId?: string, wohnortId?: string) {
+  return distances.find((row) => row.staette_id === staetteId && row.wohnort_id === (wohnortId || undefined))?.km;
+}
 
 export function wohnortOptionen(adresse: ProfileDraft["adresse"], previous: ProfileDraft["fruehere_adressen"]) {
   const dated = previous?.filter(({ bis }) => bis && formatGermanDate(bis));

@@ -40,10 +40,21 @@ const photon = Bun.serve({
       const query = new URL(request.url).searchParams.get("q")?.toLowerCase() ?? "";
       if (query.includes("ausfall")) return Response.json({ message: "unavailable" }, { status: 503 });
       if (new URL(request.url).searchParams.get("limit") === "1") {
-        const coordinates = commutePoints.get(query);
+        const key = query.replace(/, deutschland$/, "");
+        const coordinates = commutePoints.get(key);
+        const [street, housenumber] = key.split(", ")[0]!.split(" ");
+        const [postcode, city] = (key.split(", ")[1] ?? "").split(" ");
         return Response.json({
           type: "FeatureCollection",
-          features: coordinates ? [{ type: "Feature", geometry: { type: "Point", coordinates }, properties: {} }] : [],
+          features: coordinates
+            ? [
+                {
+                  type: "Feature",
+                  geometry: { type: "Point", coordinates },
+                  properties: { street, housenumber, postcode, city, countrycode: "DE" },
+                },
+              ]
+            : [],
         });
       }
       return Response.json({
@@ -69,7 +80,7 @@ const photon = Bun.serve({
         ) {
           return Response.json({ error: "Invalid route" }, { status: 400 });
         }
-        const length = locations[0]?.lon === 6.73 ? 12.7 : 18.4;
+        const length = locations[0]?.lon === 6.81 ? 0.61 : locations[0]?.lon === 6.73 ? 12.7 : 18.4;
         return Response.json({ trip: { summary: { length } } });
       },
     },

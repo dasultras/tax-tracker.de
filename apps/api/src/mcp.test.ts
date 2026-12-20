@@ -8,6 +8,7 @@ import {
 import { EntrySchema } from "@tax-tracker/shared/contracts/entry";
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
 import type { Profile, ProfileDraft } from "@tax-tracker/shared/contracts/profile";
+import { seal } from "@tax-tracker/shared/crypto";
 import { migrateDatabase } from "@tax-tracker/shared/db";
 import {
   certificates,
@@ -23,6 +24,7 @@ import { auth, mcpResource, oauthIssuer } from "./auth";
 import { database } from "./db";
 import { redactPrivateLabels, redactServerMeldungen } from "./mcp";
 import { REFERENCE_TOPICS } from "./mcp-reference";
+import { setAddressFetcher } from "./services/addresses";
 import { acknowledgeEricNotice } from "./services/eric-notice";
 import { setEricFetcher } from "./services/eric";
 import { createEntry, listEntries } from "./services/entries";
@@ -30,7 +32,7 @@ import { saveProfile } from "./services/profile";
 import { getValidation, profileRedactionValues } from "./services/tax-validation";
 import { defaultAngaben, getTaxYear, upsertTaxYear } from "./services/tax-years";
 
-const { API_URL } = parseEnv(process.env);
+const { API_URL, DATA_KEY } = parseEnv(process.env);
 const authorizationEndpoint = "/api/auth/oauth2/authorize";
 const tokenEndpoint = "/api/auth/oauth2/token";
 const redirectUri = "https://mcp-client.example/callback";
@@ -1009,6 +1011,8 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     for (const value of privateValues) {
       expect(wireBody).not.toContain(value);
     }
+    expect(body).not.toMatch(/commute_distances|commuteDistances|fingerprint|87654321/);
+    expect(body).not.toContain(fingerprint);
     expect(body).not.toContain(certificateLabel);
     expect(body).not.toContain(encryptedPfx.toString("base64"));
     // WHY: a two-digit religion code can also occur in a UUID, amount or timestamp.
@@ -1021,7 +1025,14 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     return rpc.result;
   }
 
-  saveProfile(owner.id, profile);
+  if (!DATA_KEY) throw new Error("Missing data key");
+  const fingerprint = "v1:" + "f".repeat(64);
+  const stored = {
+    ...profile,
+    commute_distances: [{ staette_id: profile.staetten[0]!.id, km: 87654321, fingerprint }],
+  };
+  const encrypted = seal(JSON.stringify(stored), DATA_KEY, `profiles:${owner.id}`);
+  database.$client.run("insert into profiles (user_id,data_enc) values (?,?)", [owner.id, encrypted]);
   const classBDocId = crypto.randomUUID();
   const classCDocId = crypto.randomUUID();
   const classCIbanDocId = crypto.randomUUID();
@@ -1074,6 +1085,11 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     })
     .returning({ id: certificates.id })
     .get();
+  let providerCalls = 0;
+  setAddressFetcher(async () => {
+    providerCalls++;
+    return Response.error();
+  });
   try {
     const catalog = await rpcResult(await postMcp("tools/list", {}, tokens.access_token));
     if (!catalog || typeof catalog !== "object" || !("result" in catalog)) throw new Error("Missing tool catalog");
@@ -1664,14 +1680,6 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     uploadForm.set("file", new File(["%PDF-1.7\n%%EOF"], "test.pdf", { type: "application/pdf" }));
     uploadForm.set("klasse", "B");
     const webOnlyRequests: Array<[string, RequestInit]> = [
-      [
-        "/api/v1/profile/entfernung",
-        {
-          method: "POST",
-          headers: { authorization: `Bearer ${tokens.access_token}`, "content-type": "application/json" },
-          body: JSON.stringify({ staette_id: "werk" }),
-        },
-      ],
       ["/api/v1/profile", { method: "GET", headers: { authorization: `Bearer ${tokens.access_token}` } }],
       [
         "/api/v1/profile",
@@ -1700,8 +1708,10 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       ],
     ];
     const responses = await Promise.all(webOnlyRequests.map(([path, init]) => request(path, init)));
-    for (const response of responses) expect(response.status).toBe(401);
+    expect(responses.map((response) => response.status)).toEqual([401, 401, 401, 401, 401, 401, 401]);
+    expect(providerCalls).toBe(0);
   } finally {
+    setAddressFetcher(fetch);
     setEricFetcher(fetch);
     database.$client.run("delete from certificates where id = ?", [certificateFixture.id]);
     database.$client.run(

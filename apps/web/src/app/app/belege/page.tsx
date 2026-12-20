@@ -35,6 +35,7 @@ export default async function BelegePage({
       entries={year?.entries ?? []}
       documents={documentResult?.data?.documents ?? null}
       staetten={staetten}
+      commuteDistances={profileResult?.data?.commuteDistances ?? []}
       wohnorte={profile ? wohnortOptionen(profile.adresse, profile.fruehere_adressen) : []}
       filter={filter}
       locked={locked}

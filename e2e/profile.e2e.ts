@@ -395,3 +395,67 @@ test("zeigt Arbeitsverhältnisse auf dem Zeitstrahl und klappt beendete Stätten
   await page.getByRole("button", { name: "Speichern", exact: true }).click();
   await expect(page.getByRole("button", { name: "Beendet · 2" })).toBeVisible();
 });
+
+test("zeigt volle Kilometer am Arbeitsplatz und lässt bei Ausfall die manuelle Eingabe zu", async ({ page }) => {
+  await signIn(page);
+  const draft = {
+    person: {},
+    adresse: { strasse: "Hauptstraße", hausnr: "12", hausnr_zusatz: "a", plz: "46535", ort: "Dinslaken" },
+    bank: { keine: true },
+    religion: [],
+    staetten: [{ id: "werk", label: "Werk", strasse: "Werkweg 8", plz: "46535", ort: "Dinslaken", von: "2024-01-01" }],
+  };
+  expect((await page.request.put("/api/v1/profile", { data: draft })).ok()).toBe(true);
+  await page.goto("/app/profil?jahr=2025");
+  const row = page.getByRole("button", { name: /^Werk seit/ });
+  await expect(row).toContainText("12 km");
+  const save = page.getByRole("button", { name: "Speichern", exact: true });
+  await page.getByRole("button", { name: "Adresse: Einzeln bearbeiten" }).click();
+  const street = page.getByLabel("Straße", { exact: true });
+  await street.fill("Werkweg");
+  await page.route(
+    "**/api/v1/profile",
+    (route) => route.fulfill({ status: 409, json: { message: "Profil geändert. Lade die Seite neu." } }),
+    { times: 1 },
+  );
+  await save.click();
+  await expect(page.getByText("Profil geändert. Lade die Seite neu.")).toBeVisible();
+  await expect(street).toHaveValue("Werkweg");
+  await expect(row).not.toContainText("12 km");
+  await page.getByLabel("Hausnummer", { exact: true }).fill("8");
+  await page.getByLabel(/^Hausnummernzusatz/).clear();
+  await save.click();
+  await expect(row).toContainText("0 km");
+  await page.goto("/app/belege?jahr=2025");
+  const dialog = page.getByRole("dialog");
+  async function manualEntry() {
+    await page.getByRole("button", { name: "Eintrag erfassen" }).click();
+    await dialog.getByLabel("Eintragsart").selectOption("n.wege");
+    await dialog.getByLabel("Tätigkeitsstätte", { exact: true }).selectOption("werk");
+    const distance = dialog.getByLabel("Einfache Entfernung (km)");
+    await expect(distance).toHaveValue("");
+    await distance.fill("7");
+    await expect(distance).toHaveValue("7");
+  }
+  await manualEntry();
+  await dialog.getByRole("button", { name: "Verwerfen" }).click();
+  const outage = await page.request.put("/api/v1/profile", {
+    data: { ...draft, adresse: { ...draft.adresse, strasse: "Ausfall" } },
+  });
+  expect(outage.status()).toBe(200);
+  expect((await outage.json()).commuteDistances).toEqual([]);
+  await page.reload();
+  await manualEntry();
+  await dialog.getByLabel("Titel", { exact: true }).fill("Arbeitsweg ohne Vorschlag");
+  await dialog.getByLabel("Davon mit dem Pkw (km)").fill("7");
+  const saved = page.waitForResponse(
+    (response) => response.request().method() === "POST" && /\/api\/v1\/years\/2025\/entries\/?$/.test(response.url()),
+  );
+  await dialog.getByRole("button", { name: "Eintrag speichern" }).click();
+  const entry = await (await saved).json();
+  try {
+    expect(entry.payload.km).toBe(7);
+  } finally {
+    await page.request.delete("/api/v1/years/2025/entries/" + entry.id);
+  }
+});

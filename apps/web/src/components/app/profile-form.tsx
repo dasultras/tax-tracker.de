@@ -1,7 +1,12 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { missingProfileBlocks, ProfileSchema, type ProfileDraft } from "@tax-tracker/shared/contracts/profile";
+import {
+  missingProfileBlocks,
+  ProfileSchema,
+  type CommuteDistance,
+  type ProfileDraft,
+} from "@tax-tracker/shared/contracts/profile";
 import { formatGermanDate, parseGermanDate } from "@tax-tracker/shared/german-date";
 import {
   bufaPlzHinweis,
@@ -38,9 +43,9 @@ import {
   useWatch,
 } from "react-hook-form";
 import { toast } from "sonner";
-import { CommuteDistance, CommuteSource } from "@/components/app/commute-distance";
 import { InfoHint } from "@/components/app/info-hint";
 import {
+  commuteKm,
   wohnortOptionen,
   noReligion,
   normalizeValues,
@@ -583,7 +588,7 @@ function AddressSearch({
 function AddressSource() {
   return (
     <p className="text-xs text-muted-foreground">
-      Die Adresssuche läuft über diesen Server. Deine IP-Adresse wird nicht weitergegeben. Adressdaten ©{" "}
+      Adress- und Routendaten ©{" "}
       <a
         href="https://www.openstreetmap.org/copyright"
         target="_blank"
@@ -775,12 +780,12 @@ function WorkplaceEntry({
   index,
   ended,
   onRemove,
-  children,
+  km,
 }: {
   index: number;
   ended: boolean;
   onRemove: () => void;
-  children: ReactNode;
+  km?: number;
 }) {
   const fieldsId = useId();
   const bodyId = useId();
@@ -848,6 +853,9 @@ function WorkplaceEntry({
           </span>
           {address ? <span className="text-sm break-words text-muted-foreground">{address}</span> : null}
         </span>
+        {km !== undefined && (
+          <span className="shrink-0 font-mono text-sm text-muted-foreground tabular-nums">{km} km</span>
+        )}
         {open ? (
           <ChevronUp aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         ) : (
@@ -899,7 +907,6 @@ function WorkplaceEntry({
           optional
           placeholder={`z. B. Hauptjob, sonst „Stätte ${index + 1}“`}
         />
-        {children}
         <Button type="button" variant="ghost" className="h-auto w-fit whitespace-normal" onClick={onRemove}>
           <Trash2 aria-hidden="true" /> Tätigkeitsstätte entfernen
         </Button>
@@ -908,7 +915,13 @@ function WorkplaceEntry({
   );
 }
 
-function WorkplacesSection({ jahr }: { jahr: SupportedTaxYear }) {
+function WorkplacesSection({
+  jahr,
+  commuteDistances,
+}: {
+  jahr: SupportedTaxYear;
+  commuteDistances: CommuteDistance[];
+}) {
   const endedId = useId();
   const { control } = useFormContext<ProfileValues>();
   const staetten = useFieldArray({ control, name: "staetten" });
@@ -929,9 +942,13 @@ function WorkplacesSection({ jahr }: { jahr: SupportedTaxYear }) {
   const ended = rows.filter((row) => row.ended);
   const endedOpen = showEnded || ended.some(({ index }) => Boolean(errors.staetten?.[index]));
   const entry = ({ key, index, ended: isEnded }: (typeof rows)[number]) => (
-    <WorkplaceEntry key={key} index={index} ended={isEnded} onRemove={() => staetten.remove(index)}>
-      {!wohnorte.length && <CommuteDistance key={String(unsaved)} staetteId={values[index]?.id} unsaved={unsaved} />}
-    </WorkplaceEntry>
+    <WorkplaceEntry
+      key={key}
+      index={index}
+      ended={isEnded}
+      onRemove={() => staetten.remove(index)}
+      km={unsaved || wohnorte.length ? undefined : commuteKm(commuteDistances, values[index]?.id)}
+    />
   );
 
   return (
@@ -942,7 +959,7 @@ function WorkplacesSection({ jahr }: { jahr: SupportedTaxYear }) {
       </div>
       <StaettenTimeline
         wohnorte={wohnorte}
-        unsaved={unsaved}
+        commuteDistances={unsaved ? [] : commuteDistances}
         jahr={jahr}
         today={today}
         lanes={values.flatMap(({ id, label, von, bis }) => {
@@ -980,12 +997,7 @@ function WorkplacesSection({ jahr }: { jahr: SupportedTaxYear }) {
       >
         <Plus aria-hidden="true" /> Tätigkeitsstätte hinzufügen
       </Button>
-      {staetten.fields.length > 0 && (
-        <>
-          <AddressSource />
-          <CommuteSource />
-        </>
-      )}
+      {staetten.fields.length > 0 && <AddressSource />}
     </Surface>
   );
 }
@@ -1140,7 +1152,13 @@ function ElsterSummary() {
   );
 }
 
-type ProfileFormProps = { profile: ProfileDraft | null; offices: Office[]; jahr: SupportedTaxYear; focus?: string };
+type ProfileFormProps = {
+  commuteDistances: CommuteDistance[];
+  profile: ProfileDraft | null;
+  offices: Office[];
+  jahr: SupportedTaxYear;
+  focus?: string;
+};
 
 export function ProfileForm({
   elsterErrors,
@@ -1153,11 +1171,12 @@ export function ProfileForm({
   );
 }
 
-function ProfileEditor({ profile, offices, jahr, focus }: ProfileFormProps) {
+function ProfileEditor({ profile, commuteDistances: initialDistances, offices, jahr, focus }: ProfileFormProps) {
   const router = useRouter();
   const [bescheid, setBescheid] = useState("");
   const [converting, setConverting] = useState(false);
   const [conversionError, setConversionError] = useState("");
+  const [commuteDistances, setCommuteDistances] = useState(initialDistances);
   const [saved, setSaved] = useState(profile);
   const [noNumber, setNoNumber] = useState(confirmedNoNumber(profile));
   const [discards, setDiscards] = useState(0);
@@ -1238,6 +1257,10 @@ function ProfileEditor({ profile, offices, jahr, focus }: ProfileFormProps) {
       }
       try {
         const { data, error } = await getBrowserApi().api.v1.profile.put(payload);
+        if (error?.status === 409) {
+          toast.error(error.value.message);
+          return;
+        }
         if (error?.status === 422 && error.value && "errors" in error.value) {
           for (const { path, message } of error.value.errors)
             setError(path as ProfileField, { type: "server", message });
@@ -1245,8 +1268,9 @@ function ProfileEditor({ profile, offices, jahr, focus }: ProfileFormProps) {
           return;
         }
         if (data) {
-          reset(toProfileValues(payload));
-          setSaved(payload);
+          reset(toProfileValues(data.profile));
+          setSaved(data.profile);
+          setCommuteDistances(data.commuteDistances);
           toast.success(
             missing.length
               ? `Profil gespeichert. Für ELSTER fehlen noch: ${missing.join(", ")}.`
@@ -1473,7 +1497,7 @@ function ProfileEditor({ profile, offices, jahr, focus }: ProfileFormProps) {
             </Button>
           </Surface>
 
-          <WorkplacesSection jahr={jahr} />
+          <WorkplacesSection jahr={jahr} commuteDistances={commuteDistances} />
 
           <SavePill
             saved={toProfileValues(saved ?? emptyProfile)}

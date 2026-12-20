@@ -1,5 +1,5 @@
 interface LogMeta {
-  service?: "photon" | "valhalla";
+  service?: "photon" | "valhalla" | "openplz";
   method?: string;
   path?: string;
   status?: number;

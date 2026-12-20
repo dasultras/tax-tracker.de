@@ -9,6 +9,7 @@ import {
 } from "@tax-tracker/shared/contracts/kalender";
 import type { DocumentList } from "@tax-tracker/shared/contracts/document";
 import type { Entry } from "@tax-tracker/shared/contracts/entry";
+import type { CommuteDistance } from "@tax-tracker/shared/contracts/profile";
 import { formatGermanDate } from "@tax-tracker/shared/german-date";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import {
@@ -105,6 +106,7 @@ function periodText(ab: string, bis: string | undefined): string {
 export function KalenderView({
   jahr,
   kalender,
+  commuteDistances,
   wohnorte,
   staetten,
   belege,
@@ -113,6 +115,7 @@ export function KalenderView({
 }: {
   jahr: SupportedTaxYear;
   kalender: Kalender;
+  commuteDistances: CommuteDistance[];
   wohnorte?: readonly { id: string; label: string }[];
   staetten: Staette[];
   belege: Beleg[];
@@ -562,6 +565,7 @@ export function KalenderView({
             <EntryForm
               jahr={jahr}
               documents={documents}
+              commuteDistances={commuteDistances}
               wohnorte={wohnorte}
               staetten={staetten}
               initialKind="offen"

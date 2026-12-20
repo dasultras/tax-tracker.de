@@ -1,4 +1,6 @@
 import {
+  CommuteDistanceSchema,
+  NonEmptyStringSchema,
   missingProfileBlocks,
   ProfileDraftSchema,
   ProfileSchema,
@@ -12,6 +14,7 @@ import { profiles } from "@tax-tracker/shared/db/schema";
 import { wohnortZeitraeume } from "@tax-tracker/shared/steuer/kalender";
 import { parseEnv } from "@tax-tracker/shared/env";
 import { database } from "../db";
+import { calculateDistances, routingAddress, type Route } from "./addresses";
 import { checkValue, type EricCheckKind } from "./eric";
 
 export type FieldError = { path: string; message: string };
@@ -34,10 +37,38 @@ function aad(userId: string): string {
   return `profiles:${userId}`;
 }
 
+const StoredProfileSchema = ProfileDraftSchema.safeExtend({
+  commute_distances: CommuteDistanceSchema.extend({ fingerprint: NonEmptyStringSchema.regex(/^v\d+:[a-f0-9]{64}$/) })
+    .array()
+    .optional(),
+});
+type StoredProfile = ReturnType<typeof StoredProfileSchema.parse>;
+
+function snapshot(db: Pick<typeof database, "query">, userId: string) {
+  return db.query.profiles.findFirst({ where: (profile, { eq }) => eq(profile.userId, userId) }).sync()?.dataEnc;
+}
+
+function decode(blob: Uint8Array, userId: string): StoredProfile {
+  return StoredProfileSchema.parse(JSON.parse(Buffer.from(open(blob, dataKey(), aad(userId))).toString("utf8")));
+}
+
+function project({ commute_distances = [], ...profile }: StoredProfile) {
+  return {
+    profile,
+    commuteDistances: commute_distances.map(({ staette_id, wohnort_id, km }) => ({ staette_id, wohnort_id, km })),
+  };
+}
+
+export function webProfile(userId: string) {
+  const blob = snapshot(database, userId);
+  return blob ? project(decode(blob, userId)) : { profile: null, commuteDistances: [] };
+}
+
 export function readProfile(db: Pick<typeof database, "query">, userId: string): ProfileDraft | null {
-  const row = db.query.profiles.findFirst({ where: (profile, { eq }) => eq(profile.userId, userId) }).sync();
-  if (!row) return null;
-  return ProfileDraftSchema.parse(JSON.parse(Buffer.from(open(row.dataEnc, dataKey(), aad(userId))).toString("utf8")));
+  const blob = snapshot(db, userId);
+  if (!blob) return null;
+  const { commute_distances: _, ...profile } = decode(blob, userId);
+  return profile;
 }
 
 export async function getProfile(userId: string): Promise<ProfileDraft | null> {
@@ -68,15 +99,74 @@ export async function checkProfile({ bufa, person, bank }: ProfileDraft): Promis
   return results.flat();
 }
 
-export function saveProfile(userId: string, profile: ProfileDraft): ProfileDraft {
+function writeProfile(db: Pick<typeof database, "insert">, userId: string, profile: StoredProfile): StoredProfile {
   const stored = profile.bank.keine ? { ...profile, bank: { keine: true } } : profile;
   const dataEnc = seal(JSON.stringify(stored), dataKey(), aad(userId));
-  database
-    .insert(profiles)
+  db.insert(profiles)
     .values({ userId, dataEnc })
     .onConflictDoUpdate({ target: profiles.userId, set: { dataEnc, updatedAt: new Date() } })
     .run();
   return stored;
+}
+
+export function saveProfile(userId: string, profile: ProfileDraft): ProfileDraft {
+  return writeProfile(database, userId, profile);
+}
+
+export async function saveWebProfile(userId: string, profile: ProfileDraft) {
+  const before = snapshot(database, userId);
+  const previous = before ? decode(before, userId).commute_distances : [];
+  const known = new Map(previous?.map(({ fingerprint, km }) => [fingerprint, km]));
+  const homes = new Map(profile.fruehere_adressen?.map((row) => [row.id, row]));
+  const workplaces = new Map<string, ProfileDraft["staetten"][number] | null>();
+  for (const row of profile.staetten) workplaces.set(row.id, workplaces.has(row.id) ? null : row);
+  const pairs = new Map<
+    string,
+    { wohnort_id?: string; staette_id: string; fingerprint: string; until: string; route: Route }
+  >();
+  for (const home of wohnortZeitraeume(profile.fruehere_adressen)) {
+    const from = routingAddress(home.id ? homes.get(home.id)! : profile.adresse);
+    if (!from) continue;
+    for (const work of workplaces.values()) {
+      if (!work || (home.bis && work.von && home.bis < work.von) || (work.bis && home.von && work.bis < home.von))
+        continue;
+      const to = routingAddress(work);
+      if (!to) continue;
+      const route: Route = [from, to];
+      const fingerprint = "v1:" + Bun.CryptoHasher.hash("sha256", JSON.stringify(route), "hex");
+      const until = [home.bis, work.bis].toSorted()[0] ?? "9999-12-31";
+      pairs.set(JSON.stringify([home.id ?? null, work.id]), {
+        wohnort_id: home.id,
+        staette_id: work.id,
+        fingerprint,
+        until,
+        route,
+      });
+    }
+  }
+  const ordered = [...pairs.values()].toSorted(
+    (a, b) =>
+      b.until.localeCompare(a.until) ||
+      a.staette_id.localeCompare(b.staette_id) ||
+      (a.wohnort_id ?? "").localeCompare(b.wohnort_id ?? ""),
+  );
+  const jobs = new Map<string, Route>();
+  for (const { fingerprint, route } of ordered) {
+    if (!known.has(fingerprint)) jobs.set(fingerprint, route);
+  }
+  const fresh = await calculateDistances(jobs);
+  const commute_distances = ordered.flatMap(({ staette_id, wohnort_id, fingerprint }) => {
+    const km = known.get(fingerprint) ?? fresh.get(fingerprint);
+    return km === undefined ? [] : [{ staette_id, wohnort_id, fingerprint, km }];
+  });
+  return database.transaction(
+    (tx) => {
+      const current = snapshot(tx, userId);
+      if (before ? !current || !Buffer.from(before).equals(current) : current) return null;
+      return project(writeProfile(tx, userId, { ...profile, commute_distances }));
+    },
+    { behavior: "immediate" },
+  );
 }
 
 export async function getProfileStatus(userId: string): Promise<ProfileStatus> {

@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/server";
 import { mcpStatusScope } from "@tax-tracker/shared/contracts/health";
 import { ERIC_NOTICE_VERSION } from "@tax-tracker/shared/contracts/me";
@@ -14,7 +14,7 @@ import { database } from "../db";
 import { setAddressFetcher } from "../services/addresses";
 import { acknowledgeEricNotice } from "../services/eric-notice";
 import { setEricFetcher } from "../services/eric";
-import { getCompleteProfile, getProfileStatus } from "../services/profile";
+import { getCompleteProfile, getProfileStatus, saveProfile } from "../services/profile";
 
 const { API_URL, DATA_KEY } = parseEnv(process.env);
 const clientId = "profile-test-client";
@@ -68,14 +68,6 @@ function searchAddress(q: string, headers: Record<string, string> = { cookie }) 
     method: "POST",
     headers: { ...headers, "content-type": "application/json" },
     body: JSON.stringify({ q }),
-  });
-}
-
-function distance(body: object = { staette_id: "staette-1" }) {
-  return request("/api/v1/profile/entfernung", {
-    method: "POST",
-    headers: { cookie, "content-type": "application/json" },
-    body: JSON.stringify(body),
   });
 }
 
@@ -180,7 +172,32 @@ beforeAll(async () => {
   acknowledgeEricNotice(userId);
 });
 
-afterEach(() => mock.restore());
+const providerCalls: Request[] = [];
+const distance = { staette_id: "staette-1", km: 12 };
+
+async function provider(req: Request) {
+  providerCalls.push(req);
+  if (req.method === "POST") return Response.json({ trip: { summary: { length: 12.99 } } });
+  const q = new URL(req.url).searchParams.get("q")!;
+  const [street, housenumber] = q.split(",")[0]!.split(" ");
+  return Response.json({
+    features: [
+      {
+        properties: { street, housenumber, postcode: "46535", city: "Dinslaken", countrycode: "DE" },
+        geometry: { type: "Point", coordinates: [6.7312, 51.5634] },
+      },
+    ],
+  });
+}
+
+beforeEach(() => {
+  providerCalls.length = 0;
+  setAddressFetcher(provider);
+});
+afterEach(() => {
+  setAddressFetcher(fetch);
+  mock.restore();
+});
 
 describe("profile", () => {
   test("requires a web session", async () => {
@@ -205,7 +222,7 @@ describe("profile", () => {
       expect((await request("/api/v1/profile", { headers })).status).toBe(200);
       expect((await request("/api/v1/profile/finanzaemter", { headers })).status).toBe(403);
       expect((await putProfile(profile)).status).toBe(403);
-      expect((await distance()).status).toBe(403);
+      expect(providerCalls).toHaveLength(0);
       expect((await request("/api/v1/years/2022/validate", { method: "POST", headers })).status).toBe(403);
       expect((await request("/api/v1/years/2022/preview.pdf", { headers })).status).toBe(403);
       expect((await acknowledge(ERIC_NOTICE_VERSION, false)).status).toBe(401);
@@ -224,14 +241,24 @@ describe("profile", () => {
   });
 
   test("saves and reloads the profile encrypted per user", async () => {
-    expect(await (await request("/api/v1/profile", { headers: { cookie } })).json()).toEqual({ profile: null });
+    expect(await (await request("/api/v1/profile", { headers: { cookie } })).json()).toEqual({
+      profile: null,
+      commuteDistances: [],
+    });
 
-    expect((await distance()).status).toBe(422);
+    saveProfile(userId, profile);
+    expect(await (await request("/api/v1/profile", { headers: { cookie } })).json()).toEqual({
+      profile,
+      commuteDistances: [],
+    });
     const saved = await putProfile(profile);
     expect(saved.status).toBe(200);
+    expect(saved.headers.get("cache-control")).toBe("no-store");
+    expect(await saved.json()).toEqual({ profile, commuteDistances: [distance] });
     const reloaded = await request("/api/v1/profile", { headers: { cookie } });
     expect(reloaded.headers.get("cache-control")).toBe("no-store");
-    expect(await reloaded.json()).toEqual({ profile });
+    expect(await reloaded.json()).toEqual({ profile, commuteDistances: [distance] });
+    expect(providerCalls).toHaveLength(3);
 
     const row = database.$client
       .query<{ data_enc: Uint8Array }, [string]>("select data_enc from profiles where user_id = ?")
@@ -242,14 +269,20 @@ describe("profile", () => {
       if (!value) throw new Error("Missing fixture value");
       expect(stored.includes(value)).toBe(false);
     }
-    expect(JSON.parse(Buffer.from(open(stored, DATA_KEY, `profiles:${userId}`)).toString("utf8"))).toEqual(profile);
+    expect(JSON.parse(Buffer.from(open(stored, DATA_KEY, `profiles:${userId}`)).toString("utf8"))).toEqual({
+      ...profile,
+      commute_distances: [{ ...distance, fingerprint: expect.stringMatching(/^v1:[a-f0-9]{64}$/) }],
+    });
     expect(() => open(stored, DATA_KEY, "profiles:other-user")).toThrow();
   });
 
   test("drops bank details when there is no bank account", async () => {
     const response = await putProfile({ ...profile, bank: { ...profile.bank, iban: invalidIban, keine: true } });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ profile: { ...profile, bank: { keine: true } } });
+    expect(await response.json()).toEqual({
+      profile: { ...profile, bank: { keine: true } },
+      commuteDistances: [distance],
+    });
     expect((await putProfile(profile)).status).toBe(200);
   });
 
@@ -263,6 +296,7 @@ describe("profile", () => {
       type: "validation",
       errors: [{ path: "bank.iban", message: expect.any(String) }],
     });
+    expect(providerCalls).toHaveLength(0);
     expect(body).not.toContain(invalidIban);
     const output = logs.flatMap((log) => log.mock.calls.flat()).join("\n");
     expect(output).toContain("profile_check_failed");
@@ -280,7 +314,10 @@ describe("profile", () => {
     };
     try {
       expect((await putProfile(draft)).status).toBe(200);
-      expect(await (await request("/api/v1/profile", { headers: { cookie } })).json()).toEqual({ profile: draft });
+      expect(await (await request("/api/v1/profile", { headers: { cookie } })).json()).toEqual({
+        profile: draft,
+        commuteDistances: [],
+      });
       expect((await getProfileStatus(userId)).filled).toMatchObject({
         person: false,
         adresse: false,
@@ -377,78 +414,117 @@ describe("profile", () => {
     expect(officeRequests - before).toBe(2);
   });
 
-  describe("commute distance", () => {
-    const point = { features: [{ geometry: { coordinates: [6.7312, 51.5634] } }] };
+  test("rejects cache injection and anonymous saves without egress and removes the old endpoint", async () => {
+    expect((await putProfile({ ...profile, commute_distances: [distance] })).status).toBe(422);
+    expect((await putProfile({ ...profile, commuteDistances: [distance] })).status).toBe(422);
+    expect((await putProfile(profile, {})).status).toBe(401);
+    expect((await request("/api/v1/profile/entfernung", { method: "POST", headers: { cookie } })).status).toBe(404);
+    expect(providerCalls).toHaveLength(0);
+  });
 
-    test("rejects unknown IDs, arbitrary addresses and incomplete drafts before calling Photon", async () => {
-      const fetcher = mock(async () => Response.json(point));
-      setAddressFetcher(fetcher);
-      await putProfile(profile);
-      const bodies = [
-        {},
-        { staette_id: "" },
-        { staette_id: "missing" },
-        { staette_id: "staette-1", wohnort_id: "" },
-        { staette_id: "staette-1", wohnort_id: "missing" },
-        { staette_id: "staette-1", adresse: profile.adresse },
-      ];
-      for (const response of await Promise.all(bodies.map(distance))) expect(response.status).toBe(422);
-      await putProfile({ ...profile, adresse: { ort: "Dinslaken" } });
-      expect((await distance()).status).toBe(422);
-      expect(fetcher).not.toHaveBeenCalled();
+  test("reuses normalized addresses across moves and prunes ineligible or ambiguous pairs", async () => {
+    saveProfile(userId, profile);
+    const workplace = profile.staetten[0]!;
+    await putProfile(profile, { cookie, "x-forwarded-for": "192.0.2.1", forwarded: "for=192.0.2.1" });
+    expect(providerCalls).toHaveLength(3);
+    for (const req of providerCalls)
+      expect([...req.headers.keys()].toSorted()).toEqual(
+        req.method === "POST" ? ["user-agent", "x-client-id"] : ["user-agent"],
+      );
+    providerCalls.length = 0;
+    const updated = {
+      ...profile,
+      adresse: { ...profile.adresse, ort: " DINSLAKEN " },
+      staetten: [{ ...workplace, strasse: "werkstraße   1", label: "Neu" }],
+    };
+    expect(await (await putProfile(updated)).json()).toMatchObject({ commuteDistances: [distance] });
+    expect(providerCalls).toHaveLength(0);
+    const moved = {
+      ...profile,
+      adresse: { ...profile.adresse, hausnr: "13" },
+      fruehere_adressen: [{ ...profile.adresse, id: "current", bis: "2020-01-01" }],
+    };
+    const old = { ...distance, wohnort_id: "current" };
+    expect(await (await putProfile(moved)).json()).toMatchObject({ commuteDistances: [distance, old] });
+    expect(providerCalls).toHaveLength(3);
+    providerCalls.length = 0;
+    const later = { ...moved, staetten: [{ ...workplace, von: "2020-01-02" }] };
+    expect(await (await putProfile(later)).json()).toMatchObject({ commuteDistances: [distance] });
+    expect(await (await putProfile({ ...moved, staetten: [workplace, workplace] })).json()).toMatchObject({
+      commuteDistances: [],
     });
+    expect(await (await putProfile({ ...profile, staetten: [] })).json()).toMatchObject({ commuteDistances: [] });
+    expect(providerCalls).toHaveLength(0);
+  });
 
-    test("uses only the selected saved residence and workplace and never caches or logs the result", async () => {
-      const previous = {
-        id: "old",
-        bis: "2025-01-01",
-        strasse: "Marktstraße",
-        hausnr: "5",
-        plz: "47051",
-        ort: "Duisburg",
-      };
-      expect((await putProfile({ ...profile, fruehere_adressen: [previous] })).status).toBe(200);
-      const queries: (string | null)[] = [];
-      setAddressFetcher(async (req) => {
-        if (req.method === "POST") return Response.json({ trip: { summary: { length: 18.42 } } });
-        queries.push(new URL(req.url).searchParams.get("q"));
-        return Response.json(point);
-      });
-      const logs = captureLogs();
-      const response = await distance({ staette_id: "staette-1", wohnort_id: "old" });
-      expect(response.status).toBe(200);
-      expect(response.headers.get("cache-control")).toBe("no-store");
-      expect(await response.json()).toEqual({ km: 18, routeKm: 18.4 });
-      expect(queries).toEqual(["Marktstraße 5, 47051 Duisburg", "Werkstraße 1, 46535 Dinslaken"]);
-      expect(logOutput(logs)).toBe("");
+  test("prioritizes open workplaces and the most recent overlaps within the route budget", async () => {
+    saveProfile(userId, profile);
+    const workplace = profile.staetten[0]!;
+    const staetten = Array.from({ length: 10 }, (_, i) => ({
+      ...workplace,
+      id: String(i),
+      strasse: "Werkweg " + i,
+      bis: i === 0 ? undefined : "202" + i + "-12-31",
+    }));
+    const queries: string[] = [];
+    setAddressFetcher(async (req) => {
+      queries.push(new URL(req.url).searchParams.get("q")!.split(",")[0]!);
+      return Response.json({ features: [] });
     });
+    const saved = await putProfile({
+      ...profile,
+      staetten,
+      fruehere_adressen: [{ ...profile.adresse, hausnr: "37", id: "missing-end" }],
+    });
+    expect(saved.status).toBe(200);
+    expect(queries).toEqual([
+      "hauptstraße 12",
+      "werkweg 0",
+      "werkweg 9",
+      "werkweg 8",
+      "werkweg 7",
+      "werkweg 6",
+      "werkweg 5",
+      "werkweg 4",
+      "werkweg 3",
+    ]);
+  });
 
-    test("distinguishes missing matches and routes from outages without logging private details", async () => {
-      await putProfile(profile);
-      const logs = captureLogs();
-      setAddressFetcher(async () => Response.json({ features: [] }));
-      expect((await distance()).status).toBe(422);
-      setAddressFetcher(async (req) =>
-        req.method === "GET" ? Response.json(point) : Response.json({ error_code: 442 }, { status: 400 }),
-      );
-      expect((await distance()).status).toBe(422);
-      setAddressFetcher(async (req) =>
-        req.method === "GET" ? Response.json(point) : Response.json({ error_code: 100 }, { status: 400 }),
-      );
-      expect((await distance()).status).toBe(502);
-      setAddressFetcher(async (req) => {
-        throw new DOMException(req.url, "TimeoutError");
-      });
-      expect((await distance()).status).toBe(502);
-      setAddressFetcher(async (req) =>
-        req.method === "GET" ? Response.json(point) : new Response(await req.text(), { status: 503 }),
-      );
-      expect((await distance()).status).toBe(502);
-      const output = logOutput(logs);
-      expect(output).toContain('"service":"photon"');
-      expect(output).toContain('"service":"valhalla","status":503');
-      expect(output).not.toMatch(/Hauptstr|Werkstr|Dinslaken|46535|6\.7312|51\.5634/);
+  test("saves during an outage, drops stale distances and fills only missing routes on retry", async () => {
+    saveProfile(userId, profile);
+    await putProfile(profile);
+    const changed = { ...profile, adresse: { ...profile.adresse, hausnr: "42" } };
+    setAddressFetcher(async () => new Response(null, { status: 503 }));
+    const saved = await putProfile(changed);
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toEqual({ profile: changed, commuteDistances: [] });
+    setAddressFetcher(provider);
+    expect(await (await putProfile(changed)).json()).toMatchObject({ commuteDistances: [distance] });
+    providerCalls.length = 0;
+    const second = { ...profile.staetten[0]!, id: "constructor" };
+    expect(await (await putProfile({ ...changed, staetten: [...profile.staetten, second] })).json()).toMatchObject({
+      commuteDistances: expect.arrayContaining([distance, { ...distance, staette_id: "constructor" }]),
     });
+    expect(providerCalls).toHaveLength(0);
+  });
+
+  test.each([true, false])("rejects the late save during concurrent writes (initial %p)", async (initial) => {
+    if (initial) database.$client.run("delete from profiles where user_id = ?", [userId]);
+    else saveProfile(userId, profile);
+    const started = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    setAddressFetcher(async () => {
+      started.resolve();
+      await gate.promise;
+      return Response.json({ features: [] });
+    });
+    const slow = putProfile(profile);
+    await Promise.race([started.promise, slow]);
+    const winner = { ...profile, staetten: [] };
+    expect((await putProfile(winner)).status).toBe(200);
+    gate.resolve();
+    expect((await slow).status).toBe(409);
+    expect(getCompleteProfile(userId)).toEqual(winner);
   });
 
   describe("address search", () => {
@@ -475,6 +551,8 @@ describe("profile", () => {
     function routeUpstreams(openPlz: Upstream, photon: Upstream) {
       const calls: URL[] = [];
       setAddressFetcher(async (incoming) => {
+        expect(incoming.redirect).toBe("error");
+        expect([...incoming.headers]).toEqual([["user-agent", "tax-tracker"]]);
         const url = new URL(incoming.url);
         calls.push(url);
         return url.pathname === "/de/FullTextSearch" ? openPlz() : photon();
@@ -547,7 +625,7 @@ describe("profile", () => {
 
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ adressen: [] });
-      expect(logOutput(logs)).toContain('"path":"/api/"');
+      expect(logOutput(logs)).toContain('"service":"photon"');
       expect(logOutput(logs)).not.toContain("Hauptstr");
     });
 
@@ -561,8 +639,8 @@ describe("profile", () => {
 
         expect(response.status).toBe(502);
         expect(body).not.toContain("Hauptstraße");
-        expect(logOutput(logs)).toContain('"event":"address_search_unavailable","path":"/de/FullTextSearch"');
-        expect(logOutput(logs)).toContain('"event":"address_search_unavailable","path":"/api/"');
+        expect(logOutput(logs)).toContain('"event":"address_search_unavailable","service":"openplz"');
+        expect(logOutput(logs)).toContain('"event":"address_search_unavailable","service":"photon"');
         expect(logOutput(logs)).not.toContain("Hauptstr");
         expect(logOutput(logs)).not.toContain("Dinslaken");
       },
@@ -597,6 +675,7 @@ describe("profile", () => {
 
     expect((await request("/api/v1/profile", { headers: { authorization } })).status).toBe(401);
     expect((await putProfile(profile, { authorization })).status).toBe(401);
+    expect(providerCalls).toHaveLength(0);
     expect((await request("/api/v1/profile/finanzaemter", { headers: { authorization } })).status).toBe(401);
   });
 });

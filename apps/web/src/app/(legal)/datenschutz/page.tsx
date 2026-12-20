@@ -136,15 +136,20 @@ export default async function DatenschutzPage() {
 
       <h3>Entfernungsberechnung (Wege zur Arbeit)</h3>
       <p>
-        Erst wenn du in der Web-App auf „Entfernung berechnen“ klickst, sendet der Server die gespeicherten Anschriften
-        von Wohnort und Tätigkeitsstätte an Photon von komoot (photon.komoot.io). Mit den ermittelten Koordinaten fragt
-        er bei Valhalla von FOSSGIS (valhalla1.openstreetmap.de) die kürzeste Straßenverbindung ab. Beide Dienste nutzen
-        Daten von OpenStreetMap und erhalten weder deine IP-Adresse noch Angaben zu deinem Konto.
+        Beim Speichern deines Profils berechnet unser Server automatisch fehlende oder geänderte Arbeitswege. Er sendet
+        die Anschriften von Wohnort und Tätigkeitsstätte an Photon von komoot (photon.komoot.io). FOSSGIS Valhalla
+        (valhalla1.openstreetmap.de) erhält die Koordinaten und schlägt eine Fahrstrecke vor. Beide Dienste nutzen
+        OpenStreetMap und erhalten weder die IP-Adresse deines Geräts noch Angaben zu deinem Konto.
       </p>
       <p>
-        Tax-Tracker protokolliert weder die Anschriften noch die Koordinaten oder die Entfernung und verhindert das
-        Zwischenspeichern der Antwort mit „no-store“. Die Berechnung ist freiwillig (Art. 6 Abs. 1 lit. b DSGVO). Du
-        kannst die Entfernung auch selbst eintragen. Über MCP lässt sich die Berechnung nicht auslösen.
+        Wir speichern die vollen Kilometer mit den zugehörigen Adresskennungen und einem Prüfwert verschlüsselt im
+        Profil (Klasse B). Wenn du eine Anschrift änderst oder löschst oder sich die Zeiträume nicht mehr überschneiden,
+        entfällt der alte Vorschlag. Die Koordinaten bleiben nur während der Berechnung im Arbeitsspeicher. Wir
+        protokollieren weder Anschriften noch Koordinaten oder Entfernungen.
+      </p>
+      <p>
+        MCP kann diese Vorschläge weder abrufen noch berechnen lassen. Erst wenn du einen Arbeitsweg als Eintrag
+        speicherst, ist dessen Kilometerzahl über MCP verfügbar.
       </p>
 
       <h3>ELSTER-Prüfung und Übermittlung</h3>
@@ -161,9 +166,9 @@ export default async function DatenschutzPage() {
         das Übertragungsprotokoll als verschlüsseltes PDF.
       </p>
       <p>
-        Vor der ersten ERiC-Nutzung bestätigst du die Kenntnisnahme der folgenden Hinweise. Zu deinem Konto speichert
-        Tax-Tracker die bestätigte Fassung und den Zeitpunkt. Bei einer neuen Fassung ist eine erneute Bestätigung
-        erforderlich. Die Bestätigung löst keine Übermittlung aus.
+        Vor dem Speichern des Profils und der ersten ERiC-Nutzung bestätigst du die Kenntnisnahme der Hinweise zu
+        Arbeitswegen und ERiC. Zu deinem Konto speichert Tax-Tracker die bestätigte Fassung und den Zeitpunkt. Bei einer
+        neuen Fassung ist eine erneute Bestätigung erforderlich. Die Bestätigung löst keine Übermittlung aus.
       </p>
       <EricPrivacyInformation />
 

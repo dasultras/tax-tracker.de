@@ -317,10 +317,12 @@ export const SELECT_CLASS =
 export function EntryField({
   control,
   spec: fieldSpec,
+  onKmChange,
   staetten,
 }: {
   control: Control<Entry>;
   spec: EntryFieldSpec;
+  onKmChange?: () => void;
   staetten?: StaettenOptions;
 }) {
   const id = useId();
@@ -441,6 +443,7 @@ export function EntryField({
           type={spec.type}
           value={typeof value === "number" || typeof value === "string" ? value : ""}
           onChange={(event) => {
+            onKmChange?.();
             const next = event.target.value;
             onChange(next === "" ? undefined : spec.type === "number" ? event.target.valueAsNumber : next);
           }}

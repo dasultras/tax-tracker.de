@@ -7,6 +7,7 @@ export async function capturePrMedia(page: Page, name: string) {
   await page.screenshot({
     path: test.info().outputPath(`pr-media-${name}.png`),
     animations: "disabled",
+    style: "nextjs-portal { display: none; }",
     fullPage: true,
   });
 }
