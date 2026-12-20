@@ -39,13 +39,7 @@ export function eingabenSha256(
 ): string {
   const content = (rows: readonly TaxEntry[]) =>
     rows
-      .map(({ id, kind, titel, datum, payload }) => [
-        id,
-        kind,
-        titel,
-        datum ?? null,
-        kind === "n.wege" ? { ...payload, wohnort_id: payload.wohnort_id ?? kalender.legacyWohnortId } : payload,
-      ])
+      .map(({ id, kind, titel, datum, payload }) => [id, kind, titel, datum ?? null, payload])
       .toSorted(([a], [b]) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0));
   const depreciation = allArbeitsmittel
     .toSorted((a, b) => a.id.localeCompare(b.id))
@@ -55,7 +49,6 @@ export function eingabenSha256(
     });
   // WHY: employment and residence periods reach the ELSTER XML only through the kalender summary, the KI name never.
   const current = profile && aktuelleAdresse(profile.adressen);
-  const { legacyWohnortId: _, ...totals } = kalender;
   const elsterProfile = profile &&
     current && {
       ...profile,
@@ -65,7 +58,7 @@ export function eingabenSha256(
   return createHash("sha256")
     .update(
       JSON.stringify(
-        canonical([EST_MAPPING_VERSION, jahr, elsterProfile, angaben, content(entries), depreciation, totals]),
+        canonical([EST_MAPPING_VERSION, jahr, elsterProfile, angaben, content(entries), depreciation, kalender]),
       ),
     )
     .digest("hex");
@@ -191,7 +184,6 @@ export function berechne<P extends Profile | null>(
       ...entry,
       payload: {
         ...entry.payload,
-        wohnort_id: entry.payload.wohnort_id ?? kalender.legacyWohnortId,
         ...(findFahrtStrecke(kalender, entry.payload.staette_id, entry.payload.wohnort_id) ?? keineFahrt),
       },
     }))

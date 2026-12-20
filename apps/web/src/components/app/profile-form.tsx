@@ -612,13 +612,14 @@ function AddressFields({ name, target }: { name: `adressen.${number}`; target?: 
   const lines = addressLines(adresse);
   const [manual, setManual] = useState(lines.length > 0 && !AddressSchema.strip().safeParse(adresse).success);
   const [abroad, setAbroad] = useState(
-    target === "plz"
-      ? false
-      : target === "plz_ausland" ||
-          target === "staat" ||
-          adresse.staat !== undefined ||
-          adresse.plz_ausland !== undefined,
+    adresse.staat !== undefined ||
+      adresse.plz_ausland !== undefined ||
+      (adresse.plz === undefined && (target === "plz_ausland" || target === "staat")),
   );
+  const [modeChanged, setModeChanged] = useState(false);
+  const showDomesticPlz = !abroad || adresse.plz !== undefined || (!modeChanged && target === "plz");
+  const showForeignPlz = abroad || adresse.plz_ausland !== undefined || (!modeChanged && target === "plz_ausland");
+  const showCountry = abroad || adresse.staat !== undefined || (!modeChanged && target === "staat");
   const forced =
     Boolean(target && target !== "von" && target !== "bis") ||
     pickedAddressKeys.some((key) => get(errors, `${name}.${key}`));
@@ -627,6 +628,7 @@ function AddressFields({ name, target }: { name: `adressen.${number}`; target?: 
   function pick(suggestion: Adresse) {
     for (const key of pickedAddressKeys) setValue(`${name}.${key}`, suggestion[key], { shouldDirty: true });
     clearErrors(name);
+    setModeChanged(true);
     setAbroad(suggestion.staat !== undefined);
     setManual(!AddressSchema.safeParse(suggestion).success);
     if (suggestion.plz || suggestion.staat) return;
@@ -635,6 +637,7 @@ function AddressFields({ name, target }: { name: `adressen.${number}`; target?: 
   }
 
   function chooseAbroad(next: boolean) {
+    setModeChanged(true);
     setAbroad(next);
     clearErrors(`${name}.plz`);
     for (const key of next ? (["plz"] as const) : (["plz_ausland", "staat"] as const))
@@ -694,27 +697,34 @@ function AddressFields({ name, target }: { name: `adressen.${number}`; target?: 
           />
           <ProfileInput name={`${name}.hausnr_zusatz`} label="Hausnummernzusatz" optional />
           <ProfileInput name={`${name}.ergaenzung`} label="Adresszusatz" optional />
-          {abroad ? (
-            <ProfileInput key="plz_ausland" name={`${name}.plz_ausland`} label="Postleitzahl" optional />
-          ) : (
+          {showForeignPlz ? (
+            <ProfileInput
+              key="plz_ausland"
+              name={`${name}.plz_ausland`}
+              label={showDomesticPlz ? "Ausländische Postleitzahl" : "Postleitzahl"}
+              optional
+            />
+          ) : null}
+          {showDomesticPlz ? (
             <ProfileInput
               key="plz"
               name={`${name}.plz`}
-              label="Postleitzahl"
+              label={showForeignPlz ? "Deutsche Postleitzahl" : "Postleitzahl"}
+              optional={abroad}
               inputMode="numeric"
               invalidMessage="Gib eine deutsche Postleitzahl mit 5 Ziffern ein."
             />
-          )}
+          ) : null}
           <ProfileInput name={`${name}.ort`} label="Ort" autoComplete="address-level2" />
-          {abroad ? <ProfileInput name={`${name}.staat`} label="Staat" autoComplete="country-name" /> : null}
+          {showCountry ? <ProfileInput name={`${name}.staat`} label="Staat" autoComplete="country-name" /> : null}
         </div>
       </div>
     </>
   );
 }
 
-function AddressSection({ focus, legacyWohnortId }: { focus?: string; legacyWohnortId: string | null }) {
-  const { control, setValue, trigger } = useFormContext<ProfileValues>();
+function AddressSection({ focus }: { focus?: string }) {
+  const { control, setValue, setFocus, trigger } = useFormContext<ProfileValues>();
   const { fields, append, remove } = useFieldArray({ control, name: "adressen", keyName: "key" });
   const addresses = useWatch({ control, name: "adressen" });
   const { errors, isSubmitted } = useFormState({ control, name: "adressen" });
@@ -723,10 +733,7 @@ function AddressSection({ focus, legacyWohnortId }: { focus?: string; legacyWohn
   const add = useRef<HTMLButtonElement>(null);
   const single = fields.length === 1;
   const current = aktuelleAdresse(addresses);
-  const periods = wohnortZeitraeume(
-    addresses.filter((row) => !row.bis || formatGermanDate(row.bis)),
-    legacyWohnortId,
-  );
+  const periods = wohnortZeitraeume(addresses.filter((row) => !row.bis || formatGermanDate(row.bis)));
   const listError = errors.adressen?.root?.message ?? errors.adressen?.message ?? elster.adressen?.text;
   const rows = fields.map((field, index) => ({ field, index })).toSorted((a, b) => byEnd(b.field, a.field));
   const [addedId, setAddedId] = useState<string>();
@@ -829,8 +836,11 @@ function AddressSection({ focus, legacyWohnortId }: { focus?: string; legacyWohn
                   variant="link"
                   className="h-auto w-fit max-w-full justify-start px-0 text-left whitespace-normal"
                   onClick={() => {
-                    setValue(`adressen.${previousIndex}.bis`, before, { shouldDirty: true });
-                    setCollapsed({ ...collapsed, [fields[previousIndex]!.key]: false });
+                    flushSync(() => {
+                      setValue(`adressen.${previousIndex}.bis`, before, { shouldDirty: true });
+                      setCollapsed({ ...collapsed, [fields[previousIndex]!.key]: false });
+                    });
+                    setFocus(`adressen.${previousIndex}.bis`);
                     void trigger("adressen");
                   }}
                 >
@@ -1036,12 +1046,10 @@ function WorkplaceEntry({
 }
 
 function WorkplacesSection({
-  legacyWohnortId,
   jahr,
   commuteDistances,
 }: {
   jahr: SupportedTaxYear;
-  legacyWohnortId: string | null;
   commuteDistances: CommuteDistance[];
 }) {
   const endedId = useId();
@@ -1054,7 +1062,7 @@ function WorkplacesSection({
     name: ["staetten", "adressen"],
   });
   const unsaved = Boolean(dirtyFields.adressen || dirtyFields.staetten);
-  const wohnorte = wohnortOptionen(addresses, legacyWohnortId);
+  const wohnorte = wohnortOptionen(addresses);
   const [today] = useState(() => new Date().toLocaleDateString("sv-SE"));
   const [showEnded, setShowEnded] = useState(false);
   const rows = staetten.fields.map(({ id: key }, index) => {
@@ -1277,7 +1285,6 @@ function ElsterSummary() {
 }
 
 type ProfileFormProps = {
-  legacyWohnortId: string | null;
   commuteDistances: CommuteDistance[];
   profile: ProfileDraft | null;
   offices: Office[];
@@ -1296,14 +1303,7 @@ export function ProfileForm({
   );
 }
 
-function ProfileEditor({
-  legacyWohnortId,
-  profile,
-  commuteDistances: initialDistances,
-  offices,
-  jahr,
-  focus,
-}: ProfileFormProps) {
+function ProfileEditor({ profile, commuteDistances: initialDistances, offices, jahr, focus }: ProfileFormProps) {
   const router = useRouter();
   const [bescheid, setBescheid] = useState("");
   const [converting, setConverting] = useState(false);
@@ -1464,7 +1464,7 @@ function ProfileEditor({
             </div>
           </Surface>
 
-          <AddressSection key={discards} focus={focus} legacyWohnortId={legacyWohnortId} />
+          <AddressSection key={discards} focus={focus} />
 
           <Surface className="grid gap-4">
             <SurfaceTitle>Finanzamt &amp; Steuernummer</SurfaceTitle>
@@ -1643,7 +1643,7 @@ function ProfileEditor({
             </Button>
           </Surface>
 
-          <WorkplacesSection legacyWohnortId={legacyWohnortId} jahr={jahr} commuteDistances={commuteDistances} />
+          <WorkplacesSection jahr={jahr} commuteDistances={commuteDistances} />
 
           <SavePill
             saved={toProfileValues(saved ?? emptyProfile)}

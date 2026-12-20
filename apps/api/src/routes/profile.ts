@@ -1,4 +1,4 @@
-import { ProfileInputSchema } from "@tax-tracker/shared/contracts/profile";
+import { ProfileDraftSchema } from "@tax-tracker/shared/contracts/profile";
 import { Elysia, t } from "elysia";
 import { database } from "../db";
 import { authMacro } from "../auth";
@@ -34,7 +34,7 @@ export const profileRoutes = new Elysia({ prefix: "/api/v1/profile" })
         for (const { path } of errors) logEvent("warn", "profile_check_failed", { field: path, reason: "eric" });
         return status(422, { type: "validation" as const, errors });
       }),
-    { auth: true, body: ProfileInputSchema },
+    { auth: true, body: ProfileDraftSchema },
   )
   .get(
     "/finanzaemter",

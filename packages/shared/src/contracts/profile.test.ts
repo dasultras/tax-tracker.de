@@ -111,12 +111,12 @@ test("accepts any single-line KI name", () => {
   expect(ProfileSchema.safeParse(withKiName("Haupt\njob")).success).toBe(false);
 });
 
-test("validates periods at original indices and keeps ambiguous drafts readable", () => {
+test("validates address periods at original indices", () => {
   const home = profile.adressen[0]!;
   const old = { ...home, id: "old", bis: "2024-02-29" };
   const paths = (adressen: ProfileDraft["adressen"]) =>
     ProfileSchema.safeParse({ ...profile, adressen }).error?.issues.map((i) => i.path.join("."));
-  const draft = { ...profile, adressen: [home, { id: "old" }] };
+  const draft = { ...profile, adressen: [home, { id: "old", bis: "2024-02-29" }] };
   expect(ProfileDraftSchema.parse(draft)).toEqual(draft);
   expect(missingProfileBlocks(draft)).toEqual(new Set(["adressen"]));
   expect(paths([])).toEqual(["adressen"]);

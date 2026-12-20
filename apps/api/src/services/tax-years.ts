@@ -381,7 +381,6 @@ export function readYearEntries(db: YearReader, year: TaxYear, kalender: Kalende
     .sync()
     .map((row) => {
       const entry = serializeEntry(row);
-      if (entry.kind === "n.wege" && kalender.legacyWohnortId) entry.payload.wohnort_id ??= kalender.legacyWohnortId;
       return { ...entry, amountCent: entryAmountCent(entry, rates, kalender) };
     });
 }

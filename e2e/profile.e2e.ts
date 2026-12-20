@@ -296,6 +296,12 @@ test("verlangt eine Postleitzahl oder bei Wohnsitz im Ausland den Staat", async 
   await expect(page.getByText("Profil gespeichert.", { exact: true })).toBeVisible();
   await page.reload();
   await expect(addressSearch).toHaveValue("Feldweg 3, 1010 Dinslaken, Österreich");
+  await page.goto("/app/profil?feld=adressen.0.plz");
+  await expect(abroad).toBeChecked();
+  await expect(country).toHaveValue("Österreich");
+  await expect(page.getByLabel(/^Ausländische Postleitzahl/)).toHaveValue("1010");
+  await expect(page.getByLabel(/^Deutsche Postleitzahl/)).toBeFocused();
+  await page.goto("/app/profil");
 
   await addressSearch.fill("Feldweg 3");
   await page.getByRole("option", { name: /^Feldweg 3/ }).click();
@@ -496,6 +502,7 @@ test("ergänzt einen Umzug per Tastatur und erhält den Beginn beim Entfernen", 
   await start.fill("01.04.2025");
   await page.getByRole("button", { name: "Bisherige Adresse am Vortag beenden" }).click();
   await expect(page.getByLabel(/^Gewohnt bis/).first()).toHaveValue("31.03.2025");
+  await expect(page.getByLabel(/^Gewohnt bis/).first()).toBeFocused();
   await start.fill("31.03.2025");
   await save.click();
   await expect(page.getByText(/^Dieser Zeitraum überschneidet/)).toBeVisible();

@@ -75,8 +75,8 @@ const hasPostcodeOrCountry = ({ plz, staat }: z.infer<typeof adresseSchema>) =>
   plz !== undefined || staat !== undefined;
 const missingPostcode = { message: "plz is required unless staat is set", path: ["plz"] };
 export const AddressSchema = adresseSchema.refine(hasPostcodeOrCountry, missingPostcode);
-export const AddressDraftSchema = adresseSchema.partial();
-export type AddressDraft = z.infer<typeof AddressDraftSchema>;
+const addressDraftSchema = adresseSchema.partial();
+export type AddressDraft = z.infer<typeof addressDraftSchema>;
 const period = { id: NonEmptyStringSchema, von: z.iso.date().optional(), bis: z.iso.date().optional() };
 
 function uniqueIds(rows: Wohnort[], ctx: z.RefinementCtx) {
@@ -142,21 +142,20 @@ export const ProfileSchema = z.strictObject(profileShape).refine(bufaMatchesStnr
 
 export type Profile = z.infer<typeof ProfileSchema>;
 
-export const ProfileDraftFields = z.strictObject({
-  ...profileShape,
-  person: personSchema.partial({ name: true, vorname: true, geburtsdatum: true }),
-  adressen: z
-    .array(AddressDraftSchema.extend(period).refine(staettePeriodValid, staettePeriodInvalid))
-    .superRefine(uniqueIds),
-  bufa: bufaSchema.optional(),
-  bank: bankSchema,
-  staetten: z.array(staetteSchema.partial({ von: true }).refine(staettePeriodValid, staettePeriodInvalid)),
-});
-export const ProfileDraftSchema = ProfileDraftFields.refine(bufaMatchesStnr13, bufaMismatch);
+export const ProfileDraftSchema = z
+  .strictObject({
+    ...profileShape,
+    person: personSchema.partial({ name: true, vorname: true, geburtsdatum: true }),
+    adressen: z
+      .array(addressDraftSchema.extend(period).refine(staettePeriodValid, staettePeriodInvalid))
+      .superRefine(uniqueIds)
+      .superRefine(checkAddressPeriods),
+    bufa: bufaSchema.optional(),
+    bank: bankSchema,
+    staetten: z.array(staetteSchema.partial({ von: true }).refine(staettePeriodValid, staettePeriodInvalid)),
+  })
+  .refine(bufaMatchesStnr13, bufaMismatch);
 
-export const ProfileInputSchema = ProfileDraftSchema.safeExtend({
-  adressen: ProfileDraftSchema.shape.adressen.superRefine(checkAddressPeriods),
-});
 export type ProfileDraft = z.infer<typeof ProfileDraftSchema>;
 
 export function missingProfileBlocks(profile: ProfileDraft): Set<string> {

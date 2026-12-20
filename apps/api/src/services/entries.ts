@@ -67,9 +67,7 @@ function parseEntry(input: unknown): Entry {
 function bindResidence(entry: Entry, snapshot: ReturnType<typeof readProfile>, previous?: Entry) {
   if (entry.kind !== "n.wege" || entry.payload.wohnort_id) return;
   const id =
-    previous?.kind === "n.wege"
-      ? (previous.payload.wohnort_id ?? snapshot.legacyWohnortId)
-      : aktuelleAdresse(snapshot.profile?.adressen ?? [])?.id;
+    previous?.kind === "n.wege" ? previous.payload.wohnort_id : aktuelleAdresse(snapshot.profile?.adressen ?? [])?.id;
   if (id) entry.payload.wohnort_id = id;
 }
 

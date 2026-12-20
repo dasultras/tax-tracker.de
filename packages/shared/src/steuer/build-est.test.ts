@@ -49,6 +49,7 @@ function fixture(jahr: SupportedTaxYear, taxProfile = profile) {
       kind: "n.wege",
       payload: {
         staette_id: "office",
+        wohnort_id: "home",
         km: 23,
         km_pkw: 23,
         km_sammel: 0,
@@ -88,7 +89,6 @@ function fixture(jahr: SupportedTaxYear, taxProfile = profile) {
 
 const keinKalender = { fahrten: {}, strecken: [], homeofficeTage: 0 };
 const pendelKalender = (jahr: number) => ({
-  legacyWohnortId: "home",
   strecken: [{ staette_id: "office", wohnort_id: "home", von: `${jahr}-01-01`, bis: `${jahr}-06-30`, tage: 65 }],
   fahrten: { office: { von: `${jahr}-01-01`, bis: `${jahr}-06-30`, tage: 65 } },
   homeofficeTage: 0,

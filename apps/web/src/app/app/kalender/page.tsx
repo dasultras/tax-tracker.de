@@ -31,7 +31,7 @@ export default async function KalenderPage({ searchParams }: { searchParams: Pro
       kalender={kalender.data}
       staetten={staetten}
       commuteDistances={profileResult?.data?.commuteDistances ?? []}
-      wohnorte={profile ? wohnortOptionen(profile.adressen, profileResult?.data?.legacyWohnortId) : []}
+      wohnorte={profile ? wohnortOptionen(profile.adressen) : []}
       belege={belege}
       documents={documentResult?.data?.documents ?? null}
       locked={year?.status === "uebermittelt"}

@@ -52,7 +52,6 @@ test("derives Fahrtage from rules, NRW holidays and exceptions per user", () => 
   expect(summe.fahrten).toEqual({ werk: commute });
 
   expect(summe.strecken).toEqual([{ ...commute, staette_id: "werk", wohnort_id: "home" }]);
-  expect(summe).not.toHaveProperty("legacyWohnortId");
   const urlaub = addAusnahme(owner, { art: "urlaub", ab: "2025-08-04", bis: "2025-08-15" });
   expect(getKalender(owner, 2025).summe.fahrten.werk?.tage).toBe(241);
   expect(getKalenderUebersicht(other, 2025)).toEqual({

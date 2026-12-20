@@ -43,6 +43,7 @@ const route: TaxEntry<"n.wege"> = {
   kind: "n.wege",
   payload: {
     staette_id: "office",
+    wohnort_id: "home",
     km: 150,
     km_pkw: 100,
     km_sammel: 30,
@@ -55,9 +56,8 @@ const home: TaxEntry<"n.homeoffice"> = {
   kind: "n.homeoffice",
   payload: {},
 };
-const keinKalender: KalenderSumme = { legacyWohnortId: "home", fahrten: {}, strecken: [], homeofficeTage: 0 };
+const keinKalender: KalenderSumme = { fahrten: {}, strecken: [], homeofficeTage: 0 };
 const kalender = (jahr: number, tage: number, homeofficeTage = 0): KalenderSumme => ({
-  legacyWohnortId: "home",
   strecken: [{ staette_id: "office", wohnort_id: "home", von: `${jahr}-01-01`, bis: `${jahr}-12-31`, tage }],
   fahrten: { office: { von: `${jahr}-01-01`, bis: `${jahr}-12-31`, tage } },
   homeofficeTage,
@@ -117,6 +117,7 @@ test("excludes Sammelbeförderung, caps non-car km and compares transit costs ag
     ...route,
     payload: {
       staette_id: "office",
+      wohnort_id: "home",
       km: 30,
       km_pkw: 10,
       km_sammel: 0,
@@ -136,6 +137,7 @@ test("excludes Sammelbeförderung, caps non-car km and compares transit costs ag
     ...route,
     payload: {
       staette_id: "office",
+      wohnort_id: "home",
       km: 30,
       km_pkw: 0,
       km_sammel: 30,
@@ -280,7 +282,6 @@ test("returns server plausibilities, the capped homeoffice days and calendar con
 
 test("takes the commute period and days of a Stätte from the calendar", () => {
   const { eingaben, vorschau } = calculate(2025, [route, home], [], {
-    legacyWohnortId: "home",
     strecken: [{ staette_id: "office", wohnort_id: "home", von: "2025-03-03", bis: "2025-10-31", tage: 150 }],
     fahrten: { office: { von: "2025-03-03", bis: "2025-10-31", tage: 150 } },
     homeofficeTage: 40,
@@ -933,8 +934,6 @@ test("matches each commute to its residence and hashes only the resulting period
   const reordered = { ...moved, adressen: moved.adressen.toReversed() };
   const hash = eingabenSha256(2025, moved, angaben, [route], [], summe);
   expect(eingabenSha256(2025, reordered, angaben, [route], [], summe)).not.toBe(hash);
-  const explicit = { ...route, payload: { ...route.payload, wohnort_id: "home" } };
-  expect(eingabenSha256(2025, moved, angaben, [explicit], [], { ...summe, legacyWohnortId: "old" })).toBe(hash);
   const changedHistory = {
     ...moved,
     adressen: moved.adressen.map((row) => (row.bis ? { ...row, strasse: "Altweg" } : row)),

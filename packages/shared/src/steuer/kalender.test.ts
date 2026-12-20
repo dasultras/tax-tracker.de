@@ -125,7 +125,7 @@ test("keeps unassigned trips in workplace totals only", () => {
     ["old", 1],
     ["now", 1],
   ]);
-  expect(wohnortZeitraeume([{ id: "draft" }, { id: "now" }, { id: "old", bis: "9999-12-31" }], "now")).toEqual([
+  expect(wohnortZeitraeume([{ id: "now" }, { id: "old", bis: "9999-12-31" }])).toEqual([
     { id: "old", bis: "9999-12-31" },
   ]);
 });

@@ -38,12 +38,11 @@ function readKalender(db: KalenderReader, userId: string) {
   return { regeln, ausnahmen };
 }
 
-function tageFuer(db: KalenderReader, userId: string, jahr: number, { profile, legacyWohnortId }: ProfileSnapshot) {
+function tageFuer(db: KalenderReader, userId: string, jahr: number, { profile }: ProfileSnapshot) {
   const kalender = readKalender(db, userId);
   const tage = kalenderTage(jahr, {
     ...kalender,
     wohnorte: profile?.adressen,
-    legacyWohnortId,
     staetten: profile?.staetten ?? [],
     feiertage: new Set(feiertage(jahr, profile?.bufa).map(({ datum }) => datum)),
   });
@@ -56,10 +55,7 @@ export function kalenderSummeFuer(
   jahr: number,
   snapshot: ProfileSnapshot,
 ): KalenderSumme {
-  return {
-    ...kalenderSumme(tageFuer(db, userId, jahr, snapshot).tage),
-    legacyWohnortId: snapshot.legacyWohnortId ?? undefined,
-  };
+  return kalenderSumme(tageFuer(db, userId, jahr, snapshot).tage);
 }
 
 export function getKalender(userId: string, jahr: number) {
