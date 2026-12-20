@@ -17,7 +17,8 @@ empfiehlt zuerst bekannte Client-Daten, dann Client ID Metadata Documents (CIMD)
 Server zusätzlich Dynamic Client Registration (DCR) an. Die Discovery nennt dann einen `registration_endpoint`.
 `MCP_ALLOW_DCR=false` entfernt diesen Eintrag und sperrt neue Registrierungen. CIMD und bestehende Clients bleiben aktiv.
 
-DCR ist öffentlich. Jeder kann einen Namen wählen. Prüfe bei der Freigabe den angezeigten Ursprung und die
+DCR ist öffentlich, und Clients wählen ihren Namen selbst. `/consent` kennzeichnet ihre Identität als ungeprüft.
+Prüfe vor der Freigabe die angezeigte Weiterleitungsadresse und die
 Berechtigungen. Better Auth begrenzt die Registrierung auf fünf Versuche pro Minute und API-Prozess.
 Das Limit gilt für alle Clients dieses Prozesses zusammen. Bei `429` die Wartezeit in `X-Retry-After` beachten.
 Bei mehreren Instanzen sollte der vorgeschaltete Proxy die Anfragen zusätzlich begrenzen.
@@ -37,6 +38,7 @@ Authorization Code mit S256-PKCE und die Zustimmung unter `/consent`. Der Client
 Ohne `scope` gilt bei der Autorisierung immer `mcp:status mcp:tax:read`. Das ist auch die Basis für DCR ohne `scope`.
 Bei einer expliziten Liste ergänzt die Registrierung den erforderlichen Scope `mcp:status`.
 Beim Autorisieren muss die Liste alle gewünschten Scopes einschließlich `mcp:status` enthalten.
+CIMD- und DCR-Clients erhalten `mcp:tax:write` nur mit deiner ausdrücklichen Zustimmung.
 Ein DCR-Client mit Schreibzugriff muss bei beiden Schritten die benötigten Scopes angeben, etwa
 `mcp:status mcp:tax:read mcp:tax:write`. Eine spätere Erweiterung über die registrierten Scopes hinaus führt zu
 `invalid_scope`. Der Client muss sich dafür erneut registrieren. Die App begrenzt die registrierten Scopes

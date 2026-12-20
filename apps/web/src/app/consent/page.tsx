@@ -1,5 +1,6 @@
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
 import { parseEnv } from "@tax-tracker/shared/env";
+import { TriangleAlert } from "lucide-react";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
@@ -17,7 +18,11 @@ const scopeLabels = new Map([
   ["offline_access", "Die Verbindung ohne erneute Anmeldung verlängern"],
 ]);
 
-type ConsentDetails = { name: string; origin: string; scopes: string[]; oauthQuery: string };
+type ConsentDetails = {
+  name: string;
+  scopes: string[];
+  oauthQuery: string;
+} & ({ registration: "cimd"; origin: string } | { registration: "dcr"; redirectUri: string });
 
 export default async function ConsentPage({
   searchParams,
@@ -39,6 +44,7 @@ export default async function ConsentPage({
     : null;
   if (response?.status === 401) redirect(`/login?${query}`);
   const details: ConsentDetails | null = response?.ok ? await response.json() : null;
+  const isDcr = details?.registration === "dcr";
   const legal = await loadLegalConfig();
 
   return (
@@ -48,7 +54,20 @@ export default async function ConsentPage({
           <p className="mt-2 text-muted-foreground">Diese Anwendung möchte sich mit deinem Tax-Tracker verbinden.</p>
           <div className="mt-6 border-y py-4">
             <p className="font-semibold break-all">{details.name}</p>
-            <p className="mt-1 text-sm break-all text-muted-foreground">{details.origin}</p>
+            {isDcr && (
+              <p className="mt-1 flex items-start gap-1.5 text-sm font-medium text-warning">
+                <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                Anbieter ungeprüft (veraltete Anmeldeart) – Adresse prüfen.
+              </p>
+            )}
+            <dl className="mt-2">
+              <dt className="text-xs font-medium text-muted-foreground">
+                {isDcr ? "Weiterleitungsadresse" : "Herkunft des Metadatendokuments"}
+              </dt>
+              <dd className="mt-0.5 text-sm break-all text-foreground">
+                {isDcr ? details.redirectUri : details.origin}
+              </dd>
+            </dl>
           </div>
           <h2 className="mt-6 text-sm font-semibold">Angefragte Berechtigungen</h2>
           <ul className="mt-2 mb-6 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
