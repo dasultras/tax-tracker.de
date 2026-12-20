@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { missingProfileBlocks, ProfileDraftSchema, ProfileSchema, staetteKiName } from "./profile";
+import { type ProfileDraft, missingProfileBlocks, ProfileDraftSchema, ProfileSchema, staetteKiName } from "./profile";
 
 const profile = {
   person: { idnr: "12345678901", name: "Muster", vorname: "Max", geburtsdatum: "2000-01-31" },
-  adresse: { strasse: "Hauptstraße", hausnr: "12", hausnr_zusatz: "a", plz: "46535", ort: "Dinslaken" },
+  adressen: [{ id: "home", strasse: "Hauptstraße", hausnr: "12", hausnr_zusatz: "a", plz: "46535", ort: "Dinslaken" }],
   bufa: "5104",
   stnr13: "5104012345678",
   fa_bisher_by_year: { 2024: "Finanzamt Münster" },
@@ -28,11 +28,11 @@ test("requires bufa to match the stnr13 prefix", () => {
 });
 
 test.each([
-  ["hausnr with letter", { adresse: { ...profile.adresse, hausnr: "12a" } }],
-  ["hausnr over 4 digits", { adresse: { ...profile.adresse, hausnr: "12345" } }],
-  ["plz starting with 00", { adresse: { ...profile.adresse, plz: "00123" } }],
+  ["hausnr with letter", { adressen: [{ ...profile.adressen[0]!, hausnr: "12a" }] }],
+  ["hausnr over 4 digits", { adressen: [{ ...profile.adressen[0]!, hausnr: "12345" }] }],
+  ["plz starting with 00", { adressen: [{ ...profile.adressen[0]!, plz: "00123" }] }],
   ["name over 25 chars", { person: { ...profile.person, name: "A".repeat(26) } }],
-  ["hausnr_zusatz over 6 chars", { adresse: { ...profile.adresse, hausnr_zusatz: "abcdefg" } }],
+  ["hausnr_zusatz over 6 chars", { adressen: [{ ...profile.adressen[0]!, hausnr_zusatz: "abcdefg" }] }],
   ["idnr with 10 digits", { person: { ...profile.person, idnr: "1234567890" } }],
   ["stnr13 without 0 at position 5", { stnr13: "5104112345678" }],
   ["bufa with 3 digits", { bufa: "510", stnr13: undefined }],
@@ -48,22 +48,29 @@ test("requires an IBAN in a complete profile unless there is no bank account", (
 });
 
 test("requires a postcode unless the address is abroad", () => {
-  const { plz: _, ...withoutPlz } = profile.adresse;
-  expect(missingProfileBlocks({ ...profile, adresse: withoutPlz })).toEqual(new Set(["adresse"]));
-  expect(ProfileSchema.safeParse({ ...profile, adresse: withoutPlz }).error?.issues[0]?.path).toEqual([
-    "adresse",
+  const { plz: _, ...withoutPlz } = profile.adressen[0]!;
+  expect(missingProfileBlocks({ ...profile, adressen: [withoutPlz] })).toEqual(new Set(["adressen"]));
+  expect(ProfileSchema.safeParse({ ...profile, adressen: [withoutPlz] }).error?.issues[0]?.path).toEqual([
+    "adressen",
+    0,
     "plz",
   ]);
   expect(
-    missingProfileBlocks({ ...profile, adresse: { ...withoutPlz, plz_ausland: "1010", staat: "Österreich" } }),
+    missingProfileBlocks({ ...profile, adressen: [{ ...withoutPlz, plz_ausland: "1010", staat: "Österreich" }] }),
   ).toEqual(new Set());
-  expect(ProfileDraftSchema.safeParse({ ...profile, adresse: withoutPlz }).success).toBe(true);
+  expect(ProfileDraftSchema.safeParse({ ...profile, adressen: [withoutPlz] }).success).toBe(true);
 });
 
 test("accepts a draft that misses ELSTER-mandatory fields", () => {
-  const draft = { person: { vorname: "Max" }, adresse: {}, bank: { keine: false }, religion: [], staetten: [] };
+  const draft = {
+    person: { vorname: "Max" },
+    adressen: [{ id: "home" }],
+    bank: { keine: false },
+    religion: [],
+    staetten: [],
+  };
   expect(ProfileDraftSchema.parse(draft)).toEqual(draft);
-  expect(missingProfileBlocks(draft)).toEqual(new Set(["person", "adresse", "bufa", "bank"]));
+  expect(missingProfileBlocks(draft)).toEqual(new Set(["person", "adressen", "bufa", "bank"]));
   expect(ProfileDraftSchema.parse(profile)).toEqual(profile);
 });
 
@@ -73,7 +80,7 @@ test.each([
   ["incomplete religion row", { religion: [{ code: "03" }] }],
   ["unknown key", { person: { extra: true } }],
 ])("rejects a draft with %s", (_, patch) => {
-  const draft = { person: {}, adresse: {}, bank: { keine: false }, religion: [], staetten: [] };
+  const draft = { person: {}, adressen: [{ id: "home" }], bank: { keine: false }, religion: [], staetten: [] };
   expect(ProfileDraftSchema.safeParse({ ...draft, ...patch }).success).toBe(false);
 });
 
@@ -104,18 +111,22 @@ test("accepts any single-line KI name", () => {
   expect(ProfileSchema.safeParse(withKiName("Haupt\njob")).success).toBe(false);
 });
 
-test("requires complete previous addresses only at filing and unique IDs and move dates even in drafts", () => {
-  const row = { ...profile.adresse, id: "a", bis: "2025-04-30" };
-  const draft = { ...profile, fruehere_adressen: [{ id: "a" }, { id: "b" }] };
-  expect(ProfileDraftSchema.safeParse(draft).success).toBe(true);
-  expect(missingProfileBlocks(draft)).toEqual(new Set(["fruehere_adressen"]));
-  expect(ProfileSchema.safeParse({ ...profile, fruehere_adressen: [{ ...row, plz: undefined }] }).success).toBe(false);
-  expect(
-    ProfileSchema.safeParse({ ...profile, fruehere_adressen: [{ ...row, plz: undefined, staat: "Belgien" }] }).success,
-  ).toBe(true);
-  for (const schema of [ProfileSchema, ProfileDraftSchema]) {
-    for (const patch of [{ id: "b" }, { bis: "2024-03-31" }]) {
-      expect(schema.safeParse({ ...profile, fruehere_adressen: [row, { ...row, ...patch }] }).success).toBe(false);
-    }
-  }
+test("validates periods at original indices and keeps ambiguous drafts readable", () => {
+  const home = profile.adressen[0]!;
+  const old = { ...home, id: "old", bis: "2024-02-29" };
+  const paths = (adressen: ProfileDraft["adressen"]) =>
+    ProfileSchema.safeParse({ ...profile, adressen }).error?.issues.map((i) => i.path.join("."));
+  const draft = { ...profile, adressen: [home, { id: "old" }] };
+  expect(ProfileDraftSchema.parse(draft)).toEqual(draft);
+  expect(missingProfileBlocks(draft)).toEqual(new Set(["adressen"]));
+  expect(paths([])).toEqual(["adressen"]);
+  expect(paths([old])).toEqual(["adressen"]);
+  expect(paths([home, { ...home, id: "second" }])).toEqual(["adressen.0.bis", "adressen.1.bis"]);
+  expect(paths([home, { ...old, id: home.id }])).toContain("adressen.1.id");
+  expect(paths([home, old, { ...old, id: "another" }])).toContain("adressen.2.bis");
+  expect(paths([{ ...home, von: old.bis }, old])).toContain("adressen.0.von");
+  expect(paths([home, { ...old, bis: "9999-12-31" }])).toContain("adressen.1.bis");
+  expect(paths([home, { ...old, plz: undefined }])).toContain("adressen.1.plz");
+  expect(paths([home, { ...old, plz: undefined, staat: "Belgien", von: old.bis }])).toBeUndefined();
+  expect(ProfileDraftSchema.safeParse({ ...profile, adressen: [{ ...old, von: "2024-03-01" }] }).success).toBe(false);
 });

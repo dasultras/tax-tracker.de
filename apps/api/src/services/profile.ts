@@ -1,7 +1,9 @@
 import {
+  AddressDraftSchema,
   CommuteDistanceSchema,
   NonEmptyStringSchema,
   missingProfileBlocks,
+  ProfileDraftFields,
   ProfileDraftSchema,
   ProfileSchema,
   staetteKiName,
@@ -11,7 +13,7 @@ import {
 } from "@tax-tracker/shared/contracts/profile";
 import { open, seal } from "@tax-tracker/shared/crypto";
 import { profiles } from "@tax-tracker/shared/db/schema";
-import { wohnortZeitraeume } from "@tax-tracker/shared/steuer/kalender";
+import { aktuelleAdresse, lastDay, wohnortZeitraeume } from "@tax-tracker/shared/steuer/kalender";
 import { parseEnv } from "@tax-tracker/shared/env";
 import { database } from "../db";
 import { calculateDistances, routingAddress, type Route } from "./addresses";
@@ -37,10 +39,20 @@ function aad(userId: string): string {
   return `profiles:${userId}`;
 }
 
+const cachedDistance = CommuteDistanceSchema.extend({ fingerprint: NonEmptyStringSchema.regex(/^v\d+:[a-f0-9]{64}$/) });
 const StoredProfileSchema = ProfileDraftSchema.safeExtend({
-  commute_distances: CommuteDistanceSchema.extend({ fingerprint: NonEmptyStringSchema.regex(/^v\d+:[a-f0-9]{64}$/) })
+  legacy_wohnort_id: NonEmptyStringSchema,
+  commute_distances: cachedDistance.array().optional(),
+});
+const LegacyProfileSchema = ProfileDraftFields.omit({ adressen: true }).extend({
+  adresse: AddressDraftSchema,
+  fruehere_adressen: AddressDraftSchema.extend({
+    id: NonEmptyStringSchema,
+    bis: ProfileDraftFields.shape.adressen.element.shape.bis,
+  })
     .array()
     .optional(),
+  commute_distances: cachedDistance.partial({ wohnort_id: true }).array().optional(),
 });
 type StoredProfile = ReturnType<typeof StoredProfileSchema.parse>;
 
@@ -49,34 +61,49 @@ function snapshot(db: Pick<typeof database, "query">, userId: string) {
 }
 
 function decode(blob: Uint8Array, userId: string): StoredProfile {
-  return StoredProfileSchema.parse(JSON.parse(Buffer.from(open(blob, dataKey(), aad(userId))).toString("utf8")));
+  const raw: unknown = JSON.parse(Buffer.from(open(blob, dataKey(), aad(userId))).toString("utf8"));
+  if (typeof raw === "object" && raw && "adressen" in raw) return StoredProfileSchema.parse(raw);
+  const { adresse, fruehere_adressen: history = [], commute_distances, ...profile } = LegacyProfileSchema.parse(raw);
+  const homes = new Map(history.map((row) => [row.id, row]));
+  const dated = history.filter((row) => row.bis);
+  if (homes.size !== history.length || new Set(dated.map((row) => row.bis)).size !== dated.length)
+    throw new Error("Invalid address history");
+  let id = "aktuell";
+  for (let suffix = 2; homes.has(id); suffix++) id = "aktuell-" + suffix;
+  const current = { ...adresse, id };
+  homes.set(id, current);
+  const periods = wohnortZeitraeume([...dated, current]);
+  const adressen = periods.map((period) => ({ ...homes.get(period.id), ...period }));
+  if (periods.at(-1)?.id !== id) adressen.push({ ...current, von: undefined, bis: undefined });
+  return StoredProfileSchema.parse({
+    ...profile,
+    legacy_wohnort_id: id,
+    adressen: [...adressen, ...history.filter((row) => !row.bis)],
+    commute_distances: commute_distances?.map((row) => ({ ...row, wohnort_id: row.wohnort_id ?? id })),
+  });
 }
 
-function project({ commute_distances = [], ...profile }: StoredProfile) {
+function project({ commute_distances = [], legacy_wohnort_id, ...profile }: StoredProfile) {
   return {
     profile,
+    legacyWohnortId: legacy_wohnort_id,
     commuteDistances: commute_distances.map(({ staette_id, wohnort_id, km }) => ({ staette_id, wohnort_id, km })),
   };
 }
 
-export function webProfile(userId: string) {
-  const blob = snapshot(database, userId);
-  return blob ? project(decode(blob, userId)) : { profile: null, commuteDistances: [] };
+export function readProfile(db: Pick<typeof database, "query">, userId: string) {
+  const blob = snapshot(db, userId);
+  return blob ? project(decode(blob, userId)) : { profile: null, legacyWohnortId: null, commuteDistances: [] };
 }
 
-export function readProfile(db: Pick<typeof database, "query">, userId: string): ProfileDraft | null {
-  const blob = snapshot(db, userId);
-  if (!blob) return null;
-  const { commute_distances: _, ...profile } = decode(blob, userId);
-  return profile;
-}
+export type ProfileSnapshot = ReturnType<typeof readProfile>;
 
 export async function getProfile(userId: string): Promise<ProfileDraft | null> {
-  return readProfile(database, userId);
+  return readProfile(database, userId).profile;
 }
 
-export function getCompleteProfile(userId: string): Profile | null {
-  return ProfileSchema.safeParse(readProfile(database, userId)).data ?? null;
+export function getCompleteProfile({ profile }: ProfileSnapshot): Profile | null {
+  return ProfileSchema.safeParse(profile).data ?? null;
 }
 
 export async function checkProfile({ bufa, person, bank }: ProfileDraft): Promise<FieldError[]> {
@@ -110,22 +137,24 @@ function writeProfile(db: Pick<typeof database, "insert">, userId: string, profi
 }
 
 export function saveProfile(userId: string, profile: ProfileDraft): ProfileDraft {
-  return writeProfile(database, userId, profile);
+  const legacy_wohnort_id = readProfile(database, userId).legacyWohnortId ?? aktuelleAdresse(profile.adressen)!.id;
+  return project(writeProfile(database, userId, { ...profile, legacy_wohnort_id })).profile;
 }
 
 export async function saveWebProfile(userId: string, profile: ProfileDraft) {
   const before = snapshot(database, userId);
-  const previous = before ? decode(before, userId).commute_distances : [];
-  const known = new Map(previous?.map(({ fingerprint, km }) => [fingerprint, km]));
-  const homes = new Map(profile.fruehere_adressen?.map((row) => [row.id, row]));
+  const previous = before ? decode(before, userId) : undefined;
+  const legacy_wohnort_id = previous?.legacy_wohnort_id ?? aktuelleAdresse(profile.adressen)!.id;
+  const known = new Map(previous?.commute_distances?.map(({ fingerprint, km }) => [fingerprint, km]));
+  const homes = new Map(profile.adressen.map((row) => [row.id, row]));
   const workplaces = new Map<string, ProfileDraft["staetten"][number] | null>();
   for (const row of profile.staetten) workplaces.set(row.id, workplaces.has(row.id) ? null : row);
   const pairs = new Map<
     string,
-    { wohnort_id?: string; staette_id: string; fingerprint: string; until: string; route: Route }
+    { wohnort_id: string; staette_id: string; fingerprint: string; until: string; route: Route }
   >();
-  for (const home of wohnortZeitraeume(profile.fruehere_adressen)) {
-    const from = routingAddress(home.id ? homes.get(home.id)! : profile.adresse);
+  for (const home of wohnortZeitraeume(profile.adressen)) {
+    const from = routingAddress(homes.get(home.id)!);
     if (!from) continue;
     for (const work of workplaces.values()) {
       if (!work || (home.bis && work.von && home.bis < work.von) || (work.bis && home.von && work.bis < home.von))
@@ -134,8 +163,8 @@ export async function saveWebProfile(userId: string, profile: ProfileDraft) {
       if (!to) continue;
       const route: Route = [from, to];
       const fingerprint = "v1:" + Bun.CryptoHasher.hash("sha256", JSON.stringify(route), "hex");
-      const until = [home.bis, work.bis].toSorted()[0] ?? "9999-12-31";
-      pairs.set(JSON.stringify([home.id ?? null, work.id]), {
+      const until = [home.bis, work.bis].toSorted()[0] ?? lastDay;
+      pairs.set(JSON.stringify([home.id, work.id]), {
         wohnort_id: home.id,
         staette_id: work.id,
         fingerprint,
@@ -148,7 +177,7 @@ export async function saveWebProfile(userId: string, profile: ProfileDraft) {
     (a, b) =>
       b.until.localeCompare(a.until) ||
       a.staette_id.localeCompare(b.staette_id) ||
-      (a.wohnort_id ?? "").localeCompare(b.wohnort_id ?? ""),
+      a.wohnort_id.localeCompare(b.wohnort_id),
   );
   const jobs = new Map<string, Route>();
   for (const { fingerprint, route } of ordered) {
@@ -163,28 +192,28 @@ export async function saveWebProfile(userId: string, profile: ProfileDraft) {
     (tx) => {
       const current = snapshot(tx, userId);
       if (before ? !current || !Buffer.from(before).equals(current) : current) return null;
-      return project(writeProfile(tx, userId, { ...profile, commute_distances }));
+      return project(writeProfile(tx, userId, { ...profile, legacy_wohnort_id, commute_distances }));
     },
     { behavior: "immediate" },
   );
 }
 
 export async function getProfileStatus(userId: string): Promise<ProfileStatus> {
-  const profile = await getProfile(userId);
+  const { profile, legacyWohnortId } = readProfile(database, userId);
   const missing = profile ? missingProfileBlocks(profile) : new Set<string>();
   const complete = (block: string) => profile !== null && !missing.has(block);
   return {
-    ...(profile?.fruehere_adressen?.length
+    ...(profile
       ? {
-          wohnorte: wohnortZeitraeume(profile.fruehere_adressen).map((period, index) => ({
+          wohnorte: wohnortZeitraeume(profile.adressen, legacyWohnortId).map((period, index) => ({
             ...period,
-            name: period.id ? `Früherer Wohnort ${index + 1}` : "Aktueller Wohnort",
+            name: period.bis ? `Früherer Wohnort ${index + 1}` : "Aktueller Wohnort",
           })),
         }
       : {}),
     filled: {
       person: complete("person"),
-      adresse: complete("adresse") && complete("fruehere_adressen"),
+      adresse: complete("adressen"),
       bufa: complete("bufa"),
       "person.idnr": profile?.person.idnr !== undefined,
       telefon: profile?.telefon !== undefined,

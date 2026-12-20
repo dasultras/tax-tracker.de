@@ -28,7 +28,7 @@ const angaben: YearAngaben = {
 };
 const profile: Profile = {
   person: { name: "Muster", vorname: "Alex", geburtsdatum: "1990-01-01" },
-  adresse: { strasse: "Hauptstraße", hausnr: "1", plz: "46535", ort: "Dinslaken" },
+  adressen: [{ id: "home", strasse: "Hauptstraße", hausnr: "1", plz: "46535", ort: "Dinslaken" }],
   bufa: "5101",
   bank: { keine: true },
   religion: [],
@@ -128,7 +128,7 @@ test("sorts an exit entered after a later membership into place", () => {
 
 test("rejects an exit before the membership and an empty exit field", () => {
   const values = normalizeValues(
-    toProfileValues({ person: {}, adresse: {}, bank: { keine: true }, religion: [], staetten: [] }),
+    toProfileValues({ person: {}, adressen: [{ id: "home" }], bank: { keine: true }, religion: [], staetten: [] }),
   );
   const withExit = (austritt: string) => ({ ...values, religion: [{ ab: "2020-05-01", code: "02", austritt }] });
   expect(ProfileValuesSchema.safeParse(withExit("2020-04-30")).error?.issues).toMatchObject([
@@ -142,7 +142,7 @@ test("rejects an exit before the membership and an empty exit field", () => {
 
 test("rejects an exit that would land after a later membership", () => {
   const values = normalizeValues(
-    toProfileValues({ person: {}, adresse: {}, bank: { keine: true }, religion: [], staetten: [] }),
+    toProfileValues({ person: {}, adressen: [{ id: "home" }], bank: { keine: true }, religion: [], staetten: [] }),
   );
   const religion = [
     { ab: "2020-01-01", code: "03", austritt: "2025-03-10" },
@@ -162,7 +162,7 @@ test("rejects an exit that would land after a later membership", () => {
 test("treats a cleared birth date, office and KI name as unset", () => {
   const draft: ProfileDraft = {
     person: { vorname: "Erika", geburtsdatum: "" },
-    adresse: {},
+    adressen: [{ id: "home" }],
     bufa: "",
     bank: { keine: false },
     religion: [],
@@ -179,10 +179,23 @@ test("treats a cleared birth date, office and KI name as unset", () => {
 });
 
 test("matches the home option active on a given date", () => {
-  const options = wohnortOptionen({ ort: "Duisburg" }, [{ id: "alt-1", ort: "Dinslaken", bis: "2025-06-15" }]);
+  const options = wohnortOptionen([
+    { id: "home", ort: "Duisburg" },
+    { id: "alt-1", ort: "Dinslaken", bis: "2025-06-15" },
+  ]);
   expect(wohnortAmDatum(options, "2025-01-08")).toBe("alt-1");
   expect(wohnortAmDatum(options, "2025-06-15")).toBe("alt-1");
-  expect(wohnortAmDatum(options, "2025-06-16")).toBe("");
-  expect(wohnortAmDatum(options, undefined)).toBeUndefined();
-  expect(wohnortAmDatum(options.slice(0, 1), "2025-01-08")).toBeUndefined();
+  expect(wohnortAmDatum(options, "2025-06-16")).toBe("home");
+  expect(wohnortAmDatum(options, undefined)).toBe("home");
+  expect(wohnortAmDatum(options.slice(0, 1), "2025-01-08")).toBe("alt-1");
+  expect(wohnortAmDatum(options.slice(1), "2025-01-08")).toBeUndefined();
+  const sameTown = wohnortOptionen([
+    { id: "a", ort: "Berlin" },
+    { id: "b", ort: "Berlin", bis: "2024-02-29" },
+  ]);
+  expect(sameTown.map((home) => home.name)).toEqual(["Berlin", "Berlin"]);
+  expect(sameTown.map((home) => home.label)).toEqual(["Berlin (bis 29.02.2024)", "Berlin (aktuell)"]);
+  const draft = normalizeValues(toProfileValues({ ...profile, adressen: [{ id: "now", von: "", bis: "" }] }));
+  expect(draft.adressen).toEqual([{ id: "now" }]);
+  expect(ProfileValuesSchema.safeParse({ ...draft, adressen: [{ id: "one" }, { id: "two" }] }).success).toBe(false);
 });

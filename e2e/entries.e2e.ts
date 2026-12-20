@@ -77,7 +77,7 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   await acknowledgeEricNotice(page);
   const draft = {
     person: { name: "Muster", vorname: "Alex", geburtsdatum: "1990-01-01" },
-    adresse: { strasse: "Musterstraße", hausnr: "1", plz: "46535", ort: "Dinslaken" },
+    adressen: [{ id: "home", strasse: "Musterstraße", hausnr: "1", plz: "46535", ort: "Dinslaken" }],
     bufa: "5201",
     bank: { keine: false, iban: "DE89370400440532013000" },
     religion: [],

@@ -9,6 +9,7 @@ import {
   type EstEingaben,
   type TaxRef,
 } from "./berechne";
+import { aktuelleAdresse } from "./kalender";
 import { FELDER } from "./felder";
 import type { SupportedTaxYear } from "./jahreswerte";
 
@@ -183,7 +184,9 @@ export function mapEstFields(jahr: SupportedTaxYear, input: ReturnType<typeof be
     mobilitaetsantrag,
     refs(wege.filter(({ payload }) => payload.km_pkw + payload.km_oepnv >= 21)),
   );
-  const { person, adresse, bank } = profile ?? {};
+  const { person, bank } = profile ?? {};
+  const adresse = profile ? aktuelleAdresse(profile.adressen) : undefined;
+  const prefix = adresse && profile ? `adressen.${profile.adressen.indexOf(adresse)}` : "adressen";
   const ort = adresse?.ort.slice(0, jahr <= 2023 ? 20 : 25);
   const wechsel = new Set(religion).size > 1;
   write("belege", angaben.belege_nachgereicht, { angabe: "belege_nachgereicht" });
@@ -202,14 +205,14 @@ export function mapEstFields(jahr: SupportedTaxYear, input: ReturnType<typeof be
     });
   }
   if (jahr >= 2023) write("beruf", angaben.beruf, { angabe: "beruf" });
-  write("strasse", adresse?.strasse, { profile: "adresse.strasse" });
-  write("hausnr", adresse?.hausnr, { profile: "adresse.hausnr" });
-  write("hausnrZusatz", adresse?.hausnr_zusatz, { profile: "adresse.hausnr_zusatz" });
-  write("ergaenzung", adresse?.ergaenzung, { profile: "adresse.ergaenzung" });
-  write("plz", adresse?.plz, { profile: "adresse.plz" });
-  write("plzAusland", adresse?.plz_ausland, { profile: "adresse.plz_ausland" });
-  write("ort", ort, { profile: "adresse.ort" });
-  write("staat", adresse?.staat, { profile: "adresse.staat" });
+  write("strasse", adresse?.strasse, { profile: `${prefix}.strasse` });
+  write("hausnr", adresse?.hausnr, { profile: `${prefix}.hausnr` });
+  write("hausnrZusatz", adresse?.hausnr_zusatz, { profile: `${prefix}.hausnr_zusatz` });
+  write("ergaenzung", adresse?.ergaenzung, { profile: `${prefix}.ergaenzung` });
+  write("plz", adresse?.plz, { profile: `${prefix}.plz` });
+  write("plzAusland", adresse?.plz_ausland, { profile: `${prefix}.plz_ausland` });
+  write("ort", ort, { profile: `${prefix}.ort` });
+  write("staat", adresse?.staat, { profile: `${prefix}.staat` });
   if (jahr === 2022) write("beruf", angaben.beruf, { angabe: "beruf" });
   if (bank?.keine) {
     write("keinKonto", true, { profile: "bank.keine" });
@@ -705,10 +708,10 @@ export function mapEstFields(jahr: SupportedTaxYear, input: ReturnType<typeof be
   write("jahr", jahr);
   write("absName", person && `${person.vorname} ${person.name}`.slice(0, 45), { profile: "person" });
   write("absStr", adresse && `${adresse.strasse} ${adresse.hausnr}${adresse.hausnr_zusatz ?? ""}`.slice(0, 30), {
-    profile: "adresse",
+    profile: `${prefix}.strasse`,
   });
-  write("absPlz", adresse?.plz, { profile: "adresse.plz" });
-  write("absOrt", adresse?.ort, { profile: "adresse.ort" });
+  write("absPlz", adresse?.plz, { profile: `${prefix}.plz` });
+  write("absOrt", adresse?.ort, { profile: `${prefix}.ort` });
   write("copyright", APP_NAME);
   write("ordNrArt", profile?.stnr13 ? "S" : "O", { profile: "stnr13" });
   write("bescheid", 2);

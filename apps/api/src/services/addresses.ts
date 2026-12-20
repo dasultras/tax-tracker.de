@@ -1,9 +1,9 @@
-import type { ProfileDraft } from "@tax-tracker/shared/contracts/profile";
+import type { AddressDraft } from "@tax-tracker/shared/contracts/profile";
 import { parseEnv } from "@tax-tracker/shared/env";
 import { logEvent } from "../logger";
 
 export type AddressSuggestion = Pick<
-  ProfileDraft["adresse"],
+  AddressDraft,
   "strasse" | "hausnr" | "hausnr_zusatz" | "plz" | "plz_ausland" | "ort" | "staat"
 >;
 type Fetcher = (request: Request) => Promise<Response>;

@@ -55,7 +55,7 @@ export function EntryForm({
   documentId?: string;
   documents: DocumentList["documents"] | null;
   commuteDistances: CommuteDistance[];
-  wohnorte?: readonly WohnortOption[];
+  wohnorte: readonly WohnortOption[];
   staetten: StaettenOptions;
   initialKind: Entry["kind"];
   initialDatum?: string;
@@ -71,6 +71,8 @@ export function EntryForm({
     entry?.kind === "n.reise" && "km_gefahren" in entry.payload ? "kilometer" : "kosten",
   );
   const [travelMode, setTravelMode] = useState(initialTravelMode);
+  const [homeManual, setHomeManual] = useState(false);
+  const previousHome = entry?.kind === "n.wege" ? entry.payload.wohnort_id : undefined;
   const [resetKey, setResetKey] = useState(0);
 
   const {
@@ -91,8 +93,18 @@ export function EntryForm({
     resolver: (values, context, options) => {
       const meta = { via: entry?.via ?? "web", idempotencyKey: requestKey };
       let input: unknown = { ...values, ...meta };
-      if (values.kind === "n.wege" && values.payload?.wohnort_id === "") {
-        input = { ...values, ...meta, payload: { ...values.payload, wohnort_id: undefined } };
+      if (values.kind === "n.wege") {
+        const id = homeManual
+          ? values.payload?.wohnort_id
+          : entry?.kind === "n.wege"
+            ? previousHome
+            : wohnortAmDatum(wohnorte, values.datum);
+        if (!id && wohnorte.length)
+          return {
+            values: {},
+            errors: { payload: { wohnort_id: { type: "required", message: "Wähle einen Wohnort." } } },
+          };
+        input = { ...values, ...meta, payload: { ...values.payload, wohnort_id: id } };
       } else if (values.kind === "n.arbeitsmittel") {
         input = { ...values, ...meta, payload: { ...values.payload, beruflicher_anteil_pct: 100 as const } };
       } else if (values.kind === "n.homeoffice" && jahr === 2022) {
@@ -138,24 +150,20 @@ export function EntryForm({
     control,
     name: ["payload.staette_id", "payload.wohnort_id"],
   });
-  const homeManual = useRef(false);
   const kmSource = useRef<"manual" | "automatic" | null>(null);
-  const defaultWohnort = !entry && kind === "n.wege" ? (wohnortAmDatum(wohnorte, datum) ?? "") : "";
-  const effectiveWohnortId = !entry && kind === "n.wege" ? (wohnortId ?? defaultWohnort) : wohnortId;
+  const editingRoute = entry?.kind === "n.wege";
+  const defaultWohnort = editingRoute ? previousHome : wohnortAmDatum(wohnorte, datum);
+  const missingHome = previousHome && !wohnorte.some((row) => row.id === previousHome);
+  const showHome =
+    kind === "n.wege" &&
+    (wohnorte.length > 1 || missingHome || (wohnorte.length > 0 && (!defaultWohnort || homeManual)));
   useEffect(() => {
-    if (entry || kind !== "n.wege") {
-      homeManual.current = false;
-      return;
-    }
-    if (homeManual.current) return;
-    const matched = wohnortAmDatum(wohnorte, datum);
-    if (matched !== undefined && getValues("payload.wohnort_id") !== matched) {
-      setValue("payload.wohnort_id", matched);
-    }
-  }, [entry, kind, datum, wohnorte, getValues, setValue]);
-  const suggestedKm = commuteKm(commuteDistances, staetteId, effectiveWohnortId);
+    if (showHome && !homeManual && getValues("payload.wohnort_id") !== defaultWohnort)
+      setValue("payload.wohnort_id", defaultWohnort);
+  }, [homeManual, showHome, defaultWohnort, getValues, setValue]);
+  const suggestedKm = commuteKm(commuteDistances, staetteId, homeManual ? wohnortId : defaultWohnort);
   useEffect(() => {
-    if (entry) return;
+    if (editingRoute) return;
     if (kind !== "n.wege") {
       kmSource.current = null;
       return;
@@ -168,13 +176,10 @@ export function EntryForm({
       kmSource.current = null;
       resetField("payload.km");
     }
-  }, [entry, kind, suggestedKm, setValue, resetField]);
-  const previousHome = entry?.kind === "n.wege" ? entry.payload.wohnort_id : undefined;
+  }, [editingRoute, kind, suggestedKm, setValue, resetField]);
   const fields: EntryFieldSpec[] = [
     ...(kind === "n.reise" && !firmenwagen ? TRAVEL_FIELDS[travelMode] : []),
-    ...(kind === "n.wege" && ((wohnorte?.length ?? 0) > 1 || previousHome)
-      ? [wohnortField(wohnorte ?? [], previousHome, defaultWohnort)]
-      : []),
+    ...(showHome ? [wohnortField(wohnorte, previousHome)] : []),
     ...ENTRY_FIELDS[kind].filter((spec) => !(jahr === 2022 && spec.name === "payload.kein_anderer_arbeitsplatz")),
   ];
   const changed =
@@ -236,7 +241,7 @@ export function EntryForm({
             }
           : spec.name === "payload.wohnort_id"
             ? () => {
-                homeManual.current = true;
+                setHomeManual(true);
               }
             : undefined
       }
@@ -278,6 +283,7 @@ export function EntryForm({
           <FormSection title="Eintrag">
             <EntryField
               control={control}
+              onUserChange={() => setHomeManual(false)}
               spec={{
                 name: "kind",
                 label: "Eintragsart",
@@ -422,7 +428,7 @@ export function EntryForm({
             disabled={isSubmitting || !unsaved}
             className={cn(unsaved && "text-background hover:bg-background/15 hover:text-background")}
             onClick={() => {
-              homeManual.current = false;
+              setHomeManual(false);
               kmSource.current = null;
               reset();
               setTravelMode(initialTravelMode);

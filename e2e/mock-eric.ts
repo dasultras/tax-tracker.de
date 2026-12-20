@@ -93,6 +93,7 @@ const server = Bun.serve({
         const { xml } = body;
         const fehler = [
           { kennung: "E0101004", fehlerId: "mockTitel", vordruckZeilennummer: "5" },
+          { kennung: "E0101104", fehlerId: "mockStrasse", vordruckZeilennummer: "6" },
           { kennung: "E0100403", fehlerId: "mockBeruf", vordruckZeilennummer: "11" },
         ]
           .filter(({ kennung }) => xml.includes(`<${kennung}>Mockfehler</${kennung}>`))

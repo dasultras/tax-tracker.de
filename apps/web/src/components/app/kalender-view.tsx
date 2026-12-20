@@ -13,6 +13,7 @@ import type { CommuteDistance } from "@tax-tracker/shared/contracts/profile";
 import { formatGermanDate } from "@tax-tracker/shared/german-date";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import {
+  wohnortHinweis,
   kalenderSumme,
   type KalenderSumme,
   type KalenderTag,
@@ -117,7 +118,7 @@ export function KalenderView({
   jahr: SupportedTaxYear;
   kalender: Kalender;
   commuteDistances: CommuteDistance[];
-  wohnorte?: readonly WohnortOption[];
+  wohnorte: readonly WohnortOption[];
   staetten: Staette[];
   belege: Beleg[];
   documents: DocumentList["documents"] | null;
@@ -280,6 +281,7 @@ export function KalenderView({
 
   const monthDays = kalender.tage.filter(({ datum }) => Number(datum.slice(5, 7)) - 1 === monat);
   const summe = ansicht === "monat" ? kalenderSumme(monthDays) : kalender.summe;
+  const missingHome = wohnortHinweis(summe);
   const summaryDays = ansicht === "monat" ? monthDays : kalender.tage;
 
   return (
@@ -443,12 +445,12 @@ export function KalenderView({
           <Surface className="grid gap-3">
             <SurfaceTitle>{ansicht === "monat" ? `${MONATE[monat]} · Tage` : `${jahr} · Tage`}</SurfaceTitle>
             <ul className="grid gap-2 text-sm">
-              {(wohnorte?.length ?? 0) > 1
+              {wohnorte.length > 1
                 ? summe.strecken.map(({ staette_id, wohnort_id, tage }) => (
                     <Legend
                       key={JSON.stringify([staette_id, wohnort_id])}
                       color={staetteColor(Math.max(0, staetteIndex(staette_id)))}
-                      label={`${wohnorte?.find((row) => row.id === (wohnort_id ?? ""))?.label ?? "Wohnort"} → ${staetteName(staette_id)}`}
+                      label={`${wohnorte.find((row) => row.id === wohnort_id)?.label ?? "Wohnort"} → ${staetteName(staette_id)}`}
                     >
                       {tage}
                     </Legend>
@@ -464,6 +466,7 @@ export function KalenderView({
                 </Legend>
               ))}
             </ul>
+            {missingHome && <p className="text-sm">{missingHome}</p>}
             <p className="text-xs text-muted-foreground">Gestrichelt = Ausnahme. Alles andere folgt deinen Regeln.</p>
           </Surface>
 

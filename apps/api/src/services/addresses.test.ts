@@ -135,6 +135,17 @@ describe("routing", () => {
   const jobs = new Map([["route", [home, work] as const]]);
 
   test("matches OpenPLZ abbreviations and house suffixes to the same German routing address", () => {
+    const residence = {
+      id: "old",
+      von: "2022-01-01",
+      bis: "2023-02-28",
+      strasse: "Hauptstraße",
+      hausnr: "12",
+      hausnr_zusatz: "A",
+      plz: "46535",
+      ort: "Dinslaken",
+    };
+    expect(routingAddress(residence)).toEqual(home);
     expect(routingAddress({ strasse: "Hauptstr. 12 A", plz: "46535", ort: "Dinslaken" })).toEqual(home);
     expect(routingAddress({ strasse: "HAUPTSTRASSE 12a", plz: "46535", ort: "Dinslaken" })).toEqual(home);
     expect(routingAddress({ strasse: "Hauptstraße 12b", plz: "46535", ort: "Dinslaken" })).not.toEqual(home);

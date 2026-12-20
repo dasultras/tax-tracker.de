@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { supportedTaxYearSchema } from "../steuer/jahreswerte";
+import { byEnd, lastDay, type Wohnort } from "../steuer/kalender";
 import { xmlText } from "./xml-text";
 
 const plzSchema = z.string().regex(/^(0[1-9]\d{3}|[1-9]\d{4})$/);
@@ -61,7 +62,7 @@ const staetteSchema = z.strictObject({
 export const NonEmptyStringSchema = z.string().min(1);
 export const CommuteDistanceSchema = z.strictObject({
   staette_id: NonEmptyStringSchema,
-  wohnort_id: NonEmptyStringSchema.optional(),
+  wohnort_id: NonEmptyStringSchema,
   km: z.int().nonnegative(),
 });
 export type CommuteDistance = z.infer<typeof CommuteDistanceSchema>;
@@ -73,26 +74,51 @@ const staettePeriodInvalid = { message: "bis must not be before von", path: ["bi
 const hasPostcodeOrCountry = ({ plz, staat }: z.infer<typeof adresseSchema>) =>
   plz !== undefined || staat !== undefined;
 const missingPostcode = { message: "plz is required unless staat is set", path: ["plz"] };
-const previousAddress = adresseSchema.extend({ id: z.string().min(1), bis: z.iso.date() });
-function uniqueAddresses(rows: { id: string; bis?: string }[], ctx: z.RefinementCtx) {
-  for (const key of ["id", "bis"] as const) {
-    const seen = new Set<string>();
-    rows.forEach((row, index) => {
-      const value = row[key];
-      if (!value) return;
-      if (seen.has(value)) ctx.addIssue({ code: "custom", path: [index, key], message: "duplicate " + key });
-      seen.add(value);
-    });
+export const AddressSchema = adresseSchema.refine(hasPostcodeOrCountry, missingPostcode);
+export const AddressDraftSchema = adresseSchema.partial();
+export type AddressDraft = z.infer<typeof AddressDraftSchema>;
+const period = { id: NonEmptyStringSchema, von: z.iso.date().optional(), bis: z.iso.date().optional() };
+
+function uniqueIds(rows: Wohnort[], ctx: z.RefinementCtx) {
+  const seen = new Set<string>();
+  rows.forEach(({ id }, index) => {
+    if (seen.has(id)) ctx.addIssue({ code: "custom", path: [index, "id"], message: "Doppelte Adress-ID." });
+    seen.add(id);
+  });
+}
+
+function checkAddressPeriods(rows: Wohnort[], ctx: z.RefinementCtx) {
+  const open = rows.filter((row) => !row.bis);
+  if (!open.length) ctx.addIssue({ code: "custom", message: "Eine aktuelle Adresse fehlt." });
+  let previous: string | undefined;
+  const ordered = rows.map((row, index) => ({ row, index })).toSorted((a, b) => byEnd(a.row, b.row));
+  for (const { row, index } of ordered) {
+    if (!row.bis && open.length > 1)
+      ctx.addIssue({
+        code: "custom",
+        path: [index, "bis"],
+        message: "Nur eine Adresse kann aktuell sein. Ergänze bei einer Adresse das Ende.",
+      });
+    if (row.bis && row.bis === previous)
+      ctx.addIssue({ code: "custom", path: [index, "bis"], message: "Dieses Ende ist bereits vergeben." });
+    if (row.bis === lastDay)
+      ctx.addIssue({ code: "custom", path: [index, "bis"], message: "Wähle ein früheres Ende." });
+    if (previous && row.von && row.von <= previous)
+      ctx.addIssue({
+        code: "custom",
+        path: [index, "von"],
+        message: "Dieser Zeitraum überschneidet sich mit einer anderen Adresse. Prüf Beginn und Ende.",
+      });
+    if (row.bis) previous = row.bis;
   }
 }
 
 const profileShape = {
   person: personSchema,
-  adresse: adresseSchema.refine(hasPostcodeOrCountry, missingPostcode),
-  fruehere_adressen: z
-    .array(previousAddress.refine(hasPostcodeOrCountry, missingPostcode))
-    .superRefine(uniqueAddresses)
-    .optional(),
+  adressen: z
+    .array(AddressSchema.safeExtend(period).refine(staettePeriodValid, staettePeriodInvalid))
+    .superRefine(uniqueIds)
+    .superRefine(checkAddressPeriods),
   telefon: xmlText(25).optional(),
   bufa: bufaSchema,
   stnr13: z
@@ -116,21 +142,21 @@ export const ProfileSchema = z.strictObject(profileShape).refine(bufaMatchesStnr
 
 export type Profile = z.infer<typeof ProfileSchema>;
 
-export const ProfileDraftSchema = z
-  .strictObject({
-    ...profileShape,
-    person: personSchema.partial({ name: true, vorname: true, geburtsdatum: true }),
-    adresse: adresseSchema.partial({ strasse: true, hausnr: true, ort: true }),
-    fruehere_adressen: z
-      .array(previousAddress.partial({ strasse: true, hausnr: true, ort: true, bis: true }))
-      .superRefine(uniqueAddresses)
-      .optional(),
-    bufa: bufaSchema.optional(),
-    bank: bankSchema,
-    staetten: z.array(staetteSchema.partial({ von: true }).refine(staettePeriodValid, staettePeriodInvalid)),
-  })
-  .refine(bufaMatchesStnr13, bufaMismatch);
+export const ProfileDraftFields = z.strictObject({
+  ...profileShape,
+  person: personSchema.partial({ name: true, vorname: true, geburtsdatum: true }),
+  adressen: z
+    .array(AddressDraftSchema.extend(period).refine(staettePeriodValid, staettePeriodInvalid))
+    .superRefine(uniqueIds),
+  bufa: bufaSchema.optional(),
+  bank: bankSchema,
+  staetten: z.array(staetteSchema.partial({ von: true }).refine(staettePeriodValid, staettePeriodInvalid)),
+});
+export const ProfileDraftSchema = ProfileDraftFields.refine(bufaMatchesStnr13, bufaMismatch);
 
+export const ProfileInputSchema = ProfileDraftSchema.safeExtend({
+  adressen: ProfileDraftSchema.shape.adressen.superRefine(checkAddressPeriods),
+});
 export type ProfileDraft = z.infer<typeof ProfileDraftSchema>;
 
 export function missingProfileBlocks(profile: ProfileDraft): Set<string> {
@@ -141,7 +167,7 @@ export const ProfileStatusSchema = z.object({
   wohnorte: z
     .array(
       z.object({
-        id: z.string().optional(),
+        id: NonEmptyStringSchema,
         name: z.string(),
         von: z.iso.date().optional(),
         bis: z.iso.date().optional(),

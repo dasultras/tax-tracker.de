@@ -68,6 +68,7 @@ try {
         id: "commute",
         kind: "n.wege",
         payload: {
+          wohnort_id: "home",
           staette_id: "office",
           km: 30,
           km_pkw: 30,
@@ -80,6 +81,7 @@ try {
         id: "meeting-point",
         kind: "n.wege",
         payload: {
+          wohnort_id: "home",
           staette_id: "treffpunkt",
           km: 15,
           km_pkw: 0,
@@ -235,14 +237,17 @@ try {
     ] satisfies TaxEntry[];
     const profile = {
       person: { idnr: "86095742719", name: "Muster", vorname: "Alex", geburtsdatum: "1990-01-01", titel: "Dr." },
-      adresse: {
-        strasse: "Musterstraße",
-        hausnr: "1",
-        hausnr_zusatz: "a",
-        ergaenzung: "Hinterhaus",
-        plz: "46535",
-        ort: "Dinslaken",
-      },
+      adressen: [
+        {
+          id: "home",
+          strasse: "Musterstraße",
+          hausnr: "1",
+          hausnr_zusatz: "a",
+          ergaenzung: "Hinterhaus",
+          plz: "46535",
+          ort: "Dinslaken",
+        },
+      ],
       bufa: "5101",
       telefon: "0206412345",
       bank:
@@ -270,8 +275,8 @@ try {
     const kalender = {
       fahrten: { office: { ...ganzesJahr, tage: 100 }, treffpunkt: { ...ganzesJahr, tage: 20 } },
       strecken: [
-        { staette_id: "office", ...ganzesJahr, tage: 100 },
-        { staette_id: "treffpunkt", ...ganzesJahr, tage: 20 },
+        { wohnort_id: "home", staette_id: "office", ...ganzesJahr, tage: 100 },
+        { wohnort_id: "home", staette_id: "treffpunkt", ...ganzesJahr, tage: 20 },
       ],
       homeofficeTage: jahr >= 2023 ? 40 : 30,
     };

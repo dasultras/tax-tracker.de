@@ -28,9 +28,10 @@ Nicht rein gehören Fachregeln (sie stehen im [Datenmodell](../Datenmodell.md)),
 | [0006](0006-typisierter-vertrag-von-db-bis-ui.md)       | Ein typisierter Vertrag von der Datenbank bis zur UI                 |
 | [0007](0007-eric-im-release-image.md)                   | Das Release-Image enthält ERiC                                       |
 | [0008](0008-arbeitstage-aus-dem-kalender.md)            | Fahrt- und Homeoffice-Tage kommen aus einem Kalender                 |
-| [0009](0009-wohnort-historie-und-pendlerstrecken.md)    | Wohnort und Tätigkeitsstätte bestimmen die Pendlerstrecke            |
+| [0009](0009-wohnort-historie-und-pendlerstrecken.md)    | Pendlerstrecken (abgelöst durch 0012)                                |
 | [0010](0010-mcp-schreibzugriff-fuer-cimd-und-dcr.md)    | CIMD- und DCR-Clients dürfen nach Freigabe über MCP schreiben        |
 | [0011](0011-pendlerstrecken-im-profil.md)               | Pendlerstrecken werden verschlüsselt im Profil gespeichert           |
+| [0012](0012-wohnadressen-mit-zeitraeumen.md)            | Wohnadressen haben feste IDs und eigene Zeiträume                    |
 
 ## Vorlage
 

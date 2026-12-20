@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { EntrySchema, type Entry } from "@tax-tracker/shared/contracts/entry";
+import { aktuelleAdresse } from "@tax-tracker/shared/steuer/kalender";
 import { entries } from "@tax-tracker/shared/db/schema";
 import { database } from "../db";
 import { kalenderSummeFuer } from "./kalender";
@@ -63,6 +64,15 @@ function parseEntry(input: unknown): Entry {
   return result.data;
 }
 
+function bindResidence(entry: Entry, snapshot: ReturnType<typeof readProfile>, previous?: Entry) {
+  if (entry.kind !== "n.wege" || entry.payload.wohnort_id) return;
+  const id =
+    previous?.kind === "n.wege"
+      ? (previous.payload.wohnort_id ?? snapshot.legacyWohnortId)
+      : aktuelleAdresse(snapshot.profile?.adressen ?? [])?.id;
+  if (id) entry.payload.wohnort_id = id;
+}
+
 export function createEntry(userId: string, jahr: number, input: unknown) {
   const entry = parseEntry(input);
   return database.transaction(
@@ -70,7 +80,7 @@ export function createEntry(userId: string, jahr: number, input: unknown) {
       const year = findTaxYear(tx, userId, jahr) ?? insertTaxYear(tx, userId, jahr);
       assertTaxYearWritable(tx, year.id);
       assertDocumentOwner(tx, userId, entry.documentId);
-      const content = entryContent(entry);
+      const snapshot = entry.kind === "n.wege" ? readProfile(tx, userId) : null;
       const { idempotencyKey } = entry;
       if (idempotencyKey !== undefined) {
         const existing = tx.query.entries
@@ -80,12 +90,18 @@ export function createEntry(userId: string, jahr: number, input: unknown) {
           .sync();
         if (existing) {
           const normalized = serializeEntry(existing);
-          if (!isDeepStrictEqual(entryContent(normalized), content)) {
+          if (snapshot) {
+            bindResidence(normalized, snapshot, normalized);
+            bindResidence(entry, snapshot, normalized);
+          }
+          if (!isDeepStrictEqual(entryContent(normalized), entryContent(entry))) {
             throw new ConflictError("Dieser Idempotenzschlüssel wurde bereits für andere Angaben verwendet.");
           }
           return normalized;
         }
       }
+      if (snapshot) bindResidence(entry, snapshot);
+      const content = entryContent(entry);
       assertArbeitsmittelYearsWritable(tx, year, [], [entry]);
       return serializeEntry(
         tx
@@ -121,8 +137,10 @@ export function updateEntry(
         throw new ConflictError("Der Idempotenzschlüssel eines Eintrags kann nicht geändert werden.");
       }
       const titel = options?.redactTitel?.(existing.titel) === entry.titel ? existing.titel : entry.titel;
+      const previous = serializeEntry(existing);
+      if (entry.kind === "n.wege") bindResidence(entry, readProfile(tx, userId), previous);
       const content = entryContent({ ...entry, titel, documentId: resolvedDocumentId });
-      assertArbeitsmittelYearsWritable(tx, year, [serializeEntry(existing)], [{ ...entry, titel }]);
+      assertArbeitsmittelYearsWritable(tx, year, [previous], [{ ...entry, titel }]);
       const now = Date.now();
       const updatedAt = new Date(now > existing.updatedAt.getTime() ? now : existing.updatedAt.getTime() + 1);
       database.$client.run(

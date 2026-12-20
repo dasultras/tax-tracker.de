@@ -43,11 +43,10 @@ export type EntryFieldSpec = {
 
 export type StaettenOptions = readonly Pick<Profile["staetten"][number], "id" | "label">[];
 
-export function wohnortField(wohnorte: StaettenOptions, previous?: string, defaultValue = ""): EntryFieldSpec {
+export function wohnortField(wohnorte: StaettenOptions, previous?: string): EntryFieldSpec {
   const options = wohnorte.map(({ id, label }) => [id, label] as const);
-  if (!options.length) options.push(["", "Aktueller Wohnort"]);
   if (previous && !wohnorte.some(({ id }) => id === previous)) options.push([previous, "Wohnort fehlt im Profil"]);
-  return { name: "payload.wohnort_id", label: "Wohnort", type: "select", options, defaultValue };
+  return { name: "payload.wohnort_id", label: "Wohnort", type: "select", options };
 }
 
 const euro = (name: FieldPath<Entry>, label: string, optional = false, nr?: string): EntryFieldSpec => ({
@@ -400,9 +399,9 @@ export function EntryField({
             onChange(option?.[0] ?? (staetten?.length ? event.target.value : undefined));
           }}
         >
-          {spec.name !== "payload.wohnort_id" && (
-            <option value="">{spec.optional ? "Keine Angabe" : "Bitte wählen"}</option>
-          )}
+          <option value="">
+            {spec.name === "payload.wohnort_id" ? "Wohnort wählen" : spec.optional ? "Keine Angabe" : "Bitte wählen"}
+          </option>
           {previousStaette && !staetten?.some((item) => item.id === previousStaette) ? (
             <option value={previousStaette}>Bisherige Auswahl ({previousStaette})</option>
           ) : null}
@@ -452,7 +451,8 @@ export function EntryField({
       )}
       {error ? (
         <FieldError id={`${id}-error`}>
-          {(error.type === "custom" && CUSTOM_ERRORS[spec.name]) ||
+          {(error.type === "required" && error.message) ||
+            (error.type === "custom" && CUSTOM_ERRORS[spec.name]) ||
             (spec.type === "euro" ? "Gib einen gültigen Eurobetrag ab 0 € ein." : "Prüfe deine Eingabe.")}
         </FieldError>
       ) : null}

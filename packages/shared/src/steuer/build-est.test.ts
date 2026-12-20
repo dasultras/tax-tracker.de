@@ -9,7 +9,7 @@ import type { SupportedTaxYear } from "./jahreswerte";
 
 const profile: Profile = {
   person: { idnr: "86095742719", name: "Muster & Sohn", vorname: "Alex", geburtsdatum: "1990-01-21" },
-  adresse: { strasse: "Hauptstraße", hausnr: "6", plz: "46535", ort: "Sehr langer Wohnortname" },
+  adressen: [{ id: "home", strasse: "Hauptstraße", hausnr: "6", plz: "46535", ort: "Sehr langer Wohnortname" }],
   bufa: "5101",
   bank: { iban: "DE91100000000123456789", keine: false },
   religion: [
@@ -88,7 +88,8 @@ function fixture(jahr: SupportedTaxYear, taxProfile = profile) {
 
 const keinKalender = { fahrten: {}, strecken: [], homeofficeTage: 0 };
 const pendelKalender = (jahr: number) => ({
-  strecken: [{ staette_id: "office", von: `${jahr}-01-01`, bis: `${jahr}-06-30`, tage: 65 }],
+  legacyWohnortId: "home",
+  strecken: [{ staette_id: "office", wohnort_id: "home", von: `${jahr}-01-01`, bis: `${jahr}-06-30`, tage: 65 }],
   fahrten: { office: { von: `${jahr}-01-01`, bis: `${jahr}-06-30`, tage: 65 } },
   homeofficeTage: 0,
 });
@@ -108,8 +109,8 @@ for (const jahr of [2022, 2023, 2024, 2025] as const) {
     expect(xml).toContain(
       `<E10 version="${jahr}" xmlns="http://finkonsens.de/elster/elstererklaerung/est/e10/v${jahr}">`,
     );
-    expect(xml).toContain(`<E0100602>${profile.adresse.ort.slice(0, jahr < 2024 ? 20 : 25)}</E0100602>`);
-    expect(xml).toContain(`<AbsOrt>${profile.adresse.ort}</AbsOrt>`);
+    expect(xml).toContain(`<E0100602>${profile.adressen[0]!.ort.slice(0, jahr < 2024 ? 20 : 25)}</E0100602>`);
+    expect(xml).toContain(`<AbsOrt>${profile.adressen[0]!.ort}</AbsOrt>`);
     expect(xml).toContain("<ID>86095742719</ID>");
     expect(xml).toContain("<OrdNrArt>O</OrdNrArt>");
     expect(xml).not.toContain("E0100081");
@@ -578,14 +579,14 @@ test("writes chronological Anlage N blocks for a move followed by a workplace ch
     { ...office, bis: "2025-09-30" },
     { ...office, id: "new", von: "2025-10-01" },
   ];
-  const wohnorte = [{ ...profile.adresse, id: "old", strasse: "Altweg", bis: "2025-06-30" }];
+  const wohnorte = [{ ...profile.adressen[0]!, id: "old", strasse: "Altweg", bis: "2025-06-30" }, ...profile.adressen];
   const rows: TaxEntry<"n.wege">[] = ["new", "office", "office"].map((staette_id, i) => ({
     ...meta,
     id: String(i),
     kind: "n.wege",
     payload: {
       staette_id,
-      wohnort_id: i === 2 ? "old" : undefined,
+      wohnort_id: i === 2 ? "old" : "home",
       km: 10 + i,
       km_pkw: 10 + i,
       km_sammel: 0,
@@ -607,13 +608,16 @@ test("writes chronological Anlage N blocks for a move followed by a workplace ch
   });
   const { eingaben } = berechne(
     2025,
-    { ...profile, staetten, fruehere_adressen: wohnorte },
+    { ...profile, staetten, adressen: wohnorte },
     { angaben },
     rows,
     [],
     kalenderSumme(tage),
   );
-  const { xml } = buildEst(2025, eingaben, ticket, "validiere");
+  const { xml, trace } = buildEst(2025, eingaben, ticket, "validiere");
+  expect(trace.AbsStr?.ref).toEqual({ profile: "adressen.1.strasse" });
+  expect(trace.AbsPlz?.ref).toEqual({ profile: "adressen.1.plz" });
+  expect(trace.E0100602?.ref).toEqual({ profile: "adressen.1.ort" });
   expect(xml).not.toContain("Altweg");
   expect(xml.match(/<Erste_Taetig>/g)).toHaveLength(3);
   expect([...xml.matchAll(/<E0203101>(.*?)<\/E0203101>/g)].map((m) => m[1])).toEqual([

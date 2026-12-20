@@ -75,6 +75,13 @@ Beim OIDC-Provider muss die zugehörige Callback-URL eingetragen sein.
 4. Zum Wiederholen einer Anlage denselben `idempotency_key` und dieselben Daten senden. Bei Änderungen
    `updatedAt` aus `list_entries` als `expected_updated_at` übergeben. So erkennt der Server parallele Änderungen.
 
+`get_profile_status` liefert unter `wohnorte` neutrale Namen, IDs und Zeiträume. `filled.adresse` gilt für die ganze Liste.
+Übernimm für jeden Arbeitsweg (`n.wege`) die `staette_id` und `wohnort_id` aus `get_kalender.strecken`.
+Fehlt die ID bei einem älteren Client, verwendet der Server beim Anlegen die aktuelle Adresse.
+Bei Änderungen und wiederholten Anfragen bleibt der Arbeitsweg an denselben Wohnort gebunden.
+Fahrtage ohne Wohnort zählen nur bei der Stätte. Korrigiere die Zeiträume im Profil der Web-App.
+Anschriften und Entfernungsvorschläge bleiben privat.
+
 Der Kalender zählt pro Tag eine Tagesart. Treffen eine Fahrt- und eine Homeoffice-Regel aufeinander, zählt
 die Fahrt. Gemischte Tage, für die beide Pauschalen in Betracht kommen, müssen gesondert geprüft werden.
 

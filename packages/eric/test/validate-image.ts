@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 
 const profile: Profile = {
   person: { name: "Muster", vorname: "Alex", geburtsdatum: "1990-01-01" },
-  adresse: { strasse: "Musterstraße", hausnr: "1", plz: "46535", ort: "Dinslaken" },
+  adressen: [{ id: "home", strasse: "Musterstraße", hausnr: "1", plz: "46535", ort: "Dinslaken" }],
   bufa: "5101",
   bank: { keine: true },
   religion: [{ ab: "1990-01-01", code: "11" }],

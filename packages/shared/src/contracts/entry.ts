@@ -83,7 +83,7 @@ export const EntrySchema = z.discriminatedUnion("kind", [
           .string()
           .min(1)
           .optional()
-          .describe("Früherer Wohnort aus get_profile_status (weglassen für die aktuelle Anschrift)"),
+          .describe("Wohnort-ID der Strecke aus get_kalender.strecken. Neue Einträge mit konkreter ID erfassen."),
         km: z
           .int()
           .positive()

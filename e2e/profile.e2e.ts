@@ -13,7 +13,7 @@ async function signIn(page: Page) {
 test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsstätten", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 744 });
   await signIn(page);
-  const emptyDraft = { person: {}, adresse: {}, bank: { keine: false }, religion: [], staetten: [] };
+  const emptyDraft = { person: {}, adressen: [{ id: "home" }], bank: { keine: false }, religion: [], staetten: [] };
   expect((await page.request.put("/api/v1/profile", { data: emptyDraft })).ok()).toBe(true);
   await page.getByRole("button", { name: "Konto von Alice Example" }).click();
   await page.getByRole("menuitem", { name: "Profil" }).click();
@@ -31,6 +31,7 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   const lastName = page.getByLabel("Nachname", { exact: true });
   const birthday = page.getByLabel("Geburtsdatum", { exact: true });
 
+  await expect(page.getByLabel(/Gewohnt/)).toHaveCount(0);
   await firstName.fill("Erika");
   await lastName.fill("Muster");
   await birthday.fill("31.02.1990");
@@ -84,7 +85,6 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   await expect(addressSearch).toHaveValue("Hauptstraße 12a, 46535 Dinslaken");
   await expect(street).toBeHidden();
   await expect(save).toBeVisible();
-  await capturePrMedia(page, "profil-adresse-im-feld");
   await page.getByRole("button", { name: "Adresse: Einzeln bearbeiten" }).click();
   await expect(street).toBeFocused();
   const address = [
@@ -267,7 +267,7 @@ test("verlangt eine Postleitzahl oder bei Wohnsitz im Ausland den Staat", async 
   await signIn(page);
   const profile = {
     person: { name: "Muster", vorname: "Erika", geburtsdatum: "1990-04-12" },
-    adresse: { strasse: "Feldweg", hausnr: "3", ort: "Dinslaken" },
+    adressen: [{ id: "home", strasse: "Feldweg", hausnr: "3", ort: "Dinslaken" }],
     bufa: "5101",
     stnr13: "5101012345678",
     bank: { keine: false, iban: "DE89370400440532013000" },
@@ -307,7 +307,13 @@ test("verlangt eine Postleitzahl oder bei Wohnsitz im Ausland den Staat", async 
   await save.click();
   await expect(page.getByText("Profil gespeichert.", { exact: true })).toBeVisible();
   const stored = await (await page.request.get("/api/v1/profile")).json();
-  expect(stored.profile.adresse).toEqual({ strasse: "Feldweg", hausnr: "3", plz: "46535", ort: "Dinslaken" });
+  expect(stored.profile.adressen[0]).toEqual({
+    id: "home",
+    strasse: "Feldweg",
+    hausnr: "3",
+    plz: "46535",
+    ort: "Dinslaken",
+  });
 });
 
 test("leert ein gespeichertes Geburtsdatum dauerhaft", async ({ page }) => {
@@ -315,7 +321,7 @@ test("leert ein gespeichertes Geburtsdatum dauerhaft", async ({ page }) => {
   await signIn(page);
   const draft = {
     person: { vorname: "Erika", geburtsdatum: "1990-04-12" },
-    adresse: {},
+    adressen: [{ id: "home" }],
     bank: { keine: false },
     religion: [],
     staetten: [],
@@ -350,7 +356,7 @@ test("zeigt Arbeitsverhältnisse auf dem Zeitstrahl und klappt beendete Stätten
   const workplace = { strasse: "Werkstraße 1", plz: "46535", ort: "Dinslaken" };
   const draft = {
     person: {},
-    adresse: {},
+    adressen: [{ id: "home" }],
     bank: { keine: false },
     religion: [],
     staetten: [
@@ -400,7 +406,9 @@ test("zeigt volle Kilometer am Arbeitsplatz und lässt bei Ausfall die manuelle 
   await signIn(page);
   const draft = {
     person: {},
-    adresse: { strasse: "Hauptstraße", hausnr: "12", hausnr_zusatz: "a", plz: "46535", ort: "Dinslaken" },
+    adressen: [
+      { id: "home", strasse: "Hauptstraße", hausnr: "12", hausnr_zusatz: "a", plz: "46535", ort: "Dinslaken" },
+    ],
     bank: { keine: true },
     religion: [],
     staetten: [{ id: "werk", label: "Werk", strasse: "Werkweg 8", plz: "46535", ort: "Dinslaken", von: "2024-01-01" }],
@@ -409,6 +417,8 @@ test("zeigt volle Kilometer am Arbeitsplatz und lässt bei Ausfall die manuelle 
   await page.goto("/app/profil?jahr=2025");
   const row = page.getByRole("button", { name: /^Werk seit/ });
   await expect(row).toContainText("12 km");
+  await expect(page.getByLabel(/Gewohnt/)).toHaveCount(0);
+  await capturePrMedia(page, "profil-adresse-im-feld");
   const save = page.getByRole("button", { name: "Speichern", exact: true });
   await page.getByRole("button", { name: "Adresse: Einzeln bearbeiten" }).click();
   const street = page.getByLabel("Straße", { exact: true });
@@ -440,7 +450,7 @@ test("zeigt volle Kilometer am Arbeitsplatz und lässt bei Ausfall die manuelle 
   await manualEntry();
   await dialog.getByRole("button", { name: "Verwerfen" }).click();
   const outage = await page.request.put("/api/v1/profile", {
-    data: { ...draft, adresse: { ...draft.adresse, strasse: "Ausfall" } },
+    data: { ...draft, adressen: [{ ...draft.adressen[0]!, strasse: "Ausfall" }] },
   });
   expect(outage.status()).toBe(200);
   expect((await outage.json()).commuteDistances).toEqual([]);
@@ -455,7 +465,48 @@ test("zeigt volle Kilometer am Arbeitsplatz und lässt bei Ausfall die manuelle 
   const entry = await (await saved).json();
   try {
     expect(entry.payload.km).toBe(7);
+    expect(entry.payload.wohnort_id).toBe("home");
   } finally {
     await page.request.delete("/api/v1/years/2025/entries/" + entry.id);
   }
+});
+
+test("ergänzt einen Umzug per Tastatur und erhält den Beginn beim Entfernen", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await signIn(page);
+  const profile = {
+    person: {},
+    adressen: [{ id: "first", strasse: "Altweg", hausnr: "5", plz: "46535", ort: "Dinslaken" }],
+    bank: { keine: true },
+    religion: [],
+    staetten: [],
+  };
+  expect((await page.request.put("/api/v1/profile", { data: profile })).ok()).toBe(true);
+  await page.goto("/app/profil");
+  const add = page.getByRole("button", { name: "Adresse hinzufügen" });
+  await add.press("Enter");
+  const search = page.getByRole("combobox", { name: "Adresse", exact: true }).last();
+  await expect(search).toBeFocused();
+  await search.fill("Hauptstraße 12a");
+  await page.getByRole("option", { name: /^Hauptstraße 12a/ }).click();
+  const save = page.getByRole("button", { name: "Speichern", exact: true });
+  await save.click();
+  await expect(page.getByText(/^Nur eine Adresse kann aktuell sein/)).toHaveCount(2);
+  const start = page.getByLabel(/^Gewohnt seit/).last();
+  await start.fill("01.04.2025");
+  await page.getByRole("button", { name: "Bisherige Adresse am Vortag beenden" }).click();
+  await expect(page.getByLabel(/^Gewohnt bis/).first()).toHaveValue("31.03.2025");
+  await start.fill("31.03.2025");
+  await save.click();
+  await expect(page.getByText(/^Dieser Zeitraum überschneidet/)).toBeVisible();
+  await start.fill("01.04.2025");
+  await save.click();
+  await expect(save).toBeHidden();
+  await page.reload();
+  await expect(page.getByRole("button", { name: /Altweg.*bis 31.03.2025/ })).toHaveAttribute("aria-expanded", "false");
+  expect(await page.evaluate("document.documentElement.scrollWidth")).toBeLessThanOrEqual(320);
+  await page.getByRole("button", { name: /Altweg.*bis/ }).click();
+  await page.getByRole("button", { name: "Adresse entfernen" }).last().click();
+  await expect(add).toBeFocused();
+  await expect(page.getByLabel(/^Gewohnt seit/)).toHaveValue("01.04.2025");
 });

@@ -125,7 +125,7 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
       "openWorldHint": false,
       "readOnlyHint": true,
     },
-    "description": "Zeigt ausgefüllte Profilbereiche und je Tätigkeitsstätte ID, KI-Namen und Beschäftigungszeitraum. Fehlende Stammdaten in der Web-App ergänzen.",
+    "description": "Zeigt ausgefüllte Profilbereiche, Tätigkeitsstätten mit KI-Namen und Wohnorte mit neutralen Namen, jeweils mit ID und Zeitraum. Fehlende Stammdaten in der Web-App ergänzen.",
     "inputSchema": {
       "properties": {},
       "type": "object",

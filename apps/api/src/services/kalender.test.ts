@@ -24,7 +24,7 @@ beforeAll(() => {
   }
   saveProfile(owner, {
     person: {},
-    adresse: {},
+    adressen: [{ id: "home" }],
     bufa: "5101",
     bank: { keine: true },
     religion: [],
@@ -48,8 +48,11 @@ test("derives Fahrtage from rules, NRW holidays and exceptions per user", () => 
   const { summe, feiertage, tage } = getKalender(owner, 2025);
   expect(feiertage).toContainEqual({ datum: "2025-06-19", name: "Fronleichnam" });
   expect(tage.find(({ datum }) => datum === "2025-06-19")?.art).toBe("feiertag");
-  expect(summe.fahrten).toEqual({ werk: { von: "2025-01-02", bis: "2025-12-31", tage: 251 } });
+  const commute = { von: "2025-01-02", bis: "2025-12-31", tage: 251 };
+  expect(summe.fahrten).toEqual({ werk: commute });
 
+  expect(summe.strecken).toEqual([{ ...commute, staette_id: "werk", wohnort_id: "home" }]);
+  expect(summe).not.toHaveProperty("legacyWohnortId");
   const urlaub = addAusnahme(owner, { art: "urlaub", ab: "2025-08-04", bis: "2025-08-15" });
   expect(getKalender(owner, 2025).summe.fahrten.werk?.tage).toBe(241);
   expect(getKalenderUebersicht(other, 2025)).toEqual({

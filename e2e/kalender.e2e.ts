@@ -23,7 +23,7 @@ test("leitet Fahrtage aus Regeln, Feiertagen und Ausnahmen ab", async ({ page })
   await signIn(page);
   const draft = {
     person: { name: "Muster", vorname: "Alex", geburtsdatum: "1990-01-01" },
-    adresse: { strasse: "Musterstraße", hausnr: "1", plz: "46535", ort: "Dinslaken" },
+    adressen: [{ id: "home", strasse: "Musterstraße", hausnr: "1", plz: "46535", ort: "Dinslaken" }],
     bufa: "5201",
     bank: { keine: false, iban: "DE89370400440532013000" },
     religion: [],
@@ -155,7 +155,7 @@ test("trennt Pendlerstrecken bei Umzug und späterem Stellenwechsel", async ({ p
   const workplace = { strasse: "Werkweg 8", plz: "46535", ort: "Dinslaken" };
   const draft = {
     person: { name: "Muster", vorname: "Alex", geburtsdatum: "1990-01-01" },
-    adresse: { strasse: "Marktstraße", hausnr: "5", plz: "47051", ort: "Duisburg" },
+    adressen: [{ id: "home", strasse: "Marktstraße", hausnr: "5", plz: "47051", ort: "Duisburg" }],
     bufa: "5201",
     bank: { keine: true },
     religion: [],
@@ -170,11 +170,14 @@ test("trennt Pendlerstrecken bei Umzug und späterem Stellenwechsel", async ({ p
   await expect(save).toBeHidden();
   await expect(page.getByRole("button", { name: /^Westlager/ })).toContainText("18 km");
   await expect(page.getByRole("button", { name: "Entfernung berechnen" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Frühere Adresse hinzufügen (Umzug)" }).click();
-  await page.getByRole("combobox", { name: "Frühere Adresse", exact: true }).fill("Hauptstraße 12a");
+  await page.getByRole("button", { name: "Adresse hinzufügen" }).click();
+  await page.getByRole("combobox", { name: "Adresse", exact: true }).last().fill("Hauptstraße 12a");
   await page.getByRole("option", { name: /^Hauptstraße 12a/ }).click();
-  await page.getByLabel("Gewohnt bis").fill("15.06.2025");
-  await expect(page.getByText("Gültig ab 16.06.2025")).toBeVisible();
+  await page
+    .getByLabel(/^Gewohnt bis/)
+    .last()
+    .fill("15.06.2025");
+  await expect(page.getByText("Ab 16.06.2025")).toBeVisible();
   await expect(page.getByText("18 km", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Speichere zuerst das Profil.")).toHaveCount(0);
   await save.click();
@@ -200,6 +203,9 @@ test("trennt Pendlerstrecken bei Umzug und späterem Stellenwechsel", async ({ p
   await expect(page.getByRole("button", { name: /^Nordbau AG/ })).toBeVisible();
   await page.evaluate("window.scrollTo(0, 0)");
   await capturePrMedia(page, "profil-umzug");
+  const { profile } = await (await page.request.get("/api/v1/profile")).json();
+  profile.adressen[0].von = "2025-06-17";
+  expect((await page.request.put("/api/v1/profile", { data: profile })).ok()).toBe(true);
   await Promise.all(
     ["werk", "lager"].map(async (staette_id) => {
       expect(
@@ -222,6 +228,7 @@ test("trennt Pendlerstrecken bei Umzug und späterem Stellenwechsel", async ({ p
   const oldDays = await count("Dinslaken → Nordbau AG");
   const newDays = await count("Duisburg → Nordbau AG");
   expect(await count("Duisburg → Westlager")).toBeGreaterThan(0);
+  await expect(page.getByText("Für 1 Fahrtag fehlt ein Wohnort im Profil.")).toBeVisible();
   await capturePrMedia(page, "kalender-strecken");
   await page.getByRole("button", { name: /^08\.01\.2025: / }).click();
   await page.getByRole("button", { name: "Beleg erfassen …" }).click();
@@ -229,8 +236,16 @@ test("trennt Pendlerstrecken bei Umzug und späterem Stellenwechsel", async ({ p
   await calendar.getByLabel("Eintragsart").selectOption("n.wege");
   await calendar.getByLabel("Tätigkeitsstätte", { exact: true }).selectOption("werk");
   await expect(calendar.getByLabel("Einfache Entfernung (km)")).toHaveValue("12");
+  const date = calendar.getByLabel(/^Datum/);
+  await date.fill("2025-06-16");
+  await expect(calendar.getByLabel("Wohnort")).toHaveValue("");
+  await expect(calendar.getByLabel("Einfache Entfernung (km)")).toHaveValue("");
   await calendar.getByLabel("Wohnort").selectOption({ label: "Duisburg" });
   await expect(calendar.getByLabel("Einfache Entfernung (km)")).toHaveValue("18");
+  await calendar.getByLabel("Einfache Entfernung (km)").fill("27");
+  await date.fill("2025-01-08");
+  await expect(calendar.getByLabel("Wohnort")).toHaveValue("home");
+  await expect(calendar.getByLabel("Einfache Entfernung (km)")).toHaveValue("27");
   await calendar.getByRole("button", { name: "Verwerfen" }).click();
   await page.goto("/app/belege?jahr=2025");
   const dialog = page.getByRole("dialog");
@@ -295,6 +310,15 @@ test("trennt Pendlerstrecken bei Umzug und späterem Stellenwechsel", async ({ p
         expect.objectContaining({ id: created[1], amountCent: newDays * 18 * 30 }),
       ]),
     );
+    await dialog.getByRole("button", { name: "Verwerfen" }).click();
+    expect((await page.request.put("/api/v1/profile", { data: draft })).ok()).toBe(true);
+    await page.reload();
+    await page.getByRole("button", { name: "Arbeitsweg ab Dinslaken bearbeiten" }).click();
+    await expect(home.locator("option:checked")).toHaveText("Wohnort fehlt im Profil");
+    await expect(distance).toHaveValue("12");
+    await home.selectOption({ label: "Duisburg" });
+    await expect(home).toHaveValue("home");
+    await expect(distance).toHaveValue("12");
   } finally {
     await Promise.all(created.map((id) => page.request.delete(`/api/v1/years/2025/entries/${id}`)));
     await clearKalender(page);

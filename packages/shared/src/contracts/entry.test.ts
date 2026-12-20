@@ -218,7 +218,8 @@ test("rejects a non-integral amount and a Krankengeld split above the contributi
   ).toEqual(["payload", "ohne_krankengeld_cent"]);
 });
 
-test("accepts only non-empty IDs for previous residences", () => {
+test("accepts omitted and non-empty residence IDs", () => {
+  expect(EntrySchema.safeParse({ ...meta, kind: "n.wege", payload: wege }).success).toBe(true);
   const entry = { ...meta, kind: "n.wege", payload: { ...wege, wohnort_id: "old" } };
   expect(EntrySchema.parse(entry).payload).toEqual(entry.payload);
   expect(EntrySchema.safeParse({ ...entry, payload: { ...wege, wohnort_id: "" } }).success).toBe(false);

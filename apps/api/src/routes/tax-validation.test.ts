@@ -25,7 +25,7 @@ const path = "/api/v1/years/2022";
 const invalidIban = "DE00000000000000000000";
 const profile: Profile = {
   person: { idnr: "86095742719", name: "Prüfname", vorname: "Testperson", geburtsdatum: "1991-03-12" },
-  adresse: { strasse: "Musterallee", hausnr: "642", plz: "46535", ort: "Dinslaken" },
+  adressen: [{ id: "home", strasse: "Musterallee", hausnr: "642", plz: "46535", ort: "Dinslaken" }],
   telefon: "02064 123789",
   bufa: "5101",
   stnr13: "5101012345678",
@@ -49,10 +49,10 @@ const profilePlaintext = [
   profile.person.name,
   profile.person.vorname,
   profile.person.geburtsdatum,
-  profile.adresse.strasse,
-  profile.adresse.hausnr,
-  profile.adresse.plz!,
-  profile.adresse.ort,
+  profile.adressen[0]!.strasse,
+  profile.adressen[0]!.hausnr,
+  profile.adressen[0]!.plz!,
+  profile.adressen[0]!.ort,
   profile.telefon!,
   profile.bufa,
   profile.staetten[0]!.strasse,
@@ -284,6 +284,30 @@ test("records a successful ELSTER check with hints and invalidates it after an e
   expect(await (await yearRequest("")).json()).toMatchObject({ status: "entwurf" });
 });
 
+test("keeps the active row index for a street path and an omitted postcode field", async () => {
+  saveProfile(userId, {
+    ...profile,
+    adressen: [
+      { ...profile.adressen[0]!, bis: "2022-04-01" },
+      { id: "active", strasse: "Rue de Test", hausnr: "5", ort: "Brüssel", staat: "Belgien" },
+    ],
+  });
+  setEricFetcher(async () =>
+    Response.json({
+      code: 610001002,
+      fehler: [
+        { art: "fehler", feldidentifikator: "/ESt1A[1]/Allg[1]/A[1]/E0101104[1]", text: "Rue de Test" },
+        { art: "fehler", feldkennung: "E0100601", text: "Brüssel" },
+      ],
+      hinweise: [],
+    }),
+  );
+  expect((await yearRequest("/validate", "POST")).status).toBe(200);
+  expect(await (await yearRequest("/validation")).json()).toMatchObject({
+    submission: { meldungen: [{ ref: { profile: "adressen.1.strasse" } }, { ref: { profile: "adressen.1.plz" } }] },
+  });
+});
+
 test("never emits raw ERiC free text (including formatted Class B values on Class C rules) before storage", async () => {
   saveProfile(userId, profile);
   const entry = await yearRequest("/entries", "POST", equipment);
@@ -350,7 +374,7 @@ test("never emits raw ERiC free text (including formatted Class B values on Clas
       profile.person.idnr!,
       profile.stnr13!,
       profile.person.name,
-      profile.adresse.strasse,
+      profile.adressen[0]!.strasse,
     ]) {
       expect(data).not.toContain(secret);
     }

@@ -7,11 +7,11 @@ import { formatGermanDate } from "../german-date";
 import { bufaPlzHinweis, bundeslandAusBufa, bundeslandAusPlz } from "./bundesland";
 import type { RoundingMode } from "./felder";
 import { arbeitsmittelGwg, JAHRESWERTE, type Jahreswerte, type SupportedTaxYear } from "./jahreswerte";
-import { findFahrtStrecke, type KalenderSumme } from "./kalender";
+import { aktuelleAdresse, wohnortHinweis, findFahrtStrecke, type KalenderSumme } from "./kalender";
 
 export type TaxEntry<K extends Entry["kind"] = Entry["kind"]> = Extract<Entry, { kind: K }> & { id: string };
 // WHY: Revalidate saved PDFs when the ELSTER mapping changes, including effective religion months.
-const EST_MAPPING_VERSION = 3;
+const EST_MAPPING_VERSION = 4;
 
 type Arbeitsmittel = TaxEntry<"n.arbeitsmittel">;
 export type TaxRef = { entryIds: string[] } | { profile: string } | { angabe: string };
@@ -39,7 +39,13 @@ export function eingabenSha256(
 ): string {
   const content = (rows: readonly TaxEntry[]) =>
     rows
-      .map(({ id, kind, titel, datum, payload }) => [id, kind, titel, datum ?? null, payload])
+      .map(({ id, kind, titel, datum, payload }) => [
+        id,
+        kind,
+        titel,
+        datum ?? null,
+        kind === "n.wege" ? { ...payload, wohnort_id: payload.wohnort_id ?? kalender.legacyWohnortId } : payload,
+      ])
       .toSorted(([a], [b]) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0));
   const depreciation = allArbeitsmittel
     .toSorted((a, b) => a.id.localeCompare(b.id))
@@ -48,15 +54,18 @@ export function eingabenSha256(
       return effect ? [{ id: entry.id, ...effect }] : [];
     });
   // WHY: employment and residence periods reach the ELSTER XML only through the kalender summary, the KI name never.
-  const elsterProfile = profile && {
-    ...profile,
-    fruehere_adressen: undefined,
-    staetten: profile.staetten.map(({ ki_name: _kiName, von: _von, bis: _bis, ...staette }) => staette),
-  };
+  const current = profile && aktuelleAdresse(profile.adressen);
+  const { legacyWohnortId: _, ...totals } = kalender;
+  const elsterProfile = profile &&
+    current && {
+      ...profile,
+      adressen: { ...current, von: undefined, bis: undefined, index: profile.adressen.indexOf(current) },
+      staetten: profile.staetten.map(({ ki_name: _kiName, von: _von, bis: _bis, ...staette }) => staette),
+    };
   return createHash("sha256")
     .update(
       JSON.stringify(
-        canonical([EST_MAPPING_VERSION, jahr, elsterProfile, angaben, content(entries), depreciation, kalender]),
+        canonical([EST_MAPPING_VERSION, jahr, elsterProfile, angaben, content(entries), depreciation, totals]),
       ),
     )
     .digest("hex");
@@ -182,6 +191,7 @@ export function berechne<P extends Profile | null>(
       ...entry,
       payload: {
         ...entry.payload,
+        wohnort_id: entry.payload.wohnort_id ?? kalender.legacyWohnortId,
         ...(findFahrtStrecke(kalender, entry.payload.staette_id, entry.payload.wohnort_id) ?? keineFahrt),
       },
     }))
@@ -317,9 +327,7 @@ export function berechne<P extends Profile | null>(
     : [];
   const missingStaettenIds = new Set(missingStaetten.map(({ id }) => id));
   const missingHomes = profile
-    ? wege.filter(
-        ({ payload }) => payload.wohnort_id && !profile.fruehere_adressen?.some(({ id }) => id === payload.wohnort_id),
-      )
+    ? wege.filter(({ payload }) => !profile.adressen.some(({ id }) => id === payload.wohnort_id))
     : [];
   if (missingHomes.length)
     fehler.push({
@@ -358,13 +366,20 @@ export function berechne<P extends Profile | null>(
       text: "Es ist nur ein Homeoffice-Eintrag je Jahr möglich. Die Homeoffice-Tage kommen aus dem Kalender.",
       ref: { entryIds: homeoffice.map(({ id }) => id) },
     });
+  const missingHome = wohnortHinweis(kalender);
+  if (missingHome)
+    hinweise.push({
+      code: "kalender-wohnort",
+      klasse: "B",
+      text: missingHome,
+      ref: { profile: "adressen" },
+    });
   for (const route of kalender.strecken) {
     const { staette_id: staetteId, wohnort_id, von, bis, tage } = route;
     if (wege.some(({ payload }) => payload.staette_id === staetteId && payload.wohnort_id === wohnort_id)) continue;
-    const period =
-      wohnort_id || kalender.strecken.some((other) => other !== route && other.staette_id === staetteId)
-        ? ` (${formatGermanDate(von)?.slice(0, 6)}–${formatGermanDate(bis)?.slice(0, 6)})`
-        : "";
+    const period = kalender.strecken.some((other) => other !== route && other.staette_id === staetteId)
+      ? ` (${formatGermanDate(von)?.slice(0, 6)}–${formatGermanDate(bis)?.slice(0, 6)})`
+      : "";
     const index = profile?.staetten.findIndex(({ id }) => id === staetteId) ?? -1;
     const name = index >= 0 && profile ? `zu „${staetteKiName(profile.staetten[index]!, index)}“ ` : "";
     hinweise.push({
@@ -399,15 +414,16 @@ export function berechne<P extends Profile | null>(
         text: "Das Geburtsdatum liegt nach dem gewählten Steuerjahr. Prüfe das Geburtsdatum im Profil.",
         ref: { profile: "person.geburtsdatum" },
       });
-    if (profile.adresse.staat !== undefined)
+    const address = aktuelleAdresse(profile.adressen)!;
+    if (address.staat !== undefined)
       hinweise.push({
         code: "adresse-ausland",
         klasse: "B",
         text: "Im Profil ist ein Wohnsitz im Ausland hinterlegt. Tax-Tracker erstellt eine Erklärung für unbeschränkt Steuerpflichtige (ESt 1 A) – prüfe, ob unbeschränkte Steuerpflicht vorliegt (§ 1 Abs. 1 oder Abs. 3 EStG).",
-        ref: { profile: "adresse.staat" },
+        ref: { profile: `adressen.${profile.adressen.indexOf(address)}.staat` },
       });
 
-    const plzLand = !profile.adresse.staat && bundeslandAusPlz(profile.adresse.plz);
+    const plzLand = !address.staat && bundeslandAusPlz(address.plz);
     const bufaLand = bundeslandAusBufa(profile.bufa);
     if (plzLand && bufaLand && plzLand !== bufaLand)
       hinweise.push({

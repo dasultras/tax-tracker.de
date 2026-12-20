@@ -8,7 +8,7 @@ import { makeSignature } from "better-auth/crypto";
 import { app } from "../app";
 import { auth } from "../auth";
 import { database } from "../db";
-import { updateEntry } from "../services/entries";
+import { createEntry, listEntries, updateEntry } from "../services/entries";
 import { saveProfile } from "../services/profile";
 import { submittingTaxYears, UNCONFIRMED_ERIC_CODE } from "../services/tax-years";
 
@@ -172,7 +172,7 @@ describe("tax years and entries", () => {
     const userId = sessions.get("Alice")!.userId;
     saveProfile(userId, {
       person: {},
-      adresse: {},
+      adressen: [{ id: "home" }],
       bank: { keine: true },
       religion: [],
       staetten: [
@@ -209,7 +209,9 @@ describe("tax years and entries", () => {
     const ids = created.map(({ id }) => id);
     expect((await request(path, "POST", { ...wege, payload: { ...wege.payload, km: 24 } })).status).toBe(422);
     expect((await request(path, "POST", { ...arbeitsmittel, datum: undefined })).status).toBe(422);
-    expect(await (await request(`${path}?kind=n.wege`)).json()).toMatchObject([{ id: ids[1], amountCent: 63_200 }]);
+    expect(await (await request(`${path}?kind=n.wege`)).json()).toMatchObject([
+      { id: ids[1], payload: { wohnort_id: "home" }, amountCent: 63_200 },
+    ]);
     expect(await (await request("/2025")).json()).toMatchObject({
       summary: {
         entryCount: 10,
@@ -438,4 +440,48 @@ describe("tax years and entries", () => {
       if (mode === "sende") expect((await request(path, "DELETE")).status).toBe(204);
     }
   });
+});
+
+test("keeps an omitted residence bound across retries, edits and a move without rewriting old rows", () => {
+  const userId = sessions.get("Alice")!.userId;
+  database.$client.run("delete from profiles where user_id = ?", [userId]);
+  const base = {
+    person: {},
+    bank: { keine: true },
+    religion: [],
+    staetten: [
+      {
+        id: wege.payload.staette_id,
+        label: "Büro",
+        strasse: "Bürostraße 1",
+        plz: "10115",
+        ort: "Berlin",
+        von: "2022-01-01",
+      },
+    ],
+  };
+  database
+    .insert(kalenderAusnahmen)
+    .values({
+      userId,
+      ausnahme: { art: "fahrt", staette_id: wege.payload.staette_id, ab: "2022-03-30", bis: "2022-04-02" },
+    })
+    .run();
+  saveProfile(userId, { ...base, adressen: [{ id: "home" }] });
+  const input = { ...wege, idempotencyKey: "commute-2022" };
+  const { id } = createEntry(userId, 2022, input);
+  database.$client.run("update entries set payload=? where id=?", [JSON.stringify(wege.payload), id]);
+  saveProfile(userId, { ...base, adressen: [{ id: "home", bis: "2022-03-31" }, { id: "new" }] });
+  const expected = { id, payload: { wohnort_id: "home", km: 25 } };
+  expect(createEntry(userId, 2022, input)).toMatchObject(expected);
+  expect(listEntries(userId, 2022)).toContainEqual(
+    expect.objectContaining({ id, amountCent: 1580, payload: expect.objectContaining(expected.payload) }),
+  );
+  expect(database.query.entries.findFirst({ where: (row, { eq }) => eq(row.id, id) }).sync()?.payload).toEqual(
+    wege.payload,
+  );
+  expect(updateEntry(userId, 2022, id, wege)).toMatchObject(expected);
+  const next = createEntry(userId, 2022, { ...wege, payload: { ...wege.payload, km: 20, km_oepnv: 0 } });
+  expect(next.payload).toMatchObject({ wohnort_id: "new" });
+  expect(listEntries(userId, 2022).find((row) => row.id === next.id)?.amountCent).toBe(1200);
 });

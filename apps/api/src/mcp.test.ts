@@ -892,7 +892,7 @@ test("collapses Class B errors and hints independently, including year field ref
   const jahr = 2025;
   saveProfile(user.id, {
     person: { name: "Muster", vorname: "Alex", geburtsdatum: "2026-01-01" },
-    adresse: { strasse: "Rue du Test", hausnr: "1", ort: "Brüssel", staat: "Belgien" },
+    adressen: [{ id: "home", strasse: "Rue du Test", hausnr: "1", ort: "Brüssel", staat: "Belgien" }],
     bufa: "9101",
     bank: { keine: true },
     religion: [
@@ -931,15 +931,16 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       geburtsdatum: "1987-06-21",
       titel: "Geheimtitel",
     },
-    adresse: {
-      strasse: "Geheimstraße",
-      hausnr: "9487",
-      plz: "46273",
-      ort: "Geheimort",
-      hausnr_zusatz: "ZUSATZ",
-      ergaenzung: "Geheimer Adresszusatz",
-    },
-    fruehere_adressen: [
+    adressen: [
+      {
+        id: "home",
+        strasse: "Geheimstraße",
+        hausnr: "9487",
+        plz: "46273",
+        ort: "Geheimort",
+        hausnr_zusatz: "ZUSATZ",
+        ergaenzung: "Geheimer Adresszusatz",
+      },
       {
         id: "old-home",
         bis: "2023-06-30",
@@ -971,16 +972,18 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
   } satisfies Profile;
   const { id: _staetteId, von: _staetteVon, ...staettePrivate } = profile.staetten[0]!;
   const spacedValues = ["DE71 2105 0170 0013 7849 26", "86 427 513 908", "5138 0 4739 2816", "21.06.1987"];
-  const { id: homeId, bis: lastDay, ...homePrivate } = profile.fruehere_adressen[0]!;
+  const { id: currentId, ...currentPrivate } = profile.adressen[0]!;
+  const { id: homeId, bis: lastDay, ...homePrivate } = profile.adressen[1]!;
   const homeSecrets = [...Object.values(homePrivate), homePrivate.ort.slice(0, 20)];
   const secrets = profileRedactionValues(profile);
   expect(secrets).toEqual(expect.arrayContaining(homeSecrets));
+  expect(secrets).not.toContain(currentId);
   expect(secrets).not.toContain(homeId);
   expect(secrets).not.toContain(lastDay);
   const privateValues = [
     ...homeSecrets,
     ...Object.values(profile.person),
-    ...Object.values(profile.adresse),
+    ...Object.values(currentPrivate),
     ...Object.values(staettePrivate),
     ...Object.values(profile.bank).filter((value) => typeof value === "string"),
     profile.telefon,
@@ -1011,7 +1014,9 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     for (const value of privateValues) {
       expect(wireBody).not.toContain(value);
     }
-    expect(body).not.toMatch(/commute_distances|commuteDistances|fingerprint|87654321/);
+    expect(body).not.toMatch(
+      /legacyWohnortId|legacy_wohnort_id|commute_distances|commuteDistances|fingerprint|87654321/,
+    );
     expect(body).not.toContain(fingerprint);
     expect(body).not.toContain(certificateLabel);
     expect(body).not.toContain(encryptedPfx.toString("base64"));
@@ -1029,7 +1034,8 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
   const fingerprint = "v1:" + "f".repeat(64);
   const stored = {
     ...profile,
-    commute_distances: [{ staette_id: profile.staetten[0]!.id, km: 87654321, fingerprint }],
+    legacy_wohnort_id: "home",
+    commute_distances: [{ wohnort_id: "home", staette_id: profile.staetten[0]!.id, km: 87654321, fingerprint }],
   };
   const encrypted = seal(JSON.stringify(stored), DATA_KEY, `profiles:${owner.id}`);
   database.$client.run("insert into profiles (user_id,data_enc) values (?,?)", [owner.id, encrypted]);
@@ -1144,6 +1150,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
         },
       });
       const schemaJson = JSON.stringify(schemaResult);
+      if (kind === "n.wege") expect(schemaJson).toContain("Wohnort-ID der Strecke aus get_kalender.strecken.");
       expect(schemaJson).not.toContain("9007199254740991");
       expect(schemaJson).not.toContain("\\x20-\\x7E");
     }
@@ -1191,7 +1198,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
         filled: { person: true, "person.idnr": true, bank: true },
         wohnorte: [
           { id: "old-home", name: "Früherer Wohnort 1", bis: "2023-06-30" },
-          { name: "Aktueller Wohnort", von: "2023-07-01" },
+          { id: "home", name: "Aktueller Wohnort", von: "2023-07-01" },
         ],
         staetten: [
           { id: "reference-workplace", name: "Stätte 1", von: "2020-01-01" },
@@ -1217,7 +1224,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
         ausnahmen: [{ id: urlaubId, art: "urlaub" }],
         strecken: [
           { staette_id: "reference-workplace", wohnort_id: "old-home", von: "2023-01-02" },
-          { staette_id: "reference-workplace", von: "2023-07-03" },
+          { staette_id: "reference-workplace", wohnort_id: "home", von: "2023-07-03" },
         ],
         fahrten: { "reference-workplace": { von: `${jahr}-01-02`, tage: expect.any(Number) } },
         homeofficeTage: 0,
@@ -1724,11 +1731,12 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
   }
 });
 
-test("redacts previous address text fields without stripping house numbers or suffixes from titles", () => {
+test("redacts all address text fields without stripping house numbers or suffixes from titles", () => {
   const draft = {
     person: {},
-    adresse: { strasse: "Marktstraße", hausnr: "5", plz: "47051", ort: "Duisburg" },
-    fruehere_adressen: [
+    adressen: [
+      { id: "home", strasse: "Marktstraße", hausnr: "5", plz: "47051", ort: "Duisburg" },
+      { id: "undated", strasse: "Rue de Test", hausnr: "8", ort: "Duisburg", plz_ausland: "BE-1000", staat: "Belgien" },
       {
         id: "old",
         bis: "2023-06-30",
@@ -1743,6 +1751,8 @@ test("redacts previous address text fields without stripping house numbers or su
     religion: [],
     staetten: [],
   } satisfies ProfileDraft;
+  expect(redactPrivateLabels("Altweg 12a / Marktstraße 5", draft)).toBe("[geschwärzt] / [geschwärzt]");
+  expect(redactPrivateLabels("Rue de Test 8 BE-1000 Belgien", draft)).toBe("[geschwärzt] [geschwärzt] [geschwärzt]");
   expect(redactPrivateLabels("USB-A Kabel 12 Altweg", draft)).toBe("USB-A Kabel 12 [geschwärzt]");
   expect(redactPrivateLabels("Fahrt 46535 Dinslaken", draft)).toBe("Fahrt [geschwärzt] [geschwärzt]");
 });

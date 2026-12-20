@@ -12,7 +12,7 @@ import { bundeslandAusBufa } from "@tax-tracker/shared/steuer/bundesland";
 import { kalenderSumme, kalenderTage, type KalenderSumme } from "@tax-tracker/shared/steuer/kalender";
 import Holidays from "date-holidays";
 import { database } from "../db";
-import { readProfile } from "./profile";
+import { readProfile, type ProfileSnapshot } from "./profile";
 import { assertTaxYearWritable, parseTaxYear, TaxYearError } from "./tax-years";
 
 type KalenderReader = Pick<typeof database, "query">;
@@ -38,11 +38,12 @@ function readKalender(db: KalenderReader, userId: string) {
   return { regeln, ausnahmen };
 }
 
-function tageFuer(db: KalenderReader, userId: string, jahr: number, profile: ProfileDraft | null) {
+function tageFuer(db: KalenderReader, userId: string, jahr: number, { profile, legacyWohnortId }: ProfileSnapshot) {
   const kalender = readKalender(db, userId);
   const tage = kalenderTage(jahr, {
     ...kalender,
-    wohnorte: profile?.fruehere_adressen ?? [],
+    wohnorte: profile?.adressen,
+    legacyWohnortId,
     staetten: profile?.staetten ?? [],
     feiertage: new Set(feiertage(jahr, profile?.bufa).map(({ datum }) => datum)),
   });
@@ -53,9 +54,12 @@ export function kalenderSummeFuer(
   db: KalenderReader,
   userId: string,
   jahr: number,
-  profile: ProfileDraft | null,
+  snapshot: ProfileSnapshot,
 ): KalenderSumme {
-  return kalenderSumme(tageFuer(db, userId, jahr, profile).tage);
+  return {
+    ...kalenderSumme(tageFuer(db, userId, jahr, snapshot).tage),
+    legacyWohnortId: snapshot.legacyWohnortId ?? undefined,
+  };
 }
 
 export function getKalender(userId: string, jahr: number) {
@@ -63,7 +67,7 @@ export function getKalender(userId: string, jahr: number) {
   return database.transaction((tx) => {
     const profile = readProfile(tx, userId);
     const kalender = tageFuer(tx, userId, jahr, profile);
-    return { ...kalender, summe: kalenderSumme(kalender.tage), feiertage: feiertage(jahr, profile?.bufa) };
+    return { ...kalender, summe: kalenderSumme(kalender.tage), feiertage: feiertage(jahr, profile.profile?.bufa) };
   });
 }
 
@@ -95,7 +99,7 @@ export function addRegel(userId: string, input: unknown): GespeicherteRegel {
   const parsed = TagesregelSchema.safeParse(input);
   if (!parsed.success) throw new TaxYearError(422, "Ungültige Angaben für die Regel.");
   return database.transaction((tx) => {
-    assertStaette(readProfile(tx, userId), parsed.data.staette_id);
+    assertStaette(readProfile(tx, userId).profile, parsed.data.staette_id);
     assertZeitraumWritable(tx, userId, parsed.data.ab, parsed.data.bis);
     const { id } = tx
       .insert(kalenderRegeln)
@@ -143,7 +147,7 @@ function parseAusnahme(profile: ProfileDraft | null, input: unknown): Ausnahme {
 
 export function addAusnahme(userId: string, input: unknown): GespeicherteAusnahme {
   return database.transaction((tx) => {
-    const ausnahme = parseAusnahme(readProfile(tx, userId), input);
+    const ausnahme = parseAusnahme(readProfile(tx, userId).profile, input);
     assertZeitraumWritable(tx, userId, ausnahme.ab, ausnahme.bis);
     const { id } = tx
       .insert(kalenderAusnahmen)
@@ -156,7 +160,7 @@ export function addAusnahme(userId: string, input: unknown): GespeicherteAusnahm
 
 export function replaceAusnahme(userId: string, id: string, input: unknown): GespeicherteAusnahme {
   return database.transaction((tx) => {
-    const ausnahme = parseAusnahme(readProfile(tx, userId), input);
+    const ausnahme = parseAusnahme(readProfile(tx, userId).profile, input);
     const stored = readKalender(tx, userId).ausnahmen.find((existing) => existing.id === id);
     if (!stored) throw new TaxYearError(404, "Die Ausnahme gibt es nicht.");
     assertZeitraumWritable(tx, userId, stored.ab, stored.bis);

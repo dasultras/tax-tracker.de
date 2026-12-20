@@ -21,7 +21,7 @@ const angaben: YearAngaben = {
 };
 const profile: Profile = {
   person: { name: "Muster", vorname: "Alex", geburtsdatum: "1990-01-01" },
-  adresse: { strasse: "Hauptstraße", hausnr: "1", plz: "46535", ort: "Dinslaken" },
+  adressen: [{ id: "home", strasse: "Hauptstraße", hausnr: "1", plz: "46535", ort: "Dinslaken" }],
   bufa: "5101",
   bank: { keine: true },
   religion: [{ ab: "2022-01-01", code: "11" }],
@@ -55,9 +55,10 @@ const home: TaxEntry<"n.homeoffice"> = {
   kind: "n.homeoffice",
   payload: {},
 };
-const keinKalender: KalenderSumme = { fahrten: {}, strecken: [], homeofficeTage: 0 };
+const keinKalender: KalenderSumme = { legacyWohnortId: "home", fahrten: {}, strecken: [], homeofficeTage: 0 };
 const kalender = (jahr: number, tage: number, homeofficeTage = 0): KalenderSumme => ({
-  strecken: [{ staette_id: "office", von: `${jahr}-01-01`, bis: `${jahr}-12-31`, tage }],
+  legacyWohnortId: "home",
+  strecken: [{ staette_id: "office", wohnort_id: "home", von: `${jahr}-01-01`, bis: `${jahr}-12-31`, tage }],
   fahrten: { office: { von: `${jahr}-01-01`, bis: `${jahr}-12-31`, tage } },
   homeofficeTage,
 });
@@ -279,7 +280,8 @@ test("returns server plausibilities, the capped homeoffice days and calendar con
 
 test("takes the commute period and days of a Stätte from the calendar", () => {
   const { eingaben, vorschau } = calculate(2025, [route, home], [], {
-    strecken: [{ staette_id: "office", von: "2025-03-03", bis: "2025-10-31", tage: 150 }],
+    legacyWohnortId: "home",
+    strecken: [{ staette_id: "office", wohnort_id: "home", von: "2025-03-03", bis: "2025-10-31", tage: 150 }],
     fahrten: { office: { von: "2025-03-03", bis: "2025-10-31", tage: 150 } },
     homeofficeTage: 40,
   });
@@ -755,12 +757,12 @@ test("checks birth dates against the tax year and flags foreign residence", () =
   const abroad = {
     ...profile,
     person: { ...profile.person, geburtsdatum: "2026-01-01" },
-    adresse: { ...profile.adresse, staat: "Belgien" },
+    adressen: [{ ...profile.adressen[0]!, staat: "Belgien" }],
   };
   expect(checkProfile(atYearEnd, [])).toMatchObject({ fehler: [], hinweise: [] });
   expect(checkProfile(abroad, [])).toMatchObject({
     fehler: [{ code: "geburtsdatum-zukunft", klasse: "B", ref: { profile: "person.geburtsdatum" } }],
-    hinweise: [{ code: "adresse-ausland", klasse: "B", ref: { profile: "adresse.staat" } }],
+    hinweise: [{ code: "adresse-ausland", klasse: "B", ref: { profile: "adressen.0.staat" } }],
   });
 });
 
@@ -798,10 +800,10 @@ test("flags only known mismatches between domestic postcodes and tax offices", (
   ]);
   expect(checkProfile(profile, []).hinweise).toEqual([]);
   expect(checkProfile({ ...profile, bufa: "5938" }, []).hinweise).toEqual([]);
-  expect(checkProfile({ ...bavaria, adresse: { ...profile.adresse, plz: "69434" } }, []).hinweise).toEqual([]);
-  expect(checkProfile({ ...bavaria, adresse: { ...profile.adresse, staat: "Belgien" } }, []).hinweise).toMatchObject([
-    { code: "adresse-ausland" },
-  ]);
+  expect(checkProfile({ ...bavaria, adressen: [{ ...profile.adressen[0]!, plz: "69434" }] }, []).hinweise).toEqual([]);
+  expect(
+    checkProfile({ ...bavaria, adressen: [{ ...profile.adressen[0]!, staat: "Belgien" }] }, []).hinweise,
+  ).toMatchObject([{ code: "adresse-ausland" }]);
 });
 
 const noReligion = (ab: string) => ({ ab, code: "11" });
@@ -888,7 +890,10 @@ test("flags existing complementary disclosures that lack the required text", () 
 });
 
 test("matches each commute to its residence and hashes only the resulting periods", () => {
-  const moved = { ...profile, fruehere_adressen: [{ ...profile.adresse, id: "old", bis: "2025-06-30" }] };
+  const moved = {
+    ...profile,
+    adressen: [...profile.adressen, { ...profile.adressen[0]!, id: "old", bis: "2025-06-30" }],
+  };
   const old = {
     ...route,
     id: "z",
@@ -898,7 +903,7 @@ test("matches each commute to its residence and hashes only the resulting period
     ...kalender(2025, 5),
     strecken: [
       { staette_id: "office", wohnort_id: "old", von: "2025-06-27", bis: "2025-06-30", tage: 2 },
-      { staette_id: "office", von: "2025-07-01", bis: "2025-07-03", tage: 3 },
+      { staette_id: "office", wohnort_id: "home", von: "2025-07-01", bis: "2025-07-03", tage: 3 },
     ],
   };
   const result = berechne(2025, moved, { angaben }, [route, old], [], summe);
@@ -912,7 +917,29 @@ test("matches each commute to its residence and hashes only the resulting period
     expect.objectContaining({ code: "wohnort", klasse: "B", ref: { entryIds: ["z"] } }),
   );
   expect(calculate(2025, [route], [], summe).hinweise[0]?.text).toContain("27.06.–30.06.");
+  expect(
+    berechne(
+      2025,
+      moved,
+      { angaben },
+      [route, { ...route, id: "duplicate", payload: { ...route.payload, wohnort_id: "home" } }],
+      [],
+      summe,
+    ).fehler.map((row) => row.code),
+  ).toContain("wege-doppelt");
+  expect(calculate(2025, [], [], { ...summe, strecken: [] }).hinweise).toContainEqual(
+    expect.objectContaining({ ref: { profile: "adressen" } }),
+  );
+  const reordered = { ...moved, adressen: moved.adressen.toReversed() };
   const hash = eingabenSha256(2025, moved, angaben, [route], [], summe);
+  expect(eingabenSha256(2025, reordered, angaben, [route], [], summe)).not.toBe(hash);
+  const explicit = { ...route, payload: { ...route.payload, wohnort_id: "home" } };
+  expect(eingabenSha256(2025, moved, angaben, [explicit], [], { ...summe, legacyWohnortId: "old" })).toBe(hash);
+  const changedHistory = {
+    ...moved,
+    adressen: moved.adressen.map((row) => (row.bis ? { ...row, strasse: "Altweg" } : row)),
+  };
+  expect(eingabenSha256(2025, changedHistory, angaben, [route], [], summe)).toBe(hash);
   expect(eingabenSha256(2025, profile, angaben, [route], [], summe)).toBe(hash);
   expect(eingabenSha256(2025, moved, angaben, [route], [], kalender(2025, 5))).not.toBe(hash);
 });

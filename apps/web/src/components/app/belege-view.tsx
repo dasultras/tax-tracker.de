@@ -102,7 +102,7 @@ export function BelegeView({
   entries: readonly EntryRow[];
   documents: DocumentList["documents"] | null;
   commuteDistances: CommuteDistance[];
-  wohnorte?: readonly WohnortOption[];
+  wohnorte: readonly WohnortOption[];
   staetten: StaettenOptions;
   jahr: SupportedTaxYear;
   filter: BelegFilter;

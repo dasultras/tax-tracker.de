@@ -1,11 +1,12 @@
-import { ProfileDraftSchema } from "@tax-tracker/shared/contracts/profile";
+import { ProfileInputSchema } from "@tax-tracker/shared/contracts/profile";
 import { Elysia, t } from "elysia";
+import { database } from "../db";
 import { authMacro } from "../auth";
 import { logEvent } from "../logger";
 import { requireEricNotice } from "../services/eric-notice";
 import { searchAddresses } from "../services/addresses";
 import { listAllFinanzaemter, listFinanzaemter, listLandnummern, makeStnr13 } from "../services/eric";
-import { checkProfile, webProfile, saveWebProfile } from "../services/profile";
+import { checkProfile, readProfile, saveWebProfile } from "../services/profile";
 import { yearResponse } from "./tax-years";
 
 export const profileRoutes = new Elysia({ prefix: "/api/v1/profile" })
@@ -14,7 +15,7 @@ export const profileRoutes = new Elysia({ prefix: "/api/v1/profile" })
     "",
     ({ user, set }) => {
       set.headers["cache-control"] = "no-store";
-      return webProfile(user.id);
+      return readProfile(database, user.id);
     },
     { auth: true },
   )
@@ -33,7 +34,7 @@ export const profileRoutes = new Elysia({ prefix: "/api/v1/profile" })
         for (const { path } of errors) logEvent("warn", "profile_check_failed", { field: path, reason: "eric" });
         return status(422, { type: "validation" as const, errors });
       }),
-    { auth: true, body: ProfileDraftSchema },
+    { auth: true, body: ProfileInputSchema },
   )
   .get(
     "/finanzaemter",
