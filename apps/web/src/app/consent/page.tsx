@@ -54,6 +54,12 @@ export default async function ConsentPage({
           <p className="mt-2 text-muted-foreground">Diese Anwendung möchte sich mit deinem Tax-Tracker verbinden.</p>
           <div className="mt-6 border-y py-4">
             <p className="font-semibold break-all">{details.name}</p>
+            {isDcr && (
+              <p className="mt-1 flex items-start gap-1.5 text-sm font-medium text-warning">
+                <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                Anbieter ungeprüft (veraltete Anmeldeart) – Adresse prüfen.
+              </p>
+            )}
             <dl className="mt-2">
               <dt className="text-xs font-medium text-muted-foreground">
                 {isDcr ? "Weiterleitungsadresse" : "Herkunft des Metadatendokuments"}
@@ -62,18 +68,6 @@ export default async function ConsentPage({
                 {isDcr ? details.redirectUri : details.origin}
               </dd>
             </dl>
-            {isDcr && (
-              <div className="mt-3 rounded-lg border border-warning/25 bg-warning-subtle px-3 py-2 text-sm">
-                <h2 className="flex items-center gap-2 font-semibold text-warning">
-                  <TriangleAlert aria-hidden="true" className="size-4 shrink-0" />
-                  Ungeprüfte Client-Identität
-                </h2>
-                <p className="mt-1">
-                  Bei der dynamischen Registrierung gibt die Anwendung Namen und Anbieter selbst an. Prüfe vor der
-                  Freigabe die Weiterleitungsadresse oben.
-                </p>
-              </div>
-            )}
           </div>
           <h2 className="mt-6 text-sm font-semibold">Angefragte Berechtigungen</h2>
           <ul className="mt-2 mb-6 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
