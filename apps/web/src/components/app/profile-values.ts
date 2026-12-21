@@ -2,6 +2,14 @@ import { ProfileDraftSchema, type CommuteDistance, type ProfileDraft } from "@ta
 import { formatGermanDate } from "@tax-tracker/shared/german-date";
 import { aktuelleAdresse, wohnortAm, wohnortZeitraeume } from "@tax-tracker/shared/steuer/kalender";
 
+export function profileSection(path: string) {
+  const block = path.split(".")[0];
+  if (block === "telefon") return "person";
+  if (block === "adresse") return "adressen";
+  if (block === "stnr13" || block === "fa_bisher_by_year") return "bufa";
+  return block;
+}
+
 export function commuteKm(distances: readonly CommuteDistance[], staetteId?: string, wohnortId?: string) {
   return distances.find((row) => row.staette_id === staetteId && row.wohnort_id === wohnortId)?.km;
 }

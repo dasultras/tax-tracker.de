@@ -166,6 +166,8 @@ test("trennt Pendlerstrecken bei Umzug und späterem Stellenwechsel", async ({ p
   };
   expect((await page.request.put("/api/v1/profile", { data: draft })).ok()).toBe(true);
   await page.goto("/app/profil?jahr=2025");
+  await page.getByRole("button", { name: /^Anschrift/ }).click();
+  await page.getByRole("button", { name: /^Erste Tätigkeitsstätten/ }).click();
   const save = page.getByRole("button", { name: "Speichern", exact: true });
   await expect(save).toBeHidden();
   await expect(page.getByRole("button", { name: /^Westlager/ })).toContainText("18 km");
@@ -184,6 +186,7 @@ test("trennt Pendlerstrecken bei Umzug und späterem Stellenwechsel", async ({ p
   await expect(save).toBeHidden();
   await expect(page.getByText("12 km", { exact: true })).toBeVisible();
   await page.reload();
+  await page.getByRole("button", { name: /^Erste Tätigkeitsstätten/ }).click();
   await expect(
     page.getByRole("img", { name: /Dinslaken bis 15.06.2025, Duisburg seit 16.06.2025, Nordbau AG/ }),
   ).toBeVisible();

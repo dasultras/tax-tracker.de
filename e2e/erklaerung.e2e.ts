@@ -155,6 +155,7 @@ test("zeigt ELSTER-Fehler mit Feldnamen und direkt am Feld in Profil und Jahresa
     await expect(summary.getByRole("listitem")).toHaveText(["Straße"]);
     await page.goto("/app/profil?jahr=2025&feld=religion");
     await expect(summary).toBeFocused();
+    await expect(page.getByRole("button", { name: "Religionszugehörigkeit hinzufügen" })).toBeVisible();
     await page.goto("/app/profil?jahr=2025&feld=adresse.strasse");
     await expect(page.getByRole("region", { name: "Anschrift" })).toBeFocused();
     await page.goto("/app/erklaerung?jahr=2025");

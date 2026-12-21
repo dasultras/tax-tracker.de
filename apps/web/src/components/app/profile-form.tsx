@@ -3,6 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   missingProfileBlocks,
+  staetteKiName,
   AddressSchema,
   type AddressDraft,
   type CommuteDistance,
@@ -52,6 +53,7 @@ import {
   noReligion,
   normalizeValues,
   ProfileValuesSchema,
+  profileSection,
   toProfileDraft,
   toProfileValues,
   type ProfileValues,
@@ -78,6 +80,7 @@ import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet 
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { getBrowserApi } from "@/lib/api-client";
+import { plural } from "@/lib/format";
 
 const grid = "grid gap-x-5 gap-y-4 sm:grid-cols-2";
 const mono = "font-mono tabular-nums";
@@ -723,6 +726,57 @@ function AddressFields({ name, target }: { name: `adressen.${number}`; target?: 
   );
 }
 
+function ProfileSection({
+  title,
+  status,
+  initiallyOpen,
+  invalid,
+  children,
+}: {
+  title: string;
+  status: string;
+  initiallyOpen: boolean;
+  invalid: boolean;
+  children: ReactNode;
+}) {
+  const id = useId();
+  const [expanded, setExpanded] = useState(initiallyOpen || invalid);
+  const [wasInvalid, setWasInvalid] = useState(invalid);
+  if (invalid !== wasInvalid) {
+    setWasInvalid(invalid);
+    if (invalid) setExpanded(true);
+  }
+  return (
+    <Surface className="min-w-0 p-0 sm:p-0">
+      <SurfaceTitle>
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={id}
+          onClick={() => setExpanded(!expanded)}
+          className="flex w-full items-center gap-3 rounded-lg p-4 text-left sm:px-5"
+        >
+          <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            {title}
+            <span
+              className={cn(
+                "text-sm font-normal tracking-normal text-muted-foreground",
+                invalid && "text-destructive-strong",
+              )}
+            >
+              {invalid ? "Angaben prüfen" : status}
+            </span>
+          </span>
+          <ChevronDown aria-hidden="true" className={cn("size-4 shrink-0", expanded && "rotate-180")} />
+        </button>
+      </SurfaceTitle>
+      <div id={id} hidden={!expanded} className="grid gap-4 px-4 pb-4 sm:px-5 sm:pb-5">
+        {children}
+      </div>
+    </Surface>
+  );
+}
+
 function AddressSection({ focus }: { focus?: string }) {
   const { control, setValue, setFocus, trigger } = useFormContext<ProfileValues>();
   const { fields, append, remove } = useFieldArray({ control, name: "adressen", keyName: "key" });
@@ -747,14 +801,13 @@ function AddressSection({ focus }: { focus?: string }) {
     );
 
   return (
-    <Surface
+    <section
       id="adressen"
       aria-label="Anschrift"
       tabIndex={-1}
       aria-describedby={listError ? "adressen-error" : undefined}
       className="grid min-w-0 gap-4"
     >
-      <SurfaceTitle>Anschrift</SurfaceTitle>
       {listError && <FieldError id="adressen-error">{listError}</FieldError>}
       {rows.map(({ field, index }) => {
         const row = addresses[index] ?? field;
@@ -882,7 +935,7 @@ function AddressSection({ focus }: { focus?: string }) {
         <Plus aria-hidden="true" /> Adresse hinzufügen
       </Button>
       <AddressSource />
-    </Surface>
+    </section>
   );
 }
 
@@ -909,11 +962,15 @@ function periodText(von: string | undefined, bis: string | undefined): string {
 function WorkplaceEntry({
   index,
   ended,
+  target,
+  multiple,
   onRemove,
   km,
 }: {
   index: number;
   ended: boolean;
+  target?: string;
+  multiple: boolean;
   onRemove: () => void;
   km?: number;
 }) {
@@ -933,9 +990,14 @@ function WorkplaceEntry({
   });
   const { errors } = useFormState({ control, name: `staetten.${index}` });
   const entryErrors = errors.staetten?.[index];
-  const [expanded, setExpanded] = useState(() => !getValues(`staetten.${index}.label`));
+  const [expanded, setExpanded] = useState(() => Boolean(target) || !getValues(`staetten.${index}.label`));
   const [manual, setManual] = useState(false);
-  const forced = Boolean(entryErrors?.strasse || entryErrors?.plz || entryErrors?.ort);
+  const forced = Boolean(
+    (target && ["strasse", "plz", "ort"].includes(target)) ||
+    entryErrors?.strasse ||
+    entryErrors?.plz ||
+    entryErrors?.ort,
+  );
   const showFields = manual || forced;
   const open = expanded || Boolean(entryErrors);
   const address = [strasse, [plz, ort].filter(Boolean).join(" ")].filter(Boolean).join(", ");
@@ -1031,12 +1093,19 @@ function WorkplaceEntry({
             customMessage="Das Ende darf nicht vor dem Beginn liegen."
           />
         </div>
-        <ProfileInput
-          name={`staetten.${index}.ki_name`}
-          label="Name für die KI"
-          optional
-          placeholder={`z. B. Hauptjob, sonst „Stätte ${index + 1}“`}
-        />
+        <details
+          open={
+            multiple || Boolean(getValues(`staetten.${index}.ki_name`) || entryErrors?.ki_name || target === "ki_name")
+          }
+        >
+          <summary className="cursor-pointer text-sm font-medium">KI-Name anpassen</summary>
+          <ProfileInput
+            name={`staetten.${index}.ki_name`}
+            label="Name für die KI"
+            optional
+            placeholder={staetteKiName({}, index)}
+          />
+        </details>
         <Button type="button" variant="ghost" className="h-auto w-fit whitespace-normal" onClick={onRemove}>
           <Trash2 aria-hidden="true" /> Tätigkeitsstätte entfernen
         </Button>
@@ -1046,12 +1115,15 @@ function WorkplaceEntry({
 }
 
 function WorkplacesSection({
+  focus,
   jahr,
   commuteDistances,
 }: {
   jahr: SupportedTaxYear;
   commuteDistances: CommuteDistance[];
+  focus?: string;
 }) {
+  const targets = [focus, ...Object.keys(useContext(ElsterErrors))];
   const endedId = useId();
   const { control } = useFormContext<ProfileValues>();
   const staetten = useFieldArray({ control, name: "staetten" });
@@ -1067,15 +1139,18 @@ function WorkplacesSection({
   const [showEnded, setShowEnded] = useState(false);
   const rows = staetten.fields.map(({ id: key }, index) => {
     const saved = defaultValues?.staetten?.find((staette) => staette?.id === values[index]?.id);
-    return { key, index, ended: Boolean(saved?.bis && saved.bis < today) };
+    const target = targets.find((path) => path?.startsWith(`staetten.${index}.`))?.split(".")[2];
+    return { key, index, target, ended: Boolean(saved?.bis && saved.bis < today) };
   });
   const ended = rows.filter((row) => row.ended);
-  const endedOpen = showEnded || ended.some(({ index }) => Boolean(errors.staetten?.[index]));
-  const entry = ({ key, index, ended: isEnded }: (typeof rows)[number]) => (
+  const endedOpen = showEnded || ended.some(({ index, target }) => Boolean(target || errors.staetten?.[index]));
+  const entry = ({ key, index, target, ended: isEnded }: (typeof rows)[number]) => (
     <WorkplaceEntry
       key={key}
       index={index}
       ended={isEnded}
+      target={target}
+      multiple={rows.length > 1}
       onRemove={() => staetten.remove(index)}
       km={
         unsaved || wohnorte.length !== 1 ? undefined : commuteKm(commuteDistances, values[index]?.id, wohnorte[0]?.id)
@@ -1084,21 +1159,20 @@ function WorkplacesSection({
   );
 
   return (
-    <Surface className="grid gap-4">
-      <div className="grid gap-1">
-        <SurfaceTitle>Erste Tätigkeitsstätten</SurfaceTitle>
-        <FieldDescription>Eine Stätte je Arbeitsverhältnis, mit Beschäftigungszeitraum.</FieldDescription>
-      </div>
-      <StaettenTimeline
-        wohnorte={wohnorte.length > 1 ? wohnorte : []}
-        commuteDistances={unsaved ? [] : commuteDistances}
-        jahr={jahr}
-        today={today}
-        lanes={values.flatMap(({ id, label, von, bis }) => {
-          const period = validPeriod(von, bis);
-          return period ? [{ id, label, ...period }] : [];
-        })}
-      />
+    <>
+      <FieldDescription>Eine Stätte je Arbeitsverhältnis, mit Beschäftigungszeitraum.</FieldDescription>
+      {(addresses.length > 1 || values.length > 1) && (
+        <StaettenTimeline
+          wohnorte={wohnorte.length > 1 ? wohnorte : []}
+          commuteDistances={unsaved ? [] : commuteDistances}
+          jahr={jahr}
+          today={today}
+          lanes={values.flatMap(({ id, label, von, bis }) => {
+            const period = validPeriod(von, bis);
+            return period ? [{ id, label, ...period }] : [];
+          })}
+        />
+      )}
       <div className="grid gap-2">{rows.filter((row) => !row.ended).map(entry)}</div>
       {ended.length ? (
         <>
@@ -1130,7 +1204,7 @@ function WorkplacesSection({
         <Plus aria-hidden="true" /> Tätigkeitsstätte hinzufügen
       </Button>
       {staetten.fields.length > 0 && <AddressSource />}
-    </Surface>
+    </>
   );
 }
 
@@ -1330,7 +1404,50 @@ function ProfileEditor({ profile, commuteDistances: initialDistances, offices, j
   const { isSubmitting } = formState;
   const bankKeineError = get(formState.dirtyFields, "bank.keine") ? undefined : elsterErrors["bank.keine"]?.text;
 
-  const noBank = useWatch({ control, name: "bank.keine" });
+  const bank = useWatch({ control, name: "bank" });
+  const [otherHolder, setOtherHolder] = useState(
+    Boolean(profile?.bank.inhaber || focus === "bank.inhaber" || elsterErrors["bank.inhaber"]),
+  );
+  const [foreignAccount, setForeignAccount] = useState(
+    focus === "bank.iban_ausland" || Boolean(elsterErrors["bank.iban_ausland"]),
+  );
+  const bothAccounts = Boolean(saved?.bank.iban && saved.bank.iban_ausland);
+  const ibanField = (bothAccounts ? foreignAccount : saved?.bank.iban_ausland) ? "bank.iban_ausland" : "bank.iban";
+  const iban = getValues(ibanField) ?? "";
+  const showBic = Boolean(
+    bank.bic ||
+    (/^[A-Z]{2}/.test(iban) && !iban.startsWith("DE")) ||
+    focus === "bank.bic" ||
+    elsterErrors["bank.bic"] ||
+    formState.errors.bank?.bic,
+  );
+  const [firstMissing] = useState(() => {
+    const required = missingProfileBlocks(profile ?? emptyProfile);
+    return ["person", "adressen", "bufa", "bank"].find((key) => required.has(key));
+  });
+  const incompleteSections = useWatch({
+    control,
+    compute: (values) => [...missingProfileBlocks(toProfileDraft(normalizeValues(values)))].map(profileSection),
+  });
+  const workplaceCount = useWatch({ control, name: "staetten", compute: (rows) => rows.length });
+  const invalidSections = new Set(
+    [
+      ...Object.keys(formState.errors),
+      ...Object.keys(elsterErrors).filter((path) => !get(formState.dirtyFields, path)),
+    ].map(profileSection),
+  );
+  function section(key: string, count?: number) {
+    return {
+      initiallyOpen: key === firstMissing || profileSection(focus ?? "") === key,
+      invalid: invalidSections.has(key),
+      status:
+        count !== undefined
+          ? plural(count, "Eintrag", "Einträge")
+          : incompleteSections.includes(key)
+            ? "Angabe fehlt"
+            : "Vollständig",
+    };
+  }
   const bufa = useWatch({ control, name: "bufa" }) ?? "";
   const religion = useFieldArray({ control, name: "religion" });
   const canConvert = /^\d{4}$/.test(bufa) && bescheid.trim() !== "";
@@ -1345,15 +1462,16 @@ function ProfileEditor({ profile, commuteDistances: initialDistances, offices, j
         return;
       }
     }
-    form.setFocus(focus as ProfileField);
+    form.setFocus(focus === "bank.iban" || focus === "bank.iban_ausland" ? ibanField : (focus as ProfileField));
     // WHY: group refs like religion have no single input, so setFocus leaves the focus unchanged
     if (document.activeElement === document.body) document.getElementById("elster-profilfehler")?.focus();
-  }, [focus, form]);
+  }, [focus, form, ibanField]);
 
   function discardChanges() {
     reset();
     setDiscards((count) => count + 1);
     setNoNumber(confirmedNoNumber(saved));
+    setOtherHolder(Boolean(saved?.bank.inhaber));
     setBescheid("");
     setConversionError("");
   }
@@ -1408,6 +1526,10 @@ function ProfileEditor({ profile, commuteDistances: initialDistances, offices, j
           return;
         }
         if (error?.status === 422 && error.value && "errors" in error.value) {
+          const accountError = error.value.errors.find(
+            ({ path }) => path === "bank.iban" || path === "bank.iban_ausland",
+          );
+          if (accountError) setForeignAccount(accountError.path === "bank.iban_ausland");
           for (const { path, message } of error.value.errors)
             setError(path as ProfileField, { type: "server", message });
           toast.error("Prüf die markierten Felder.");
@@ -1416,6 +1538,7 @@ function ProfileEditor({ profile, commuteDistances: initialDistances, offices, j
         if (data) {
           reset(toProfileValues(data.profile));
           setSaved(data.profile);
+          setOtherHolder(Boolean(data.profile.bank.inhaber));
           setCommuteDistances(data.commuteDistances);
           toast.success(
             missing.length
@@ -1433,6 +1556,7 @@ function ProfileEditor({ profile, commuteDistances: initialDistances, offices, j
       toast.error(saveFailed);
     },
     (errors) => {
+      if (errors.bank?.iban || errors.bank?.iban_ausland) setForeignAccount(!errors.bank.iban);
       if (errors.adressen?.root || errors.adressen?.message) document.getElementById("adressen")?.focus();
       toast.error("Prüf die markierten Felder.");
     },
@@ -1443,8 +1567,7 @@ function ProfileEditor({ profile, commuteDistances: initialDistances, offices, j
       <form noValidate onSubmit={submit} className="pb-24">
         <fieldset disabled={isSubmitting} className="grid min-w-0 gap-5">
           <ElsterSummary />
-          <Surface className="grid gap-4">
-            <SurfaceTitle>Persönliche Daten</SurfaceTitle>
+          <ProfileSection title="Persönliche Daten" {...section("person")}>
             <div className={grid}>
               <ProfileInput name="person.vorname" label="Vorname" autoComplete="given-name" />
               <ProfileInput name="person.name" label="Nachname" autoComplete="family-name" />
@@ -1462,12 +1585,13 @@ function ProfileEditor({ profile, commuteDistances: initialDistances, offices, j
               />
               <ProfileInput name="telefon" label="Telefon" optional type="tel" autoComplete="tel" />
             </div>
-          </Surface>
+          </ProfileSection>
 
-          <AddressSection key={discards} focus={focus} />
+          <ProfileSection title="Anschrift" {...section("adressen")}>
+            <AddressSection key={discards} focus={focus} />
+          </ProfileSection>
 
-          <Surface className="grid gap-4">
-            <SurfaceTitle>Finanzamt &amp; Steuernummer</SurfaceTitle>
+          <ProfileSection title="Finanzamt &amp; Steuernummer" {...section("bufa")}>
             <fieldset disabled={converting} className="grid min-w-0 gap-4">
               {offices.length > 0 ? (
                 <OfficeCombobox
@@ -1574,10 +1698,9 @@ function ProfileEditor({ profile, commuteDistances: initialDistances, offices, j
                 <FieldError id={`${bescheidId}-error`}>{conversionError}</FieldError>
               </Field>
             </fieldset>
-          </Surface>
+          </ProfileSection>
 
-          <Surface className="grid gap-4">
-            <SurfaceTitle>Bankverbindung</SurfaceTitle>
+          <ProfileSection title="Bankverbindung" {...section("bank")}>
             <FieldLabel className="w-fit gap-2 py-1">
               <input
                 type="checkbox"
@@ -1589,44 +1712,61 @@ function ProfileEditor({ profile, commuteDistances: initialDistances, offices, j
               Keine Bankverbindung
             </FieldLabel>
             <FieldError id={`${bankKeineId}-error`}>{bankKeineError}</FieldError>
-            {!noBank ? (
+            {!bank.keine ? (
               <div className={grid}>
+                {bothAccounts && (
+                  <FieldLabel className="sm:col-span-2">
+                    Konto
+                    <select
+                      value={ibanField}
+                      onChange={(event) => setForeignAccount(event.target.value === "bank.iban_ausland")}
+                    >
+                      <option value="bank.iban">Inland</option>
+                      <option value="bank.iban_ausland">Ausland</option>
+                    </select>
+                  </FieldLabel>
+                )}
                 <ProfileInput
-                  name="bank.iban"
+                  key={ibanField}
+                  name={ibanField}
                   label="IBAN"
                   optional
                   className={mono}
                   normalize={normalizeIban}
                   invalidMessage="Prüf die Länderkennung und Ziffern deiner IBAN."
                 />
-                <ProfileInput
-                  name="bank.bic"
-                  label="BIC"
-                  optional
-                  className={mono}
-                  normalize={(value) => value.trim().toUpperCase()}
-                  invalidMessage="Gib eine BIC mit 8 oder 11 Zeichen ein."
-                />
-                <ProfileInput
-                  name="bank.iban_ausland"
-                  label="Ausländische IBAN"
-                  optional
-                  className={mono}
-                  normalize={normalizeIban}
-                  invalidMessage="Prüf die Länderkennung und Ziffern deiner IBAN."
-                />
-                <ProfileInput
-                  name="bank.inhaber"
-                  label="Kontoinhaber"
-                  optional
-                  hint="Nur ausfüllen, wenn das Konto nicht auf deinen eigenen Namen läuft."
-                />
+                {showBic && (
+                  <ProfileInput
+                    name="bank.bic"
+                    label="BIC"
+                    optional
+                    className={mono}
+                    normalize={(value) => value.trim().toUpperCase()}
+                    invalidMessage="Gib eine BIC mit 8 oder 11 Zeichen ein."
+                  />
+                )}
+                <FieldLabel className="w-fit gap-2 py-1 sm:col-span-2">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-accent"
+                    checked={otherHolder}
+                    onChange={(event) => {
+                      setOtherHolder(event.target.checked);
+                      if (!event.target.checked) {
+                        setValue("bank.inhaber", undefined, { shouldDirty: true });
+                        clearErrors("bank.inhaber");
+                      }
+                    }}
+                  />
+                  Abweichender Kontoinhaber
+                </FieldLabel>
+                {otherHolder && <ProfileInput name="bank.inhaber" label="Kontoinhaber" optional />}
               </div>
             ) : null}
-          </Surface>
+          </ProfileSection>
 
-          <Surface className="grid gap-4">
-            <SurfaceTitle>Religionszugehörigkeit</SurfaceTitle>
+          <h2 className="mt-2 text-sm font-semibold text-muted-foreground">Weitere Angaben</h2>
+          <ProfileSection title="Religionszugehörigkeit" {...section("religion", religion.fields.length)}>
             <p className="text-sm text-muted-foreground">
               Freiwillige Angabe für die Kirchensteuer-Berechnung. Durch Entfernen widerrufst du sie jederzeit.
             </p>
@@ -1641,9 +1781,11 @@ function ProfileEditor({ profile, commuteDistances: initialDistances, offices, j
             >
               <Plus aria-hidden="true" /> Religionszugehörigkeit hinzufügen
             </Button>
-          </Surface>
+          </ProfileSection>
 
-          <WorkplacesSection jahr={jahr} commuteDistances={commuteDistances} />
+          <ProfileSection title="Erste Tätigkeitsstätten" {...section("staetten", workplaceCount)}>
+            <WorkplacesSection jahr={jahr} focus={focus} commuteDistances={commuteDistances} />
+          </ProfileSection>
 
           <SavePill
             saved={toProfileValues(saved ?? emptyProfile)}
