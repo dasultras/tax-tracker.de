@@ -68,6 +68,8 @@ test("shows the privacy notice for the configured services", async ({ page }) =>
   await expect(content).toContainText(/Beim Speichern.*automatisch.*Photon.*Valhalla/);
   await expect(content).toContainText(/Kilometer.*verschlüsselt im Profil/);
   await expect(content).toContainText("Dev OIDC");
+  await expect(content).toContainText(/Wohnort.*Kennung.*Zeitraum.*KI-Namen.*Beschäftigungszeitraum/);
+  await expect(content).toContainText(/Arbeitskalender.*Regeln.*Ausnahmen.*Fahrtage/);
   await expect(content.getByRole("heading", { name: /Widerspruch.*(?:Art\.|Artikel)\s*21\b/i })).toBeVisible();
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex, follow");
 });
