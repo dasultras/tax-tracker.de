@@ -19,7 +19,7 @@ const FRAGEN = [
   {
     frage: "Was sieht das KI-Modell von mir?",
     antwort:
-      "Je nach Freigabe sieht die KI Einträge, Beleg-Metadaten, den Arbeitskalender und welche Profilfelder ausgefüllt sind. Wohnorte und Tätigkeitsstätten erscheinen nur mit neutralen Bezeichnungen wie „Aktueller Wohnort“ oder „Büro 1“ und Zeitraum. Name, Adressen, Steuernummer, IBAN, Zertifikat und Passwort gibt der Server nie heraus. Was du im Chat schreibst oder anhängst, verarbeitet dein Modellanbieter.",
+      "Je nach Freigabe sieht die KI Einträge, Beleg-Metadaten, den Arbeitskalender und welche Profilfelder ausgefüllt sind. Wohnorte erscheinen nur mit neutraler Bezeichnung (z. B. „Aktueller Wohnort“) und Zeitraum, Tätigkeitsstätten mit dem KI-Namen, den du im Profil festlegst (Standard z. B. „Büro 1“), und Beschäftigungszeitraum. Name, Adressen, Steuernummer, Identifikationsnummer, IBAN, Zertifikat und Passwort gibt der Server nie heraus. Was du im Chat schreibst oder anhängst, verarbeitet dein Modellanbieter.",
   },
   {
     frage: "Was passiert, wenn sich das Modell irrt?",

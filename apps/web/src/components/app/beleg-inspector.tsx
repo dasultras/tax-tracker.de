@@ -166,6 +166,7 @@ export function DocumentPane({
   if (!onChange) return <p className="p-5 text-muted-foreground">Keine Belegdatei verknüpft.</p>;
   const loose = documents?.filter(isLoose) ?? [];
   const linked = documents?.filter((file) => !isLoose(file) && !file.linkedSubmission) ?? [];
+  const hasExistingFiles = loose.length > 0 || linked.length > 0;
   const fileList = (files: DocumentItem[]) => (
     <ul>
       {files.map((document) => (
@@ -195,7 +196,9 @@ export function DocumentPane({
         hero={{
           title: needed ? "Belegdatei fehlt" : "Belegdatei anhängen",
           text: needed
-            ? "Herkunft „Vom Beleg“ braucht eine Datei. Zieh sie hierher oder wähle unten eine aus."
+            ? hasExistingFiles
+              ? "Herkunft „Vom Beleg“ braucht eine Datei. Zieh sie hierher oder wähle unten eine aus."
+              : "Herkunft „Vom Beleg“ braucht eine Datei. Zieh sie hierher oder lade sie hoch."
             : "Datei hierher ziehen oder auswählen.",
           warning: needed,
         }}

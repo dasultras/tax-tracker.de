@@ -12,7 +12,7 @@ export default function ChatPage() {
         title="Chat verbinden"
         subtitle="Verbinde Claude, ChatGPT oder einen anderen KI-Client über MCP mit dieser Instanz."
       />
-      <PublicConnect mcpUrl={mcpUrl} inApp />
+      <PublicConnect mcpUrl={mcpUrl} headingLevel="h2" />
     </div>
   );
 }

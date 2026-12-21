@@ -16,7 +16,7 @@ const KLASSEN = [
     angaben: ["Name", "Steuernummer", "Identifikationsnummer", "Adresse", "IBAN"],
     beispiel: "Aktueller Wohnort · Büro 1",
     verbleib:
-      "Die KI sieht nur, welche Felder ausgefüllt sind. Für Arbeitswege bekommt sie neutrale Bezeichnungen mit Zeitraum. Die Werte selbst bleiben im Profil.",
+      "Die KI sieht nur, welche Felder ausgefüllt sind. Für Arbeitswege bekommt sie Zeiträume, neutrale Wohnort-Bezeichnungen und die KI-Namen, die du für deine Tätigkeitsstätten festlegst. Die Werte selbst bleiben im Profil.",
   },
   {
     klasse: "C",

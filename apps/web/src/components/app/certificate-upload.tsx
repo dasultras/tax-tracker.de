@@ -4,7 +4,7 @@ import { CERTIFICATE_MAX_BYTES, PIN_PATTERN } from "@tax-tracker/shared/contract
 import { cn } from "cn";
 import { FileKey2, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition, type FormEvent } from "react";
+import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -35,6 +35,8 @@ function errorMessage(value: unknown, fallback: string): string {
 
 export function CertificateUpload({ hasActive }: { hasActive: boolean }) {
   const [expanded, setExpanded] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const restoreFocusRef = useRef(false);
   const router = useRouter();
   const [datei, setDatei] = useState<File | null>(null);
   const [pin, setPin] = useState("");
@@ -43,7 +45,14 @@ export function CertificateUpload({ hasActive }: { hasActive: boolean }) {
   const [failure, setFailure] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  function closeUpload() {
+  useEffect(() => {
+    if (!hasActive || expanded || !restoreFocusRef.current) return;
+    restoreFocusRef.current = false;
+    triggerRef.current?.focus();
+  }, [hasActive, expanded]);
+
+  function closeUpload(focusTrigger = false) {
+    restoreFocusRef.current = focusTrigger;
     setDatei(null);
     setLabel("");
     setPin("");
@@ -88,6 +97,7 @@ export function CertificateUpload({ hasActive }: { hasActive: boolean }) {
   if (hasActive && !expanded) {
     return (
       <Button
+        ref={triggerRef}
         variant="outline"
         className="h-auto min-h-10 max-w-full self-start whitespace-normal"
         onClick={() => setExpanded(true)}
@@ -184,7 +194,7 @@ export function CertificateUpload({ hasActive }: { hasActive: boolean }) {
               {pending ? "Zertifikat wird geprüft …" : "Zertifikat speichern"}
             </Button>
             {hasActive && (
-              <Button type="button" variant="ghost" size="xl" onClick={closeUpload}>
+              <Button type="button" variant="ghost" size="xl" onClick={() => closeUpload(true)}>
                 Abbrechen
               </Button>
             )}
