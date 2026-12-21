@@ -33,7 +33,8 @@ function errorMessage(value: unknown, fallback: string): string {
     : fallback;
 }
 
-export function CertificateUpload() {
+export function CertificateUpload({ hasActive }: { hasActive: boolean }) {
+  const [expanded, setExpanded] = useState(false);
   const router = useRouter();
   const [datei, setDatei] = useState<File | null>(null);
   const [pin, setPin] = useState("");
@@ -69,11 +70,24 @@ export function CertificateUpload() {
         form.reset();
         setDatei(null);
         setLabel("");
+        setExpanded(false);
         router.refresh();
       } catch {
         setFailure("Das Zertifikat konnte nicht gespeichert werden. Versuch es erneut.");
       }
     });
+  }
+
+  if (hasActive && !expanded) {
+    return (
+      <Button
+        variant="outline"
+        className="h-auto min-h-10 max-w-full self-start whitespace-normal"
+        onClick={() => setExpanded(true)}
+      >
+        Weiteres Zertifikat hinzufügen
+      </Button>
+    );
   }
 
   return (
@@ -95,9 +109,7 @@ export function CertificateUpload() {
               <span className={cn("block truncate font-medium", datei ? "font-mono text-sm" : null)}>
                 {datei?.name ?? "Datei auswählen"}
               </span>
-              <span className="block text-sm text-muted-foreground">
-                Endung .pfx, wie von Mein ELSTER bereitgestellt
-              </span>
+              <span className="block text-sm text-muted-foreground">.pfx oder .p12</span>
             </span>
             <input
               id="zertifikat-datei"

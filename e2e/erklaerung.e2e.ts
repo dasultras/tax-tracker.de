@@ -221,6 +221,11 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   await loginWithProfile(page);
   await page.goto("/app/zertifikate");
   await uploadCertificate(page, "fixture-personal", "Mein Zertifikat");
+  await expect(page.getByLabel("Passwort des Zertifikats")).toBeHidden();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Weiteres Zertifikat hinzufügen" })).toBeVisible();
+  await capturePrMedia(page, "zertifikate-active");
+  await page.getByRole("button", { name: "Weiteres Zertifikat hinzufügen" }).click();
   await uploadCertificate(page, "fixture-test", "ELSTER-Test");
   await expect(page.getByRole("row").filter({ hasText: "Mein Zertifikat" })).toContainText("Persönliches Zertifikat");
   await expect(page.getByRole("row").filter({ hasText: "ELSTER-Test" })).toContainText("Testzertifikat");
