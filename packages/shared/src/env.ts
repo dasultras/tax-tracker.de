@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
+export type LogLevel = (typeof LOG_LEVELS)[number];
+
 const portSchema = z.coerce.number().int().min(1).max(65535);
 const httpUrlSchema = z.url({ protocol: /^https?$/ });
 const emailListSchema = z
@@ -39,6 +42,7 @@ const envSchema = z
     HOST: z.string().min(1).default("127.0.0.1"),
     API_PORT: portSchema.default(3001),
     ERIC_PORT: portSchema.default(3002),
+    LOG_LEVEL: z.preprocess((value) => (value === "" ? undefined : value), z.enum(LOG_LEVELS).default("info")),
     API_URL: httpUrlSchema.optional(),
     ERIC_URL: httpUrlSchema.optional(),
     OPENPLZ_URL: httpUrlSchema.default("https://openplzapi.org"),

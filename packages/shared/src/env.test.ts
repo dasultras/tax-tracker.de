@@ -15,6 +15,7 @@ describe("environment", () => {
     expect(env.DOCUMENT_STORAGE).toBe("filesystem");
     expect(env.DOCUMENTS_PATH).toBeUndefined();
     expect(env.PUBLIC_HOMEPAGE).toBe(false);
+    expect(env.LOG_LEVEL).toBe("info");
   });
 
   test("decodes 32-byte keys from hex or base64", () => {
@@ -32,11 +33,13 @@ describe("environment", () => {
   });
 
   test("treats empty certificate settings as unset for Compose passthrough", () => {
-    const env = parseEnv({ CERT_KEY: "", ERIC_HERSTELLER_ID: "" });
+    const env = parseEnv({ CERT_KEY: "", ERIC_HERSTELLER_ID: "", LOG_LEVEL: "" });
 
     expect(env.CERT_KEY).toBeUndefined();
     expect(env.ERIC_HERSTELLER_ID).toBeUndefined();
+    expect(env.LOG_LEVEL).toBe("info");
     expect(parseEnv({ ERIC_HERSTELLER_ID: "12345" }).ERIC_HERSTELLER_ID).toBe("12345");
+    expect(parseEnv({ LOG_LEVEL: "debug" }).LOG_LEVEL).toBe("debug");
   });
 
   test("normalizes the email allowlist", () => {
@@ -103,6 +106,7 @@ describe("environment", () => {
     { ERIC_HERSTELLER_ID: "1234" },
     { ERIC_HERSTELLER_ID: "123456" },
     { ERIC_HERSTELLER_ID: "1234a" },
+    { LOG_LEVEL: "trace" },
   ])("rejects invalid configuration: %j", (source) => {
     expect(() => parseEnv(source)).toThrow();
   });

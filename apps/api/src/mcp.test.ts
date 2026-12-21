@@ -22,6 +22,7 @@ import { makeSignature } from "better-auth/crypto";
 import { app } from "./app";
 import { auth, mcpResource, oauthIssuer } from "./auth";
 import { database } from "./db";
+import { setLogLevel } from "./logger";
 import { redactPrivateLabels, redactServerMeldungen } from "./mcp";
 import { REFERENCE_TOPICS } from "./mcp-reference";
 import { setAddressFetcher } from "./services/addresses";
@@ -359,10 +360,9 @@ describe("MCP OAuth", () => {
       expect(rejected.requestId).toBeString();
       expect(rejected.requestId).not.toBe(success.requestId);
       expect(events.filter((entry) => entry.requestId === success.requestId).map((entry) => entry.event)).toEqual([
-        "mcp_request",
-        "mcp_authenticated",
-        "mcp_user_checked",
-        "mcp_handler_start",
+        "mcp_response",
+      ]);
+      expect(events.filter((entry) => entry.requestId === rejected.requestId).map((entry) => entry.event)).toEqual([
         "mcp_response",
       ]);
       for (const entry of events) expect(entry.durationMs).toBeGreaterThanOrEqual(0);
@@ -376,7 +376,26 @@ describe("MCP OAuth", () => {
       for (const value of ["private-", "PRIVATE-VERB", tokens.access_token, user.id, user.email, clientId]) {
         expect(output).not.toContain(value);
       }
+
+      logs.mockClear();
+      setLogLevel("debug");
+      const debugCatalog = await postMcp(
+        "tools/list",
+        { _meta: { [PROTOCOL_VERSION_META_KEY]: "2026-07-28", [CLIENT_CAPABILITIES_META_KEY]: {} } },
+        tokens.access_token,
+        { "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/list" },
+      );
+      expect(await rpcResult(debugCatalog)).toMatchObject({ result: { tools: expect.any(Array) } });
+      const debugEvents = logs.mock.calls.map(([line]) => JSON.parse(line));
+      expect(debugEvents.map((entry) => [entry.level, entry.event])).toEqual([
+        ["debug", "mcp_request"],
+        ["debug", "mcp_authenticated"],
+        ["debug", "mcp_user_checked"],
+        ["debug", "mcp_handler_start"],
+        ["info", "mcp_response"],
+      ]);
     } finally {
+      setLogLevel("info");
       logs.mockRestore();
     }
   });
@@ -441,9 +460,10 @@ describe("MCP OAuth", () => {
       expect(await response.json()).toMatchObject({ id: null, error: { code: -32700 } });
     });
 
-    test("reports authentication progress while the MCP request body is still pending", async () => {
+    test("reports authentication progress while the MCP request body is still pending at debug level", async () => {
       const checked = Promise.withResolvers<void>();
       const events: string[] = [];
+      setLogLevel("debug");
       const logs = spyOn(console, "log").mockImplementation((line) => {
         const { event } = JSON.parse(line);
         events.push(event);
@@ -466,6 +486,7 @@ describe("MCP OAuth", () => {
         });
         expect(events.slice(-2)).toEqual(["mcp_response", "mcp_stream_end"]);
       } finally {
+        setLogLevel("info");
         logs.mockRestore();
       }
     });
@@ -513,7 +534,7 @@ describe("MCP OAuth", () => {
       setSystemTime(issuedAt + 3_601_000);
       const expired = await postMcp("tools/call", read, tokens.access_token);
       expect(expired.status).toBe(401);
-      expect(logs.mock.calls.map(([line]) => JSON.parse(line).event)).toEqual(["mcp_request", "mcp_response"]);
+      expect(logs.mock.calls.map(([line]) => JSON.parse(line).event)).toEqual(["mcp_response"]);
 
       const renewed = await readTokens(await requestRefresh(tokens.refresh_token));
       expect(renewed.scope).toBe(offlineScopes.join(" "));
