@@ -289,6 +289,20 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
       })
     ).ok(),
   ).toBe(true);
+  expect(
+    (
+      await page.request.post("/api/v1/kalender/regeln", {
+        data: { art: "homeoffice", wochentage: [1], alle_n_wochen: 1, ab: "2024-01-08", bis: "2024-01-08" },
+      })
+    ).ok(),
+  ).toBe(true);
+  expect(
+    (
+      await page.request.post("/api/v1/kalender/ausnahmen", {
+        data: { art: "urlaub", ab: "2024-01-08", bis: "2024-01-08" },
+      })
+    ).ok(),
+  ).toBe(true);
   await page.goto("/app/erklaerung?jahr=2024");
   await page.getByRole("radio", { name: /Verbindlich an ELSTER senden/ }).check();
   await page.getByRole("button", { name: "Verbindlich senden …" }).click();
@@ -321,4 +335,18 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   expect(await readFile(await (await download).path())).toEqual(buffer);
   await inspector.press("Control+Enter");
   await expect(inspector).toBeVisible();
+  await page.goto("/app/kalender?jahr=2024");
+  await Promise.all(
+    ["Hinzufügen", "Regel hinzufügen", "Regel beenden", "Regel entfernen", "Ausnahme entfernen"].map((name) =>
+      expect(page.getByRole("button", { name, exact: true })).toBeDisabled(),
+    ),
+  );
+  await page.getByRole("button", { name: /^08\.01\.2024:/ }).click();
+  await expect(page.getByRole("link", { name: /Bewerbungskosten/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Krank" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Ausnahme am 08.01.2024 entfernen" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /Zeitraum eintragen/ })).toBeDisabled();
+  await page.goto("/app/kalender?jahr=2025");
+  await expect(page.getByRole("button", { name: "Hinzufügen", exact: true })).toBeEnabled();
+  await expect(page.getByRole("listitem").filter({ hasText: "08.01.2024" })).toHaveCount(0);
 });

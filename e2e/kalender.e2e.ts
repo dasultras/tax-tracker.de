@@ -53,6 +53,7 @@ test("leitet Fahrtage aus Regeln, Feiertagen und Ausnahmen ab", async ({ page })
   await dialog.getByRole("button", { name: "Regel speichern" }).click();
   await expect(dialog).toBeHidden();
   await days("Fahrt · Nordbau AG", 13);
+  await expect(page.getByRole("listitem").filter({ hasText: /^Krank/ })).toHaveCount(0);
   await expect(page.getByRole("listitem").filter({ hasText: "Mo, Di, Do jede Woche · ab 01.01.2025" })).toBeVisible();
 
   await page.getByRole("button", { name: "06.01.2025: Fahrt zu Nordbau AG" }).click();
@@ -232,7 +233,17 @@ test("trennt Pendlerstrecken bei Umzug und späterem Stellenwechsel", async ({ p
   const newDays = await count("Duisburg → Nordbau AG");
   expect(await count("Duisburg → Westlager")).toBeGreaterThan(0);
   await expect(page.getByText("Für 1 Fahrtag fehlt ein Wohnort im Profil.")).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 1550 });
   await capturePrMedia(page, "kalender-strecken");
+  async function checkWorkplace(date: string, label: string) {
+    await page.getByRole("button", { name: date }).click();
+    await expect(page.getByRole("button", { name: /^Fahrt ·/ })).toHaveText("Fahrt · " + label);
+  }
+  await checkWorkplace("30.09.2025", "Nordbau AG");
+  await page.keyboard.press("Escape");
+  await checkWorkplace("01.10.2025", "Westlager");
+  await capturePrMedia(page, "kalender-valid-staetten");
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: /^08\.01\.2025: / }).click();
   await page.getByRole("button", { name: "Beleg erfassen …" }).click();
   const calendar = page.getByRole("dialog", { name: "Beleg erfassen" });

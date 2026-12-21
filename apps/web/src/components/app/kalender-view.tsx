@@ -26,7 +26,7 @@ import { Popover } from "radix-ui";
 import { useRef, useState, useTransition, type FormEvent, type ReactNode, type SyntheticEvent } from "react";
 import { toast } from "sonner";
 import { ENTRY_LABELS } from "@/components/app/entry-fields";
-import { EntryForm } from "@/components/app/entry-form";
+import { confirmEntryClose, EntryForm } from "@/components/app/entry-form";
 import type { WohnortOption } from "@/components/app/profile-values";
 import { Surface, SurfaceTitle, ScreenHeader } from "@/components/app/screen";
 import { staetteColor } from "@/components/app/staetten-timeline";
@@ -36,7 +36,7 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { getBrowserApi } from "@/lib/api-client";
 
-type Staette = { id: string; label: string };
+type Staette = { id: string; label: string; von?: string; bis?: string };
 type Kalender = {
   tage: KalenderTag[];
   regeln: GespeicherteRegel[];
@@ -142,6 +142,11 @@ export function KalenderView({
     event.preventDefault();
     dialogTrigger.current.focus();
   };
+  const [entryUnsaved, setEntryUnsaved] = useState(false);
+  const overlapsYear = ({ ab, bis }: GespeicherteRegel | GespeicherteAusnahme) =>
+    ab <= `${jahr}-12-31` && (!bis || bis >= `${jahr}-01-01`);
+  const regeln = kalender.regeln.filter(overlapsYear);
+  const ausnahmen = kalender.ausnahmen.filter(overlapsYear);
   const defaultDatum = today.startsWith(String(jahr)) ? today : `${jahr}-01-01`;
   const staetteName = (id: string | undefined) => staetten.find((staette) => staette.id === id)?.label ?? "Stätte";
   const staetteIndex = (id: string | undefined) => staetten.findIndex((staette) => staette.id === id);
@@ -149,6 +154,7 @@ export function KalenderView({
   const closeDialog = (started: DialogState) => setDialog((current) => (current === started ? null : current));
 
   function mutate(action: () => Promise<{ error: { value: unknown } | null }>, success: string) {
+    if (locked) return;
     const started = dialog;
     startTransition(async () => {
       const { error } = await action();
@@ -218,7 +224,7 @@ export function KalenderView({
   }
 
   function dayPopover(tag: KalenderTag, trigger: ReactNode) {
-    const ausnahme = kalender.ausnahmen.find(({ id }) => id === tag.ausnahme_id);
+    const ausnahme = ausnahmen.find(({ id }) => id === tag.ausnahme_id);
     const replaces = ausnahme?.ab === tag.datum && ausnahme.bis === tag.datum ? ausnahme.id : undefined;
     const choose = (art: Ausnahmeart, staette_id?: string) =>
       addAusnahme({ art, staette_id, ab: tag.datum, bis: tag.datum }, replaces);
@@ -236,21 +242,23 @@ export function KalenderView({
             <p className="px-2 pt-1 pb-2 font-semibold">
               {WOCHENTAGE[isoDay(tag.datum) - 1]}, {formatGermanDate(tag.datum)}
             </p>
-            {staetten.map((staette) => (
-              <DayOption key={staette.id} disabled={pending} onClick={() => choose("fahrt", staette.id)}>
-                Fahrt · {staette.label}
-              </DayOption>
-            ))}
+            {staetten
+              .filter(({ von, bis }) => (!von || von <= tag.datum) && (!bis || tag.datum <= bis))
+              .map((staette) => (
+                <DayOption key={staette.id} disabled={locked || pending} onClick={() => choose("fahrt", staette.id)}>
+                  Fahrt · {staette.label}
+                </DayOption>
+              ))}
             {AUSNAHME_ARTEN.filter((art) => art !== "fahrt").map((art) => (
-              <DayOption key={art} disabled={pending} onClick={() => choose(art)}>
+              <DayOption key={art} disabled={locked || pending} onClick={() => choose(art)}>
                 {ART_LABELS[art]}
               </DayOption>
             ))}
-            <DayOption disabled={pending} onClick={() => setDialog({ art: "ausnahme", ab: tag.datum })}>
+            <DayOption disabled={locked || pending} onClick={() => setDialog({ art: "ausnahme", ab: tag.datum })}>
               <CalendarRange aria-hidden="true" className="size-4" /> Zeitraum eintragen …
             </DayOption>
             {ausnahme ? (
-              <DayOption disabled={pending} onClick={() => removeAusnahme(ausnahme.id)}>
+              <DayOption disabled={locked || pending} onClick={() => removeAusnahme(ausnahme.id)}>
                 <Trash2 aria-hidden="true" className="size-4" /> Ausnahme {periodText(ausnahme.ab, ausnahme.bis)}{" "}
                 entfernen
               </DayOption>
@@ -467,14 +475,16 @@ export function KalenderView({
               ))}
             </ul>
             {missingHome && <p className="text-sm">{missingHome}</p>}
-            <p className="text-xs text-muted-foreground">Gestrichelt = Ausnahme. Alles andere folgt deinen Regeln.</p>
+            <p className="text-xs text-muted-foreground">
+              Gestrichelt = Ausnahme. Feiertage und Regeln gelten sonst automatisch.
+            </p>
           </Surface>
 
           <Surface className="grid gap-3">
             <SurfaceTitle>Regeln</SurfaceTitle>
-            {kalender.regeln.length ? (
+            {regeln.length ? (
               <ul className="grid gap-2 text-sm">
-                {kalender.regeln.map((regel) => (
+                {regeln.map((regel) => (
                   <li key={regel.id} className="flex items-start gap-2">
                     <Repeat aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-accent" />
                     <span className="min-w-0 flex-1">
@@ -486,9 +496,8 @@ export function KalenderView({
                       variant="ghost"
                       size="icon-sm"
                       aria-label="Regel beenden"
-                      aria-disabled={pending}
+                      disabled={locked || pending}
                       onClick={(event) => {
-                        if (pending) return;
                         rememberTrigger(event);
                         setDialog({ art: "ende", regel });
                       }}
@@ -500,7 +509,7 @@ export function KalenderView({
                       variant="ghost"
                       size="icon-sm"
                       aria-label="Regel entfernen"
-                      disabled={pending}
+                      disabled={locked || pending}
                       onClick={() => removeRegel(regel.id)}
                     >
                       <Trash2 aria-hidden="true" />
@@ -515,6 +524,7 @@ export function KalenderView({
               type="button"
               variant="outline"
               className="w-fit"
+              disabled={locked || pending}
               onClick={(event) => {
                 rememberTrigger(event);
                 setDialog({ art: "regel" });
@@ -526,9 +536,9 @@ export function KalenderView({
 
           <Surface className="grid gap-3">
             <SurfaceTitle>Ausnahmen</SurfaceTitle>
-            {kalender.ausnahmen.length ? (
+            {ausnahmen.length ? (
               <ul className="grid gap-2 text-sm">
-                {kalender.ausnahmen.map((ausnahme) => (
+                {ausnahmen.map((ausnahme) => (
                   <li key={ausnahme.id} className="flex items-start gap-2">
                     <span className="min-w-0 flex-1">
                       {ausnahme.art === "fahrt"
@@ -541,7 +551,7 @@ export function KalenderView({
                       variant="ghost"
                       size="icon-sm"
                       aria-label="Ausnahme entfernen"
-                      disabled={pending}
+                      disabled={locked || pending}
                       onClick={() => removeAusnahme(ausnahme.id)}
                     >
                       <Trash2 aria-hidden="true" />
@@ -556,7 +566,12 @@ export function KalenderView({
         </div>
       </div>
 
-      <Dialog open={dialog?.art === "beleg" && !locked} onOpenChange={(open) => !open && setDialog(null)}>
+      <Dialog
+        open={dialog?.art === "beleg" && !locked}
+        onOpenChange={(open) => {
+          if (!open && confirmEntryClose(entryUnsaved)) setDialog(null);
+        }}
+      >
         <DialogContent
           className="h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-7xl gap-0"
           onCloseAutoFocus={restoreFocus}
@@ -567,6 +582,7 @@ export function KalenderView({
           </DialogHeader>
           {dialog?.art === "beleg" ? (
             <EntryForm
+              onUnsavedChange={setEntryUnsaved}
               jahr={jahr}
               documents={documents}
               commuteDistances={commuteDistances}
@@ -583,7 +599,10 @@ export function KalenderView({
         </DialogContent>
       </Dialog>
 
-      <Dialog open={dialog !== null && dialog.art !== "beleg"} onOpenChange={(open) => !open && setDialog(null)}>
+      <Dialog
+        open={!locked && dialog !== null && dialog.art !== "beleg"}
+        onOpenChange={(open) => !open && setDialog(null)}
+      >
         <DialogContent className="w-[min(28rem,calc(100vw-2rem))] p-5" onCloseAutoFocus={restoreFocus}>
           {dialog?.art === "regel" ? (
             <RegelForm
@@ -635,8 +654,9 @@ function Legend({
   color?: string;
   className?: string;
   label: string;
-  children: ReactNode;
+  children: number;
 }) {
+  if (!children) return null;
   return (
     <li className="flex items-center gap-2">
       <span
@@ -662,7 +682,7 @@ function AddMenu({
   return (
     <Popover.Root>
       <Popover.Trigger asChild onClick={onTriggerClick}>
-        <Button type="button" size="icon" aria-label="Hinzufügen">
+        <Button type="button" size="icon" aria-label="Hinzufügen" disabled={locked}>
           <Plus aria-hidden="true" />
         </Button>
       </Popover.Trigger>

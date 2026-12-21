@@ -19,7 +19,7 @@ export default async function KalenderPage({ searchParams }: { searchParams: Pro
   if (kalender.error?.status === 401) redirect("/login");
   if (!kalender.data) throw new Error("Kalender konnte nicht geladen werden.");
   const profile = profileResult?.data?.profile;
-  const staetten = profile?.staetten.map(({ id, label }) => ({ id, label })) ?? [];
+  const staetten = profile?.staetten.map(({ id, label, von, bis }) => ({ id, label, von, bis })) ?? [];
   const belege = (year?.entries ?? []).flatMap(({ id, titel, kind, datum }) =>
     datum ? [{ id, titel, kind, datum }] : [],
   );
