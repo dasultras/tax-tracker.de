@@ -13,10 +13,7 @@ export const metadata: Metadata = { title: "MCP-Zugriff freigeben", robots: { in
 
 const scopeLabels = new Map([
   [mcpStatusScope, "Serverstatus abrufen"],
-  [
-    mcpTaxReadScope,
-    "Steuerjahre, Jahreswerte, Einträge, Beleg-Metadaten, Arbeitskalender und Profilstatus mit neutralen Kennungen und Zeiträumen für Wohnorte und Tätigkeitsstätten lesen",
-  ],
+  [mcpTaxReadScope, "Steuerjahre, Einträge, Beleg-Metadaten, Arbeitskalender und Profilstatus lesen"],
   [mcpTaxWriteScope, "Einträge, Jahresangaben und Arbeitskalender bearbeiten sowie Erklärungen mit ELSTER prüfen"],
   ["offline_access", "Die Verbindung ohne erneute Anmeldung verlängern"],
 ]);
@@ -82,9 +79,10 @@ export default async function ConsentPage({
           </ul>
           <p className="mb-6 text-sm text-muted-foreground">
             Mit der Freigabe willigst du ausdrücklich ein, dass die Anwendung im Rahmen der gewählten Berechtigungen
-            auch neutrale Kennungen und Zeiträume deiner Wohnorte, KI-Namen und Beschäftigungszeiträume deiner
-            Tätigkeitsstätten sowie sensible Steuerangaben (z. B. Kirchensteuer, Gewerkschaftsbeiträge, Parteispenden)
-            verarbeiten darf. Was die Anwendung abruft, verarbeitet ihr Anbieter in eigener Verantwortung
+            auch neutrale Kennungen und Zeiträume deiner Wohnorte und Tätigkeitsstätten sowie die von dir vergebenen
+            KI-Namen (z. B. „Büro 1“) verarbeiten darf. Das gilt auch für sensible Angaben wie Kirchensteuer,
+            Gewerkschaftsbeiträge, Parteispenden und Krankheitstage. Was die Anwendung abruft, verarbeitet ihr Anbieter
+            in eigener Verantwortung
             {legal.status !== "unconfigured" && (
               <>
                 {" "}

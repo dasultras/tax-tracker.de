@@ -67,12 +67,14 @@ for (const flow of ["consent", "denial", "read-only default", "read-only refresh
     await expect(page.getByText("Weiterleitungsadresse", { exact: true })).toBeVisible();
     await expect(page.getByText(redirectUri, { exact: true })).toBeVisible();
     await expect(page.getByText("Serverstatus abrufen")).toBeVisible();
-    await expect(page.getByText(/Arbeitskalender.*Profilstatus.*Wohnort.*Tätigkeitsstätten/)).toBeVisible();
+    await expect(
+      page.getByRole("listitem").filter({ hasText: "Arbeitskalender und Profilstatus lesen" }),
+    ).toBeVisible();
     await expect(page.getByText(/Arbeitskalender.*bearbeiten.*ELSTER prüfen/)).toBeVisible({ visible: !readOnly });
     await expect(page.getByText("Die Verbindung ohne erneute Anmeldung verlängern")).toBeVisible({
       visible: !useDefaults,
     });
-    await expect(page.getByText(/willigst du.*Wohnort.*KI-Namen.*Beschäftigungszeiträume/)).toBeVisible();
+    await expect(page.getByText(/willigst du.*Wohnort.*KI-Namen.*Büro 1.*Krankheitstage/)).toBeVisible();
     if (flow === "consent") await capturePrMedia(page, "mcp-consent-dcr-unverified");
     await page.getByRole("button", { name: accept ? "Zugriff erlauben" : "Ablehnen" }).click();
 
