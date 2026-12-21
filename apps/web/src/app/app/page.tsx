@@ -139,8 +139,7 @@ export default async function UebersichtPage({
                 Die Vorschau liegt <Amount value={Math.abs(werbungskosten - pauschbetrag) / 100} />{" "}
                 {werbungskosten > pauschbetrag ? "über" : "unter"} dem Pauschbetrag.
               </>
-            )}{" "}
-            Arbeitsmittel gehen mit dem erfassten Betrag ein.
+            )}
           </p>
         </Surface>
 
