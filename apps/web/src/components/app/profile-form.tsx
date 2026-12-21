@@ -46,6 +46,7 @@ import {
   useWatch,
 } from "react-hook-form";
 import { toast } from "sonner";
+import { SELECT_CLASS } from "@/components/app/entry-fields";
 import { InfoHint } from "@/components/app/info-hint";
 import {
   commuteKm,
@@ -741,9 +742,11 @@ function ProfileSection({
 }) {
   const id = useId();
   const [expanded, setExpanded] = useState(initiallyOpen || invalid);
-  const [wasInvalid, setWasInvalid] = useState(invalid);
-  if (invalid !== wasInvalid) {
-    setWasInvalid(invalid);
+  const { submitCount } = useFormState<ProfileValues>();
+  const invalidAttempt = invalid ? submitCount : null;
+  const [lastInvalidAttempt, setLastInvalidAttempt] = useState(invalidAttempt);
+  if (invalidAttempt !== lastInvalidAttempt) {
+    setLastInvalidAttempt(invalidAttempt);
     if (invalid) setExpanded(true);
   }
   return (
@@ -990,6 +993,9 @@ function WorkplaceEntry({
   });
   const { errors } = useFormState({ control, name: `staetten.${index}` });
   const entryErrors = errors.staetten?.[index];
+  const [kiOpen, setKiOpen] = useState(
+    () => multiple || Boolean(getValues(`staetten.${index}.ki_name`) || target === "ki_name"),
+  );
   const [expanded, setExpanded] = useState(() => Boolean(target) || !getValues(`staetten.${index}.label`));
   const [manual, setManual] = useState(false);
   const forced = Boolean(
@@ -1094,9 +1100,8 @@ function WorkplaceEntry({
           />
         </div>
         <details
-          open={
-            multiple || Boolean(getValues(`staetten.${index}.ki_name`) || entryErrors?.ki_name || target === "ki_name")
-          }
+          open={kiOpen || Boolean(entryErrors?.ki_name)}
+          onToggle={(event) => setKiOpen(event.currentTarget.open)}
         >
           <summary className="cursor-pointer text-sm font-medium">KI-Name anpassen</summary>
           <ProfileInput
@@ -1397,11 +1402,20 @@ function ProfileEditor({ profile, commuteDistances: initialDistances, offices, j
   const bankKeineId = useId();
   const elsterErrors = useContext(ElsterErrors);
   const form = useForm<ProfileValues>({
+    shouldFocusError: false,
     resolver: (values, context, options) => resolveProfile(normalizeValues(values), context, options),
     defaultValues: toProfileValues(profile ?? emptyProfile),
   });
   const { control, register, handleSubmit, setValue, setError, clearErrors, getValues, reset, formState } = form;
-  const { isSubmitting } = formState;
+  const { isSubmitting, submitCount, isSubmitSuccessful } = formState;
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!submitCount || isSubmitSuccessful) return;
+    const addresses = form.formState.errors.adressen;
+    if (addresses?.root || addresses?.message) document.getElementById("adressen")?.focus();
+    else formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]:enabled')?.focus();
+  }, [form, submitCount, isSubmitSuccessful]);
+
   const bankKeineError = get(formState.dirtyFields, "bank.keine") ? undefined : elsterErrors["bank.keine"]?.text;
 
   const bank = useWatch({ control, name: "bank" });
@@ -1557,14 +1571,13 @@ function ProfileEditor({ profile, commuteDistances: initialDistances, offices, j
     },
     (errors) => {
       if (errors.bank?.iban || errors.bank?.iban_ausland) setForeignAccount(!errors.bank.iban);
-      if (errors.adressen?.root || errors.adressen?.message) document.getElementById("adressen")?.focus();
       toast.error("Prüf die markierten Felder.");
     },
   );
 
   return (
     <FormProvider {...form}>
-      <form noValidate onSubmit={submit} className="pb-24">
+      <form ref={formRef} noValidate onSubmit={submit} className="pb-24">
         <fieldset disabled={isSubmitting} className="grid min-w-0 gap-5">
           <ElsterSummary />
           <ProfileSection title="Persönliche Daten" {...section("person")}>
@@ -1718,6 +1731,7 @@ function ProfileEditor({ profile, commuteDistances: initialDistances, offices, j
                   <FieldLabel className="sm:col-span-2">
                     Konto
                     <select
+                      className={SELECT_CLASS}
                       value={ibanField}
                       onChange={(event) => setForeignAccount(event.target.value === "bank.iban_ausland")}
                     >

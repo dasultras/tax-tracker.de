@@ -38,7 +38,10 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   await firstName.fill("Erika");
   await lastName.fill("Muster");
   await birthday.fill("31.02.1990");
+  await page.getByRole("button", { name: /^Persönliche Daten/ }).click();
+  await expect(birthday).toBeHidden();
   await save.click();
+  await expect(birthday).toBeFocused();
   await expect(page.getByRole("alert").filter({ hasText: "Gib ein gültiges Datum als TT.MM.JJJJ ein." })).toBeVisible();
   await birthday.fill("12041990");
   await expect(birthday).toHaveValue("12.04.1990");
@@ -218,7 +221,12 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   await page.getByLabel("Beschäftigt seit", { exact: true }).fill("01.06.2025");
   await expect(page.getByLabel(/^Name für die KI/)).toBeHidden();
   await page.getByText("KI-Name anpassen").click();
-  await page.getByLabel(/^Name für die KI/).fill("Hauptjob");
+  const kiName = page.getByLabel(/^Name für die KI/);
+  await kiName.fill("Büro 1");
+  await kiName.clear();
+  await expect(kiName).toBeVisible();
+  await expect(kiName).toBeFocused();
+  await kiName.fill("Hauptjob");
   await expect(page.getByRole("img", { name: "Büro Dinslaken seit 01.06.2025" })).toBeHidden();
   expect(await page.evaluate("document.documentElement.scrollWidth")).toBe(320);
 
@@ -228,6 +236,11 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   await save.click();
   await expect(page.getByRole("alert").filter({ hasText: "Diese IBAN ist ungültig." })).toBeVisible();
   await expect(iban).toHaveAttribute("aria-invalid", "true");
+  await expect(iban).toBeFocused();
+  await page.getByRole("button", { name: /^Bankverbindung/ }).click();
+  await expect(iban).toBeHidden();
+  await save.click();
+  await expect(iban).toBeFocused();
   await iban.fill("DE89 3704 0044 0532 0130 00");
   await save.click();
   await expect(page.getByText("Profil gespeichert.", { exact: true })).toBeVisible();
@@ -300,6 +313,23 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   const workplaceSelect = editor.getByLabel("Tätigkeitsstätte", { exact: true });
   await workplaceSelect.selectOption({ label: "Büro Dinslaken" });
   await expect(workplaceSelect).toHaveValue(/^[a-f0-9-]{36}$/);
+});
+
+test("wechselt zwischen gespeicherten Inlands- und Auslandskonten", async ({ page }) => {
+  await signIn(page);
+  const bank = { keine: false, iban: "DE89370400440532013000", iban_ausland: "AT611904300234573201" };
+  const draft = { person: {}, adressen: [{ id: "home" }], bank, religion: [], staetten: [] };
+  expect((await page.request.put("/api/v1/profile", { data: draft })).ok()).toBe(true);
+  await page.goto("/app/profil");
+  await page.getByRole("button", { name: /^Bankverbindung/ }).click();
+  const account = page.getByRole("combobox", { name: "Konto" });
+  const iban = page.getByLabel(/^IBAN/);
+  await expect(iban).toHaveValue(bank.iban);
+  await account.selectOption({ label: "Ausland" });
+  await expect(iban).toHaveValue(bank.iban_ausland);
+  await expect(page.getByLabel(/^BIC/)).toBeVisible();
+  await account.selectOption({ label: "Inland" });
+  await expect(iban).toHaveValue(bank.iban);
 });
 
 test("verlangt eine Postleitzahl oder bei Wohnsitz im Ausland den Staat", async ({ page }) => {
