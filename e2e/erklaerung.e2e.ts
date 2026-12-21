@@ -352,9 +352,11 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   );
   await page.getByRole("button", { name: /^08\.01\.2024:/ }).click();
   await expect(page.getByRole("link", { name: /Bewerbungskosten/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Krank" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Ausnahme am 08.01.2024 entfernen" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: /Zeitraum eintragen/ })).toBeDisabled();
+  await expect(page.getByText("Dieses Steuerjahr wurde übermittelt und ist schreibgeschützt.")).toBeVisible();
+  const day = page.getByRole("dialog");
+  await expect(day).toContainText("Urlaub (Ausnahme)");
+  await expect(day.getByRole("button")).toHaveCount(0);
+  await capturePrMedia(page, "kalender-readonly");
   await page.goto("/app/kalender?jahr=2025");
   await expect(page.getByRole("button", { name: "Hinzufügen", exact: true })).toBeEnabled();
   await expect(page.getByRole("listitem").filter({ hasText: "08.01.2024" })).toHaveCount(0);

@@ -30,6 +30,7 @@ import { confirmEntryClose, EntryForm } from "@/components/app/entry-form";
 import type { WohnortOption } from "@/components/app/profile-values";
 import { Surface, SurfaceTitle, ScreenHeader } from "@/components/app/screen";
 import { staetteColor } from "@/components/app/staetten-timeline";
+import { TransmittedNotice } from "@/components/app/tax-year";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
@@ -210,15 +211,19 @@ export function KalenderView({
     );
   }
 
-  function dayLabel(tag: KalenderTag): string {
+  function dayStatus(tag: KalenderTag): string {
     const art =
       tag.art === "fahrt"
         ? `Fahrt zu ${staetteName(tag.staette_id)}`
         : tag.art === "feiertag"
           ? (feiertage.get(tag.datum) ?? "Feiertag")
           : ART_LABELS[tag.art];
+    return `${art}${tag.ausnahme_id ? " (Ausnahme)" : ""}`;
+  }
+
+  function dayLabel(tag: KalenderTag): string {
     const anzahl = belegeAm.get(tag.datum)?.length ?? 0;
-    return `${formatGermanDate(tag.datum)}: ${art}${tag.ausnahme_id ? " (Ausnahme)" : ""}${
+    return `${formatGermanDate(tag.datum)}: ${dayStatus(tag)}${
       anzahl ? `, ${anzahl === 1 ? "1 Beleg" : `${anzahl} Belege`}` : ""
     }`;
   }
@@ -242,45 +247,53 @@ export function KalenderView({
             <p className="px-2 pt-1 pb-2 font-semibold">
               {WOCHENTAGE[isoDay(tag.datum) - 1]}, {formatGermanDate(tag.datum)}
             </p>
-            {staetten
-              .filter(({ von, bis }) => (!von || von <= tag.datum) && (!bis || tag.datum <= bis))
-              .map((staette) => (
-                <DayOption key={staette.id} disabled={locked || pending} onClick={() => choose("fahrt", staette.id)}>
-                  Fahrt · {staette.label}
+            {locked ? (
+              <p className="px-2 pb-1">{dayStatus(tag)}</p>
+            ) : (
+              <>
+                {staetten
+                  .filter(({ von, bis }) => (!von || von <= tag.datum) && (!bis || tag.datum <= bis))
+                  .map((staette) => (
+                    <DayOption key={staette.id} disabled={pending} onClick={() => choose("fahrt", staette.id)}>
+                      Fahrt · {staette.label}
+                    </DayOption>
+                  ))}
+                {AUSNAHME_ARTEN.filter((art) => art !== "fahrt").map((art) => (
+                  <DayOption key={art} disabled={pending} onClick={() => choose(art)}>
+                    {ART_LABELS[art]}
+                  </DayOption>
+                ))}
+                <DayOption disabled={pending} onClick={() => setDialog({ art: "ausnahme", ab: tag.datum })}>
+                  <CalendarRange aria-hidden="true" className="size-4" /> Zeitraum eintragen …
                 </DayOption>
-              ))}
-            {AUSNAHME_ARTEN.filter((art) => art !== "fahrt").map((art) => (
-              <DayOption key={art} disabled={locked || pending} onClick={() => choose(art)}>
-                {ART_LABELS[art]}
-              </DayOption>
-            ))}
-            <DayOption disabled={locked || pending} onClick={() => setDialog({ art: "ausnahme", ab: tag.datum })}>
-              <CalendarRange aria-hidden="true" className="size-4" /> Zeitraum eintragen …
-            </DayOption>
-            {ausnahme ? (
-              <DayOption disabled={locked || pending} onClick={() => removeAusnahme(ausnahme.id)}>
-                <Trash2 aria-hidden="true" className="size-4" /> Ausnahme {periodText(ausnahme.ab, ausnahme.bis)}{" "}
-                entfernen
-              </DayOption>
-            ) : null}
-            <div className="mt-1 grid gap-1 border-t pt-2">
-              <p className="px-2 text-xs font-semibold text-muted-foreground">Belege</p>
-              {belegeAm.get(tag.datum)?.map((beleg) => (
-                <a
-                  key={beleg.id}
-                  href={`/app/belege?jahr=${jahr}#entry-${beleg.id}`}
-                  className="grid rounded-md px-2 py-1.5 hover:bg-accent-subtle"
-                >
-                  <span className="truncate font-medium">{beleg.titel}</span>
-                  <small className="truncate text-xs text-muted-foreground">{ENTRY_LABELS[beleg.kind]}</small>
-                </a>
-              ))}
-              {locked ? null : (
-                <DayOption disabled={pending} onClick={() => setDialog({ art: "beleg", datum: tag.datum })}>
-                  <Receipt aria-hidden="true" className="size-4" /> Beleg erfassen …
-                </DayOption>
-              )}
-            </div>
+                {ausnahme ? (
+                  <DayOption disabled={pending} onClick={() => removeAusnahme(ausnahme.id)}>
+                    <Trash2 aria-hidden="true" className="size-4" /> Ausnahme {periodText(ausnahme.ab, ausnahme.bis)}{" "}
+                    entfernen
+                  </DayOption>
+                ) : null}
+              </>
+            )}
+            {(!locked || belegeAm.has(tag.datum)) && (
+              <div className="mt-1 grid gap-1 border-t pt-2">
+                <p className="px-2 text-xs font-semibold text-muted-foreground">Belege</p>
+                {belegeAm.get(tag.datum)?.map((beleg) => (
+                  <a
+                    key={beleg.id}
+                    href={`/app/belege?jahr=${jahr}#entry-${beleg.id}`}
+                    className="grid rounded-md px-2 py-1.5 hover:bg-accent-subtle"
+                  >
+                    <span className="truncate font-medium">{beleg.titel}</span>
+                    <small className="truncate text-xs text-muted-foreground">{ENTRY_LABELS[beleg.kind]}</small>
+                  </a>
+                ))}
+                {locked ? null : (
+                  <DayOption disabled={pending} onClick={() => setDialog({ art: "beleg", datum: tag.datum })}>
+                    <Receipt aria-hidden="true" className="size-4" /> Beleg erfassen …
+                  </DayOption>
+                )}
+              </div>
+            )}
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
@@ -308,6 +321,7 @@ export function KalenderView({
           }
         />
       </ScreenHeader>
+      {locked && <TransmittedNotice />}
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <Surface className="grid gap-4">
@@ -475,9 +489,7 @@ export function KalenderView({
               ))}
             </ul>
             {missingHome && <p className="text-sm">{missingHome}</p>}
-            <p className="text-xs text-muted-foreground">
-              Gestrichelt = Ausnahme. Feiertage und Regeln gelten sonst automatisch.
-            </p>
+            <p className="text-xs text-muted-foreground">Gestrichelt = Ausnahme.</p>
           </Surface>
 
           <Surface className="grid gap-3">

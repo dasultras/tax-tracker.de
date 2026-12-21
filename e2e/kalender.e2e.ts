@@ -124,6 +124,10 @@ test("erfasst Belege am Kalendertag und zeigt sie dort", async ({ page }) => {
   await expect(dialog.getByLabel("Datum")).toHaveValue("2025-01-08");
   await dialog.getByLabel("Eintragsart").selectOption("n.berufsverband");
   await dialog.getByLabel("Titel", { exact: true }).fill("Kalenderbeitrag Verband");
+  const confirmation = page.waitForEvent("dialog");
+  await Promise.all([dialog.press("Escape"), confirmation.then((prompt) => prompt.dismiss())]);
+  expect((await confirmation).type()).toBe("confirm");
+  await expect(dialog.getByLabel("Titel", { exact: true })).toHaveValue("Kalenderbeitrag Verband");
   await dialog.getByLabel("Beitrag (€)", { exact: true }).fill("120,00");
   const saved = page.waitForResponse(
     (response) => response.request().method() === "POST" && /\/api\/v1\/years\/2025\/entries\/?$/.test(response.url()),
