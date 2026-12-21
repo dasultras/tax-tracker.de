@@ -13,7 +13,7 @@ const STEPS = [
     label: "Arbeitsmittel",
     frage: "Monitor fürs Büro, nur beruflich. Am 3. März 2025 für 329 € inkl. 19 % USt gekauft.",
     tools: "get_entry_schema · add_entry",
-    ergebnis: "Monitor",
+    detail: "Monitor",
     antwort: "Als Arbeitsmittel erfasst. Die Rechnung kannst du in der Web-App verknüpfen.",
     feld: "E0204402",
     wert: "329,00 €",
@@ -22,7 +22,7 @@ const STEPS = [
     label: "Homeoffice",
     frage: "Übernimm die Homeoffice-Tage aus meinem Arbeitskalender für 2025.",
     tools: "get_kalender · get_entry_schema · add_entry",
-    ergebnis: "Homeoffice",
+    detail: "Homeoffice",
     antwort: "Der Eintrag übernimmt die Tage aus dem Kalender.",
     feld: "E0204507",
     wert: "148 Tage",
@@ -31,7 +31,7 @@ const STEPS = [
     label: "Arbeitsweg",
     frage: "Für meine Fahrten ins Büro waren es 18 km einfach, alles mit dem Auto.",
     tools: "get_kalender · get_entry_schema · add_entry",
-    ergebnis: "Wege zur Arbeit",
+    detail: "Wege zur Arbeit",
     antwort: "Arbeitsweg erfasst. In der Web-App kannst du die ELSTER-Prüfung starten.",
     feld: "E0203504",
     wert: "18 km",
@@ -102,7 +102,7 @@ export function HowItWorks() {
             id="ablauf-titel"
             className="text-[clamp(1.875rem,2vw+1rem,2.75rem)] leading-[1.1] font-bold tracking-[-0.03em] text-balance"
           >
-            Angaben im Chat erfassen und in der Web-App prüfen
+            Vom Chat ins ELSTER-Feld
           </h2>
         </div>
 
@@ -249,7 +249,7 @@ export function HowItWorks() {
                         </p>
                         <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-muted-foreground">
                           <HerkunftMark herkunft="nutzer" />
-                          <span className="truncate">{step.ergebnis}</span>
+                          <span className="truncate">{step.detail}</span>
                         </p>
                       </div>
                       <div className="shrink-0 text-right">
@@ -266,10 +266,7 @@ export function HowItWorks() {
                 })}
               </ul>
 
-              <div className="flex flex-wrap items-end justify-between gap-4 px-5 py-5 sm:px-6">
-                <Link href="/app/belege" className="text-sm font-semibold text-accent">
-                  Beleg verknüpfen
-                </Link>
+              <div className="flex justify-end px-5 py-5 sm:px-6">
                 <Link
                   href="/app/erklaerung"
                   className="group inline-flex items-center gap-1 text-sm font-semibold text-accent"

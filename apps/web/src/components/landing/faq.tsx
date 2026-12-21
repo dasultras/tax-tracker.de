@@ -4,7 +4,7 @@ const FRAGEN = [
   {
     frage: "Welche Formulare kann ich mit ELSTER übermitteln?",
     antwort:
-      "Tax-Tracker unterstützt den Hauptvordruck ESt 1 A und die Anlagen N, KAP, SO, Sonderausgaben und Vorsorgeaufwand. In der Web-App kannst du die Erklärung mit ERiC prüfen, die PDF-Vorschau öffnen und den Versand an ELSTER bestätigen. Die Testübermittlung ist verifiziert. Der erste Produktiv-Release steht noch aus.",
+      "Tax-Tracker unterstützt den Hauptvordruck ESt 1 A und die Anlagen N, KAP, SO, Sonderausgaben und Vorsorgeaufwand. In der Web-App kannst du die Erklärung mit ERiC prüfen, die PDF-Vorschau öffnen und den Versand an ELSTER bestätigen. Erprobt ist bisher die Testübermittlung. Für den Versand an ELSTER brauchst du eine eigene Hersteller-ID.",
   },
   {
     frage: "Wie binde ich mein Depot an?",
@@ -19,7 +19,7 @@ const FRAGEN = [
   {
     frage: "Was sieht das KI-Modell von mir?",
     antwort:
-      "Je nach Freigabe sieht die KI Einträge, Beleg-Metadaten, den Arbeitskalender und den Profilstatus mit neutralen Kennungen, KI-Namen und Zeiträumen. Was du im Chat schreibst oder anhängst, verarbeitet dein Modellanbieter.",
+      "Je nach Freigabe sieht die KI Einträge, Beleg-Metadaten, den Arbeitskalender und welche Profilfelder ausgefüllt sind. Wohnorte und Tätigkeitsstätten erscheinen nur mit neutralen Bezeichnungen wie „Aktueller Wohnort“ oder „Büro 1“ und Zeitraum. Name, Adressen, Steuernummer, IBAN, Zertifikat und Passwort gibt der Server nie heraus. Was du im Chat schreibst oder anhängst, verarbeitet dein Modellanbieter.",
   },
   {
     frage: "Was passiert, wenn sich das Modell irrt?",

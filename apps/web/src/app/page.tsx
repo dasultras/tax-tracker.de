@@ -18,9 +18,9 @@ export default async function HomePage() {
       <main>
         <Hero mcpUrl={mcpUrl} />
         <HowItWorks />
-        <PublicConnect mcpUrl={mcpUrl} />
         <DataSafety />
         <Installation />
+        <PublicConnect mcpUrl={mcpUrl} />
         <Faq />
       </main>
       <SiteFooter />

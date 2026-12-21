@@ -12,8 +12,8 @@ import { Button } from "@/components/ui/button";
 
 function openChatGptSetup() {
   window.dispatchEvent(new CustomEvent(OPEN_CHATGPT_SETUP_EVENT));
-  if (window.location.hash === "#public-server") {
-    document.getElementById("public-server")?.scrollIntoView();
+  if (window.location.hash === "#verbinden") {
+    document.getElementById("verbinden")?.scrollIntoView();
   }
 }
 
@@ -36,7 +36,7 @@ export function Hero({ mcpUrl }: { mcpUrl: string }) {
               </a>
             </Button>
             <Button asChild size="xl" className={HERO_BUTTON_CLASSES.chatgpt}>
-              <a href="#public-server" onClick={openChatGptSetup}>
+              <a href="#verbinden" onClick={openChatGptSetup}>
                 <ChatGptIcon className="size-4" />
                 ChatGPT
               </a>

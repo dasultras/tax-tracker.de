@@ -11,12 +11,12 @@ const KLASSEN = [
   },
   {
     klasse: "B",
-    titel: "Profilstatus",
+    titel: "Nur Status und Kennungen",
     icon: EyeOff,
     angaben: ["Name", "Steuernummer", "Identifikationsnummer", "Adresse", "IBAN"],
     beispiel: "Aktueller Wohnort · Büro 1",
     verbleib:
-      "Die KI sieht, was ausgefüllt ist. Für Arbeitswege und Kalender erhält sie neutrale Kennungen, KI-Namen und Zeiträume. Namen, Adressen, Steuernummern und IBANs bleiben im Profil.",
+      "Die KI sieht nur, welche Felder ausgefüllt sind. Für Arbeitswege bekommt sie neutrale Bezeichnungen mit Zeitraum. Die Werte selbst bleiben im Profil.",
   },
   {
     klasse: "C",

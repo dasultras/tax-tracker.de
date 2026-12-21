@@ -22,6 +22,7 @@ export function PublicConnect({ mcpUrl, inApp = false }: { mcpUrl: string; inApp
   });
   const [copied, setCopied] = useState(false);
 
+  const StepTitle = inApp ? "h2" : "h3";
   const activeGuide = panel.active;
   const schemeMatch = /^(https?:\/\/)(.*)$/.exec(mcpUrl);
 
@@ -34,7 +35,7 @@ export function PublicConnect({ mcpUrl, inApp = false }: { mcpUrl: string; inApp
   useEffect(() => {
     const openChatGpt = () => setPanel({ active: "chatgpt", rendered: "chatgpt" });
     const syncFromHash = () => {
-      if (window.location.hash === "#public-server") openChatGpt();
+      if (window.location.hash === "#verbinden") openChatGpt();
     };
     syncFromHash();
     window.addEventListener("hashchange", syncFromHash);
@@ -61,27 +62,21 @@ export function PublicConnect({ mcpUrl, inApp = false }: { mcpUrl: string; inApp
 
   return (
     <section
-      id="public-server"
-      aria-labelledby="public-server-titel"
+      id="verbinden"
+      aria-labelledby={inApp ? undefined : "verbinden-titel"}
       className={inApp ? undefined : "border-y bg-card py-20 sm:py-28"}
     >
       <div className={inApp ? undefined : "mx-auto max-w-[80rem] px-5 sm:px-8"}>
-        <div className="max-w-[40rem]">
-          {inApp ? (
-            <h1 id="public-server-titel" className="text-3xl font-bold tracking-tight">
-              Chat verbinden
-            </h1>
-          ) : (
-            <h2
-              id="public-server-titel"
-              className="text-[clamp(1.875rem,2vw+1rem,2.75rem)] leading-[1.1] font-bold tracking-[-0.03em]"
-            >
-              In 2 Schritten verbunden<span className="text-accent">.</span>
-            </h2>
-          )}
-        </div>
+        {!inApp && (
+          <h2
+            id="verbinden-titel"
+            className="max-w-[40rem] text-[clamp(1.875rem,2vw+1rem,2.75rem)] leading-[1.1] font-bold tracking-[-0.03em]"
+          >
+            In 2 Schritten verbunden<span className="text-accent">.</span>
+          </h2>
+        )}
 
-        <ol className="mt-10 grid md:grid-cols-2">
+        <ol className={cn("grid md:grid-cols-2", !inApp && "mt-10")}>
           <li className="flex min-w-0 flex-col gap-5 pb-8 md:pr-8 md:pb-0">
             <span
               aria-hidden="true"
@@ -91,7 +86,9 @@ export function PublicConnect({ mcpUrl, inApp = false }: { mcpUrl: string; inApp
             </span>
             <div>
               <div className="flex min-h-8 items-center justify-between gap-3">
-                <h3 className="text-lg font-semibold tracking-[-0.01em]">Connector eintragen</h3>
+                <StepTitle className="text-lg font-semibold tracking-[-0.01em]">
+                  {inApp ? "Connector eintragen" : "Trag die MCP-Adresse deiner Instanz ein"}
+                </StepTitle>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <a
                     href={claudeConnectorUrl(mcpUrl)}
@@ -224,6 +221,7 @@ export function PublicConnect({ mcpUrl, inApp = false }: { mcpUrl: string; inApp
             </div>
 
             <div>
+              {!inApp && <p className="mb-2 text-sm font-medium">Adresse dieser Instanz</p>}
               <div className="flex min-h-12 min-w-0 items-center gap-1 rounded-xl border border-border bg-background py-1.5 pr-1.5 pl-3.5">
                 <code className="min-w-0 flex-1 overflow-hidden [mask-image:linear-gradient(to_right,#000_calc(100%-2rem),transparent)] font-mono text-[13px] whitespace-nowrap text-foreground">
                   {schemeMatch ? (
@@ -247,6 +245,15 @@ export function PublicConnect({ mcpUrl, inApp = false }: { mcpUrl: string; inApp
                 </button>
               </div>
             </div>
+            {!inApp && (
+              <p className="text-sm text-muted-foreground">
+                Voraussetzung: eine eigene Instanz, siehe{" "}
+                <a href="#installation" className="underline underline-offset-4">
+                  Self-Hosting
+                </a>
+                .
+              </p>
+            )}
           </li>
 
           <li className="flex min-w-0 flex-col gap-5 border-t border-border py-8 md:border-t-0 md:border-l md:px-8 md:py-0">
@@ -256,17 +263,23 @@ export function PublicConnect({ mcpUrl, inApp = false }: { mcpUrl: string; inApp
             >
               02
             </span>
-            <h3 className="flex min-h-8 items-center text-lg font-semibold tracking-[-0.01em]">
-              Anmelden &amp; freigeben
-            </h3>
-            <p>Melde dich bei Tax-Tracker an. Prüfe die angefragten Berechtigungen und erlaube den Zugriff.</p>
-            <p className="text-sm text-muted-foreground">
-              Dein ELSTER-Zertifikat brauchst du erst für die Abgabe in der{" "}
-              <Link href="/app/zertifikate" className="underline underline-offset-4">
-                Web-App
-              </Link>
-              .
-            </p>
+            <StepTitle className="flex min-h-8 items-center text-lg font-semibold tracking-[-0.01em]">
+              {inApp ? "Zugriff freigeben" : "Anmelden & freigeben"}
+            </StepTitle>
+            {inApp ? (
+              <p>Bestätige im Browser die angefragten Berechtigungen für deinen KI-Client.</p>
+            ) : (
+              <>
+                <p>Melde dich bei Tax-Tracker an. Prüfe die angefragten Berechtigungen und erlaube den Zugriff.</p>
+                <p className="text-sm text-muted-foreground">
+                  Dein ELSTER-Zertifikat brauchst du erst für die Abgabe in der{" "}
+                  <Link href="/app/zertifikate" className="underline underline-offset-4">
+                    Web-App
+                  </Link>
+                  .
+                </p>
+              </>
+            )}
           </li>
         </ol>
       </div>

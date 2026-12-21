@@ -52,7 +52,13 @@ export default async function UebersichtPage({
             ? plural(year.summary.entryCount, "erfasster Eintrag", "erfasste Einträge")
             : "Du hast für dieses Jahr noch keine Einträge erfasst."
         }
-      />
+      >
+        {!year && (
+          <Link href="/app/chat" className="text-sm font-medium text-accent underline underline-offset-4">
+            Chat verbinden
+          </Link>
+        )}
+      </ScreenHeader>
 
       {locked ? <TransmittedNotice /> : null}
 
