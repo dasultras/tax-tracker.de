@@ -1,13 +1,5 @@
-import { expect, type Locator, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { capturePrMedia } from "./pr-media";
-
-function sectionOffsetY(target: Locator): Promise<number> {
-  return target.evaluate((element) => {
-    const section = element.closest("section");
-    if (!section) throw new Error("Expected a containing section");
-    return element.getBoundingClientRect().top - section.getBoundingClientRect().top;
-  });
-}
 
 test("opens the Claude setup with the MCP URL and guides ChatGPT and generic MCP setup", async ({ baseURL, page }) => {
   const browserUrl = new URL("/", baseURL);
@@ -24,16 +16,18 @@ test("opens the Claude setup with the MCP URL and guides ChatGPT and generic MCP
   expect(claudeSetup.searchParams.get("connectorName")).toBe("Tax-Tracker");
   expect(claudeSetup.searchParams.get("connectorUrl")).toBe(mcpUrl);
 
-  const setup = page.getByRole("region", { name: "In 3 Schritten verbunden." });
+  await expect(hero).not.toContainText("ELSTER geplant");
+  await capturePrMedia(page, "landing-home");
+  await page.getByRole("button", { name: /Arbeitsmittel/ }).click();
+  await expect(page.getByText("get_entry_schema · add_entry", { exact: true })).toBeVisible();
+  await expect(page.locator("#ablauf")).toBeVisible();
+  const setup = page.getByRole("region", { name: "In 2 Schritten verbunden." });
   await expect(setup.getByRole("heading", { name: "Connector eintragen" })).toBeVisible();
-  await expect(setup.getByRole("heading", { name: "Anmelden" })).toBeVisible();
-  await expect(setup.getByRole("heading", { name: "Zertifikat hochladen" })).toBeVisible();
+  await expect(setup.getByRole("heading", { name: "Anmelden & freigeben" })).toBeVisible();
+  await expect(setup.getByRole("heading", { name: "Zertifikat hochladen" })).toHaveCount(0);
   await expect(setup.getByText(mcpUrl, { exact: true })).toBeVisible();
   await expect(setup.getByRole("button", { name: "Andere KI" })).toBeVisible();
-  await expect(setup.getByRole("link", { name: "In der Web-App" })).toHaveAttribute("href", "/app/zertifikate");
-
-  const cert = setup.getByText("elster_zertifikat_2025.pfx");
-  const certOffsetBefore = await sectionOffsetY(cert);
+  await expect(setup.getByRole("link", { name: "Web-App" })).toHaveAttribute("href", "/app/zertifikate");
 
   const chatGptToggle = setup.getByRole("button", { name: "ChatGPT-Anleitung" });
   const copyAndOpenLink = setup.getByRole("link", { name: "Adresse kopieren & ChatGPT öffnen" });
@@ -45,7 +39,6 @@ test("opens the Claude setup with the MCP URL and guides ChatGPT and generic MCP
   await expect(chatGptToggle).toHaveAttribute("aria-pressed", "true");
   await expect(setup.getByText(/Benutzerdefinierten MCP-Server hinzufügen/)).toBeVisible();
   await expect(setup.getByText(/Als Plugin erstellen/)).toBeVisible();
-  expect(await sectionOffsetY(cert)).toBe(certOffsetBefore);
   await expect(copyAndOpenLink).toBeVisible();
   await expect(copyAndOpenLink).toHaveAttribute("href", "https://chatgpt.com/plugins");
   await expect(setup.getByRole("link", { name: "Zu Claude hinzufügen" })).toHaveAttribute("href", claudeSetup.href);
@@ -82,4 +75,9 @@ test("opens the Claude setup with the MCP URL and guides ChatGPT and generic MCP
   await popup.close();
   await page.bringToFront();
   await expect.poll(() => page.evaluate<string>("navigator.clipboard.readText()")).toBe(mcpUrl);
+
+  await page.getByRole("button", { name: "Welche Formulare kann ich mit ELSTER übermitteln?" }).click();
+  await expect(page.getByText(/ESt 1 A.*ERiC.*PDF-Vorschau.*Testübermittlung.*Produktiv-Release/)).toBeVisible();
+  await page.getByRole("button", { name: "Wer betreibt den Server?" }).click();
+  await expect(page.getByText(/selbst mit Docker Compose.*Hosting.*offen/)).toBeVisible();
 });

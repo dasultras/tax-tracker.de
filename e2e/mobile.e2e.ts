@@ -1,7 +1,16 @@
 import { expect, test } from "@playwright/test";
 import { capturePrMedia } from "./pr-media";
 
-for (const path of ["/app", "/app/kalender", "/app/belege", "/app/erklaerung", "/app/profil", "/app/zertifikate"]) {
+for (const path of [
+  "/",
+  "/app/chat",
+  "/app",
+  "/app/kalender",
+  "/app/belege",
+  "/app/erklaerung",
+  "/app/profil",
+  "/app/zertifikate",
+]) {
   test(`${path} passt ohne horizontales Scrollen in den Bildschirm`, async ({ page }) => {
     await page.goto("/login");
     await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();

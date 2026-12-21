@@ -21,11 +21,6 @@ export function formatDate(iso: string): string {
   return dateFormat.format(new Date(`${iso}T00:00:00Z`));
 }
 
-/** Monat (0 bis 11) eines ISO-Datums, ohne Zeitzonenabhängigkeit. */
-export function monthOf(iso: string): number {
-  return Number(iso.slice(5, 7)) - 1;
-}
-
 /** `plural(1, "Beleg", "Belege")` wird zu `1 Beleg`, sonst `n Belege`. */
 export function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;

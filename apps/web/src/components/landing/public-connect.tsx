@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "cn";
-import { ArrowUpRight, Check, LockKeyhole } from "lucide-react";
+import { ArrowUpRight, Check } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { CopyButton } from "@/components/copy-button";
@@ -15,7 +15,7 @@ import {
 
 type Guide = "chatgpt" | "other";
 
-export function PublicConnect({ mcpUrl }: { mcpUrl: string }) {
+export function PublicConnect({ mcpUrl, inApp = false }: { mcpUrl: string; inApp?: boolean }) {
   const [panel, setPanel] = useState<{ active: Guide | null; rendered: Guide | null }>({
     active: null,
     rendered: null,
@@ -60,18 +60,28 @@ export function PublicConnect({ mcpUrl }: { mcpUrl: string }) {
   }
 
   return (
-    <section id="public-server" aria-labelledby="public-server-titel" className="border-y bg-card py-20 sm:py-28">
-      <div className="mx-auto max-w-[80rem] px-5 sm:px-8">
+    <section
+      id="public-server"
+      aria-labelledby="public-server-titel"
+      className={inApp ? undefined : "border-y bg-card py-20 sm:py-28"}
+    >
+      <div className={inApp ? undefined : "mx-auto max-w-[80rem] px-5 sm:px-8"}>
         <div className="max-w-[40rem]">
-          <h2
-            id="public-server-titel"
-            className="text-[clamp(1.875rem,2vw+1rem,2.75rem)] leading-[1.1] font-bold tracking-[-0.03em]"
-          >
-            In 3 Schritten verbunden<span className="text-accent">.</span>
-          </h2>
+          {inApp ? (
+            <h1 id="public-server-titel" className="text-3xl font-bold tracking-tight">
+              Chat verbinden
+            </h1>
+          ) : (
+            <h2
+              id="public-server-titel"
+              className="text-[clamp(1.875rem,2vw+1rem,2.75rem)] leading-[1.1] font-bold tracking-[-0.03em]"
+            >
+              In 2 Schritten verbunden<span className="text-accent">.</span>
+            </h2>
+          )}
         </div>
 
-        <ol className="mt-10 grid md:grid-cols-3">
+        <ol className="mt-10 grid md:grid-cols-2">
           <li className="flex min-w-0 flex-col gap-5 pb-8 md:pr-8 md:pb-0">
             <span
               aria-hidden="true"
@@ -246,33 +256,17 @@ export function PublicConnect({ mcpUrl }: { mcpUrl: string }) {
             >
               02
             </span>
-            <h3 className="flex min-h-8 items-center text-lg font-semibold tracking-[-0.01em]">Anmelden</h3>
-          </li>
-
-          <li className="flex min-w-0 flex-col gap-5 border-t border-border pt-8 md:border-t-0 md:border-l md:pt-0 md:pl-8">
-            <span
-              aria-hidden="true"
-              className="font-mono text-2xl leading-none font-bold tracking-[-0.04em] text-accent/30"
-            >
-              03
-            </span>
-            <h3 className="flex min-h-8 items-center text-lg font-semibold tracking-[-0.01em]">Zertifikat hochladen</h3>
-            <div>
-              <p className="flex min-h-12 items-center gap-2 rounded-xl border bg-background px-3.5 py-2.5">
-                <LockKeyhole aria-hidden="true" className="size-4 shrink-0 text-accent" />
-                <span className="min-w-0 truncate font-mono text-sm text-muted-foreground">
-                  elster_zertifikat_2025.pfx
-                </span>
-              </p>
-              <div className="mt-2 text-center text-xs">
-                <Link
-                  href="/app/zertifikate"
-                  className="text-muted-foreground underline decoration-border hover:text-foreground"
-                >
-                  In der Web-App
-                </Link>
-              </div>
-            </div>
+            <h3 className="flex min-h-8 items-center text-lg font-semibold tracking-[-0.01em]">
+              Anmelden &amp; freigeben
+            </h3>
+            <p>Melde dich bei Tax-Tracker an. Prüfe die angefragten Berechtigungen und erlaube den Zugriff.</p>
+            <p className="text-sm text-muted-foreground">
+              Dein ELSTER-Zertifikat brauchst du erst für die Abgabe in der{" "}
+              <Link href="/app/zertifikate" className="underline underline-offset-4">
+                Web-App
+              </Link>
+              .
+            </p>
           </li>
         </ol>
       </div>

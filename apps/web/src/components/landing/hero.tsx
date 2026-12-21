@@ -26,7 +26,7 @@ export function Hero({ mcpUrl }: { mcpUrl: string }) {
             Tax-Tracker<span className="text-accent">.</span>
           </h1>
           <p className="mx-auto mt-4 max-w-[41rem] text-base leading-[1.5] text-muted-foreground sm:mt-5 sm:text-lg">
-            Deine Steuererklärung im Chat. Die KI fragt nach, Tax-Tracker rechnet.
+            Erfasse deine Angaben im Chat und prüfe deine Steuererklärung in der Web-App.
           </p>
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3 sm:mt-7 sm:gap-4">
             <Button asChild size="xl" className={HERO_BUTTON_CLASSES.claude}>

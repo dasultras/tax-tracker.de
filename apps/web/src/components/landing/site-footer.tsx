@@ -23,7 +23,7 @@ export function SiteFooter({ compact = false }: { compact?: boolean }) {
       <div className="mx-auto max-w-[80rem] px-5 py-16 sm:px-8 sm:py-20">
         <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
           <p className="max-w-[16ch] text-[clamp(1.875rem,2.4vw+1rem,3.25rem)] leading-[1.08] font-extrabold tracking-[-0.03em] text-balance">
-            Der nächste Beleg kann schon der erste sein.
+            Tax-Tracker einrichten
           </p>
           <div className="flex flex-wrap gap-3">
             <Button asChild variant="accent" size="xl" className="rounded-full">
@@ -43,8 +43,7 @@ export function SiteFooter({ compact = false }: { compact?: boolean }) {
           <div className="flex flex-col items-start gap-4 lg:col-span-4">
             <TaxTrackerLogo size="sm" variant="inverted" />
             <p className="max-w-[26rem] text-sm leading-relaxed text-primary-muted-foreground">
-              Tax-Tracker ist im Aufbau. Diese Seite zeigt den geplanten Funktionsumfang, alle Zahlen in den Beispielen
-              sind erfunden.
+              Alle Beispiele verwenden erfundene Daten.
             </p>
             <LegalLinks variant="inverted" />
           </div>
@@ -54,9 +53,8 @@ export function SiteFooter({ compact = false }: { compact?: boolean }) {
                 1
               </span>
               <p className="max-w-[70ch]">
-                Tax-Tracker ist keine Steuerberatung im Sinne des Steuerberatungsgesetzes (StBerG). Der Server
-                berechnet, sortiert und validiert deine Angaben nach festen Regeln. Er bewertet nicht, was du ansetzen
-                solltest.
+                Tax-Tracker berechnet, sortiert und prüft deine Angaben nach festen Regeln. Das ist keine Steuerberatung
+                im Sinne des StBerG.
               </p>
             </li>
             <li id="fn-2" className="flex gap-3">
