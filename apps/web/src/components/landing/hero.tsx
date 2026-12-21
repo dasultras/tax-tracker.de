@@ -1,8 +1,7 @@
 "use client";
 
+import { ClaudeIcon, OpenaiIcon } from "@dev.icons/react/mono";
 import {
-  ChatGptIcon,
-  ClaudeIcon,
   HERO_BUTTON_CLASSES,
   OPEN_CHATGPT_SETUP_EVENT,
   claudeConnectorUrl,
@@ -31,13 +30,13 @@ export function Hero({ mcpUrl }: { mcpUrl: string }) {
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3 sm:mt-7 sm:gap-4">
             <Button asChild size="xl" className={HERO_BUTTON_CLASSES.claude}>
               <a href={claudeConnectorUrl(mcpUrl)} target="_blank" rel="noopener noreferrer">
-                <ClaudeIcon className="size-4" />
+                <ClaudeIcon aria-hidden="true" className="size-4" />
                 Claude
               </a>
             </Button>
             <Button asChild size="xl" className={HERO_BUTTON_CLASSES.chatgpt}>
               <a href="#public-server" onClick={openChatGptSetup}>
-                <ChatGptIcon className="size-4" />
+                <OpenaiIcon aria-hidden="true" className="size-4" />
                 ChatGPT
               </a>
             </Button>

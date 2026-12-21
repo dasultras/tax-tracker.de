@@ -40,7 +40,7 @@ export function CopyButton({
         onClick={copy}
         aria-label={label}
         title={state === "idle" ? label : statusText}
-        className={`grid size-8 shrink-0 place-items-center rounded-lg border transition-colors focus-visible:outline-accent ${
+        className={`grid size-8 shrink-0 place-items-center rounded-sm border transition-colors focus-visible:outline-accent ${
           state === "copied"
             ? "border-accent/30 bg-accent-subtle text-accent"
             : "border-border bg-card text-accent hover:bg-accent-subtle/60"

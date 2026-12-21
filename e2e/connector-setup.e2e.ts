@@ -9,7 +9,7 @@ function sectionOffsetY(target: Locator): Promise<number> {
   });
 }
 
-test("opens the Claude setup with the MCP URL and guides ChatGPT and generic MCP setup", async ({ baseURL, page }) => {
+test("guides connector setup without moving the other steps", async ({ baseURL, page, request }) => {
   const browserUrl = new URL("/", baseURL);
   browserUrl.hostname = "127.0.0.1";
   await page.goto(browserUrl.href);
@@ -26,12 +26,24 @@ test("opens the Claude setup with the MCP URL and guides ChatGPT and generic MCP
 
   const setup = page.getByRole("region", { name: "In 3 Schritten verbunden." });
   await expect(setup.getByRole("heading", { name: "Connector eintragen" })).toBeVisible();
-  await expect(setup.getByRole("heading", { name: "Anmelden" })).toBeVisible();
+  await expect(setup.getByRole("heading", { name: "Bei Tax-Tracker anmelden" })).toBeVisible();
   await expect(setup.getByRole("heading", { name: "Zertifikat hochladen" })).toBeVisible();
   await expect(setup.getByText(mcpUrl, { exact: true })).toBeVisible();
   await expect(setup.getByRole("button", { name: "Andere KI" })).toBeVisible();
   await expect(setup.getByRole("link", { name: "In der Web-App" })).toHaveAttribute("href", "/app/zertifikate");
 
+  const response = await request.get("/get-started.md");
+  expect(response.status()).toBe(200);
+  expect(response.headers()["content-type"]).toContain("text/markdown");
+  const instructions = await response.text();
+  expect(instructions).toContain(mcpUrl);
+  expect(instructions).toContain("get_system_status");
+
+  const google = setup.getByText("Mit Google anmelden", { exact: true });
+  await expect(google).toBeVisible();
+  await expect(setup.getByText("Mit ChatGPT anmelden", { exact: true })).toBeVisible();
+  await expect(setup.getByText("Ohne Passwort · geplant")).toHaveCount(0);
+  const loginOffsetBefore = await sectionOffsetY(google);
   const cert = setup.getByText("elster_zertifikat_2025.pfx");
   const certOffsetBefore = await sectionOffsetY(cert);
 
@@ -56,30 +68,54 @@ test("opens the Claude setup with the MCP URL and guides ChatGPT and generic MCP
   await expect(copyAndOpenLink).toBeHidden();
   await capturePrMedia(page, "connector-setup-minimal");
 
-  await setup.getByRole("button", { name: "Andere KI" }).click();
-  await expect(setup.getByText(/MCP-Server/)).toBeVisible();
-  await expect(setup.getByText(/den Rest erledigt der Browser/)).toBeVisible();
-  await expect(setup.getByRole("button", { name: "Zurück" })).toBeVisible();
-  await capturePrMedia(page, "connector-setup-other");
-  await setup.getByRole("button", { name: "Zurück" }).click();
-  await expect(setup.getByText(/den Rest erledigt der Browser/)).toBeHidden();
-  await expect(setup.getByRole("button", { name: "Andere KI" })).toBeVisible();
-
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: browserUrl.origin });
+  const otherToggle = setup.getByRole("button", { name: "Andere KI" });
+  await otherToggle.click();
+  await expect(otherToggle).toHaveAttribute("aria-pressed", "true");
+  const prompt = `Lies ${publicOrigin}/get-started.md und richte den Tax-Tracker MCP-Server ein.`;
+  await setup.getByRole("button", { name: "Setup-Prompt kopieren" }).click();
+  await expect.poll(() => page.evaluate<string>("navigator.clipboard.readText()")).toBe(prompt);
+  await expect(setup.getByRole("link", { name: "Cursor" })).toHaveAttribute(
+    "href",
+    /^https:\/\/cursor\.com\/en\/install-mcp\?/,
+  );
+  await expect(setup.getByRole("link", { name: "VS Code" })).toHaveAttribute(
+    "href",
+    /^https:\/\/vscode\.dev\/redirect\?url=/,
+  );
+  await expect(setup.getByText(/MCP-Server \(OAuth\)/)).toBeVisible();
+  expect(await sectionOffsetY(cert)).toBe(certOffsetBefore);
+  expect(await sectionOffsetY(google)).toBe(loginOffsetBefore);
+  await capturePrMedia(page, "connector-setup-other");
+  await otherToggle.click();
+  await expect(otherToggle).toHaveAttribute("aria-pressed", "false");
+  await expect(setup.getByText(/MCP-Server \(OAuth\)/)).toBeHidden();
+
   const copyButton = setup.getByRole("button", { name: "Connector-Adresse kopieren" });
   await copyButton.click();
   await expect.poll(() => page.evaluate<string>("navigator.clipboard.readText()")).toBe(mcpUrl);
 
-  await page.evaluate("navigator.clipboard.writeText('')");
-  await expect.poll(() => page.evaluate<string>("navigator.clipboard.readText()")).toBe("");
-  await chatGptToggle.click();
-  await page
-    .context()
-    .route("https://chatgpt.com/**", (route) =>
-      route.fulfill({ status: 200, contentType: "text/html", body: "<html><body>ChatGPT Plugins</body></html>" }),
-    );
-  const [popup] = await Promise.all([page.context().waitForEvent("page"), copyAndOpenLink.click()]);
-  await popup.close();
-  await page.bringToFront();
-  await expect.poll(() => page.evaluate<string>("navigator.clipboard.readText()")).toBe(mcpUrl);
+  async function checkGuide(name: string, url: string, step: string) {
+    await page.evaluate("navigator.clipboard.writeText('')");
+    const toggle = setup.getByRole("button", { name: `${name}-Anleitung` });
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await expect(setup.getByRole("button", { pressed: true })).toHaveCount(1);
+    await expect(setup.getByText(step)).toBeVisible();
+    const link = setup.getByRole("link", { name: `Adresse kopieren & ${name} öffnen` });
+    await expect(link).toHaveAttribute("href", url);
+    await page.context().route(`${new URL(url).origin}/**`, (route) => route.fulfill({ body: name }));
+    const [popup] = await Promise.all([page.context().waitForEvent("page"), link.click()]);
+    await popup.close();
+    await page.bringToFront();
+    await expect.poll(() => page.evaluate<string>("navigator.clipboard.readText()")).toBe(mcpUrl);
+    expect(await sectionOffsetY(cert)).toBe(certOffsetBefore);
+    expect(await sectionOffsetY(google)).toBe(loginOffsetBefore);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  }
+
+  await checkGuide("ChatGPT", "https://chatgpt.com/plugins", "Als Plugin erstellen");
+  await checkGuide("Gemini", "https://gemini.google.com", "Verbundene Apps");
+  await checkGuide("Perplexity", "https://www.perplexity.ai", "MCP-Connector");
 });
