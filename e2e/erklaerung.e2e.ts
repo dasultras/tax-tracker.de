@@ -221,13 +221,15 @@ async function downloadProtocol(page: Page, filename: RegExp) {
 test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testmerker", async ({ page }) => {
   await loginWithProfile(page);
   await page.goto("/app/zertifikate");
+  await uploadCertificate(page, "fixture-test", "ELSTER-Test");
+  await expect(page.getByLabel("Passwort des Zertifikats")).toBeVisible();
   await uploadCertificate(page, "fixture-personal", "Mein Zertifikat");
   await expect(page.getByLabel("Passwort des Zertifikats")).toBeHidden();
   await page.reload();
   await expect(page.getByRole("button", { name: "Weiteres Zertifikat hinzufügen" })).toBeVisible();
-  await capturePrMedia(page, "zertifikate-active");
   await page.getByRole("button", { name: "Weiteres Zertifikat hinzufügen" }).click();
-  await uploadCertificate(page, "fixture-test", "ELSTER-Test");
+  await page.getByRole("button", { name: "Abbrechen" }).click();
+  await expect(page.getByLabel("Passwort des Zertifikats")).toBeHidden();
   await expect(page.getByRole("row").filter({ hasText: "Mein Zertifikat" })).toContainText("Persönliches Zertifikat");
   await expect(page.getByRole("row").filter({ hasText: "ELSTER-Test" })).toContainText("Testzertifikat");
   await capturePrMedia(page, "zertifikate");
@@ -272,7 +274,10 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   await page.goto("/app/zertifikate");
   await page.getByRole("button", { name: "ELSTER-Test löschen" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Löschen", exact: true }).click();
-  await expect(page.getByRole("row").filter({ hasText: "ELSTER-Test" })).toHaveCount(0);
+  await expect(page.getByRole("row", { includeHidden: true }).filter({ hasText: "ELSTER-Test" })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Weiteres Zertifikat hinzufügen" })).toBeVisible();
+  await capturePrMedia(page, "zertifikate-active");
 
   const receipt = await page.context().newPage();
   await receipt.setContent(

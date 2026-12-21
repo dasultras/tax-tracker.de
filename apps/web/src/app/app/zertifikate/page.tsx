@@ -1,4 +1,5 @@
 import { cn } from "cn";
+import { ChevronDown } from "lucide-react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { CertificateDeleteButton, CertificateUpload } from "@/components/app/certificate-upload";
@@ -23,98 +24,91 @@ export default async function ZertifikatePage() {
         subtitle="Das Zertifikat brauchst du erst für die Übermittlung an ELSTER. Gib Datei und Passwort nur hier in der Web-App ein."
       />
 
-      <div className="grid gap-6">
-        <div className="flex min-w-0 flex-col gap-6">
-          {data.certificates.length ? (
-            <div className="rounded-lg border bg-card">
-              <Table className="text-base">
-                <caption className="sr-only">Hochgeladene Zertifikate</caption>
-                <TableHeader>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead className="w-full pl-4 font-semibold text-muted-foreground sm:pl-5">
-                      Bezeichnung
-                    </TableHead>
-                    <TableHead className="hidden font-semibold text-muted-foreground md:table-cell">
-                      Hochgeladen
-                    </TableHead>
-                    <TableHead className="hidden font-semibold text-muted-foreground sm:table-cell">
-                      Gültig bis
-                    </TableHead>
-                    <TableHead className="text-right font-semibold text-muted-foreground">Status</TableHead>
-                    <TableHead className="pr-4 sm:pr-5">
-                      <span className="sr-only">Aktionen</span>
-                    </TableHead>
+      {data.certificates.length ? (
+        <div className="rounded-lg border bg-card">
+          <Table className="text-base">
+            <caption className="sr-only">Hochgeladene Zertifikate</caption>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="w-full pl-4 font-semibold text-muted-foreground sm:pl-5">Bezeichnung</TableHead>
+                <TableHead className="hidden font-semibold text-muted-foreground md:table-cell">Hochgeladen</TableHead>
+                <TableHead className="hidden font-semibold text-muted-foreground sm:table-cell">Gültig bis</TableHead>
+                <TableHead className="text-right font-semibold text-muted-foreground">Status</TableHead>
+                <TableHead className="pr-4 sm:pr-5">
+                  <span className="sr-only">Aktionen</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data.certificates.map(({ id, label, test, validUntil, createdAt }) => {
+                const aktiv = validUntil > now;
+                return (
+                  <TableRow key={id} className="hover:bg-transparent">
+                    <TableCell className="w-full max-w-0 py-3.5 pl-4 whitespace-normal sm:pl-5">
+                      <span className="block truncate font-mono text-sm font-medium">{label}</span>
+                      <span className="mt-0.5 block text-sm text-muted-foreground">
+                        {test ? "Testzertifikat, nur für Testübermittlungen" : "Persönliches Zertifikat"}
+                        <span className="sm:hidden">, gültig bis {formatDate(validUntil.slice(0, 10))}</span>
+                      </span>
+                    </TableCell>
+                    <TableCell className="hidden font-mono text-sm tabular-nums md:table-cell">
+                      {formatDate(createdAt.slice(0, 10))}
+                    </TableCell>
+                    <TableCell className="hidden font-mono text-sm tabular-nums sm:table-cell">
+                      {formatDate(validUntil.slice(0, 10))}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <span className="inline-flex flex-wrap justify-end gap-1">
+                        <span
+                          className={cn(
+                            "inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap",
+                            aktiv ? "bg-success-subtle text-success" : "bg-muted text-muted-foreground",
+                          )}
+                        >
+                          {aktiv ? "Aktiv" : "Abgelaufen"}
+                        </span>
+                        {test ? (
+                          <span className="inline-flex rounded-full bg-accent-subtle px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap text-accent-subtle-foreground">
+                            Test
+                          </span>
+                        ) : null}
+                      </span>
+                    </TableCell>
+                    <TableCell className="pr-4 sm:pr-5">
+                      <CertificateDeleteButton id={id} label={label} />
+                    </TableCell>
                   </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {data.certificates.map(({ id, label, test, validUntil, createdAt }) => {
-                    const aktiv = validUntil > now;
-                    return (
-                      <TableRow key={id} className="hover:bg-transparent">
-                        <TableCell className="w-full max-w-0 py-3.5 pl-4 whitespace-normal sm:pl-5">
-                          <span className="block truncate font-mono text-sm font-medium">{label}</span>
-                          <span className="mt-0.5 block text-sm text-muted-foreground">
-                            {test ? "Testzertifikat, nur für Testübermittlungen" : "Persönliches Zertifikat"}
-                            <span className="sm:hidden">, gültig bis {formatDate(validUntil.slice(0, 10))}</span>
-                          </span>
-                        </TableCell>
-                        <TableCell className="hidden font-mono text-sm tabular-nums md:table-cell">
-                          {formatDate(createdAt.slice(0, 10))}
-                        </TableCell>
-                        <TableCell className="hidden font-mono text-sm tabular-nums sm:table-cell">
-                          {formatDate(validUntil.slice(0, 10))}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <span className="inline-flex flex-wrap justify-end gap-1">
-                            <span
-                              className={cn(
-                                "inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap",
-                                aktiv ? "bg-success-subtle text-success" : "bg-muted text-muted-foreground",
-                              )}
-                            >
-                              {aktiv ? "Aktiv" : "Abgelaufen"}
-                            </span>
-                            {test ? (
-                              <span className="inline-flex rounded-full bg-accent-subtle px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap text-accent-subtle-foreground">
-                                Test
-                              </span>
-                            ) : null}
-                          </span>
-                        </TableCell>
-                        <TableCell className="pr-4 sm:pr-5">
-                          <CertificateDeleteButton id={id} label={label} />
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </div>
-          ) : null}
-
-          {me.ericNoticeAcknowledged ? (
-            <CertificateUpload hasActive={data.certificates.some(({ validUntil }) => validUntil > now)} />
-          ) : (
-            <EricNotice accountId={me.id} />
-          )}
+                );
+              })}
+            </TableBody>
+          </Table>
         </div>
+      ) : null}
 
-        <details className="text-sm">
-          <summary className="cursor-pointer font-semibold">Woher bekomme ich ein Zertifikat?</summary>
-          <p className="mt-2 text-muted-foreground">
-            Die Zertifikatsdatei erhältst du kostenlos bei Mein ELSTER. Wähle unter „Mein Benutzerkonto“ die Option{" "}
-            <a
-              className="underline underline-offset-4"
-              href="https://www.elster.de/eportal/wizard/seq/loginoptionenverwalten_verwalten-1/uebersicht"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Login-Optionen verwalten
-            </a>
-            .
-          </p>
-        </details>
-      </div>
+      {me.ericNoticeAcknowledged ? (
+        <CertificateUpload hasActive={data.certificates.some(({ validUntil, test }) => !test && validUntil > now)} />
+      ) : (
+        <EricNotice accountId={me.id} />
+      )}
+
+      <details className="group text-sm">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 font-semibold">
+          Woher bekomme ich ein Zertifikat?
+          <ChevronDown aria-hidden="true" className="size-4 shrink-0 group-open:rotate-180" />
+        </summary>
+        <p className="mt-2 text-muted-foreground">
+          Die Zertifikatsdatei erhältst du kostenlos bei Mein ELSTER. Wähle unter „Mein Benutzerkonto“ die Option{" "}
+          <a
+            className="underline underline-offset-4"
+            href="https://www.elster.de/eportal/wizard/seq/loginoptionenverwalten_verwalten-1/uebersicht"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Login-Optionen verwalten
+          </a>{" "}
+          und dann „Eine weitere hinzufügen“.
+        </p>
+      </details>
     </div>
   );
 }

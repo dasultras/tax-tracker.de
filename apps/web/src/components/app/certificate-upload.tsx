@@ -43,6 +43,15 @@ export function CertificateUpload({ hasActive }: { hasActive: boolean }) {
   const [failure, setFailure] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
+  function closeUpload() {
+    setDatei(null);
+    setLabel("");
+    setPin("");
+    setErrors({});
+    setFailure(null);
+    setExpanded(false);
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -68,9 +77,7 @@ export function CertificateUpload({ hasActive }: { hasActive: boolean }) {
         }
         toast.success(`„${data.label}“ gespeichert.`);
         form.reset();
-        setDatei(null);
-        setLabel("");
-        setExpanded(false);
+        closeUpload();
         router.refresh();
       } catch {
         setFailure("Das Zertifikat konnte nicht gespeichert werden. Versuch es erneut.");
@@ -91,7 +98,8 @@ export function CertificateUpload({ hasActive }: { hasActive: boolean }) {
   }
 
   return (
-    <form onSubmit={submit} noValidate className="mt-4 flex flex-col gap-5">
+    <form onSubmit={submit} noValidate className="flex flex-col gap-5">
+      <h2 className="text-lg font-semibold">Zertifikat hochladen</h2>
       <fieldset disabled={pending} className="flex flex-col gap-5">
         <div className="flex flex-col gap-2">
           <Label htmlFor="zertifikat-datei">Zertifikatsdatei</Label>
@@ -171,9 +179,16 @@ export function CertificateUpload({ hasActive }: { hasActive: boolean }) {
         </div>
 
         <div className="flex flex-col gap-3">
-          <Button type="submit" variant="accent" size="xl" className="self-start">
-            {pending ? "Zertifikat wird geprüft …" : "Zertifikat speichern"}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" variant="accent" size="xl">
+              {pending ? "Zertifikat wird geprüft …" : "Zertifikat speichern"}
+            </Button>
+            {hasActive && (
+              <Button type="button" variant="ghost" size="xl" onClick={closeUpload}>
+                Abbrechen
+              </Button>
+            )}
+          </div>
           {failure ? (
             <p role="alert" className="text-sm font-medium text-destructive-strong">
               {failure}
