@@ -29,7 +29,7 @@ export const ENTRY_LABELS = {
   "est1a.lohnersatz": "Einkommensersatzleistungen",
 } satisfies Record<Entry["kind"], string>;
 
-const kindGroups = {
+export const kindGroups = {
   "Arbeit & Lohn": [
     "lstb",
     "est1a.lohnersatz",
@@ -402,7 +402,9 @@ export function EntryField({
         <FieldLabel htmlFor={id}>
           {spec.label}
           {spec.type === "euro" ? " (€)" : ""}
-          {spec.optional ? <span className="text-xs font-normal text-muted-foreground">optional</span> : null}
+          {spec.optional ? (
+            <span className="text-xs font-normal text-muted-foreground group-disabled/locked:hidden">optional</span>
+          ) : null}
         </FieldLabel>
       </div>
       {spec.type === "select" || spec.type === "kind" ? (

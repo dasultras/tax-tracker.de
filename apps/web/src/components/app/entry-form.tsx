@@ -131,6 +131,7 @@ export function EntryForm({
   });
   const kind = useWatch({ control, name: "kind" }) ?? initialKind;
   const firmenwagen = useWatch({ control, name: "payload.firmenwagen" }) === true;
+  register("documentId");
   const currentDocumentId = useWatch({ control, name: "documentId" });
   const herkunft = useWatch({ control, name: "herkunft" });
   const [betragCent, ustPct, istComputer, datum] = useWatch({
@@ -266,11 +267,6 @@ export function EntryForm({
       }}
       className="flex min-h-0 flex-1 flex-col"
     >
-      <input
-        type="hidden"
-        disabled={locked}
-        {...register("documentId", { setValueAs: (value: string) => value || undefined })}
-      />
       <div className="grid min-h-0 flex-1 overflow-y-auto lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:overflow-hidden">
         <div className="order-last flex flex-col border-t lg:order-first lg:overflow-y-auto lg:border-t-0 lg:border-r">
           <DocumentPane
@@ -285,7 +281,8 @@ export function EntryForm({
           disabled={locked || isSubmitting}
           className={cn(
             "flex min-w-0 flex-col gap-6 px-6 py-5 lg:overflow-y-auto",
-            locked && "[&_input]:opacity-100 [&_select]:appearance-none [&_select]:bg-muted",
+            locked &&
+              "group/locked [&_:is(input,select):disabled]:border-border [&_:is(input,select):disabled]:bg-muted/50 [&_:is(input,select):disabled]:text-foreground [&_:is(input,select):disabled]:opacity-100 [&_select]:appearance-none",
           )}
         >
           <FormSection title="Eintrag">

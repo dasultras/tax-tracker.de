@@ -67,6 +67,22 @@ test("lädt einen Beleg hoch, ordnet ihn im Inspector zu und lädt ihn byte-iden
   const duplicate = page.getByRole("status").filter({ hasText: "Diese Datei ist bereits" });
   await expect(duplicate.getByRole("link", { name: `${title} · 2023` })).toBeVisible();
 
+  await page.getByRole("button", { name: "Eintrag erfassen" }).click();
+  const reuse = editor.getByRole("button", { name: `${filename} zuordnen` });
+  await expect(reuse).toBeHidden();
+  await editor.getByText("Bereits verknüpfte Belege").click();
+  await expect(reuse).toBeVisible();
+  await capturePrMedia(page, "inspector-beleg-wiederverwenden");
+  await reuse.click();
+  await editor.getByLabel("Titel", { exact: true }).fill("Zweiter Eintrag");
+  await editor.getByRole("button", { name: "Eintrag speichern" }).click();
+  await expect(editor).toBeHidden();
+  await expect(looseRow).toHaveCount(2);
+  await expect(row).toContainText(filename);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Zweiter Eintrag löschen" }).click();
+  await expect(looseRow).toHaveCount(1);
+
   await row.getByRole("button", { name: `${title} bearbeiten` }).click();
   await editor.getByRole("button", { name: "Trennen" }).click();
   await expect(editor.getByRole("heading", { name: "Belegdatei fehlt" })).toBeVisible();

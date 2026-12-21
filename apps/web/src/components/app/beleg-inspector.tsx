@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "cn";
-import { Download, ExternalLink, FileText, Lock, RotateCw, Unlink, ZoomIn, ZoomOut } from "lucide-react";
+import { ChevronDown, Download, ExternalLink, FileText, Lock, RotateCw, Unlink, ZoomIn, ZoomOut } from "lucide-react";
 import { type ReactNode, useDeferredValue, useId, useState } from "react";
 import {
   type DocumentItem,
@@ -165,6 +165,28 @@ export function DocumentPane({
   }
   if (!onChange) return <p className="p-5 text-muted-foreground">Keine Belegdatei verknüpft.</p>;
   const loose = documents?.filter(isLoose) ?? [];
+  const linked = documents?.filter((file) => !isLoose(file) && !file.linkedSubmission) ?? [];
+  const fileList = (files: DocumentItem[]) => (
+    <ul>
+      {files.map((document) => (
+        <li key={document.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-3 py-2.5">
+          <span className="min-w-0 flex-1 basis-48 font-mono text-sm wrap-anywhere">{document.filename}</span>
+          <span className="text-xs text-muted-foreground">
+            {documentMeta(document)} · {klasseLabel(document.klasse)}
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            aria-label={`${document.filename} zuordnen`}
+            className="border-accent text-accent hover:text-accent"
+            onClick={() => onChange(document.id)}
+          >
+            Zuordnen
+          </Button>
+        </li>
+      ))}
+    </ul>
+  );
   return (
     <div className="flex flex-1 flex-col gap-4 bg-muted/40 p-5">
       <DocumentUpload
@@ -172,7 +194,9 @@ export function DocumentPane({
         onOpen={onChange}
         hero={{
           title: needed ? "Belegdatei fehlt" : "Belegdatei anhängen",
-          text: loose.length ? "Datei hierher ziehen oder unten auswählen." : "Datei hierher ziehen oder auswählen.",
+          text: needed
+            ? "Herkunft „Vom Beleg“ braucht eine Datei. Zieh sie hierher oder wähle unten eine aus."
+            : "Datei hierher ziehen oder auswählen.",
           warning: needed,
         }}
       />
@@ -184,27 +208,18 @@ export function DocumentPane({
           >
             Dateien ohne Eintrag · {loose.length}
           </h3>
-          <ul>
-            {loose.map((document) => (
-              <li key={document.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-3 py-2.5">
-                <span className="min-w-0 flex-1 basis-48 font-mono text-sm wrap-anywhere">{document.filename}</span>
-                <span className="text-xs text-muted-foreground">
-                  {documentMeta(document)} · {klasseLabel(document.klasse)}
-                </span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  aria-label={`${document.filename} zuordnen`}
-                  className="border-accent text-accent hover:text-accent"
-                  onClick={() => onChange(document.id)}
-                >
-                  Zuordnen
-                </Button>
-              </li>
-            ))}
-          </ul>
+          {fileList(loose)}
         </section>
       ) : null}
+      {linked.length > 0 && (
+        <details className="group rounded-xl border bg-card">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 text-sm font-semibold">
+            Bereits verknüpfte Belege · {linked.length}
+            <ChevronDown aria-hidden="true" className="size-4 group-open:rotate-180" />
+          </summary>
+          {fileList(linked)}
+        </details>
+      )}
     </div>
   );
 }

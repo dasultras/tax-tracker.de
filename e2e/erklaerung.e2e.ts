@@ -258,6 +258,12 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   await capturePrMedia(page, "elster-testuebermittlung");
   await downloadProtocol(page, /^elster-protokoll-2023-sende_test-.+\.pdf$/);
 
+  await page.goto("/app/belege?jahr=2023");
+  await page.getByRole("button", { name: "Eintrag erfassen" }).click();
+  const picker = page.getByRole("dialog");
+  await expect(picker.getByLabel("Eintragsart")).toBeVisible();
+  await expect(picker.getByText(/elster-protokoll/i)).toHaveCount(0);
+
   const testEntries = "/api/v1/years/2023/entries";
   const created = await page.request.post(testEntries, { data: entry });
   expect(created.ok()).toBe(true);
@@ -329,6 +335,9 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   await expect(inspector.locator("input:enabled, select:enabled")).toHaveCount(0);
   await expect(inspector.getByRole("button", { name: /speichern|Trennen|Verwerfen/i })).toHaveCount(0);
   await expect(inspector.getByAltText("Vorschau von Bewerbung.png")).toHaveJSProperty("complete", true);
+  await expect(inspector.getByLabel("Titel", { exact: true })).toHaveCSS("opacity", "1");
+  await expect(inspector.getByLabel("Eintragsart")).toHaveCSS("appearance", "none");
+  await expect(inspector.getByText("optional", { exact: true }).first()).toBeHidden();
   await capturePrMedia(page, "belege-readonly-inspector");
   const download = page.waitForEvent("download");
   await inspector.getByRole("link", { name: "Bewerbung.png herunterladen" }).click();

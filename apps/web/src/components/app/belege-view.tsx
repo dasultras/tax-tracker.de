@@ -561,7 +561,7 @@ export function BelegeView({
                         : "Neuer Eintrag"}
                   </span>
                   <span className={HEADER_CHIP}>{jahr}</span>
-                  {locked && <span className="text-xs font-medium text-muted-foreground">Schreibgeschützt</span>}
+                  {locked && <span className={HEADER_CHIP}>Schreibgeschützt</span>}
                   {editor?.entry ? (
                     <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-accent-subtle px-3 text-xs font-bold text-accent-subtle-foreground">
                       <HerkunftMark herkunft={editor.entry.herkunft} className="text-xs text-inherit" />
