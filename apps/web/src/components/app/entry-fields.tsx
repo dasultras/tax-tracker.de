@@ -29,6 +29,24 @@ export const ENTRY_LABELS = {
   "est1a.lohnersatz": "Einkommensersatzleistungen",
 } satisfies Record<Entry["kind"], string>;
 
+const kindGroups = {
+  "Arbeit & Lohn": [
+    "lstb",
+    "est1a.lohnersatz",
+    "n.wege",
+    "n.homeoffice",
+    "n.arbeitsmittel",
+    "n.berufsverband",
+    "n.fortbildung",
+    "n.sonstige",
+  ],
+  Reisen: ["n.reise", "n.verpflegung"],
+  Kapitalerträge: ["kap.bescheinigung", "kap.ohne_abzug"],
+  Krypto: ["so.veraeusserung", "so.leistung"],
+  "Sonderausgaben & Vorsorge": ["sa.kirchensteuer", "sa.spende", "vor.kv_meldung", "vor.versicherung"],
+  Sonstiges: ["offen"],
+} satisfies Record<string, Entry["kind"][]>;
+
 export type EntryFieldSpec = {
   name: FieldPath<Entry>;
   label: string;
@@ -38,6 +56,7 @@ export type EntryFieldSpec = {
   defaultValue?: string | number;
 } & (
   | { type: "text" | "date" | "number" | "euro" | "checkbox" }
+  | { type: "kind" }
   | { type: "select"; options: ReadonlyArray<readonly [string | number, string]> }
 );
 
@@ -386,7 +405,7 @@ export function EntryField({
           {spec.optional ? <span className="text-xs font-normal text-muted-foreground">optional</span> : null}
         </FieldLabel>
       </div>
-      {spec.type === "select" ? (
+      {spec.type === "select" || spec.type === "kind" ? (
         <select
           {...input}
           {...accessibility}
@@ -395,6 +414,7 @@ export function EntryField({
           value={String(value ?? "")}
           onChange={(event) => {
             onUserChange?.();
+            if (spec.type === "kind") return onChange(event.target.value);
             const option = spec.options.find(([key]) => String(key) === event.target.value);
             onChange(option?.[0] ?? (staetten?.length ? event.target.value : undefined));
           }}
@@ -405,11 +425,21 @@ export function EntryField({
           {previousStaette && !staetten?.some((item) => item.id === previousStaette) ? (
             <option value={previousStaette}>Bisherige Auswahl ({previousStaette})</option>
           ) : null}
-          {spec.options.map(([key, label]) => (
-            <option key={key} value={key}>
-              {label}
-            </option>
-          ))}
+          {spec.type === "kind"
+            ? Object.entries(kindGroups).map(([label, kinds]) => (
+                <optgroup key={label} label={label}>
+                  {kinds.map((kind) => (
+                    <option key={kind} value={kind}>
+                      {ENTRY_LABELS[kind]}
+                    </option>
+                  ))}
+                </optgroup>
+              ))
+            : spec.options.map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
         </select>
       ) : spec.type === "euro" ? (
         <Input

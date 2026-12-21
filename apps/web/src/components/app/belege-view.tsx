@@ -34,7 +34,7 @@ import {
   klasseLabel,
 } from "@/components/app/document-upload";
 import { ENTRY_LABELS, SELECT_CLASS, type StaettenOptions } from "@/components/app/entry-fields";
-import { EntryForm, type EntryNav } from "@/components/app/entry-form";
+import { confirmEntryClose, EntryForm, type EntryNav } from "@/components/app/entry-form";
 import type { WohnortOption } from "@/components/app/profile-values";
 import { ScreenHeader } from "@/components/app/screen";
 import type { EntryRow } from "@/components/app/tax-year-data";
@@ -227,6 +227,7 @@ export function BelegeView({
       jahr={jahr}
       entry={entry}
       documentId={documentId}
+      locked={locked}
       documents={documents}
       commuteDistances={commuteDistances}
       wohnorte={wohnorte}
@@ -262,7 +263,7 @@ export function BelegeView({
         </Button>
       </ScreenHeader>
       {notice}
-      <DocumentUpload documents={locked ? null : documents} onOpen={(documentId) => open({ documentId })} />
+      {!locked && <DocumentUpload documents={documents} onOpen={(documentId) => open({ documentId })} />}
       <div className="flex flex-col gap-3">
         <nav aria-label="Belege filtern" className="flex flex-wrap items-center gap-1.5">
           {filters.map(({ value, label }) => (
@@ -372,8 +373,7 @@ export function BelegeView({
                         <div className="min-w-0">
                           <button
                             type="button"
-                            aria-label={`${document.filename} ansehen und zuordnen`}
-                            disabled={locked}
+                            aria-label={`${document.filename} ansehen${locked ? "" : " und zuordnen"}`}
                             onClick={() => open({ documentId: document.id })}
                             className="text-left font-mono text-sm font-medium wrap-anywhere outline-none after:absolute after:inset-0 focus-visible:after:ring-3 focus-visible:after:ring-ring/50"
                           >
@@ -413,7 +413,7 @@ export function BelegeView({
                           aria-label={`${document.filename} löschen`}
                           variant="ghost"
                           size="icon"
-                          disabled={deleting}
+                          disabled={locked || deleting}
                           onClick={() => deleteDocument(document)}
                         >
                           <Trash2 aria-hidden="true" />
@@ -430,8 +430,8 @@ export function BelegeView({
                     <TableCell className="py-3 pl-4 whitespace-normal">
                       <button
                         type="button"
-                        aria-label={`${entry.titel} bearbeiten`}
-                        disabled={locked || deleting}
+                        aria-label={`${entry.titel} ${locked ? "ansehen" : "bearbeiten"}`}
+                        disabled={deleting}
                         onClick={() => open({ entry })}
                         className="block text-left font-semibold break-words outline-none after:absolute after:inset-0 focus-visible:after:ring-3 focus-visible:after:ring-ring/50"
                       >
@@ -496,9 +496,9 @@ export function BelegeView({
       </div>
 
       <Dialog
-        open={editor !== null && !locked}
+        open={editor !== null}
         onOpenChange={(isOpen) => {
-          if (!isOpen) setEditor(null);
+          if (!isOpen && confirmEntryClose(editorUnsaved)) setEditor(null);
         }}
       >
         <DialogContent
@@ -560,7 +560,8 @@ export function BelegeView({
                         ? "Noch ohne Eintrag"
                         : "Neuer Eintrag"}
                   </span>
-                  <span className={HEADER_CHIP}>VZ {jahr}</span>
+                  <span className={HEADER_CHIP}>{jahr}</span>
+                  {locked && <span className="text-xs font-medium text-muted-foreground">Schreibgeschützt</span>}
                   {editor?.entry ? (
                     <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-accent-subtle px-3 text-xs font-bold text-accent-subtle-foreground">
                       <HerkunftMark herkunft={editor.entry.herkunft} className="text-xs text-inherit" />
@@ -579,7 +580,9 @@ export function BelegeView({
               </DialogDescription>
             </div>
           </DialogHeader>
-          {editor === null ? null : editor.entry || !editor.documentId ? (
+          {editor === null ? null : locked && editor.documentId ? (
+            <DocumentPreview documentId={editor.documentId} document={editorDocument} />
+          ) : editor.entry || !editor.documentId ? (
             entryForm(editor.entry, editor.documentId)
           ) : (
             <Tabs defaultValue="anlegen" className="min-h-0 flex-1 gap-0">

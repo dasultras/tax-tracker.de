@@ -144,7 +144,7 @@ export function DocumentPane({
   documentId?: string;
   documents: readonly DocumentItem[] | null;
   needed: boolean;
-  onChange: (id: string | undefined) => void;
+  onChange?: (id: string | undefined) => void;
 }) {
   const headingId = useId();
   if (documentId) {
@@ -154,13 +154,16 @@ export function DocumentPane({
         documentId={documentId}
         document={documents?.find(({ id }) => id === documentId)}
       >
-        <Button type="button" variant="outline" onClick={() => onChange(undefined)}>
-          <Unlink aria-hidden="true" />
-          Trennen
-        </Button>
+        {onChange && (
+          <Button type="button" variant="outline" onClick={() => onChange(undefined)}>
+            <Unlink aria-hidden="true" />
+            Trennen
+          </Button>
+        )}
       </DocumentPreview>
     );
   }
+  if (!onChange) return <p className="p-5 text-muted-foreground">Keine Belegdatei verknüpft.</p>;
   const loose = documents?.filter(isLoose) ?? [];
   return (
     <div className="flex flex-1 flex-col gap-4 bg-muted/40 p-5">
@@ -169,9 +172,7 @@ export function DocumentPane({
         onOpen={onChange}
         hero={{
           title: needed ? "Belegdatei fehlt" : "Belegdatei anhängen",
-          text: needed
-            ? "Herkunft ist „Vom Beleg“, aber keine Datei verknüpft. Datei hierher ziehen oder unten eine vorhandene zuordnen."
-            : "Optional: Ein Nachweis hilft, wenn das Finanzamt nachfragt. Datei hierher ziehen oder unten eine vorhandene zuordnen.",
+          text: loose.length ? "Datei hierher ziehen oder unten auswählen." : "Datei hierher ziehen oder auswählen.",
           warning: needed,
         }}
       />
@@ -273,7 +274,7 @@ export function AssignList({
         <p className="text-sm text-muted-foreground">Kein Eintrag passt zu deiner Auswahl.</p>
       )}
       <p className="text-xs text-muted-foreground">
-        Der Eintrag öffnet sich mit dieser Datei. Gespeichert wird erst, wenn du speicherst.
+        Öffne einen Eintrag und bestätige die Zuordnung mit „Eintrag speichern“.
       </p>
     </div>
   );

@@ -268,6 +268,27 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   await page.getByRole("alertdialog").getByRole("button", { name: "Löschen", exact: true }).click();
   await expect(page.getByRole("row").filter({ hasText: "ELSTER-Test" })).toHaveCount(0);
 
+  const receipt = await page.context().newPage();
+  await receipt.setContent(
+    "<article style='width:320px;padding:24px'><h2>Copyshop Musterstadt</h2><p>08.01.2024</p><p>Bewerbungsmappen</p><hr><strong>Gesamt 80,50 €</strong></article>",
+  );
+  const buffer = await receipt.getByRole("article").screenshot();
+  await receipt.close();
+  const file = await page.request.post("/api/v1/documents", {
+    multipart: {
+      klasse: "B",
+      file: { name: "Bewerbung.png", mimeType: "image/png", buffer },
+    },
+  });
+  expect(file.ok()).toBe(true);
+  const { document } = await file.json();
+  expect(
+    (
+      await page.request.post("/api/v1/years/2024/entries", {
+        data: { ...entry, datum: "2024-01-08", documentId: document.id, herkunft: "beleg" },
+      })
+    ).ok(),
+  ).toBe(true);
   await page.goto("/app/erklaerung?jahr=2024");
   await page.getByRole("radio", { name: /Verbindlich an ELSTER senden/ }).check();
   await page.getByRole("button", { name: "Verbindlich senden …" }).click();
@@ -287,4 +308,17 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   await page.goto("/app/belege?jahr=2024");
   await expect(page.getByRole("button", { name: "Eintrag erfassen" })).toBeDisabled();
   expect((await page.request.post("/api/v1/years/2024/entries", { data: entry })).status()).toBe(409);
+  await page.getByRole("button", { name: entry.titel + " ansehen" }).click();
+  const inspector = page.getByRole("dialog");
+  await expect(inspector.getByText("Schreibgeschützt")).toBeVisible();
+  await expect(inspector.getByLabel("Titel", { exact: true })).toBeDisabled();
+  await expect(inspector.locator("input:enabled, select:enabled")).toHaveCount(0);
+  await expect(inspector.getByRole("button", { name: /speichern|Trennen|Verwerfen/i })).toHaveCount(0);
+  await expect(inspector.getByAltText("Vorschau von Bewerbung.png")).toHaveJSProperty("complete", true);
+  await capturePrMedia(page, "belege-readonly-inspector");
+  const download = page.waitForEvent("download");
+  await inspector.getByRole("link", { name: "Bewerbung.png herunterladen" }).click();
+  expect(await readFile(await (await download).path())).toEqual(buffer);
+  await inspector.press("Control+Enter");
+  await expect(inspector).toBeVisible();
 });

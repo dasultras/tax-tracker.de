@@ -15,7 +15,6 @@ import { commuteKm, wohnortAmDatum, type WohnortOption } from "@/components/app/
 import { DocumentPane } from "@/components/app/beleg-inspector";
 import {
   ENTRY_FIELDS,
-  ENTRY_LABELS,
   EntryField,
   type EntryFieldSpec,
   SELECT_CLASS,
@@ -32,14 +31,18 @@ import { formatEuro, plural } from "@/lib/format";
 const resolveEntry: Resolver<Entry> = zodResolver(EntrySchema);
 const sources = { beleg: "Vom Beleg", nutzer: "Von dir", geschaetzt: "Geschätzt" } as const;
 const ENTRY_HEAD_FIELDS = ["kind", "titel", "datum", "herkunft", "documentId"] as const;
-const kinds = EntrySchema.options.map((schema) => schema.shape.kind.value);
 
 export type EntryNav = { position: string; prev?: () => void; next?: () => void };
+
+export function confirmEntryClose(unsaved: boolean) {
+  return !unsaved || window.confirm("Ungespeicherte Änderungen verwerfen?");
+}
 
 export function EntryForm({
   jahr,
   entry: initialEntry,
   documentId,
+  locked = false,
   documents,
   commuteDistances,
   wohnorte,
@@ -53,6 +56,7 @@ export function EntryForm({
   jahr: SupportedTaxYear;
   entry?: EntryRow;
   documentId?: string;
+  locked?: boolean;
   documents: DocumentList["documents"] | null;
   commuteDistances: CommuteDistance[];
   wohnorte: readonly WohnortOption[];
@@ -77,6 +81,7 @@ export function EntryForm({
 
   const {
     control,
+    register,
     handleSubmit,
     setError,
     setValue,
@@ -185,7 +190,7 @@ export function EntryForm({
   const changed =
     [...ENTRY_HEAD_FIELDS, ...fields.map((spec) => spec.name)].filter((name) => get(dirtyFields, name) === true)
       .length + (kind === "n.reise" && !firmenwagen && travelMode !== initialTravelMode ? 1 : 0);
-  const unsaved = changed > 0;
+  const unsaved = !locked && changed > 0;
   const assigned = useRef(false);
   useEffect(() => {
     if (assigned.current || !entry || !documentId || documentId === entry.documentId) return;
@@ -193,11 +198,6 @@ export function EntryForm({
     setValue("documentId", documentId, { shouldDirty: true });
   }, [entry, documentId, setValue]);
   useEffect(() => onUnsavedChange?.(unsaved), [onUnsavedChange, unsaved]);
-  const documentOptions = documents?.map(({ id, filename }) => [id, filename] as const) ?? [];
-  if (currentDocumentId && !documentOptions.some(([id]) => id === currentDocumentId)) {
-    documentOptions.push([currentDocumentId, "Verknüpfte Belegdatei"]);
-  }
-
   const submit = (next: boolean) =>
     handleSubmit(
       async (values) => {
@@ -252,33 +252,41 @@ export function EntryForm({
   return (
     <form
       noValidate
-      onSubmit={submit(false)}
+      onSubmit={locked ? (event) => event.preventDefault() : submit(false)}
       onKeyDown={(event) => {
         if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
           const go = event.key === "ArrowUp" ? nav?.prev : nav?.next;
           if (!go || unsaved) return;
           event.preventDefault();
           go();
-        } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+        } else if (!locked && event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
           event.preventDefault();
           void submit(Boolean(nav?.next))();
         }
       }}
       className="flex min-h-0 flex-1 flex-col"
     >
+      <input
+        type="hidden"
+        disabled={locked}
+        {...register("documentId", { setValueAs: (value: string) => value || undefined })}
+      />
       <div className="grid min-h-0 flex-1 overflow-y-auto lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:overflow-hidden">
         <div className="order-last flex flex-col border-t lg:order-first lg:overflow-y-auto lg:border-t-0 lg:border-r">
           <DocumentPane
             documentId={currentDocumentId}
             documents={documents}
             needed={herkunft === "beleg"}
-            onChange={(id) => setValue("documentId", id, { shouldDirty: true })}
+            onChange={locked ? undefined : (id) => setValue("documentId", id, { shouldDirty: true })}
           />
         </div>
         <fieldset
           key={resetKey}
-          disabled={isSubmitting}
-          className="flex min-w-0 flex-col gap-6 px-6 py-5 lg:overflow-y-auto"
+          disabled={locked || isSubmitting}
+          className={cn(
+            "flex min-w-0 flex-col gap-6 px-6 py-5 lg:overflow-y-auto",
+            locked && "[&_input]:opacity-100 [&_select]:appearance-none [&_select]:bg-muted",
+          )}
         >
           <FormSection title="Eintrag">
             <EntryField
@@ -287,8 +295,7 @@ export function EntryForm({
               spec={{
                 name: "kind",
                 label: "Eintragsart",
-                type: "select",
-                options: kinds.map((value) => [value, ENTRY_LABELS[value]]),
+                type: "kind",
               }}
             />
             <EntryField control={control} spec={{ name: "titel", label: "Titel", type: "text" }} />
@@ -310,18 +317,6 @@ export function EntryForm({
                 options: HERKUNFT.map((value) => [value, sources[value]]),
               }}
             />
-            {documentOptions.length ? (
-              <EntryField
-                control={control}
-                spec={{
-                  name: "documentId",
-                  label: "Belegdatei",
-                  type: "select",
-                  options: documentOptions,
-                  optional: true,
-                }}
-              />
-            ) : null}
           </FormSection>
           {kind === "n.reise" && !firmenwagen ? (
             <Field>
@@ -404,63 +399,65 @@ export function EntryForm({
           ) : null}
         </fieldset>
       </div>
-      <div
-        className={cn(
-          "flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-5 py-3 transition-colors",
-          unsaved && "border-foreground bg-foreground text-background",
-        )}
-      >
-        {unsaved ? (
-          <p role="status" className="flex min-w-48 flex-1 items-center gap-2.5 text-sm">
-            <span aria-hidden="true" className="size-2 rounded-full bg-accent-subtle" />
-            <span className="font-semibold">{plural(changed, "Feld", "Felder")} geändert</span>
-          </p>
-        ) : (
-          <p className="min-w-48 flex-1 text-xs text-muted-foreground">
-            Gespeichert wird erst beim Speichern · <kbd className="font-mono">Strg+Enter</kbd>
-          </p>
-        )}
-        <FieldError className="basis-full">{errors.root?.message}</FieldError>
-        <div className="ml-auto flex flex-wrap justify-end gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={isSubmitting || !unsaved}
-            className={cn(unsaved && "text-background hover:bg-background/15 hover:text-background")}
-            onClick={() => {
-              setHomeManual(false);
-              kmSource.current = null;
-              reset();
-              setTravelMode(initialTravelMode);
-              setResetKey(resetKey + 1);
-            }}
-          >
-            Verwerfen
-          </Button>
-          {nav?.next ? (
+      {!locked && (
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-5 py-3 transition-colors",
+            unsaved && "border-foreground bg-foreground text-background",
+          )}
+        >
+          {unsaved ? (
+            <p role="status" className="flex min-w-48 flex-1 items-center gap-2.5 text-sm">
+              <span aria-hidden="true" className="size-2 rounded-full bg-accent-subtle" />
+              <span className="font-semibold">{plural(changed, "Feld", "Felder")} geändert</span>
+            </p>
+          ) : (
+            <p className="min-w-48 flex-1 text-xs text-muted-foreground">
+              Speichern · <kbd className="font-mono">Strg+Enter</kbd>
+            </p>
+          )}
+          <FieldError className="basis-full">{errors.root?.message}</FieldError>
+          <div className="ml-auto flex flex-wrap justify-end gap-2">
             <Button
               type="button"
-              variant="outline"
-              disabled={isSubmitting}
-              className={cn(
-                unsaved &&
-                  "border-background/30 bg-transparent text-background hover:bg-background/15 hover:text-background",
-              )}
-              onClick={submit(true)}
+              variant="ghost"
+              disabled={isSubmitting || !unsaved}
+              className={cn(unsaved && "text-background hover:bg-background/15 hover:text-background")}
+              onClick={() => {
+                setHomeManual(false);
+                kmSource.current = null;
+                reset();
+                setTravelMode(initialTravelMode);
+                setResetKey(resetKey + 1);
+              }}
             >
-              Speichern &amp; weiter
+              Verwerfen
             </Button>
-          ) : null}
-          <Button
-            type="submit"
-            variant="accent"
-            disabled={isSubmitting}
-            className={cn(unsaved && "bg-background text-foreground hover:bg-background/90")}
-          >
-            {isSubmitting ? "Wird gespeichert …" : "Eintrag speichern"}
-          </Button>
+            {nav?.next ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isSubmitting}
+                className={cn(
+                  unsaved &&
+                    "border-background/30 bg-transparent text-background hover:bg-background/15 hover:text-background",
+                )}
+                onClick={submit(true)}
+              >
+                Speichern &amp; weiter
+              </Button>
+            ) : null}
+            <Button
+              type="submit"
+              variant="accent"
+              disabled={isSubmitting}
+              className={cn(unsaved && "bg-background text-foreground hover:bg-background/90")}
+            >
+              {isSubmitting ? "Wird gespeichert …" : "Eintrag speichern"}
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
     </form>
   );
 }

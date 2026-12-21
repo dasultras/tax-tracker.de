@@ -35,6 +35,7 @@ test("lädt einen Beleg hoch, ordnet ihn im Inspector zu und lädt ihn byte-iden
   const editor = page.getByRole("dialog");
   await expect(editor.getByRole("heading", { name: filename })).toBeVisible();
   await expect(editor.getByTitle(`Vorschau von ${filename}`)).toHaveAttribute("src", /\/content\?inline=1$/);
+  await expect(editor.getByRole("combobox", { name: /Belegdatei/ })).toHaveCount(0);
   await expect(editor.getByLabel("Herkunft")).toHaveValue("beleg");
   await editor.getByLabel("Titel", { exact: true }).fill(title);
   await editor.getByRole("tab", { name: "Bestehendem Eintrag zuordnen" }).click();
