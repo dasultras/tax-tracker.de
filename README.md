@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Bun-1.4-220B1E?logo=bun&logoColor=white" alt="Bun">
+  <img src="https://img.shields.io/badge/Bun-1.5-220B1E?logo=bun&logoColor=white" alt="Bun">
   <img src="https://img.shields.io/badge/TypeScript-6-220B1E?logo=typescript&logoColor=white" alt="TypeScript">
   <img src="https://img.shields.io/badge/Next.js-16-220B1E?logo=nextdotjs&logoColor=white" alt="Next.js">
   <img src="https://img.shields.io/badge/Tailwind_CSS-4-220B1E?logo=tailwindcss&logoColor=white" alt="Tailwind CSS">
@@ -51,7 +51,7 @@ The [self-hosting guide](docs/Self-Hosting.md) covers setup, configuration, upda
 
 ## Development
 
-`bun run dev` starts the local stack with a test identity provider. `bun run verify` runs `bun check`, Oxlint,
+`bun run dev` starts the local stack with a test identity provider. `bun run verify` runs `bun check`, `bun lint`,
 and the Bun formatter. See the
 [developer setup](CONTRIBUTING.md) for prerequisites, test accounts and commands (German).
 

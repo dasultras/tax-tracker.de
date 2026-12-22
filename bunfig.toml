@@ -23,3 +23,31 @@ ignorePatterns = [
 
 [fmt.sortTailwindcss]
 stylesheet = "./apps/web/src/app/globals.css"
+
+[lint]
+flavor = "oxlint"
+plugins = ["typescript", "unicorn", "react", "import"]
+ignorePatterns = [
+  "node_modules",
+  "dist",
+  "build",
+  ".next",
+  "out",
+  "vendor",
+  ".agents",
+  ".claude",
+  "**/drizzle/",
+  "**/next-env.d.ts",
+]
+
+[lint.categories]
+correctness = "error"
+suspicious = "warn"
+perf = "warn"
+
+[lint.rules]
+"oxc/no-map-spread" = "off"
+"no-console" = "off"
+"react/react-in-jsx-scope" = "off"
+"import/no-unassigned-import" = "off"
+"unicorn/require-module-specifiers" = "off"

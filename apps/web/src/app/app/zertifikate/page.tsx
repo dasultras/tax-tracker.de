@@ -8,6 +8,7 @@ import { ScreenHeader } from "@/components/app/screen";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api, getMe } from "@/lib/api";
 import { formatDate } from "@/lib/format";
+import { getRequestTime } from "@/lib/request-time";
 
 export const metadata: Metadata = { title: "Zertifikate" };
 
@@ -15,7 +16,7 @@ export default async function ZertifikatePage() {
   const [{ data, error }, me] = await Promise.all([api.api.v1.certificates.get(), getMe()]);
   if (error?.status === 401) redirect("/login");
   if (!data) throw new Error("Die Zertifikate konnten nicht geladen werden.");
-  const now = new Date().toISOString();
+  const now = getRequestTime().toISOString();
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
