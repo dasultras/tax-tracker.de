@@ -1,7 +1,7 @@
 # WHY: --build-context eric-sdk=<extracted Linux-x86_64 SDK> replaces this empty stage
 FROM scratch AS eric-sdk
 
-FROM oven/bun:1.4.5-debian AS bun
+FROM oven/bun:1.5.0-debian AS bun
 
 FROM node:26-trixie-slim AS build-base
 ARG TARGETARCH

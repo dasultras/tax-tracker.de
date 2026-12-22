@@ -111,7 +111,7 @@ afterAll(() => {
 
 function request(
   path = "",
-  method = "GET",
+  method?: string,
   body?: unknown,
   account: "Alice" | "Bob" | null = "Alice",
   expectedUpdatedAt?: string,
