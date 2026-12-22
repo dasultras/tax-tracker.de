@@ -23,7 +23,7 @@ test("signs in an allowed account and signs out again", async ({ page }) => {
 
   await page.getByRole("button", { name: "Konto von Alice Example" }).click();
   await page.getByRole("menuitem", { name: "Chat verbinden" }).click();
-  await expect(page.getByRole("heading", { name: "MCP-Adresse eintragen" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Connector eintragen" })).toBeVisible();
   await expect(page.getByText("Server erreichbar")).toHaveCount(0);
   await page.getByRole("button", { name: "Konto von Alice Example" }).click();
   await page.getByRole("menuitem", { name: "Abmelden" }).click();
