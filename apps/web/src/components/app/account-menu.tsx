@@ -1,13 +1,14 @@
 "use client";
 
 import { cn } from "cn";
-import { ChevronDown, KeyRound, LogOut, UserRound } from "lucide-react";
+import { ChevronDown, KeyRound, LogOut, MessagesSquare, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { DropdownMenu } from "radix-ui";
 import { useTransition } from "react";
 
 const ACCOUNT_PAGES = [
+  { href: "/app/chat", label: "Chat verbinden", icon: MessagesSquare },
   { href: "/app/profil", label: "Profil", icon: UserRound },
   { href: "/app/zertifikate", label: "ELSTER-Zertifikate", icon: KeyRound },
 ] as const;

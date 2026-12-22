@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "cn";
-import { Download, ExternalLink, FileText, Lock, RotateCw, Unlink, ZoomIn, ZoomOut } from "lucide-react";
+import { ChevronDown, Download, ExternalLink, FileText, Lock, RotateCw, Unlink, ZoomIn, ZoomOut } from "lucide-react";
 import { type ReactNode, useDeferredValue, useId, useState } from "react";
 import {
   type DocumentItem,
@@ -144,7 +144,7 @@ export function DocumentPane({
   documentId?: string;
   documents: readonly DocumentItem[] | null;
   needed: boolean;
-  onChange: (id: string | undefined) => void;
+  onChange?: (id: string | undefined) => void;
 }) {
   const headingId = useId();
   if (documentId) {
@@ -154,14 +154,40 @@ export function DocumentPane({
         documentId={documentId}
         document={documents?.find(({ id }) => id === documentId)}
       >
-        <Button type="button" variant="outline" onClick={() => onChange(undefined)}>
-          <Unlink aria-hidden="true" />
-          Trennen
-        </Button>
+        {onChange && (
+          <Button type="button" variant="outline" onClick={() => onChange(undefined)}>
+            <Unlink aria-hidden="true" />
+            Trennen
+          </Button>
+        )}
       </DocumentPreview>
     );
   }
+  if (!onChange) return <p className="p-5 text-muted-foreground">Keine Belegdatei verknüpft.</p>;
   const loose = documents?.filter(isLoose) ?? [];
+  const linked = documents?.filter((file) => !isLoose(file) && !file.linkedSubmission) ?? [];
+  const hasExistingFiles = loose.length > 0 || linked.length > 0;
+  const fileList = (files: DocumentItem[]) => (
+    <ul>
+      {files.map((document) => (
+        <li key={document.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-3 py-2.5">
+          <span className="min-w-0 flex-1 basis-48 font-mono text-sm wrap-anywhere">{document.filename}</span>
+          <span className="text-xs text-muted-foreground">
+            {documentMeta(document)} · {klasseLabel(document.klasse)}
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            aria-label={`${document.filename} zuordnen`}
+            className="border-accent text-accent hover:text-accent"
+            onClick={() => onChange(document.id)}
+          >
+            Zuordnen
+          </Button>
+        </li>
+      ))}
+    </ul>
+  );
   return (
     <div className="flex flex-1 flex-col gap-4 bg-muted/40 p-5">
       <DocumentUpload
@@ -170,8 +196,10 @@ export function DocumentPane({
         hero={{
           title: needed ? "Belegdatei fehlt" : "Belegdatei anhängen",
           text: needed
-            ? "Herkunft ist „Vom Beleg“, aber keine Datei verknüpft. Datei hierher ziehen oder unten eine vorhandene zuordnen."
-            : "Optional: Ein Nachweis hilft, wenn das Finanzamt nachfragt. Datei hierher ziehen oder unten eine vorhandene zuordnen.",
+            ? hasExistingFiles
+              ? "Herkunft „Vom Beleg“ braucht eine Datei. Zieh sie hierher oder wähle unten eine aus."
+              : "Herkunft „Vom Beleg“ braucht eine Datei. Zieh sie hierher oder lade sie hoch."
+            : "Datei hierher ziehen oder auswählen.",
           warning: needed,
         }}
       />
@@ -183,27 +211,18 @@ export function DocumentPane({
           >
             Dateien ohne Eintrag · {loose.length}
           </h3>
-          <ul>
-            {loose.map((document) => (
-              <li key={document.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-3 py-2.5">
-                <span className="min-w-0 flex-1 basis-48 font-mono text-sm wrap-anywhere">{document.filename}</span>
-                <span className="text-xs text-muted-foreground">
-                  {documentMeta(document)} · {klasseLabel(document.klasse)}
-                </span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  aria-label={`${document.filename} zuordnen`}
-                  className="border-accent text-accent hover:text-accent"
-                  onClick={() => onChange(document.id)}
-                >
-                  Zuordnen
-                </Button>
-              </li>
-            ))}
-          </ul>
+          {fileList(loose)}
         </section>
       ) : null}
+      {linked.length > 0 && (
+        <details className="group rounded-xl border bg-card">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 text-sm font-semibold">
+            Bereits verknüpfte Belege · {linked.length}
+            <ChevronDown aria-hidden="true" className="size-4 group-open:rotate-180" />
+          </summary>
+          {fileList(linked)}
+        </details>
+      )}
     </div>
   );
 }
@@ -273,7 +292,7 @@ export function AssignList({
         <p className="text-sm text-muted-foreground">Kein Eintrag passt zu deiner Auswahl.</p>
       )}
       <p className="text-xs text-muted-foreground">
-        Der Eintrag öffnet sich mit dieser Datei. Gespeichert wird erst, wenn du speicherst.
+        Öffne einen Eintrag und bestätige die Zuordnung mit „Eintrag speichern“.
       </p>
     </div>
   );

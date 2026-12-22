@@ -53,6 +53,7 @@ test("leitet Fahrtage aus Regeln, Feiertagen und Ausnahmen ab", async ({ page })
   await dialog.getByRole("button", { name: "Regel speichern" }).click();
   await expect(dialog).toBeHidden();
   await days("Fahrt · Nordbau AG", 13);
+  await expect(page.getByRole("listitem").filter({ hasText: /^Krank/ })).toHaveCount(0);
   await expect(page.getByRole("listitem").filter({ hasText: "Mo, Di, Do jede Woche · ab 01.01.2025" })).toBeVisible();
 
   await page.getByRole("button", { name: "06.01.2025: Fahrt zu Nordbau AG" }).click();
@@ -123,6 +124,10 @@ test("erfasst Belege am Kalendertag und zeigt sie dort", async ({ page }) => {
   await expect(dialog.getByLabel("Datum")).toHaveValue("2025-01-08");
   await dialog.getByLabel("Eintragsart").selectOption("n.berufsverband");
   await dialog.getByLabel("Titel", { exact: true }).fill("Kalenderbeitrag Verband");
+  const confirmation = page.waitForEvent("dialog");
+  await Promise.all([dialog.press("Escape"), confirmation.then((prompt) => prompt.dismiss())]);
+  expect((await confirmation).type()).toBe("confirm");
+  await expect(dialog.getByLabel("Titel", { exact: true })).toHaveValue("Kalenderbeitrag Verband");
   await dialog.getByLabel("Beitrag (€)", { exact: true }).fill("120,00");
   const saved = page.waitForResponse(
     (response) => response.request().method() === "POST" && /\/api\/v1\/years\/2025\/entries\/?$/.test(response.url()),
@@ -166,6 +171,8 @@ test("trennt Pendlerstrecken bei Umzug und späterem Stellenwechsel", async ({ p
   };
   expect((await page.request.put("/api/v1/profile", { data: draft })).ok()).toBe(true);
   await page.goto("/app/profil?jahr=2025");
+  await page.getByRole("button", { name: /^Anschrift/ }).click();
+  await page.getByRole("button", { name: /^Erste Tätigkeitsstätten/ }).click();
   const save = page.getByRole("button", { name: "Speichern", exact: true });
   await expect(save).toBeHidden();
   await expect(page.getByRole("button", { name: /^Westlager/ })).toContainText("18 km");
@@ -184,6 +191,7 @@ test("trennt Pendlerstrecken bei Umzug und späterem Stellenwechsel", async ({ p
   await expect(save).toBeHidden();
   await expect(page.getByText("12 km", { exact: true })).toBeVisible();
   await page.reload();
+  await page.getByRole("button", { name: /^Erste Tätigkeitsstätten/ }).click();
   await expect(
     page.getByRole("img", { name: /Dinslaken bis 15.06.2025, Duisburg seit 16.06.2025, Nordbau AG/ }),
   ).toBeVisible();
@@ -229,7 +237,17 @@ test("trennt Pendlerstrecken bei Umzug und späterem Stellenwechsel", async ({ p
   const newDays = await count("Duisburg → Nordbau AG");
   expect(await count("Duisburg → Westlager")).toBeGreaterThan(0);
   await expect(page.getByText("Für 1 Fahrtag fehlt ein Wohnort im Profil.")).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 1550 });
   await capturePrMedia(page, "kalender-strecken");
+  async function checkWorkplace(date: string, label: string) {
+    await page.getByRole("button", { name: date }).click();
+    await expect(page.getByRole("button", { name: /^Fahrt ·/ })).toHaveText("Fahrt · " + label);
+  }
+  await checkWorkplace("30.09.2025", "Nordbau AG");
+  await page.keyboard.press("Escape");
+  await checkWorkplace("01.10.2025", "Westlager");
+  await capturePrMedia(page, "kalender-valid-staetten");
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: /^08\.01\.2025: / }).click();
   await page.getByRole("button", { name: "Beleg erfassen …" }).click();
   const calendar = page.getByRole("dialog", { name: "Beleg erfassen" });

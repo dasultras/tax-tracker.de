@@ -1,105 +1,42 @@
 "use client";
 
 import { cn } from "cn";
-import { ArrowUp, ArrowUpRight, BatteryFull, FileText, Plug, Signal, Wifi, Wrench } from "lucide-react";
+import { ArrowUp, ArrowUpRight, BatteryFull, Plug, Signal, Wifi, Wrench } from "lucide-react";
 import Link from "next/link";
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Amount, FieldCode, HerkunftMark } from "@/components/data-marks";
-import { formatEuro } from "@/lib/format";
-import {
-  BELEGE,
-  HOMEOFFICE,
-  type Herkunft,
-  type Kategorie,
-  STEUERJAHR,
-  SUMMEN,
-  WEGE,
-  ZUORDNUNG,
-} from "@/lib/mock/tax-year";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { FieldCode, HerkunftMark } from "@/components/data-marks";
+import { STEUERJAHR } from "@/lib/mock/tax-year";
 
 const STEP_MS = 4500;
-
-const MONITOR_DATEI = "monitor_rechnung.pdf";
-const MONITOR = BELEGE.find((beleg) => beleg.datei === MONITOR_DATEI);
-if (!MONITOR) throw new Error(`Mock-Beleg ${MONITOR_DATEI} fehlt in tax-year.ts`);
-
-function summe(kategorie: Kategorie): number {
-  return BELEGE.filter((beleg) => beleg.kategorie === kategorie).reduce((total, beleg) => total + beleg.betrag, 0);
-}
-
-const WEGE_BETRAG = summe("Wege zur Arbeit");
-
-interface Step {
-  label: string;
-  frage: string;
-  anhang?: string;
-  tools: string;
-  ergebnis: string;
-  antwort: ReactNode;
-}
-
-const STEPS: readonly Step[] = [
+const STEPS = [
   {
-    label: "Beleg",
-    frage: `Monitor-Rechnung hängt an – ${formatEuro(MONITOR.betrag)}.`,
-    anhang: MONITOR_DATEI,
-    tools: "record_entry",
-    ergebnis: `${ZUORDNUNG.Arbeitsmittel.feld} +${formatEuro(MONITOR.betrag)}`,
-    antwort: "Erfasst als Arbeitsmittel in Anlage N, mit Rechnung als Beleg.",
+    label: "Arbeitsmittel",
+    frage: "Monitor fürs Büro, nur beruflich. Am 3. März 2025 für 329 € inkl. 19 % USt gekauft.",
+    tools: "get_entry_schema · add_entry",
+    detail: "Monitor",
+    antwort: "Als Arbeitsmittel erfasst. Die Rechnung kannst du in der Web-App verknüpfen.",
+    feld: "E0204402",
+    wert: "329,00 €",
   },
   {
     label: "Homeoffice",
-    frage: `Und dieses Jahr waren es ${HOMEOFFICE.tage} Tage im Homeoffice.`,
-    tools: "record_entry · list_deductions",
-    ergebnis: `${ZUORDNUNG.Homeoffice.feld} ${HOMEOFFICE.tage} × ${formatEuro(HOMEOFFICE.satz)} = ${formatEuro(HOMEOFFICE.betrag)}`,
-    antwort: (
-      <>
-        Gespeichert. Bis zum Höchstbetrag von <Amount value={HOMEOFFICE.hoechstbetrag} /> wären noch{" "}
-        <span className="font-mono tabular-nums">{HOMEOFFICE.resttage}</span> Tage möglich.
-      </>
-    ),
+    frage: "Übernimm die Homeoffice-Tage aus meinem Arbeitskalender für 2025.",
+    tools: "get_kalender · get_entry_schema · add_entry",
+    detail: "Homeoffice",
+    antwort: "Der Eintrag übernimmt die Tage aus dem Kalender.",
+    feld: "E0204507",
+    wert: "148 Tage",
   },
   {
-    label: "Wege",
-    frage: `${WEGE.tage} Tage im Büro, ${WEGE.km} km einfach.`,
-    tools: "record_entry",
-    ergebnis: `${ZUORDNUNG["Wege zur Arbeit"].feld} ${WEGE.tage} Tage · ${WEGE.km} km = ${formatEuro(WEGE_BETRAG)}`,
-    antwort: (
-      <>
-        Anlage N steht jetzt bei <Amount value={SUMMEN.N} /> Werbungskosten. Bereit zur Prüfung in der Web-App.
-      </>
-    ),
+    label: "Arbeitsweg",
+    frage: "Für meine Fahrten ins Büro waren es 18 km einfach, alles mit dem Auto.",
+    tools: "get_kalender · get_entry_schema · add_entry",
+    detail: "Wege zur Arbeit",
+    antwort: "Arbeitsweg erfasst. In der Web-App kannst du die ELSTER-Prüfung starten.",
+    feld: "E0203504",
+    wert: "18 km",
   },
-];
-
-interface Zeile {
-  kategorie: Kategorie;
-  detail: string;
-  herkunft: Herkunft;
-  /** Schritt, in dem die Zeile befüllt wird; `null` heißt: schon vorher erfasst */
-  schritt: number | null;
-  plus?: number;
-}
-
-const ZEILEN: readonly Zeile[] = [
-  { kategorie: "Arbeitsmittel", detail: `inkl. ${MONITOR_DATEI}`, herkunft: "beleg", schritt: 0, plus: MONITOR.betrag },
-  {
-    kategorie: "Homeoffice",
-    detail: `${HOMEOFFICE.tage} Tage × ${formatEuro(HOMEOFFICE.satz)}`,
-    herkunft: "nutzer",
-    schritt: 1,
-    plus: HOMEOFFICE.betrag,
-  },
-  {
-    kategorie: "Wege zur Arbeit",
-    detail: `${WEGE.tage} Tage · ${WEGE.km} km`,
-    herkunft: "nutzer",
-    schritt: 2,
-    plus: WEGE_BETRAG,
-  },
-  { kategorie: "Berufsverbände", detail: "Jahresbeitrag", herkunft: "beleg", schritt: null },
-  { kategorie: "Kontoführung", detail: "Pauschale", herkunft: "nutzer", schritt: null },
-];
+] as const;
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 
@@ -141,15 +78,13 @@ export function HowItWorks() {
     return () => window.clearInterval(timer);
   }, [autoplay]);
 
-  const gefuellt = ZEILEN.filter((zeile) => zeile.schritt === null || zeile.schritt <= active);
-  const laufendeSumme = gefuellt.reduce((total, zeile) => total + summe(zeile.kategorie), 0);
   const fertig = active === STEPS.length - 1;
 
   return (
     <section
       ref={sectionRef}
-      id="so-funktioniert-es"
-      aria-labelledby="so-funktioniert-es-titel"
+      id="ablauf"
+      aria-labelledby="ablauf-titel"
       className="relative overflow-hidden bg-primary py-20 text-primary-foreground sm:py-28"
     >
       <div
@@ -164,10 +99,10 @@ export function HowItWorks() {
       <div className="relative mx-auto max-w-[80rem] px-5 sm:px-8">
         <div className="mx-auto max-w-[46rem] text-center">
           <h2
-            id="so-funktioniert-es-titel"
+            id="ablauf-titel"
             className="text-[clamp(1.875rem,2vw+1rem,2.75rem)] leading-[1.1] font-bold tracking-[-0.03em] text-balance"
           >
-            Ein Satz im Chat. Sofort im richtigen Feld.
+            Vom Chat ins ELSTER-Feld
           </h2>
         </div>
 
@@ -248,12 +183,6 @@ export function HowItWorks() {
                           ENTER,
                         )}
                       >
-                        {step.anhang && (
-                          <span className="mb-1.5 flex items-center gap-1.5 rounded-lg bg-card px-2 py-1.5 font-mono text-[11px] font-medium">
-                            <FileText aria-hidden="true" className="size-3.5 shrink-0 text-accent" />
-                            {step.anhang}
-                          </span>
-                        )}
                         <span className="font-medium text-accent-subtle-foreground">{step.frage}</span>
                       </div>
                       <div
@@ -266,7 +195,7 @@ export function HowItWorks() {
                           <Wrench aria-hidden="true" className="size-3" />
                           {step.tools}
                         </span>
-                        <span className="mt-1 block tabular-nums">{step.ergebnis}</span>
+                        <span className="mt-1 block tabular-nums">{step.wert}</span>
                       </div>
                       <p className={cn("mr-6 delay-700", ENTER)}>{step.antwort}</p>
                     </div>
@@ -297,18 +226,17 @@ export function HowItWorks() {
                     fertig ? "bg-success-subtle text-success" : "bg-muted text-muted-foreground",
                   )}
                 >
-                  {fertig ? "Anlage N erfasst" : "Wird befüllt"}
+                  {fertig ? "Einträge erfasst" : "Wird befüllt"}
                 </p>
               </div>
 
               <ul>
-                {ZEILEN.map((zeile) => {
-                  const feld = ZUORDNUNG[zeile.kategorie].feld;
-                  const leer = zeile.schritt !== null && zeile.schritt > active;
-                  const neu = zeile.schritt === active;
+                {STEPS.map((step, index) => {
+                  const leer = index > active;
+                  const neu = index === active;
                   return (
                     <li
-                      key={zeile.kategorie}
+                      key={step.label}
                       className={cn(
                         "flex items-center justify-between gap-4 border-b px-5 py-3.5 transition-colors duration-500 sm:px-6",
                         neu && "bg-accent-subtle shadow-[inset_3px_0_0_var(--color-accent)]",
@@ -316,12 +244,12 @@ export function HowItWorks() {
                     >
                       <div className="min-w-0">
                         <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                          {feld && <FieldCode code={feld} />}
-                          <span className="font-medium">{zeile.kategorie}</span>
+                          <FieldCode code={step.feld} />
+                          <span className="font-medium">{step.label}</span>
                         </p>
                         <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-muted-foreground">
-                          <HerkunftMark herkunft={zeile.herkunft} />
-                          <span className="truncate">{zeile.detail}</span>
+                          <HerkunftMark herkunft="nutzer" />
+                          <span className="truncate">{step.detail}</span>
                         </p>
                       </div>
                       <div className="shrink-0 text-right">
@@ -330,12 +258,7 @@ export function HowItWorks() {
                             leer
                           </span>
                         ) : (
-                          <Amount value={summe(zeile.kategorie)} className={cn(neu && "text-accent")} />
-                        )}
-                        {neu && zeile.plus !== undefined && (
-                          <span className={cn("block font-mono text-xs font-semibold text-accent tabular-nums", ENTER)}>
-                            +{formatEuro(zeile.plus)}
-                          </span>
+                          <span className="font-mono tabular-nums">{step.wert}</span>
                         )}
                       </div>
                     </li>
@@ -343,11 +266,7 @@ export function HowItWorks() {
                 })}
               </ul>
 
-              <div className="flex flex-wrap items-end justify-between gap-4 px-5 py-5 sm:px-6">
-                <div>
-                  <p className="text-sm text-muted-foreground">Summe Werbungskosten</p>
-                  <Amount value={laufendeSumme} className="text-2xl font-semibold tracking-tight" />
-                </div>
+              <div className="flex justify-end px-5 py-5 sm:px-6">
                 <Link
                   href="/app/erklaerung"
                   className="group inline-flex items-center gap-1 text-sm font-semibold text-accent"

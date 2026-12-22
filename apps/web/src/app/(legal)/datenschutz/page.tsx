@@ -111,15 +111,15 @@ export default async function DatenschutzPage() {
         </li>
         <li>Belege: mit AES-256-GCM verschlüsselt im konfigurierten Datei- oder Objektspeicher.</li>
         <li>
-          Steuerjahre, Einträge mit Beträgen und Kategorien, Beleg-Metadaten und um Profilwerte bereinigte
-          Prüfergebnisse: in der Datenbank (SQLite).
+          Steuerjahre, Einträge mit Beträgen und Kategorien, Beleg-Metadaten, Arbeitskalender (Regeln und Ausnahmen) und
+          um Profilwerte bereinigte Prüfergebnisse: in der Datenbank (SQLite).
         </li>
       </ul>
       <p>
-        Religionszugehörigkeit, Kirchensteuer, Gewerkschaftsbeiträge und Parteispenden können besondere Kategorien
-        personenbezogener Daten offenbaren (Art. 9 Abs. 1 DSGVO). Diese Angaben sind freiwillig und werden im
-        geschützten Bereich nur verarbeitet, wenn du sie selbst erfasst oder über die MCP-Freigabe ausdrücklich
-        freigibst (Art. 9 Abs. 2 lit. a DSGVO); du kannst sie jederzeit wieder löschen.
+        Religionszugehörigkeit, Kirchensteuer, Gewerkschaftsbeiträge, Parteispenden und Krankheitstage im
+        Arbeitskalender können besondere Kategorien personenbezogener Daten offenbaren (Art. 9 Abs. 1 DSGVO). Diese
+        Angaben sind freiwillig und werden im geschützten Bereich nur verarbeitet, wenn du sie selbst erfasst oder über
+        die MCP-Freigabe ausdrücklich freigibst (Art. 9 Abs. 2 lit. a DSGVO); du kannst sie jederzeit wieder löschen.
       </p>
       <p>Deine Daten bleiben gespeichert, bis du sie löschst oder die Löschung deines Kontos verlangst.</p>
 
@@ -175,11 +175,22 @@ export default async function DatenschutzPage() {
       <h3>MCP und KI-Clients</h3>
       <p>
         Über MCP (OAuth 2.1) verbindest du einen KI-Client wie Claude oder ChatGPT. Tax-Tracker speichert dazu die
-        Registrierung des Clients, deine Freigabe und die ausgegebenen Tokens. Auf deine Anweisung gibt der Server an
-        den Client nur Steuerdaten wie Beträge, Kategorien und Beleg-Metadaten heraus, auch Kirchensteuer,
-        Gewerkschaftsbeiträge und Spenden (Art. 6 Abs. 1 lit. b, Art. 9 Abs. 2 lit. a DSGVO). Vom Profil erfährt der
-        Client nur, ob ein Feld gefüllt ist, sowie ID, KI-Namen und Beschäftigungszeitraum deiner Tätigkeitsstätten;
-        Zertifikat, Passwort und weitere Profilwerte wie Name und Adresse einer Stätte gibt der Server nie heraus.
+        Registrierung des Clients, deine Freigabe und die ausgegebenen Tokens. Je nach Freigabe kann der Client
+        Steuerjahre, Jahreswerte, Einträge und Beleg-Metadaten abrufen, auch Angaben zu Kirchensteuer,
+        Gewerkschaftsbeiträgen und Spenden (Art. 6 Abs. 1 lit. b, Art. 9 Abs. 2 lit. a DSGVO).
+      </p>
+      <p>
+        Der Profilstatus zeigt, welche Bereiche und Felder ausgefüllt sind. Für jeden Wohnort erhält der Client eine
+        neutrale Bezeichnung, eine Kennung und den Zeitraum, für jede Tätigkeitsstätte die Kennung, den KI-Namen und den
+        Beschäftigungszeitraum. Dein Name, Anschriften, Steuernummer, Steuer-ID, IBAN, Zertifikat, Passwort und
+        Belegdateien sind über MCP nicht abrufbar.
+      </p>
+      <p>
+        Der Arbeitskalender liefert Regeln, Ausnahmen (auch Urlaubs- und Krankheitstage) und die Anzahl der
+        Homeoffice-Tage. Für jede Tätigkeitsstätte und Strecke erhält der Client die Anzahl der Fahrtage sowie das Datum
+        der ersten und letzten Fahrt. Die Feiertagsliste bleibt privat. Mit Schreibzugriff kann der Client Regeln und
+        Ausnahmen anlegen und löschen, Einträge und Jahresangaben bearbeiten und die ELSTER-Prüfung starten. Die
+        Übermittlung bestätigst du separat in der Web-App.
       </p>
       <p>
         Was der Client abruft und was du im Chat schreibst oder als Datei anhängst, verarbeitet der Anbieter des

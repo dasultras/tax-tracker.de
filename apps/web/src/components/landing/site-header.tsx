@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 
 const LINKS = [
   { href: "/#ablauf", label: "Ablauf" },
-  { href: "/#features", label: "Features" },
   { href: "/#daten", label: "Sicherheit" },
   { href: "/#installation", label: "Self-Hosting" },
   { href: "/#faq", label: "Fragen" },

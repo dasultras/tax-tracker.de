@@ -6,6 +6,7 @@ import { Amount, FreigrenzeMark } from "@/components/data-marks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { filingTypeLabel, formatDate, plural } from "@/lib/format";
+import { getRequestTime } from "@/lib/request-time";
 import { JAHRESWERTE } from "@tax-tracker/shared/steuer/jahreswerte";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -37,7 +38,7 @@ export default async function UebersichtPage({
 
   const summary = year?.summary;
   const veranlagung = summary?.veranlagung;
-  const daysLeft = veranlagung ? daysUntilTaxDeadline(veranlagung.frist, new Date()) : 0;
+  const daysLeft = veranlagung ? daysUntilTaxDeadline(veranlagung.frist, getRequestTime()) : 0;
   const locked = year?.status === "uebermittelt";
   const werbungskosten = summary?.werbungskostenCent ?? 0;
   const pauschbetrag = JAHRESWERTE[jahr].an_pauschbetrag_cent;
@@ -52,7 +53,13 @@ export default async function UebersichtPage({
             ? plural(year.summary.entryCount, "erfasster Eintrag", "erfasste Einträge")
             : "Du hast für dieses Jahr noch keine Einträge erfasst."
         }
-      />
+      >
+        {!year && (
+          <Link href="/app/chat" className="text-sm font-medium text-accent underline underline-offset-4">
+            Chat verbinden
+          </Link>
+        )}
+      </ScreenHeader>
 
       {locked ? <TransmittedNotice /> : null}
 
@@ -139,8 +146,7 @@ export default async function UebersichtPage({
                 Die Vorschau liegt <Amount value={Math.abs(werbungskosten - pauschbetrag) / 100} />{" "}
                 {werbungskosten > pauschbetrag ? "über" : "unter"} dem Pauschbetrag.
               </>
-            )}{" "}
-            Arbeitsmittel gehen mit dem erfassten Betrag ein.
+            )}
           </p>
         </Surface>
 

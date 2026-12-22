@@ -9,40 +9,14 @@
   },
   "customizations": {
     "vscode": {
-      "extensions": ["oxc.oxc-vscode", "oven.bun-vscode", "ms-azuretools.vscode-docker"],
+      "extensions": ["oven.bun-vscode", "ms-azuretools.vscode-docker"],
       "settings": {
         "files.eol": "\n",
         "editor": {
           "codeActionsOnSave": {
-            "source.organizeImports": "explicit",
-            "source.fixAll.oxc": "explicit"
+            "source.organizeImports": "explicit"
           },
-          "defaultFormatter": "oxc.oxc-vscode",
           "formatOnSave": true
-        },
-        "[json]": {
-          "editor.defaultFormatter": "oxc.oxc-vscode"
-        },
-        "[jsonc]": {
-          "editor.defaultFormatter": "oxc.oxc-vscode"
-        },
-        "[markdown]": {
-          "editor.defaultFormatter": "oxc.oxc-vscode"
-        },
-        "[dockercompose]": {
-          "editor.defaultFormatter": "oxc.oxc-vscode"
-        },
-        "[typescript]": {
-          "editor.defaultFormatter": "oxc.oxc-vscode"
-        },
-        "[typescriptreact]": {
-          "editor.defaultFormatter": "oxc.oxc-vscode"
-        },
-        "[javascript]": {
-          "editor.defaultFormatter": "oxc.oxc-vscode"
-        },
-        "[css]": {
-          "editor.defaultFormatter": "oxc.oxc-vscode"
         }
       }
     }

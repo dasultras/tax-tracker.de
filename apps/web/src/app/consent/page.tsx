@@ -13,8 +13,8 @@ export const metadata: Metadata = { title: "MCP-Zugriff freigeben", robots: { in
 
 const scopeLabels = new Map([
   [mcpStatusScope, "Serverstatus abrufen"],
-  [mcpTaxReadScope, "Steuerjahre, Profilstatus, Jahreswerte, Einträge und Beleg-Metadaten lesen"],
-  [mcpTaxWriteScope, "Einträge und Jahresangaben bearbeiten sowie Erklärungen mit ELSTER prüfen"],
+  [mcpTaxReadScope, "Steuerjahre, Einträge, Beleg-Metadaten, Arbeitskalender und Profilstatus lesen"],
+  [mcpTaxWriteScope, "Einträge, Jahresangaben und Arbeitskalender bearbeiten sowie Erklärungen mit ELSTER prüfen"],
   ["offline_access", "Die Verbindung ohne erneute Anmeldung verlängern"],
 ]);
 
@@ -72,16 +72,17 @@ export default async function ConsentPage({
           <h2 className="mt-6 text-sm font-semibold">Angefragte Berechtigungen</h2>
           <ul className="mt-2 mb-6 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
             {details.scopes.map((entry) => (
-              <li className="break-all" key={entry}>
+              <li className="wrap-anywhere" key={entry}>
                 {scopeLabels.get(entry) ?? entry}
               </li>
             ))}
           </ul>
           <p className="mb-6 text-sm text-muted-foreground">
             Mit der Freigabe willigst du ausdrücklich ein, dass die Anwendung im Rahmen der gewählten Berechtigungen
-            auch KI-Namen und Beschäftigungszeiträume deiner Tätigkeitsstätten sowie sensible Steuerangaben (z. B.
-            Kirchensteuer, Gewerkschaftsbeiträge, Parteispenden) verarbeiten darf. Was die Anwendung abruft, verarbeitet
-            ihr Anbieter in eigener Verantwortung
+            auch neutrale Kennungen und Zeiträume deiner Wohnorte und Tätigkeitsstätten sowie die von dir vergebenen
+            KI-Namen (z. B. „Büro 1“) verarbeiten darf. Das gilt auch für sensible Angaben wie Kirchensteuer,
+            Gewerkschaftsbeiträge, Parteispenden und Krankheitstage. Was die Anwendung abruft, verarbeitet ihr Anbieter
+            in eigener Verantwortung
             {legal.status !== "unconfigured" && (
               <>
                 {" "}

@@ -11,7 +11,7 @@ export function Hero() {
             Tax-Tracker<span className="text-accent">.</span>
           </h1>
           <p className="mx-auto mt-4 max-w-[41rem] text-base leading-[1.5] text-muted-foreground sm:mt-5 sm:text-lg">
-            Deine Steuererklärung im Chat. Die KI fragt nach, Tax-Tracker rechnet.
+            Erfasse deine Angaben im Chat und prüfe deine Steuererklärung in der Web-App.
           </p>
           <div className="mt-6 flex justify-center sm:mt-7">
             <Button
@@ -20,7 +20,7 @@ export function Hero() {
               size="xl"
               className="rounded-full shadow-[0_8px_24px_-14px_rgb(107_20_60/0.45)]"
             >
-              <a href="#public-server">
+              <a href="#verbinden">
                 Loslegen
                 <ArrowDown aria-hidden="true" data-icon="inline-end" />
               </a>

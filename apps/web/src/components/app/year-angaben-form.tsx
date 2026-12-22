@@ -207,9 +207,6 @@ export function YearAngabenForm({
               </FieldDescription>
             )}
           </Field>
-          <p className="text-xs text-muted-foreground">
-            Die Günstigerprüfung lohnt sich meist, wenn dein persönlicher Steuersatz unter 25 % liegt.
-          </p>
         </div>
         {checkboxGroups.map(({ title, fields }) => (
           <div key={title} role="group" aria-label={title} className="grid gap-2 border-t pt-4">

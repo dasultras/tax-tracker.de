@@ -151,26 +151,6 @@
   }
 }
 
-/*
- * Das Jahresband füllt sich einmal beim Laden von Januar bis Dezember.
- * Einträge sind von Anfang an lesbar und werden der Reihe nach fest, damit nichts fehlt, wenn die Animation nicht läuft.
- */
-@keyframes band-land {
-  from {
-    opacity: 0.3;
-    transform: translateY(-0.375rem);
-  }
-}
-
-@utility band-land {
-  animation: band-land 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
-  animation-delay: calc(var(--band-i, 0) * 70ms + 250ms);
-
-  @media (prefers-reduced-motion: reduce) {
-    animation: none;
-  }
-}
-
 /* Schwebende Glas-Container der App-Kopfzeile, Navigation und ihrer Menüs. */
 @utility glass {
   @apply bg-card/80 shadow-[0_8px_24px_-16px_rgb(34_11_30/0.35)] ring-1 ring-border/75 backdrop-blur-md;

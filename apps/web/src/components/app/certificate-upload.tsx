@@ -4,7 +4,7 @@ import { CERTIFICATE_MAX_BYTES, PIN_PATTERN } from "@tax-tracker/shared/contract
 import { cn } from "cn";
 import { FileKey2, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition, type FormEvent } from "react";
+import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -33,7 +33,10 @@ function errorMessage(value: unknown, fallback: string): string {
     : fallback;
 }
 
-export function CertificateUpload() {
+export function CertificateUpload({ hasActive }: { hasActive: boolean }) {
+  const [expanded, setExpanded] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const restoreFocusRef = useRef(false);
   const router = useRouter();
   const [datei, setDatei] = useState<File | null>(null);
   const [pin, setPin] = useState("");
@@ -41,6 +44,22 @@ export function CertificateUpload() {
   const [errors, setErrors] = useState<Errors>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+
+  useEffect(() => {
+    if (!hasActive || expanded || !restoreFocusRef.current) return;
+    restoreFocusRef.current = false;
+    triggerRef.current?.focus();
+  }, [hasActive, expanded]);
+
+  function closeUpload(focusTrigger = false) {
+    restoreFocusRef.current = focusTrigger;
+    setDatei(null);
+    setLabel("");
+    setPin("");
+    setErrors({});
+    setFailure(null);
+    setExpanded(false);
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -67,8 +86,7 @@ export function CertificateUpload() {
         }
         toast.success(`„${data.label}“ gespeichert.`);
         form.reset();
-        setDatei(null);
-        setLabel("");
+        closeUpload();
         router.refresh();
       } catch {
         setFailure("Das Zertifikat konnte nicht gespeichert werden. Versuch es erneut.");
@@ -76,8 +94,22 @@ export function CertificateUpload() {
     });
   }
 
+  if (hasActive && !expanded) {
+    return (
+      <Button
+        ref={triggerRef}
+        variant="outline"
+        className="h-auto min-h-10 max-w-full self-start whitespace-normal"
+        onClick={() => setExpanded(true)}
+      >
+        Weiteres Zertifikat hinzufügen
+      </Button>
+    );
+  }
+
   return (
-    <form onSubmit={submit} noValidate className="mt-4 flex flex-col gap-5">
+    <form onSubmit={submit} noValidate className="flex flex-col gap-5">
+      <h2 className="text-lg font-semibold">Zertifikat hochladen</h2>
       <fieldset disabled={pending} className="flex flex-col gap-5">
         <div className="flex flex-col gap-2">
           <Label htmlFor="zertifikat-datei">Zertifikatsdatei</Label>
@@ -95,9 +127,7 @@ export function CertificateUpload() {
               <span className={cn("block truncate font-medium", datei ? "font-mono text-sm" : null)}>
                 {datei?.name ?? "Datei auswählen"}
               </span>
-              <span className="block text-sm text-muted-foreground">
-                Endung .pfx, wie von Mein ELSTER bereitgestellt
-              </span>
+              <span className="block text-sm text-muted-foreground">.pfx oder .p12</span>
             </span>
             <input
               id="zertifikat-datei"
@@ -159,9 +189,16 @@ export function CertificateUpload() {
         </div>
 
         <div className="flex flex-col gap-3">
-          <Button type="submit" variant="accent" size="xl" className="self-start">
-            {pending ? "Zertifikat wird geprüft …" : "Zertifikat speichern"}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" variant="accent" size="xl">
+              {pending ? "Zertifikat wird geprüft …" : "Zertifikat speichern"}
+            </Button>
+            {hasActive && (
+              <Button type="button" variant="ghost" size="xl" onClick={() => closeUpload(true)}>
+                Abbrechen
+              </Button>
+            )}
+          </div>
           {failure ? (
             <p role="alert" className="text-sm font-medium text-destructive-strong">
               {failure}

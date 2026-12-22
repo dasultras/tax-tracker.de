@@ -32,10 +32,16 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   const birthday = page.getByLabel("Geburtsdatum", { exact: true });
 
   await expect(page.getByLabel(/Gewohnt/)).toHaveCount(0);
+  await expect(firstName).toBeVisible();
+  await expect(addressSearch).toBeHidden();
+  await expect(iban).toBeHidden();
   await firstName.fill("Erika");
   await lastName.fill("Muster");
   await birthday.fill("31.02.1990");
+  await page.getByRole("button", { name: /^Persönliche Daten/ }).click();
+  await expect(birthday).toBeHidden();
   await save.click();
+  await expect(birthday).toBeFocused();
   await expect(page.getByRole("alert").filter({ hasText: "Gib ein gültiges Datum als TT.MM.JJJJ ein." })).toBeVisible();
   await birthday.fill("12041990");
   await expect(birthday).toHaveValue("12.04.1990");
@@ -47,6 +53,9 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   ).toBeVisible();
   await expect(save).toHaveCount(0);
   await page.reload();
+  await expect(addressSearch).toBeVisible();
+  await expect(firstName).toBeHidden();
+  await page.getByRole("button", { name: /^Persönliche Daten/ }).click();
   await expect(firstName).toHaveValue("Erika");
   await expect(birthday).toHaveValue("12.04.1990");
 
@@ -103,6 +112,7 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   await page.getByRole("button", { name: "Adresse: Felder schließen" }).click();
   await expect(street).toBeHidden();
 
+  await page.getByRole("button", { name: /^Persönliche Daten/ }).click();
   const fields = [
     ["Vorname", "Erika"],
     ["Nachname", "Muster"],
@@ -126,6 +136,7 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(idHint).toBeFocused();
 
+  await page.getByRole("button", { name: /^Finanzamt & Steuernummer/ }).click();
   const bescheid = page.getByLabel("Steuernummer aus dem Bescheid");
   await expect(bescheid).toHaveAttribute("placeholder", "z. B. 123/456/78901");
   await office.focus();
@@ -170,8 +181,14 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   await convert.click();
   await expect(taxNumber).toHaveValue("5101012345678");
 
+  await page.getByRole("button", { name: /^Bankverbindung/ }).click();
+  await expect(page.getByLabel(/^BIC/)).toBeHidden();
+  await expect(page.getByLabel(/^Kontoinhaber/)).toBeHidden();
+  await iban.fill("AT61 1904 3002 3457 3201");
   await page.getByLabel(/^BIC/).fill("cobadeffxxx");
+  await page.getByLabel("Abweichender Kontoinhaber").check();
   await page.getByLabel(/^Kontoinhaber/).fill("Erika Muster");
+  await page.getByRole("button", { name: /^Religionszugehörigkeit/ }).click();
   await page.getByRole("button", { name: "Religionszugehörigkeit hinzufügen" }).click();
   await page.getByLabel("Gültig ab").fill("01.01.2000");
   await religion.click();
@@ -187,6 +204,7 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   await capturePrMedia(page, "profil-kirchenaustritt");
   await page.keyboard.press("Escape");
 
+  await page.getByRole("button", { name: /^Erste Tätigkeitsstätten/ }).click();
   await page.getByRole("button", { name: "Tätigkeitsstätte hinzufügen" }).click();
   await page.getByLabel("Name", { exact: true }).fill("Büro Dinslaken");
   const workplaceSearch = page.getByRole("combobox", { name: "Adresse der Tätigkeitsstätte", exact: true });
@@ -201,14 +219,28 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   await expect(workplaceSearch).toHaveValue("Hauptstraße 12a, 46535 Dinslaken");
   await expect(page.getByLabel("Straße der Tätigkeitsstätte")).toBeHidden();
   await page.getByLabel("Beschäftigt seit", { exact: true }).fill("01.06.2025");
-  await page.getByLabel(/^Name für die KI/).fill("Hauptjob");
-  await expect(page.getByRole("img", { name: "Büro Dinslaken seit 01.06.2025" })).toBeVisible();
+  await expect(page.getByLabel(/^Name für die KI/)).toBeHidden();
+  await page.getByText("KI-Name anpassen").click();
+  const kiName = page.getByLabel(/^Name für die KI/);
+  await kiName.fill("Büro 1");
+  await kiName.clear();
+  await expect(kiName).toBeVisible();
+  await expect(kiName).toBeFocused();
+  await kiName.fill("Hauptjob");
+  await expect(page.getByRole("img", { name: "Büro Dinslaken seit 01.06.2025" })).toBeHidden();
   expect(await page.evaluate("document.documentElement.scrollWidth")).toBe(320);
 
   await iban.fill("DE89 3704 0044 0532 0130 01");
+  await page.getByRole("button", { name: /^Bankverbindung/ }).click();
+  await expect(iban).toBeHidden();
   await save.click();
   await expect(page.getByRole("alert").filter({ hasText: "Diese IBAN ist ungültig." })).toBeVisible();
   await expect(iban).toHaveAttribute("aria-invalid", "true");
+  await expect(iban).toBeFocused();
+  await page.getByRole("button", { name: /^Bankverbindung/ }).click();
+  await expect(iban).toBeHidden();
+  await save.click();
+  await expect(iban).toBeFocused();
   await iban.fill("DE89 3704 0044 0532 0130 00");
   await save.click();
   await expect(page.getByText("Profil gespeichert.", { exact: true })).toBeVisible();
@@ -230,8 +262,28 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
     },
   ]);
 
-  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.setViewportSize({ width: 1280, height: 1024 });
   await page.reload();
+  await expect(page.getByRole("button", { name: "Persönliche Daten Vollständig" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  await expect(page.getByRole("button", { name: "Erste Tätigkeitsstätten 1 Eintrag" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  await expect(firstName).toBeHidden();
+  await expect(iban).toBeHidden();
+  await capturePrMedia(page, "profil-collapsed");
+  await page.goto("/app/profil?feld=bank.iban");
+  await expect(iban).toBeFocused();
+  await [
+    /^Persönliche Daten/,
+    /^Anschrift/,
+    /^Finanzamt & Steuernummer/,
+    /^Religionszugehörigkeit/,
+    /^Erste Tätigkeitsstätten/,
+  ].reduce((opened, name) => opened.then(() => page.getByRole("button", { name }).click()), Promise.resolve());
   await Promise.all(fields.map(([label, value]) => expect(page.getByLabel(label, { exact: true })).toHaveValue(value)));
   await expect(addressSearch).toHaveValue("Hauptstraße 12a, Hinterhaus, 46535 Dinslaken");
   await expect(office).toHaveValue("Finanzamt Dinslaken");
@@ -263,6 +315,23 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   await expect(workplaceSelect).toHaveValue(/^[a-f0-9-]{36}$/);
 });
 
+test("wechselt zwischen gespeicherten Inlands- und Auslandskonten", async ({ page }) => {
+  await signIn(page);
+  const bank = { keine: false, iban: "DE89370400440532013000", iban_ausland: "AT611904300234573201" };
+  const draft = { person: {}, adressen: [{ id: "home" }], bank, religion: [], staetten: [] };
+  expect((await page.request.put("/api/v1/profile", { data: draft })).ok()).toBe(true);
+  await page.goto("/app/profil");
+  await page.getByRole("button", { name: /^Bankverbindung/ }).click();
+  const account = page.getByRole("combobox", { name: "Konto" });
+  const iban = page.getByLabel(/^IBAN/);
+  await expect(iban).toHaveValue(bank.iban);
+  await account.selectOption({ label: "Ausland" });
+  await expect(iban).toHaveValue(bank.iban_ausland);
+  await expect(page.getByLabel(/^BIC/)).toBeVisible();
+  await account.selectOption({ label: "Inland" });
+  await expect(iban).toHaveValue(bank.iban);
+});
+
 test("verlangt eine Postleitzahl oder bei Wohnsitz im Ausland den Staat", async ({ page }) => {
   await signIn(page);
   const profile = {
@@ -270,13 +339,16 @@ test("verlangt eine Postleitzahl oder bei Wohnsitz im Ausland den Staat", async 
     adressen: [{ id: "home", strasse: "Feldweg", hausnr: "3", ort: "Dinslaken" }],
     bufa: "5101",
     stnr13: "5101012345678",
-    bank: { keine: false, iban: "DE89370400440532013000" },
+    bank: { keine: false, iban_ausland: "AT611904300234573201" },
     religion: [],
     staetten: [],
   };
   expect((await page.request.put("/api/v1/profile", { data: profile })).ok()).toBe(true);
   await page.goto("/app/profil");
 
+  await page.getByRole("button", { name: /^Bankverbindung/ }).click();
+  await expect(page.getByLabel(/^IBAN/)).toHaveValue(profile.bank.iban_ausland);
+  await expect(page.getByLabel(/^BIC/)).toBeVisible();
   const postcode = page.getByLabel(/^Postleitzahl/);
   const country = page.getByLabel("Staat", { exact: true });
   const inland = page.getByLabel("In Deutschland", { exact: true });
@@ -295,6 +367,7 @@ test("verlangt eine Postleitzahl oder bei Wohnsitz im Ausland den Staat", async 
   await save.click();
   await expect(page.getByText("Profil gespeichert.", { exact: true })).toBeVisible();
   await page.reload();
+  await page.getByRole("button", { name: /^Anschrift/ }).click();
   await expect(addressSearch).toHaveValue("Feldweg 3, 1010 Dinslaken, Österreich");
   await page.goto("/app/profil?feld=adressen.0.plz");
   await expect(abroad).toBeChecked();
@@ -303,6 +376,7 @@ test("verlangt eine Postleitzahl oder bei Wohnsitz im Ausland den Staat", async 
   await expect(page.getByLabel(/^Deutsche Postleitzahl/)).toBeFocused();
   await page.goto("/app/profil");
 
+  await page.getByRole("button", { name: /^Anschrift/ }).click();
   await addressSearch.fill("Feldweg 3");
   await page.getByRole("option", { name: /^Feldweg 3/ }).click();
   await expect(inland).toBeChecked();
@@ -313,6 +387,7 @@ test("verlangt eine Postleitzahl oder bei Wohnsitz im Ausland den Staat", async 
   await save.click();
   await expect(page.getByText("Profil gespeichert.", { exact: true })).toBeVisible();
   const stored = await (await page.request.get("/api/v1/profile")).json();
+  expect(stored.profile.bank).toEqual(profile.bank);
   expect(stored.profile.adressen[0]).toEqual({
     id: "home",
     strasse: "Feldweg",
@@ -379,6 +454,7 @@ test("zeigt Arbeitsverhältnisse auf dem Zeitstrahl und klappt beendete Stätten
   };
   expect((await page.request.put("/api/v1/profile", { data: draft })).ok()).toBe(true);
   await page.goto("/app/profil?jahr=2025");
+  await page.getByRole("button", { name: /^Erste Tätigkeitsstätten/ }).click();
 
   await expect(
     page.getByRole("img", {
@@ -406,6 +482,8 @@ test("zeigt Arbeitsverhältnisse auf dem Zeitstrahl und klappt beendete Stätten
   await expect(page.getByRole("button", { name: "Beendet · 1" })).toBeVisible();
   await page.getByRole("button", { name: "Speichern", exact: true }).click();
   await expect(page.getByRole("button", { name: "Beendet · 2" })).toBeVisible();
+  await page.goto("/app/profil?jahr=2025&feld=staetten.0.ki_name");
+  await expect(page.getByLabel(/^Name für die KI/).first()).toBeFocused();
 });
 
 test("zeigt volle Kilometer am Arbeitsplatz und lässt bei Ausfall die manuelle Eingabe zu", async ({ page }) => {
@@ -421,6 +499,8 @@ test("zeigt volle Kilometer am Arbeitsplatz und lässt bei Ausfall die manuelle 
   };
   expect((await page.request.put("/api/v1/profile", { data: draft })).ok()).toBe(true);
   await page.goto("/app/profil?jahr=2025");
+  await page.getByRole("button", { name: /^Erste Tätigkeitsstätten/ }).click();
+  await page.getByRole("button", { name: /^Anschrift/ }).click();
   const row = page.getByRole("button", { name: /^Werk seit/ });
   await expect(row).toContainText("12 km");
   await expect(page.getByLabel(/Gewohnt/)).toHaveCount(0);
@@ -489,6 +569,7 @@ test("ergänzt einen Umzug per Tastatur und erhält den Beginn beim Entfernen", 
   };
   expect((await page.request.put("/api/v1/profile", { data: profile })).ok()).toBe(true);
   await page.goto("/app/profil");
+  await page.getByRole("button", { name: /^Anschrift/ }).click();
   const add = page.getByRole("button", { name: "Adresse hinzufügen" });
   await add.press("Enter");
   const search = page.getByRole("combobox", { name: "Adresse", exact: true }).last();
@@ -510,6 +591,7 @@ test("ergänzt einen Umzug per Tastatur und erhält den Beginn beim Entfernen", 
   await save.click();
   await expect(save).toBeHidden();
   await page.reload();
+  await page.getByRole("button", { name: /^Anschrift/ }).click();
   await expect(page.getByRole("button", { name: /Altweg.*bis 31.03.2025/ })).toHaveAttribute("aria-expanded", "false");
   expect(await page.evaluate("document.documentElement.scrollWidth")).toBeLessThanOrEqual(320);
   await page.getByRole("button", { name: /Altweg.*bis/ }).click();

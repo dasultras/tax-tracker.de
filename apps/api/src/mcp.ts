@@ -38,7 +38,7 @@ import { createInsufficientScopeError } from "better-auth/oauth2";
 import { Elysia } from "elysia";
 import { version } from "../package.json";
 import { auth, authMacro, isAllowedUser, mcpResource, oauthIssuer } from "./auth";
-import { logEvent } from "./logger";
+import { isLogLevelEnabled, logEvent } from "./logger";
 import {
   getEntryGuidance,
   getJahreswerteNormen,
@@ -822,10 +822,11 @@ const loggedMethods = new Set([
 ]);
 const traces = new WeakMap<Request, { requestId: string; startedAt: number; rpcMethod?: string }>();
 
-function logMcp(request: Request, event: string, status?: number) {
+function logMcp(request: Request, event: string, status?: number, level: "debug" | "info" | "error" = "debug") {
+  if (!isLogLevelEnabled(level)) return;
   const trace = traces.get(request);
   if (!trace) return;
-  logEvent(event.endsWith("_failed") ? "error" : "info", event, {
+  logEvent(level, event, {
     requestId: trace.requestId,
     method: ["POST", "GET", "DELETE", "OPTIONS", "HEAD"].includes(request.method) ? request.method : "other",
     rpcMethod: trace.rpcMethod,
@@ -1011,18 +1012,24 @@ export const mcp = new Elysia()
           origin !== null && !allowedOrigins.has(origin)
             ? new Response(null, { status: 403 })
             : await protectedRequest(incoming);
-        logMcp(incoming, "mcp_response", response.status);
-        if (!response.body || !response.headers.get("content-type")?.startsWith("text/event-stream")) return response;
+        logMcp(incoming, "mcp_response", response.status, "info");
+        if (
+          !isLogLevelEnabled("debug") ||
+          !response.body ||
+          !response.headers.get("content-type")?.startsWith("text/event-stream")
+        ) {
+          return response;
+        }
 
         // WHY: The SDK can return SSE headers before the JSON-RPC result is ready.
         const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
         void response.body.pipeTo(writable).then(
-          () => logMcp(incoming, "mcp_stream_end"),
-          () => logMcp(incoming, "mcp_stream_failed"),
+          () => logMcp(incoming, "mcp_stream_end", undefined, "debug"),
+          () => logMcp(incoming, "mcp_stream_failed", undefined, "error"),
         );
         return new Response(readable, response);
       } catch (error) {
-        logMcp(incoming, "mcp_failed");
+        logMcp(incoming, "mcp_failed", undefined, "error");
         throw error;
       }
     },

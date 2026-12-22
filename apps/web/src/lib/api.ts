@@ -5,7 +5,10 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 
-export const api = treaty<App>(parseEnv(process.env).API_URL, {
+const { API_URL, BETTER_AUTH_URL } = parseEnv(process.env);
+export const mcpUrl = new URL("/mcp", BETTER_AUTH_URL).href;
+
+export const api = treaty<App>(API_URL, {
   headers: async () => ({ cookie: (await cookies()).toString() }),
   parseDate: false,
 });

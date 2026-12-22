@@ -11,17 +11,18 @@ const KLASSEN = [
   },
   {
     klasse: "B",
-    titel: "Nur „gefüllt“",
+    titel: "Nur Status und Kennungen",
     icon: EyeOff,
     angaben: ["Name", "Steuernummer", "Identifikationsnummer", "Adresse", "IBAN"],
-    beispiel: "5•• / •••• / •••3",
-    verbleib: "Trägst du selbst in der Web-App ein. Die KI erfährt nur, ob das Feld gefüllt ist.",
+    beispiel: "Aktueller Wohnort · Büro 1",
+    verbleib:
+      "Die KI sieht nur, welche Felder ausgefüllt sind. Für Arbeitswege bekommt sie Zeiträume, neutrale Wohnort-Bezeichnungen und die KI-Namen, die du für deine Tätigkeitsstätten festlegst. Die Werte selbst bleiben im Profil.",
   },
   {
     klasse: "C",
     titel: "Im Chat verarbeitet",
     icon: MessageSquareText,
-    angaben: ["Beträge", "Beleg-Metadaten", "Kategorien"],
+    angaben: ["Beträge", "Beleg-Metadaten", "Kategorien", "Arbeitskalender"],
     beispiel: "monitor_rechnung.pdf · 148 Tage",
     verbleib:
       "Nötig, damit die KI deine Angaben zuordnen kann. Belegdateien gibt der Server nie heraus, Chat-Anhänge gehen an deinen Chat-Anbieter.",
@@ -41,7 +42,10 @@ export function DataSafety() {
             <span className="block text-accent">und was nicht.</span>
           </h2>
           <p className="max-w-[36rem] text-lg leading-relaxed text-muted-foreground lg:col-span-6">
-            Jede Angabe gehört zu einer von drei Datenklassen. Das Modell bekommt nur, was es zum Zuordnen braucht.
+            Die Datenklassen bestimmen, welche Angaben der Server an die KI weitergibt.{" "}
+            <a href="#fn-2" className="underline underline-offset-4">
+              Was verarbeitet der Chat-Anbieter?
+            </a>
           </p>
         </div>
 

@@ -16,7 +16,7 @@ test("guides connector setup without moving the other steps", async ({ baseURL, 
 
   const hero = page.getByRole("region", { name: "Tax-Tracker." });
   const connectCta = hero.getByRole("link", { name: "Loslegen" });
-  await expect(connectCta).toHaveAttribute("href", "#public-server");
+  await expect(connectCta).toHaveAttribute("href", "#verbinden");
 
   const publicOrigin = new URL(process.env.BETTER_AUTH_URL ?? process.env.WEB_ORIGIN ?? baseURL ?? "").origin;
   const mcpUrl = new URL("/mcp", publicOrigin).href;
@@ -34,6 +34,13 @@ test("guides connector setup without moving the other steps", async ({ baseURL, 
   await expect(setup.getByText(mcpUrl, { exact: true })).toBeVisible();
   await expect(setup.getByRole("button", { name: "Andere KI" })).toBeVisible();
   await expect(setup.getByRole("link", { name: "In der Web-App" })).toHaveAttribute("href", "/app/zertifikate");
+  await expect(setup.getByRole("link", { name: "Self-Hosting" })).toHaveAttribute("href", "#installation");
+
+  await expect(page.locator("#installation ~ #verbinden")).toBeVisible();
+  await capturePrMedia(page, "landing-home");
+  await page.getByRole("button", { name: /Arbeitsmittel/ }).click();
+  await expect(page.getByText("get_entry_schema · add_entry", { exact: true })).toBeVisible();
+  await expect(page.locator("#ablauf")).toBeVisible();
 
   const response = await request.get("/get-started.md");
   expect(response.status()).toBe(200);
@@ -56,7 +63,7 @@ test("guides connector setup without moving the other steps", async ({ baseURL, 
   await expect(copyAndOpenLink).toBeHidden();
 
   await connectCta.click();
-  await expect(page).toHaveURL(new URL("#public-server", browserUrl).href);
+  await expect(page).toHaveURL(new URL("#verbinden", browserUrl).href);
   await expect(chatGptToggle).toHaveAttribute("aria-pressed", "false");
 
   await chatGptToggle.click();
@@ -123,4 +130,26 @@ test("guides connector setup without moving the other steps", async ({ baseURL, 
   await checkGuide("ChatGPT", "https://chatgpt.com/plugins", "Als Plugin erstellen");
   await checkGuide("Gemini", "https://gemini.google.com", "Verbundene Apps");
   await checkGuide("Perplexity", "https://www.perplexity.ai", "MCP-Connector");
+
+  async function checkAnswer(name: string, detail: string) {
+    await page.getByRole("button", { name }).click();
+    await expect(page.getByRole("region", { name })).toContainText(detail);
+  }
+  await checkAnswer("Welche Formulare kann ich mit ELSTER übermitteln?", "Hersteller-ID");
+  await checkAnswer("Wer betreibt den Server?", "Docker Compose");
+});
+
+test("führt aus der leeren Übersicht direkt zur Chat-Verbindung", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
+  await page.getByRole("button", { name: /^Alice/ }).click();
+  await expect(page).toHaveURL("/app");
+  await page.getByRole("link", { name: "Chat verbinden" }).click();
+  await expect(page).toHaveURL("/app/chat");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Chat verbinden");
+  await expect(page.getByRole("button", { name: "Connector-Adresse kopieren" })).toBeVisible();
+  await expect(page.locator('a[href="#installation"]')).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 2, name: "Zugriff freigeben" })).toBeVisible();
+  await expect(page.getByText("Mit Google anmelden")).toHaveCount(0);
+  await capturePrMedia(page, "app-chat");
 });
