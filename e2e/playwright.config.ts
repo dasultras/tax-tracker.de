@@ -27,6 +27,9 @@ export default defineConfig({
   workers: 1,
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
+    locale: "de-DE",
+    // WHY: Chromium formats native date inputs using the browser process locale.
+    launchOptions: { env: { ...process.env, LANGUAGE: "de_DE" } },
     baseURL: "http://localhost:3000",
     // WHY: ELSTER returns transfer details even for synthetic declarations.
     trace: live ? "off" : "retain-on-failure",

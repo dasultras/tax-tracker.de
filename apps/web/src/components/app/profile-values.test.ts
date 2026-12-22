@@ -4,8 +4,10 @@ import type { YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
 import { berechne } from "@tax-tracker/shared/steuer/berechne";
 import {
   fromReligionRows,
+  profileSection,
   normalizeValues,
   ProfileValuesSchema,
+  toProfileDraft,
   toProfileValues,
   toReligionRows,
   wohnortAmDatum,
@@ -198,4 +200,19 @@ test("matches the home option active on a given date", () => {
   const draft = normalizeValues(toProfileValues({ ...profile, adressen: [{ id: "now", von: "", bis: "" }] }));
   expect(draft.adressen).toEqual([{ id: "now" }]);
   expect(ProfileValuesSchema.safeParse({ ...draft, adressen: [{ id: "one" }, { id: "two" }] }).success).toBe(false);
+});
+
+test("maps correction paths to the section containing the field", () => {
+  expect(profileSection("telefon")).toBe("person");
+  expect(profileSection("adresse.strasse")).toBe("adressen");
+  expect(profileSection("adressen.1.plz")).toBe("adressen");
+  expect(profileSection("stnr13")).toBe("bufa");
+  expect(profileSection("bank.iban_ausland")).toBe("bank");
+  expect(profileSection("staetten.0.von")).toBe("staetten");
+});
+
+test("preserves both existing account numbers when editing a profile", () => {
+  const bank = { keine: false, iban: "DE89370400440532013000", iban_ausland: "AT611904300234573201" };
+  const values = toProfileValues({ ...profile, bank });
+  expect(toProfileDraft(normalizeValues(values)).bank).toEqual(bank);
 });

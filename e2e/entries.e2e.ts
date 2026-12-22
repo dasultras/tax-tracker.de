@@ -18,6 +18,9 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   }
 
   await openEditor();
+  const groups = entry.getByLabel("Eintragsart").locator("optgroup");
+  await expect(groups).toHaveCount(6);
+  await expect(groups.locator("option")).toHaveCount(19);
   await entry.getByLabel("Eintragsart").selectOption("lstb");
   await entry.getByLabel("Titel", { exact: true }).fill("Jahresbescheinigung Example");
   await entry.getByLabel("Arbeitgeber", { exact: true }).fill("Example GmbH");
@@ -69,6 +72,10 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   const price = entry.getByLabel("Kaufpreis (brutto)");
   await price.fill("999,00");
   await expect(entry.getByRole("status").filter({ hasText: "1 Feld geändert" })).toBeVisible();
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await entry.press("Escape");
+  await expect(price).toBeVisible();
+  await expect(price).toHaveValue("999,00");
   await entry.getByRole("button", { name: "Verwerfen" }).click();
   await expect(price).toHaveValue("249,50");
   await expect(entry.getByRole("button", { name: "Verwerfen" })).toBeDisabled();

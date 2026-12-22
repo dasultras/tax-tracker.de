@@ -15,7 +15,6 @@ import { commuteKm, wohnortAmDatum, type WohnortOption } from "@/components/app/
 import { DocumentPane } from "@/components/app/beleg-inspector";
 import {
   ENTRY_FIELDS,
-  ENTRY_LABELS,
   EntryField,
   type EntryFieldSpec,
   SELECT_CLASS,
@@ -28,18 +27,23 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { getBrowserApi } from "@/lib/api-client";
 import { formatEuro, plural } from "@/lib/format";
+import { randomId } from "@/lib/utils";
 
 const resolveEntry: Resolver<Entry> = zodResolver(EntrySchema);
 const sources = { beleg: "Vom Beleg", nutzer: "Von dir", geschaetzt: "Geschätzt" } as const;
 const ENTRY_HEAD_FIELDS = ["kind", "titel", "datum", "herkunft", "documentId"] as const;
-const kinds = EntrySchema.options.map((schema) => schema.shape.kind.value);
 
 export type EntryNav = { position: string; prev?: () => void; next?: () => void };
+
+export function confirmEntryClose(unsaved: boolean) {
+  return !unsaved || window.confirm("Ungespeicherte Änderungen verwerfen?");
+}
 
 export function EntryForm({
   jahr,
   entry: initialEntry,
   documentId,
+  locked = false,
   documents,
   commuteDistances,
   wohnorte,
@@ -53,6 +57,7 @@ export function EntryForm({
   jahr: SupportedTaxYear;
   entry?: EntryRow;
   documentId?: string;
+  locked?: boolean;
   documents: DocumentList["documents"] | null;
   commuteDistances: CommuteDistance[];
   wohnorte: readonly WohnortOption[];
@@ -66,7 +71,7 @@ export function EntryForm({
   const router = useRouter();
   const travelModeId = useId();
   const [entry] = useState(initialEntry);
-  const [requestKey] = useState(() => (entry ? entry.idempotencyKey : crypto.randomUUID()));
+  const [requestKey] = useState(() => (entry ? entry.idempotencyKey : randomId()));
   const [initialTravelMode] = useState<keyof typeof TRAVEL_FIELDS>(
     entry?.kind === "n.reise" && "km_gefahren" in entry.payload ? "kilometer" : "kosten",
   );
@@ -77,6 +82,7 @@ export function EntryForm({
 
   const {
     control,
+    register,
     handleSubmit,
     setError,
     setValue,
@@ -126,6 +132,7 @@ export function EntryForm({
   });
   const kind = useWatch({ control, name: "kind" }) ?? initialKind;
   const firmenwagen = useWatch({ control, name: "payload.firmenwagen" }) === true;
+  register("documentId");
   const currentDocumentId = useWatch({ control, name: "documentId" });
   const herkunft = useWatch({ control, name: "herkunft" });
   const [betragCent, ustPct, istComputer, datum] = useWatch({
@@ -185,7 +192,7 @@ export function EntryForm({
   const changed =
     [...ENTRY_HEAD_FIELDS, ...fields.map((spec) => spec.name)].filter((name) => get(dirtyFields, name) === true)
       .length + (kind === "n.reise" && !firmenwagen && travelMode !== initialTravelMode ? 1 : 0);
-  const unsaved = changed > 0;
+  const unsaved = !locked && changed > 0;
   const assigned = useRef(false);
   useEffect(() => {
     if (assigned.current || !entry || !documentId || documentId === entry.documentId) return;
@@ -193,11 +200,6 @@ export function EntryForm({
     setValue("documentId", documentId, { shouldDirty: true });
   }, [entry, documentId, setValue]);
   useEffect(() => onUnsavedChange?.(unsaved), [onUnsavedChange, unsaved]);
-  const documentOptions = documents?.map(({ id, filename }) => [id, filename] as const) ?? [];
-  if (currentDocumentId && !documentOptions.some(([id]) => id === currentDocumentId)) {
-    documentOptions.push([currentDocumentId, "Verknüpfte Belegdatei"]);
-  }
-
   const submit = (next: boolean) =>
     handleSubmit(
       async (values) => {
@@ -252,14 +254,14 @@ export function EntryForm({
   return (
     <form
       noValidate
-      onSubmit={submit(false)}
+      onSubmit={locked ? (event) => event.preventDefault() : submit(false)}
       onKeyDown={(event) => {
         if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
           const go = event.key === "ArrowUp" ? nav?.prev : nav?.next;
           if (!go || unsaved) return;
           event.preventDefault();
           go();
-        } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+        } else if (!locked && event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
           event.preventDefault();
           void submit(Boolean(nav?.next))();
         }
@@ -272,13 +274,17 @@ export function EntryForm({
             documentId={currentDocumentId}
             documents={documents}
             needed={herkunft === "beleg"}
-            onChange={(id) => setValue("documentId", id, { shouldDirty: true })}
+            onChange={locked ? undefined : (id) => setValue("documentId", id, { shouldDirty: true })}
           />
         </div>
         <fieldset
           key={resetKey}
-          disabled={isSubmitting}
-          className="flex min-w-0 flex-col gap-6 px-6 py-5 lg:overflow-y-auto"
+          disabled={locked || isSubmitting}
+          className={cn(
+            "flex min-w-0 flex-col gap-6 px-6 py-5 lg:overflow-y-auto",
+            locked &&
+              "group/locked [&_:is(input,select):disabled]:border-border [&_:is(input,select):disabled]:bg-muted/50 [&_:is(input,select):disabled]:text-foreground [&_:is(input,select):disabled]:opacity-100 [&_select]:appearance-none",
+          )}
         >
           <FormSection title="Eintrag">
             <EntryField
@@ -287,8 +293,7 @@ export function EntryForm({
               spec={{
                 name: "kind",
                 label: "Eintragsart",
-                type: "select",
-                options: kinds.map((value) => [value, ENTRY_LABELS[value]]),
+                type: "kind",
               }}
             />
             <EntryField control={control} spec={{ name: "titel", label: "Titel", type: "text" }} />
@@ -310,18 +315,6 @@ export function EntryForm({
                 options: HERKUNFT.map((value) => [value, sources[value]]),
               }}
             />
-            {documentOptions.length ? (
-              <EntryField
-                control={control}
-                spec={{
-                  name: "documentId",
-                  label: "Belegdatei",
-                  type: "select",
-                  options: documentOptions,
-                  optional: true,
-                }}
-              />
-            ) : null}
           </FormSection>
           {kind === "n.reise" && !firmenwagen ? (
             <Field>
@@ -404,63 +397,65 @@ export function EntryForm({
           ) : null}
         </fieldset>
       </div>
-      <div
-        className={cn(
-          "flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-5 py-3 transition-colors",
-          unsaved && "border-foreground bg-foreground text-background",
-        )}
-      >
-        {unsaved ? (
-          <p role="status" className="flex min-w-48 flex-1 items-center gap-2.5 text-sm">
-            <span aria-hidden="true" className="size-2 rounded-full bg-accent-subtle" />
-            <span className="font-semibold">{plural(changed, "Feld", "Felder")} geändert</span>
-          </p>
-        ) : (
-          <p className="min-w-48 flex-1 text-xs text-muted-foreground">
-            Gespeichert wird erst beim Speichern · <kbd className="font-mono">Strg+Enter</kbd>
-          </p>
-        )}
-        <FieldError className="basis-full">{errors.root?.message}</FieldError>
-        <div className="ml-auto flex flex-wrap justify-end gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={isSubmitting || !unsaved}
-            className={cn(unsaved && "text-background hover:bg-background/15 hover:text-background")}
-            onClick={() => {
-              setHomeManual(false);
-              kmSource.current = null;
-              reset();
-              setTravelMode(initialTravelMode);
-              setResetKey(resetKey + 1);
-            }}
-          >
-            Verwerfen
-          </Button>
-          {nav?.next ? (
+      {!locked && (
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-5 py-3 transition-colors",
+            unsaved && "border-foreground bg-foreground text-background",
+          )}
+        >
+          {unsaved ? (
+            <p role="status" className="flex min-w-48 flex-1 items-center gap-2.5 text-sm">
+              <span aria-hidden="true" className="size-2 rounded-full bg-accent-subtle" />
+              <span className="font-semibold">{plural(changed, "Feld", "Felder")} geändert</span>
+            </p>
+          ) : (
+            <p className="min-w-48 flex-1 text-xs text-muted-foreground">
+              Speichern · <kbd className="font-mono">Strg+Enter</kbd>
+            </p>
+          )}
+          <FieldError className="basis-full">{errors.root?.message}</FieldError>
+          <div className="ml-auto flex flex-wrap justify-end gap-2">
             <Button
               type="button"
-              variant="outline"
-              disabled={isSubmitting}
-              className={cn(
-                unsaved &&
-                  "border-background/30 bg-transparent text-background hover:bg-background/15 hover:text-background",
-              )}
-              onClick={submit(true)}
+              variant="ghost"
+              disabled={isSubmitting || !unsaved}
+              className={cn(unsaved && "text-background hover:bg-background/15 hover:text-background")}
+              onClick={() => {
+                setHomeManual(false);
+                kmSource.current = null;
+                reset();
+                setTravelMode(initialTravelMode);
+                setResetKey(resetKey + 1);
+              }}
             >
-              Speichern &amp; weiter
+              Verwerfen
             </Button>
-          ) : null}
-          <Button
-            type="submit"
-            variant="accent"
-            disabled={isSubmitting}
-            className={cn(unsaved && "bg-background text-foreground hover:bg-background/90")}
-          >
-            {isSubmitting ? "Wird gespeichert …" : "Eintrag speichern"}
-          </Button>
+            {nav?.next ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isSubmitting}
+                className={cn(
+                  unsaved &&
+                    "border-background/30 bg-transparent text-background hover:bg-background/15 hover:text-background",
+                )}
+                onClick={submit(true)}
+              >
+                Speichern &amp; weiter
+              </Button>
+            ) : null}
+            <Button
+              type="submit"
+              variant="accent"
+              disabled={isSubmitting}
+              className={cn(unsaved && "bg-background text-foreground hover:bg-background/90")}
+            >
+              {isSubmitting ? "Wird gespeichert …" : "Eintrag speichern"}
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
     </form>
   );
 }

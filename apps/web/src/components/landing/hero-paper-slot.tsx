@@ -15,6 +15,7 @@ import {
   type HoverPose,
 } from "./shredder-state";
 
+const STAMP_LABEL = "Entwurf";
 const BARCODE = [
   [0, 2.5],
   [4.5, 1.2],
@@ -250,7 +251,7 @@ function paintFormTexture(canvas: HTMLCanvasElement): void {
   ctx.font = texFont(800, 1.0, mono);
   ctx.fillText(`BEISPIEL ${STEUERJAHR}`, 0, -texEm(0.45));
   ctx.font = texFont(500, 0.78, mono);
-  ctx.fillText("ELSTER geplant", 0, texEm(0.65));
+  ctx.fillText(STAMP_LABEL, 0, texEm(0.65));
   ctx.restore();
 
   const drawRowNumber = (nr: number, centerY: number) => {
@@ -937,7 +938,7 @@ export function HeroPaperSlot({ className }: { className?: string }) {
                             <span className="block text-[1.05em] font-extrabold tracking-[0.08em]">
                               BEISPIEL {STEUERJAHR}
                             </span>
-                            <span className="block text-[0.8em]">ELSTER geplant</span>
+                            <span className="block text-[0.8em]">{STAMP_LABEL}</span>
                           </span>
                         </div>
 

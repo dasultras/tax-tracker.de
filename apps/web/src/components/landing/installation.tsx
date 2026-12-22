@@ -43,7 +43,7 @@ export function Installation() {
             id="installation-titel"
             className="mt-3 text-[clamp(1.875rem,2vw+1rem,2.75rem)] leading-[1.1] font-bold tracking-[-0.03em]"
           >
-            Lieber auf deinem eigenen Server?
+            Tax-Tracker selbst betreiben
           </h2>
           <p className="mt-4 text-lg leading-relaxed text-muted-foreground">
             Web-App, API und der ERiC-Dienst für ELSTER laufen zusammen als Docker-Compose-Stack. Datenbank und Belege

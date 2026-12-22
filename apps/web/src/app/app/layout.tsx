@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Suspense, type ReactNode } from "react";
 import { AccountMenu } from "@/components/app/account-menu";
 import { AppNav } from "@/components/app/app-nav";
-import { ServerStatus, ServerStatusFallback } from "@/components/app/server-status";
+import { ServerStatus } from "@/components/app/server-status";
 import { requestTaxYear } from "@/components/app/tax-year-data";
 import { LegalLinks } from "@/components/legal-links";
 import { PageHeader } from "@/components/page-header";
@@ -27,10 +27,10 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
 
       <footer className="mx-auto w-full max-w-[80rem] px-5 pb-32 sm:px-8 md:pb-10">
         <div className="flex flex-col gap-3 border-t pt-5 text-sm text-muted-foreground md:flex-row md:items-start md:justify-between md:gap-8">
-          <Suspense fallback={<ServerStatusFallback />}>
+          <Suspense fallback={null}>
             <ServerStatus />
           </Suspense>
-          <div className="flex flex-col gap-2 md:items-end">
+          <div className="flex flex-col gap-2 md:ml-auto md:items-end">
             <p className="max-w-[62ch] md:text-right">
               Tax-Tracker berechnet, sortiert und validiert deine Angaben. Das ist keine Steuerberatung im Sinne des
               StBerG.

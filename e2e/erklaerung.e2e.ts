@@ -155,6 +155,7 @@ test("zeigt ELSTER-Fehler mit Feldnamen und direkt am Feld in Profil und Jahresa
     await expect(summary.getByRole("listitem")).toHaveText(["Straße"]);
     await page.goto("/app/profil?jahr=2025&feld=religion");
     await expect(summary).toBeFocused();
+    await expect(page.getByRole("button", { name: "Religionszugehörigkeit hinzufügen" })).toBeVisible();
     await page.goto("/app/profil?jahr=2025&feld=adresse.strasse");
     await expect(page.getByRole("region", { name: "Anschrift" })).toBeFocused();
     await page.goto("/app/erklaerung?jahr=2025");
@@ -220,8 +221,15 @@ async function downloadProtocol(page: Page, filename: RegExp) {
 test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testmerker", async ({ page }) => {
   await loginWithProfile(page);
   await page.goto("/app/zertifikate");
-  await uploadCertificate(page, "fixture-personal", "Mein Zertifikat");
   await uploadCertificate(page, "fixture-test", "ELSTER-Test");
+  await expect(page.getByLabel("Passwort des Zertifikats")).toBeVisible();
+  await uploadCertificate(page, "fixture-personal", "Mein Zertifikat");
+  await expect(page.getByLabel("Passwort des Zertifikats")).toBeHidden();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Weiteres Zertifikat hinzufügen" })).toBeVisible();
+  await page.getByRole("button", { name: "Weiteres Zertifikat hinzufügen" }).click();
+  await page.getByRole("button", { name: "Abbrechen" }).click();
+  await expect(page.getByLabel("Passwort des Zertifikats")).toBeHidden();
   await expect(page.getByRole("row").filter({ hasText: "Mein Zertifikat" })).toContainText("Persönliches Zertifikat");
   await expect(page.getByRole("row").filter({ hasText: "ELSTER-Test" })).toContainText("Testzertifikat");
   await capturePrMedia(page, "zertifikate");
@@ -252,6 +260,12 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   await capturePrMedia(page, "elster-testuebermittlung");
   await downloadProtocol(page, /^elster-protokoll-2023-sende_test-.+\.pdf$/);
 
+  await page.goto("/app/belege?jahr=2023");
+  await page.getByRole("button", { name: "Eintrag erfassen" }).click();
+  const picker = page.getByRole("dialog");
+  await expect(picker.getByLabel("Eintragsart")).toBeVisible();
+  await expect(picker.getByText(/elster-protokoll/i)).toHaveCount(0);
+
   const testEntries = "/api/v1/years/2023/entries";
   const created = await page.request.post(testEntries, { data: entry });
   expect(created.ok()).toBe(true);
@@ -260,8 +274,46 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   await page.goto("/app/zertifikate");
   await page.getByRole("button", { name: "ELSTER-Test löschen" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Löschen", exact: true }).click();
-  await expect(page.getByRole("row").filter({ hasText: "ELSTER-Test" })).toHaveCount(0);
+  await expect(page.getByRole("row", { includeHidden: true }).filter({ hasText: "ELSTER-Test" })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Weiteres Zertifikat hinzufügen" })).toBeVisible();
+  await capturePrMedia(page, "zertifikate-active");
 
+  const receipt = await page.context().newPage();
+  await receipt.setContent(
+    "<article style='width:320px;padding:24px'><h2>Copyshop Musterstadt</h2><p>08.01.2024</p><p>Bewerbungsmappen</p><hr><strong>Gesamt 80,50 €</strong></article>",
+  );
+  const buffer = await receipt.getByRole("article").screenshot();
+  await receipt.close();
+  const file = await page.request.post("/api/v1/documents", {
+    multipart: {
+      klasse: "B",
+      file: { name: "Bewerbung.png", mimeType: "image/png", buffer },
+    },
+  });
+  expect(file.ok()).toBe(true);
+  const { document } = await file.json();
+  expect(
+    (
+      await page.request.post("/api/v1/years/2024/entries", {
+        data: { ...entry, datum: "2024-01-08", documentId: document.id, herkunft: "beleg" },
+      })
+    ).ok(),
+  ).toBe(true);
+  expect(
+    (
+      await page.request.post("/api/v1/kalender/regeln", {
+        data: { art: "homeoffice", wochentage: [1], alle_n_wochen: 1, ab: "2024-01-08", bis: "2024-01-08" },
+      })
+    ).ok(),
+  ).toBe(true);
+  expect(
+    (
+      await page.request.post("/api/v1/kalender/ausnahmen", {
+        data: { art: "urlaub", ab: "2024-01-08", bis: "2024-01-08" },
+      })
+    ).ok(),
+  ).toBe(true);
   await page.goto("/app/erklaerung?jahr=2024");
   await page.getByRole("radio", { name: /Verbindlich an ELSTER senden/ }).check();
   await page.getByRole("button", { name: "Verbindlich senden …" }).click();
@@ -281,4 +333,36 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   await page.goto("/app/belege?jahr=2024");
   await expect(page.getByRole("button", { name: "Eintrag erfassen" })).toBeDisabled();
   expect((await page.request.post("/api/v1/years/2024/entries", { data: entry })).status()).toBe(409);
+  await page.getByRole("button", { name: entry.titel + " ansehen" }).click();
+  const inspector = page.getByRole("dialog");
+  await expect(inspector.getByText("Schreibgeschützt")).toBeVisible();
+  await expect(inspector.getByLabel("Titel", { exact: true })).toBeDisabled();
+  await expect(inspector.locator("input:enabled, select:enabled")).toHaveCount(0);
+  await expect(inspector.getByRole("button", { name: /speichern|Trennen|Verwerfen/i })).toHaveCount(0);
+  await expect(inspector.getByAltText("Vorschau von Bewerbung.png")).toHaveJSProperty("complete", true);
+  await expect(inspector.getByLabel("Titel", { exact: true })).toHaveCSS("opacity", "1");
+  await expect(inspector.getByLabel("Eintragsart")).toHaveCSS("appearance", "none");
+  await expect(inspector.getByText("optional", { exact: true }).first()).toBeHidden();
+  await capturePrMedia(page, "belege-readonly-inspector");
+  const download = page.waitForEvent("download");
+  await inspector.getByRole("link", { name: "Bewerbung.png herunterladen" }).click();
+  expect(await readFile(await (await download).path())).toEqual(buffer);
+  await inspector.press("Control+Enter");
+  await expect(inspector).toBeVisible();
+  await page.goto("/app/kalender?jahr=2024");
+  await Promise.all(
+    ["Hinzufügen", "Regel hinzufügen", "Regel beenden", "Regel entfernen", "Ausnahme entfernen"].map((name) =>
+      expect(page.getByRole("button", { name, exact: true })).toBeDisabled(),
+    ),
+  );
+  await page.getByRole("button", { name: /^08\.01\.2024:/ }).click();
+  await expect(page.getByRole("link", { name: /Bewerbungskosten/ })).toBeVisible();
+  await expect(page.getByText("Dieses Steuerjahr wurde übermittelt und ist schreibgeschützt.")).toBeVisible();
+  const day = page.getByRole("dialog");
+  await expect(day).toContainText("Urlaub (Ausnahme)");
+  await expect(day.getByRole("button")).toHaveCount(0);
+  await capturePrMedia(page, "kalender-readonly");
+  await page.goto("/app/kalender?jahr=2025");
+  await expect(page.getByRole("button", { name: "Hinzufügen", exact: true })).toBeEnabled();
+  await expect(page.getByRole("listitem").filter({ hasText: "08.01.2024" })).toHaveCount(0);
 });
