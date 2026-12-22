@@ -20,7 +20,7 @@ export default async function HomePage() {
     <>
       <SiteHeader />
       <main>
-        <Hero mcpUrl={mcpUrl} />
+        <Hero />
         <PaperToApp />
         <FeatureBento />
         <HowItWorks />

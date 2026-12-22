@@ -1,22 +1,8 @@
-"use client";
-
-import { ClaudeIcon, OpenaiIcon } from "@dev.icons/react/mono";
-import {
-  HERO_BUTTON_CLASSES,
-  OPEN_CHATGPT_SETUP_EVENT,
-  claudeConnectorUrl,
-} from "@/components/landing/assistant-links";
+import { ArrowDown } from "lucide-react";
 import { HeroPaperSlot } from "@/components/landing/hero-paper-slot";
 import { Button } from "@/components/ui/button";
 
-function openChatGptSetup() {
-  window.dispatchEvent(new CustomEvent(OPEN_CHATGPT_SETUP_EVENT));
-  if (window.location.hash === "#public-server") {
-    document.getElementById("public-server")?.scrollIntoView();
-  }
-}
-
-export function Hero({ mcpUrl }: { mcpUrl: string }) {
+export function Hero() {
   return (
     <section aria-labelledby="hero-titel" className="overflow-x-clip pt-8 pb-4 sm:pt-10 sm:pb-5">
       <div className="mx-auto max-w-[80rem] px-5 sm:px-8">
@@ -27,17 +13,16 @@ export function Hero({ mcpUrl }: { mcpUrl: string }) {
           <p className="mx-auto mt-4 max-w-[41rem] text-base leading-[1.5] text-muted-foreground sm:mt-5 sm:text-lg">
             Deine Steuererklärung im Chat. Die KI fragt nach, Tax-Tracker rechnet.
           </p>
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-3 sm:mt-7 sm:gap-4">
-            <Button asChild size="xl" className={HERO_BUTTON_CLASSES.claude}>
-              <a href={claudeConnectorUrl(mcpUrl)} target="_blank" rel="noopener noreferrer">
-                <ClaudeIcon aria-hidden="true" className="size-4" />
-                Claude
-              </a>
-            </Button>
-            <Button asChild size="xl" className={HERO_BUTTON_CLASSES.chatgpt}>
-              <a href="#public-server" onClick={openChatGptSetup}>
-                <OpenaiIcon aria-hidden="true" className="size-4" />
-                ChatGPT
+          <div className="mt-6 flex justify-center sm:mt-7">
+            <Button
+              asChild
+              variant="accent"
+              size="xl"
+              className="rounded-full shadow-[0_8px_24px_-14px_rgb(107_20_60/0.45)]"
+            >
+              <a href="#public-server">
+                Loslegen
+                <ArrowDown aria-hidden="true" data-icon="inline-end" />
               </a>
             </Button>
           </div>

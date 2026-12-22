@@ -15,16 +15,19 @@ test("guides connector setup without moving the other steps", async ({ baseURL, 
   await page.goto(browserUrl.href);
 
   const hero = page.getByRole("region", { name: "Tax-Tracker." });
-  const claudeLink = await hero.getByRole("link", { name: "Claude" }).getAttribute("href");
-  const claudeSetup = new URL(claudeLink ?? "", page.url());
+  const connectCta = hero.getByRole("link", { name: "Loslegen" });
+  await expect(connectCta).toHaveAttribute("href", "#public-server");
+
   const publicOrigin = new URL(process.env.BETTER_AUTH_URL ?? process.env.WEB_ORIGIN ?? baseURL ?? "").origin;
   const mcpUrl = new URL("/mcp", publicOrigin).href;
+
+  const setup = page.getByRole("region", { name: "In 3 Schritten verbunden." });
+  const claudeLink = await setup.getByRole("link", { name: "Zu Claude hinzufügen" }).getAttribute("href");
+  const claudeSetup = new URL(claudeLink ?? "", page.url());
   expect(claudeSetup.origin + claudeSetup.pathname).toBe("https://claude.ai/customize/connectors");
   expect(claudeSetup.searchParams.get("modal")).toBe("add-custom-connector");
   expect(claudeSetup.searchParams.get("connectorName")).toBe("Tax-Tracker");
   expect(claudeSetup.searchParams.get("connectorUrl")).toBe(mcpUrl);
-
-  const setup = page.getByRole("region", { name: "In 3 Schritten verbunden." });
   await expect(setup.getByRole("heading", { name: "Connector eintragen" })).toBeVisible();
   await expect(setup.getByRole("heading", { name: "Bei Tax-Tracker anmelden" })).toBeVisible();
   await expect(setup.getByRole("heading", { name: "Zertifikat hochladen" })).toBeVisible();
@@ -52,15 +55,17 @@ test("guides connector setup without moving the other steps", async ({ baseURL, 
   await expect(chatGptToggle).toHaveAttribute("aria-pressed", "false");
   await expect(copyAndOpenLink).toBeHidden();
 
-  await hero.getByRole("link", { name: "ChatGPT" }).click();
+  await connectCta.click();
   await expect(page).toHaveURL(new URL("#public-server", browserUrl).href);
+  await expect(chatGptToggle).toHaveAttribute("aria-pressed", "false");
+
+  await chatGptToggle.click();
   await expect(chatGptToggle).toHaveAttribute("aria-pressed", "true");
   await expect(setup.getByText(/Benutzerdefinierten MCP-Server hinzufügen/)).toBeVisible();
   await expect(setup.getByText(/Als Plugin erstellen/)).toBeVisible();
   expect(await sectionOffsetY(cert)).toBe(certOffsetBefore);
   await expect(copyAndOpenLink).toBeVisible();
   await expect(copyAndOpenLink).toHaveAttribute("href", "https://chatgpt.com/plugins");
-  await expect(setup.getByRole("link", { name: "Zu Claude hinzufügen" })).toHaveAttribute("href", claudeSetup.href);
   await capturePrMedia(page, "connector-setup");
 
   await chatGptToggle.click();

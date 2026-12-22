@@ -11,7 +11,6 @@ import { CopyButton } from "@/components/copy-button";
 import {
   CHATGPT_PLUGINS_URL,
   GEMINI_URL,
-  OPEN_CHATGPT_SETUP_EVENT,
   PERPLEXITY_URL,
   claudeConnectorUrl,
   cursorConnectorUrl,
@@ -73,20 +72,6 @@ export function PublicConnect({ mcpUrl }: { mcpUrl: string }) {
       current.active === target ? { ...current, active: null } : { active: target, rendered: target },
     );
   }
-
-  useEffect(() => {
-    const openChatGpt = () => setPanel({ active: "ChatGPT", rendered: "ChatGPT" });
-    const syncFromHash = () => {
-      if (window.location.hash === "#public-server") openChatGpt();
-    };
-    syncFromHash();
-    window.addEventListener("hashchange", syncFromHash);
-    window.addEventListener(OPEN_CHATGPT_SETUP_EVENT, openChatGpt);
-    return () => {
-      window.removeEventListener("hashchange", syncFromHash);
-      window.removeEventListener(OPEN_CHATGPT_SETUP_EVENT, openChatGpt);
-    };
-  }, []);
 
   useEffect(() => {
     if (!copied) return;
