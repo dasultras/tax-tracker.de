@@ -27,6 +27,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { getBrowserApi } from "@/lib/api-client";
 import { formatEuro, plural } from "@/lib/format";
+import { randomId } from "@/lib/utils";
 
 const resolveEntry: Resolver<Entry> = zodResolver(EntrySchema);
 const sources = { beleg: "Vom Beleg", nutzer: "Von dir", geschaetzt: "Geschätzt" } as const;
@@ -70,7 +71,7 @@ export function EntryForm({
   const router = useRouter();
   const travelModeId = useId();
   const [entry] = useState(initialEntry);
-  const [requestKey] = useState(() => (entry ? entry.idempotencyKey : crypto.randomUUID()));
+  const [requestKey] = useState(() => (entry ? entry.idempotencyKey : randomId()));
   const [initialTravelMode] = useState<keyof typeof TRAVEL_FIELDS>(
     entry?.kind === "n.reise" && "km_gefahren" in entry.payload ? "kilometer" : "kosten",
   );

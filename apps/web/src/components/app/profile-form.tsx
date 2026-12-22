@@ -82,6 +82,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { getBrowserApi } from "@/lib/api-client";
 import { plural } from "@/lib/format";
+import { randomId } from "@/lib/utils";
 
 const grid = "grid gap-x-5 gap-y-4 sm:grid-cols-2";
 const mono = "font-mono tabular-nums";
@@ -929,7 +930,7 @@ function AddressSection({ focus }: { focus?: string }) {
         size="sm"
         className="w-fit text-muted-foreground"
         onClick={() => {
-          const id = crypto.randomUUID();
+          const id = randomId();
           setAddedId(id);
           flushSync(() => append({ id }, { shouldFocus: false }));
           document.querySelector<HTMLInputElement>(`#address-${fields.length} [role="combobox"]`)?.focus();
@@ -1204,7 +1205,7 @@ function WorkplacesSection({
         type="button"
         variant="outline"
         className="w-fit"
-        onClick={() => staetten.append({ id: crypto.randomUUID(), label: "", strasse: "", plz: "", ort: "", von: "" })}
+        onClick={() => staetten.append({ id: randomId(), label: "", strasse: "", plz: "", ort: "", von: "" })}
       >
         <Plus aria-hidden="true" /> Tätigkeitsstätte hinzufügen
       </Button>
@@ -1390,7 +1391,7 @@ function ProfileEditor({ profile, commuteDistances: initialDistances, offices, j
   const [commuteDistances, setCommuteDistances] = useState(initialDistances);
   const [emptyProfile] = useState<ProfileDraft>(() => ({
     person: {},
-    adressen: [{ id: crypto.randomUUID() }],
+    adressen: [{ id: randomId() }],
     bank: { keine: false },
     religion: [],
     staetten: [],
