@@ -25,6 +25,7 @@
     "./steuer/berechne": "./src/steuer/berechne.ts",
     "./steuer/build-est": "./src/steuer/build-est.ts",
     "./steuer/bundesland": "./src/steuer/bundesland.ts",
+    "./steuer/edaten": "./src/steuer/edaten.ts",
     "./steuer/felder": "./src/steuer/felder.ts",
     "./steuer/jahreswerte": "./src/steuer/jahreswerte.ts",
     "./steuer/kalender": "./src/steuer/kalender.ts"

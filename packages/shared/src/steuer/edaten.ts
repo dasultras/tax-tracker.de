@@ -1,0 +1,249 @@
+import type { Entry } from "../contracts/entry";
+import { parseEuro } from "../euro";
+import { findNodes, findText, parseXml, type XmlNode } from "../xml";
+import { sumBy } from "./berechne";
+import { assertOwnHerstellerId, elsterXml, escapeXml } from "./build-est";
+import type { SupportedTaxYear } from "./jahreswerte";
+
+type Absender = { herstellerId: string; test: boolean };
+type Dateninhaber = { idnr: string; jahr: SupportedTaxYear };
+
+const CLEARINGSTELLE = '<Empfaenger id="L">CS</Empfaenger>';
+
+function datenabholung({ herstellerId, test }: Absender, anfragen: string[]): string {
+  assertOwnHerstellerId(herstellerId);
+  return elsterXml({
+    verfahren: "ElsterDatenabholung",
+    datenart: "ElsterVaStDaten",
+    testmerker: test ? "700000004" : undefined,
+    herstellerId,
+    bloecke: anfragen.map((anfrage, index) => ({
+      ticket: String(index + 1),
+      empfaenger: CLEARINGSTELLE,
+      nutzdaten: `<Datenabholung xmlns="http://finkonsens.de/elster/elsterdatenabholung/v3" version="32">${anfrage}</Datenabholung>`,
+    })),
+  });
+}
+
+export function buildBelegAnfrage({ idnr, jahr, ...absender }: Absender & Dateninhaber): string {
+  return datenabholung(absender, [`<Anfrage idnr="${escapeXml(idnr)}" veranlagungsjahr="${jahr}"/>`]);
+}
+
+export function buildBelegAbholung({
+  idnr,
+  jahr,
+  ids,
+  ...absender
+}: Absender & Dateninhaber & { ids: string[] }): string {
+  return datenabholung(
+    absender,
+    ids.map((id) => `<Abholung id="${escapeXml(id)}" idnr="${escapeXml(idnr)}" veranlagungsjahr="${jahr}"/>`),
+  );
+}
+
+export function buildBelegFreischaltung({ herstellerId, test }: Absender): string {
+  assertOwnHerstellerId(herstellerId);
+  return elsterXml({
+    verfahren: "ElsterBRM",
+    datenart: "SpezRechtTeilnahme",
+    testmerker: test ? "370000001" : undefined,
+    herstellerId,
+    bloecke: [
+      {
+        ticket: "1",
+        empfaenger: CLEARINGSTELLE,
+        nutzdaten: '<SpezRechtTeilnahme version="1"><Recht>AbrufEBelege</Recht></SpezRechtTeilnahme>',
+      },
+    ],
+  });
+}
+
+type Payload<Kind extends Entry["kind"]> = Extract<Entry, { kind: Kind }>["payload"];
+type BelegEntry = {
+  [Kind in "lstb" | "vor.kv_meldung" | "est1a.lohnersatz"]: { kind: Kind; titel: string; payload: Payload<Kind> };
+}["lstb" | "vor.kv_meldung" | "est1a.lohnersatz"];
+export type NichtUebernommen = { label: string } & ({ cent: number } | { text: string });
+type Zuordnung = { nichtUebernommen: NichtUebernommen[] } & ({ entry: BelegEntry } | { entry: null; grund: string });
+export type Beleg = { belegart: string } & Zuordnung;
+
+const ANDERE_PERSON = "Der Beleg gehört laut IdNr zu einer anderen Person.";
+const NEGATIV = "Der Beleg enthält negative Beträge, die die App nicht abbilden kann.";
+
+const ohneEntry = (grund: string, nichtUebernommen: NichtUebernommen[] = []): Zuordnung => ({
+  entry: null,
+  grund,
+  nichtUebernommen,
+});
+const cent = (node: XmlNode, path: string) => parseEuro(findText(node, path) ?? "0");
+
+const LSTB_LABELS: Record<string, string> = {
+  AnzahlU: "Zeiträume ohne Anspruch auf Arbeitslohn",
+  Grossbuchstaben: "Großbuchstaben",
+  EhegKiSteuer: "Kirchensteuer des Ehegatten",
+  ErmStBetrMKalJahr: "Entschädigungen und Arbeitslohn für mehrere Jahre",
+  LeistungenProgVorbeh: "Leistungen mit Progressionsvorbehalt",
+  KurzArbGeld: "Davon Kurzarbeitergeld",
+  LSteuerMKalJahr: "Lohnsteuer auf ermäßigt besteuerten Arbeitslohn",
+  SoliMKalJahr: "Solidaritätszuschlag auf ermäßigt besteuerten Arbeitslohn",
+  KiSteuerArbnMKalJahr: "Kirchensteuer auf ermäßigt besteuerten Arbeitslohn",
+  KiSteuerEhegMKalJahr: "Kirchensteuer des Ehegatten auf ermäßigt besteuerten Arbeitslohn",
+  StPflichtArbLohnMKalJahr: "Nicht ermäßigt besteuerter Arbeitslohn für mehrere Jahre",
+  StFreiArbLohnDBA: "Steuerfreier Arbeitslohn nach Doppelbesteuerungsabkommen",
+  StFreiArbLohnATE: "Steuerfreier Arbeitslohn nach Auslandstätigkeitserlass",
+  ArbgAnteilBerufsVers: "Berufsständische Versorgung (Arbeitgeberanteil)",
+  ArbnAnteilBerufsVers: "Berufsständische Versorgung (Arbeitnehmeranteil)",
+  BeitrPrKrankVers: "Beiträge zur privaten Kranken- und Pflegeversicherung",
+  ArbnAnteilWBUmlage: "Winterbeschäftigungs-Umlage",
+  ArbgAnteilZusatzVers: "Steuerpflichtiger Beitrag zur Zusatzversorgung",
+  ArbnAnteilZusatzVers: "Zusatzversorgung (Arbeitnehmeranteil)",
+  AnzahlArbTag: "Anzahl Arbeitstage",
+  StFreiFahrtKAusw: "Steuerfreie Fahrtkosten bei Auswärtstätigkeit",
+  StFreiVerpfleg: "Steuerfreie Verpflegung bei Auswärtstätigkeit",
+  StFreiDopHaushalt: "Steuerfreie Leistungen bei doppelter Haushaltsführung",
+  FreibetragDbaTuerkei: "Freibetrag DBA Türkei",
+  VBez: "Versorgungsbezüge",
+  ErmStVBezMKalJahr: "Ermäßigt besteuerte Versorgungsbezüge für mehrere Jahre",
+  NErmStVBezMKalJahr: "Nicht ermäßigt besteuerte Versorgungsbezüge für mehrere Jahre",
+  Kammerbeitrag: "Kammerbeitrag",
+};
+
+function mapLstb(beleg: XmlNode): Zuordnung {
+  const zugeordnet = new Set<string>();
+  const betrag = (name: string) => {
+    zugeordnet.add(name);
+    return cent(beleg, `Besteuerungsgrund/${name}`);
+  };
+  const elstam = findNodes(beleg, "Besteuerungsmerkmal/ELStAM");
+  const elstamWerte = (path: string) => new Set(elstam.map((node) => findText(node, path) ?? "0"));
+  // UPSTREAM: the official Vorberechnungen also assign the receipt by its first ELStAM block
+  const [klasse = "0", ...weitereKlassen] = elstamWerte("Steuerklasse/Klasse");
+  const payload = {
+    arbeitgeber_label: findText(beleg, "ArbGName") ?? "Arbeitgeber",
+    steuerklasse: Number(klasse),
+    brutto_cent: betrag("BruttoArbLohn"),
+    lohnsteuer_cent: betrag("LSteuer"),
+    soli_cent: betrag("Soli"),
+    kist_cent: betrag("ArbnKiSteuer"),
+    rv_an_cent: betrag("ArbnAnteilRenVers"),
+    rv_ag_cent: betrag("ArbgAnteilRenVers"),
+    kv_an_cent: betrag("ArbnAnteilKrankVers"),
+    pv_an_cent: betrag("ArbnAnteilPflegVers"),
+    av_an_cent: betrag("ArbnAnteilArblVers"),
+    ag_fahrt_stfrei_cent: betrag("StFreiArbgLeistg") || undefined,
+    ag_fahrt_pausch_cent: betrag("PauschArbgLeistg") || undefined,
+    kv_zuschuss_24a_cent: betrag("StFreiGeKrankVers") || undefined,
+    kv_zuschuss_24b_cent: betrag("StFreiPrKrankVers") || undefined,
+    kv_zuschuss_24c_cent: betrag("StFreiGePflegVers") || undefined,
+  };
+
+  const nichtUebernommen: NichtUebernommen[] = [];
+  for (const text of weitereKlassen) if (text !== "0") nichtUebernommen.push({ label: "Weitere Steuerklasse", text });
+  for (const [label, path] of [
+    ["Eingetragener Steuerfreibetrag", "Steuerfreibetrag"],
+    ["Eingetragener Hinzurechnungsbetrag", "Hinzurechnungsbetrag"],
+  ] as const)
+    for (const wert of elstamWerte(path)) if (wert !== "0") nichtUebernommen.push({ label, cent: parseEuro(wert) });
+  for (const node of findNodes(beleg, "Besteuerungsgrund").flatMap(({ children }) => children)) {
+    if (zugeordnet.has(node.name)) continue;
+    const label = LSTB_LABELS[node.name] ?? node.name;
+    const text = node.children.length ? findText(node, "Wert") : node.text;
+    if (!text || Number(text) === 0) continue;
+    nichtUebernommen.push(/^-?\d+\.\d{2}$/.test(text) ? { label, cent: parseEuro(text) } : { label, text });
+  }
+
+  if (klasse === "0") return ohneEntry("Auf dem Beleg fehlt eine Steuerklasse von 1 bis 6.", nichtUebernommen);
+  if (Object.values(payload).some((wert) => typeof wert === "number" && wert < 0))
+    return ohneEntry(NEGATIV, nichtUebernommen);
+  return { entry: { kind: "lstb", titel: "Lohnsteuerbescheinigung", payload }, nichtUebernommen };
+}
+
+const KRV_ARTEN = {
+  ohneKrankengeld: ["01"],
+  mitKrankengeld: ["02"],
+  pflege: ["05"],
+  erstattet: ["06", "07", "10"],
+  zuschuss: ["15", "16"],
+  zuschussZurueck: ["17", "18"],
+};
+const KRV_ZUGEORDNET = new Set(Object.values(KRV_ARTEN).flat());
+const KRV_GESAMT: Record<string, string> = {
+  "11": "Gesamtbeitrag Krankenversicherung inklusive Wahlleistungen",
+  "12": "Erstatteter Gesamtbeitrag Krankenversicherung",
+  "13": "Gesamtbeitrag Pflegeversicherung inklusive Zusatzversicherung",
+  "14": "Erstatteter Gesamtbeitrag Pflegeversicherung",
+};
+
+function mapKrv(beleg: XmlNode, idnr: string): Zuordnung {
+  // UPSTREAM: same assignment as VaSt_KRV_Gesamt in the official Vorberechnungen
+  const weitere = findNodes(beleg, "BetroffenerFall/BetroffenePerson/WeiterePerson");
+  const firma = weitere.some((person) => findText(person, "NNPers/Firmenname"));
+  const nehmer = weitere.map((person) => findText(person, "NatPerson/IdNr")).find(Boolean);
+  if (!firma && nehmer !== idnr) return ohneEntry(ANDERE_PERSON);
+
+  const nichtUebernommen: NichtUebernommen[] = [];
+  const eigene: { art: string; betrag: number }[] = [];
+  for (const daten of findNodes(beleg, "Vertragsdaten/Beitragsdaten")) {
+    if (!/^(?:EUR|Euro|€)$/i.test(findText(daten, "Waehrung") ?? "EUR"))
+      return ohneEntry("Der Beleg enthält Beträge in einer anderen Währung als Euro.");
+    const art = findText(daten, "BetragArt") ?? "";
+    const betrag = cent(daten, "Betrag");
+    if (findText(daten, "MerkmalBeitragArt") !== "1")
+      nichtUebernommen.push({ label: "Beitrag zur privaten Kranken- oder Pflegeversicherung", cent: betrag });
+    else if (!KRV_ZUGEORDNET.has(art))
+      nichtUebernommen.push({ label: KRV_GESAMT[art] ?? `Beitragsart ${art}`, cent: betrag });
+    else if (!firma && findText(daten, "MerkmalBeiTrag") === "1")
+      nichtUebernommen.push({ label: "Von Dritten getragener Beitrag", cent: betrag });
+    else eigene.push({ art, betrag });
+  }
+  if (!eigene.some(({ betrag }) => betrag))
+    return ohneEntry("Der Beleg enthält keine eigenen Beiträge zur gesetzlichen Versicherung.", nichtUebernommen);
+
+  const summe = (feld: keyof typeof KRV_ARTEN) =>
+    sumBy(eigene, ({ art, betrag }) => (KRV_ARTEN[feld].includes(art) ? betrag : 0));
+  const zuschuss = summe("zuschuss") - summe("zuschussZurueck");
+  if (zuschuss < 0) return ohneEntry(NEGATIV, nichtUebernommen);
+  return {
+    entry: {
+      kind: "vor.kv_meldung",
+      titel: "Kranken- und Pflegeversicherung",
+      payload: {
+        kv_basis_cent: summe("ohneKrankengeld") + summe("mitKrankengeld"),
+        ohne_krankengeld_cent: summe("ohneKrankengeld") || undefined,
+        pv_cent: summe("pflege"),
+        erstattet_cent: summe("erstattet") || undefined,
+        zuschuss_cent: zuschuss || undefined,
+      },
+    },
+    nichtUebernommen,
+  };
+}
+
+function mapLohnersatz(beleg: XmlNode): Zuordnung {
+  const summe = sumBy(findNodes(beleg, "Leistung"), (leistung) => cent(leistung, "Betrag"));
+  if (summe < 0) return ohneEntry(NEGATIV);
+  if (summe === 0) return ohneEntry("Der Beleg enthält keinen Betrag.");
+  return {
+    entry: {
+      kind: "est1a.lohnersatz",
+      // WHY: the benefit type can reveal health data and must not reach Class C
+      titel: "Lohnersatzleistung",
+      payload: { betrag_cent: summe, ausland: false },
+    },
+    nichtUebernommen: [],
+  };
+}
+
+const BELEGARTEN: Record<string, { person: string; map: (beleg: XmlNode, idnr: string) => Zuordnung }> = {
+  VaSt_LStB: { person: "Allgemein/IdNr", map: mapLstb },
+  VaSt_KRV: { person: "BetroffenerFall/BetroffenePerson/NatPerson/IdNr", map: mapKrv },
+  VaSt_LErsL: { person: "LeistungsEmpfaenger/IdNr", map: mapLohnersatz },
+};
+
+export function mapBeleg(xml: string, idnr: string): Beleg {
+  const beleg = parseXml(xml);
+  const belegart = beleg.name;
+  const zuordnung = BELEGARTEN[belegart];
+  if (!zuordnung) return { belegart, ...ohneEntry("Diese Belegart kann die App noch nicht übernehmen.") };
+  if (findText(beleg, zuordnung.person) !== idnr) return { belegart, ...ohneEntry(ANDERE_PERSON) };
+  return { belegart, ...zuordnung.map(beleg, idnr) };
+}
