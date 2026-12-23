@@ -1,3 +1,4 @@
+import type { EdatenKind } from "../contracts/edaten";
 import type { Entry } from "../contracts/entry";
 import { parseEuro } from "../euro";
 import { findNodes, findText, parseXml, type XmlNode } from "../xml";
@@ -59,13 +60,14 @@ export function buildBelegFreischaltung({ herstellerId, test }: Absender): strin
 }
 
 type Payload<Kind extends Entry["kind"]> = Extract<Entry, { kind: Kind }>["payload"];
-type BelegEntry = {
-  [Kind in "lstb" | "vor.kv_meldung" | "est1a.lohnersatz"]: { kind: Kind; titel: string; payload: Payload<Kind> };
-}["lstb" | "vor.kv_meldung" | "est1a.lohnersatz"];
+export type BelegEntry = {
+  [Kind in EdatenKind]: { kind: Kind; payload: Payload<Kind> };
+}[EdatenKind];
 export type NichtUebernommen = { label: string } & ({ cent: number } | { text: string });
 type Zuordnung = { nichtUebernommen: NichtUebernommen[] } & ({ entry: BelegEntry } | { entry: null; grund: string });
-export type Beleg = { belegart: string } & Zuordnung;
+export type Beleg = { titel: string } & Zuordnung;
 
+const STAMMDATEN = "Stammdaten";
 const ANDERE_PERSON = "Der Beleg gehört laut IdNr zu einer anderen Person.";
 const NEGATIV = "Der Beleg enthält negative Beträge, die die App nicht abbilden kann.";
 
@@ -154,7 +156,7 @@ function mapLstb(beleg: XmlNode): Zuordnung {
   if (klasse === "0") return ohneEntry("Auf dem Beleg fehlt eine Steuerklasse von 1 bis 6.", nichtUebernommen);
   if (Object.values(payload).some((wert) => typeof wert === "number" && wert < 0))
     return ohneEntry(NEGATIV, nichtUebernommen);
-  return { entry: { kind: "lstb", titel: "Lohnsteuerbescheinigung", payload }, nichtUebernommen };
+  return { entry: { kind: "lstb", payload }, nichtUebernommen };
 }
 
 const KRV_ARTEN = {
@@ -205,7 +207,6 @@ function mapKrv(beleg: XmlNode, idnr: string): Zuordnung {
   return {
     entry: {
       kind: "vor.kv_meldung",
-      titel: "Kranken- und Pflegeversicherung",
       payload: {
         kv_basis_cent: summe("ohneKrankengeld") + summe("mitKrankengeld"),
         ohne_krankengeld_cent: summe("ohneKrankengeld") || undefined,
@@ -223,27 +224,48 @@ function mapLohnersatz(beleg: XmlNode): Zuordnung {
   if (summe < 0) return ohneEntry(NEGATIV);
   if (summe === 0) return ohneEntry("Der Beleg enthält keinen Betrag.");
   return {
-    entry: {
-      kind: "est1a.lohnersatz",
-      // WHY: the benefit type can reveal health data and must not reach Class C
-      titel: "Lohnersatzleistung",
-      payload: { betrag_cent: summe, ausland: false },
-    },
+    entry: { kind: "est1a.lohnersatz", payload: { betrag_cent: summe, ausland: false } },
     nichtUebernommen: [],
   };
 }
 
-const BELEGARTEN: Record<string, { person: string; map: (beleg: XmlNode, idnr: string) => Zuordnung }> = {
-  VaSt_LStB: { person: "Allgemein/IdNr", map: mapLstb },
-  VaSt_KRV: { person: "BetroffenerFall/BetroffenePerson/NatPerson/IdNr", map: mapKrv },
-  VaSt_LErsL: { person: "LeistungsEmpfaenger/IdNr", map: mapLohnersatz },
+const BELEGARTEN: Record<string, { titel: string; person: string; map: (beleg: XmlNode, idnr: string) => Zuordnung }> =
+  {
+    VaSt_LStB: { titel: "Lohnsteuerbescheinigung", person: "Allgemein/IdNr", map: mapLstb },
+    VaSt_KRV: {
+      titel: "Kranken- und Pflegeversicherung",
+      person: "BetroffenerFall/BetroffenePerson/NatPerson/IdNr",
+      map: mapKrv,
+    },
+    // WHY: the benefit type can reveal health data and must not reach Class C
+    VaSt_LErsL: { titel: "Lohnersatzleistung", person: "LeistungsEmpfaenger/IdNr", map: mapLohnersatz },
+  };
+const OHNE_ZUORDNUNG: Record<string, string> = {
+  VaSt_RIE: "Beiträge zur Riester-Rente",
+  VaSt_RUE: "Beiträge zur Rürup-Rente",
+  VaSt_RBM: "Rentenbezugsmitteilung",
+  VaSt_VWL: "Vermögenswirksame Leistungen",
+  VaSt_FSA: "Freistellungsaufträge",
+  VaSt_ZUS: "Zuschüsse zu Vorsorgeaufwendungen",
+  VaSt_GDB: "Grad der Behinderung",
+  VaSt_Pers1: STAMMDATEN,
+  VaSt_Pers2: STAMMDATEN,
+  VaSt_Pers3: STAMMDATEN,
 };
+
+export function belegTitel(belegart: string): string {
+  return BELEGARTEN[belegart]?.titel ?? OHNE_ZUORDNUNG[belegart] ?? `Beleg ${belegart}`;
+}
 
 export function mapBeleg(xml: string, idnr: string): Beleg {
   const beleg = parseXml(xml);
-  const belegart = beleg.name;
-  const zuordnung = BELEGARTEN[belegart];
-  if (!zuordnung) return { belegart, ...ohneEntry("Diese Belegart kann die App noch nicht übernehmen.") };
-  if (findText(beleg, zuordnung.person) !== idnr) return { belegart, ...ohneEntry(ANDERE_PERSON) };
-  return { belegart, ...zuordnung.map(beleg, idnr) };
+  const titel = belegTitel(beleg.name);
+  const zuordnung = BELEGARTEN[beleg.name];
+  if (!zuordnung) {
+    const grund =
+      titel === STAMMDATEN ? "Stammdaten pflegst du im Profil." : "Diese Belegart kann die App noch nicht übernehmen.";
+    return { titel, ...ohneEntry(grund) };
+  }
+  if (findText(beleg, zuordnung.person) !== idnr) return { titel, ...ohneEntry(ANDERE_PERSON) };
+  return { titel, ...zuordnung.map(beleg, idnr) };
 }

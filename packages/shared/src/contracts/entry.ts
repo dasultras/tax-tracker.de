@@ -3,7 +3,8 @@ import { z } from "zod";
 import { JAHRESWERTE } from "../steuer/jahreswerte";
 import { xmlText } from "./xml-text";
 
-export const HERKUNFT = ["beleg", "nutzer", "geschaetzt"] as const;
+export const HERKUNFT_EINGABE = ["beleg", "nutzer", "geschaetzt"] as const;
+export const HERKUNFT = [...HERKUNFT_EINGABE, "edaten"] as const;
 
 const GWG_NETTO_CENT = JAHRESWERTE[2025].gwg_netto_cent;
 const cent = z.int().nonnegative();

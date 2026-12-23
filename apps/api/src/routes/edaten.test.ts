@@ -1,0 +1,415 @@
+import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
+import type { Entry } from "@tax-tracker/shared/contracts/entry";
+import type { BelegAbrufResponse } from "@tax-tracker/shared/contracts/eric";
+import type { Profile } from "@tax-tracker/shared/contracts/profile";
+import { migrateDatabase } from "@tax-tracker/shared/db";
+import { certificates, documents, submissions } from "@tax-tracker/shared/db/schema";
+import { parseEnv } from "@tax-tracker/shared/env";
+import { makeSignature } from "better-auth/crypto";
+import { app } from "../app";
+import { auth } from "../auth";
+import { database } from "../db";
+import { createEntry, listEntries } from "../services/entries";
+import { acknowledgeEricNotice } from "../services/eric-notice";
+import { setEricFetcher } from "../services/eric";
+import { saveProfile } from "../services/profile";
+import { getTaxYear } from "../services/tax-years";
+
+const { API_URL, DATABASE_PATH } = parseEnv(process.env);
+const year = "/api/v1/years/2025";
+const idnr = "86095742719";
+const pin = "Geheim 123!";
+const sealed = Buffer.from("sealed certificate bytes");
+const profile: Profile = {
+  person: { idnr, name: "Muster", vorname: "Kim", geburtsdatum: "1991-03-12" },
+  adressen: [{ id: "home", strasse: "Musterallee", hausnr: "642", plz: "46535", ort: "Dinslaken" }],
+  bufa: "5101",
+  bank: { keine: true },
+  religion: [],
+  staetten: [],
+};
+const { ERIC_HERSTELLER_ID } = process.env;
+let userId: string;
+let cookie: string;
+let certificateId: string;
+
+function reset() {
+  database.$client.run(
+    "delete from submissions where tax_year_id in (select id from tax_years where user_id = ? and jahr = 2025)",
+    [userId],
+  );
+  database.$client.run("delete from tax_years where user_id = ? and jahr = 2025", [userId]);
+  for (const table of ["profiles", "certificates", "documents"])
+    database.$client.run(`delete from ${table} where user_id = ?`, [userId]);
+}
+
+function insertCertificate(values: Partial<typeof certificates.$inferInsert> = {}) {
+  return database
+    .insert(certificates)
+    .values({ userId, label: "Zertifikat", test: false, validUntil: "20990101000000Z", pfxEnc: sealed, ...values })
+    .returning()
+    .get().id;
+}
+
+beforeAll(async () => {
+  if (DATABASE_PATH !== ":memory:") throw new Error("eDaten tests require an in-memory database");
+  migrateDatabase(database);
+  const { internalAdapter, authCookies, secret } = await auth.$context;
+  const email = "alice@tax-tracker.local";
+  const user =
+    (await internalAdapter.findUserByEmail(email))?.user ??
+    (await internalAdapter.createUser({ email, name: "Alice", emailVerified: true }, { method: "oauth" }));
+  userId = user!.id;
+  const session = await internalAdapter.createSession(userId);
+  cookie = `${authCookies.sessionToken.name}=${encodeURIComponent(`${session!.token}.${await makeSignature(session!.token, secret)}`)}`;
+});
+
+beforeEach(() => {
+  reset();
+  process.env.ERIC_HERSTELLER_ID = "12345";
+  acknowledgeEricNotice(userId);
+  saveProfile(userId, profile);
+  certificateId = insertCertificate();
+});
+
+afterEach(() => mock.restore());
+
+afterAll(() => {
+  setEricFetcher(fetch);
+  reset();
+  if (ERIC_HERSTELLER_ID === undefined) delete process.env.ERIC_HERSTELLER_ID;
+  else process.env.ERIC_HERSTELLER_ID = ERIC_HERSTELLER_ID;
+});
+
+function post(path: string, body: object, headers: Record<string, string> = { cookie }) {
+  return app.handle(
+    new Request(new URL(path, API_URL).href, {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+const preview = (overrides: object = {}) => post(`${year}/edaten`, { certificateId, pin, ...overrides });
+const activate = () => post("/api/v1/edaten/freischaltung", { certificateId, pin });
+
+function mockEric(reply: object) {
+  const requests: { path: string; body: unknown }[] = [];
+  setEricFetcher(async (incoming) => {
+    requests.push({ path: new URL(incoming.url).pathname, body: await incoming.json() });
+    return Response.json(reply);
+  });
+  return requests;
+}
+
+const lstbXml = (brutto: string, arbeitgeber = "Beispiel GmbH") =>
+  `<VaSt_LStB><ArbGName>${arbeitgeber}</ArbGName><Allgemein><IdNr>${idnr}</IdNr></Allgemein>` +
+  "<Besteuerungsmerkmal><ELStAM><Steuerklasse><Klasse>1</Klasse></Steuerklasse></ELStAM></Besteuerungsmerkmal>" +
+  `<Besteuerungsgrund><BruttoArbLohn>${brutto}</BruttoArbLohn><Kammerbeitrag>12.00</Kammerbeitrag></Besteuerungsgrund></VaSt_LStB>`;
+const lerslXml = `<VaSt_LErsL><LeistungsEmpfaenger><IdNr>${idnr}</IdNr></LeistungsEmpfaenger><Leistung><Betrag>500.00</Betrag><Art>Krankengeld</Art></Leistung></VaSt_LErsL>`;
+const abruf = (...belege: Extract<BelegAbrufResponse, { status: "ok" }>["belege"]) => ({ status: "ok", belege });
+const lstb = (id: string, xml: string | null = lstbXml("50000.00")) => ({ id, belegart: "VaSt_LStB", xml });
+
+type Vorschau = {
+  belege: {
+    id: string;
+    titel: string;
+    status: string;
+    entry: { kind: string; payload: object } | null;
+    vorhanden: { id: string; updatedAt: string }[];
+  }[];
+};
+async function vorschau(...belege: Parameters<typeof abruf>) {
+  mockEric(abruf(...belege));
+  const response = await preview();
+  expect(response.status).toBe(200);
+  return ((await response.json()) as Vorschau).belege;
+}
+const importieren = (...belege: object[]) => post(`${year}/edaten/import`, { belege });
+const auswahl = ({ id, titel, entry }: Vorschau["belege"][number], ersetzt?: { id: string; updatedAt: string }) => ({
+  id,
+  titel,
+  entry,
+  ...(ersetzt ? { ersetzt: { id: ersetzt.id, updatedAt: ersetzt.updatedAt } } : {}),
+});
+const manual = (brutto_cent: number) =>
+  ({
+    kind: "lstb",
+    titel: "Meine Lohnsteuerbescheinigung",
+    herkunft: "nutzer",
+    via: "web",
+    payload: {
+      arbeitgeber_label: "Beispiel",
+      steuerklasse: 1,
+      brutto_cent,
+      lohnsteuer_cent: 0,
+      soli_cent: 0,
+      kist_cent: 0,
+      rv_an_cent: 0,
+      rv_ag_cent: 0,
+      kv_an_cent: 0,
+      pv_an_cent: 0,
+      av_an_cent: 0,
+    },
+  }) as const satisfies Entry;
+
+test("previews receipts for the profile's IdNr without creating the year or exposing raw data", async () => {
+  const requests = mockEric(
+    abruf(
+      lstb("a"),
+      { id: "b", belegart: "VaSt_LErsL", xml: lerslXml },
+      { id: "c", belegart: "VaSt_Pers1", xml: `<VaSt_Pers1><IdNr>${idnr}</IdNr></VaSt_Pers1>` },
+      lstb("d", null),
+      lstb("e", "<broken"),
+      lstb("f", lstbXml("1.00", "Firma \u{1F600}")),
+    ),
+  );
+  const logs = spyOn(console, "log").mockImplementation(() => {});
+  const response = await preview();
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  const text = await response.text();
+  for (const secret of [idnr, "Krankengeld", "VaSt_", pin]) {
+    expect(text).not.toContain(secret);
+    expect(JSON.stringify(logs.mock.calls)).not.toContain(secret);
+  }
+  const { belege, ...rest } = JSON.parse(text) as Vorschau;
+  expect(rest).toEqual({ status: "vorschau" } as object);
+  expect(belege.map(({ id, titel, status }) => [id, titel, status])).toEqual([
+    ["a", "Lohnsteuerbescheinigung", "neu"],
+    ["b", "Lohnersatzleistung", "neu"],
+    ["c", "Stammdaten", "nicht_uebernehmbar"],
+    ["d", "Lohnsteuerbescheinigung", "nicht_uebernehmbar"],
+    ["e", "Lohnsteuerbescheinigung", "nicht_uebernehmbar"],
+    ["f", "Lohnsteuerbescheinigung", "nicht_uebernehmbar"],
+  ]);
+  expect(belege[0]).toMatchObject({
+    entry: { kind: "lstb", payload: { arbeitgeber_label: "Beispiel GmbH", brutto_cent: 5_000_000 } },
+    nichtUebernommen: [{ label: "Kammerbeitrag", cent: 1_200 }],
+    amountCent: 5_000_000,
+    vorhanden: [],
+  });
+  expect(requests).toEqual([
+    {
+      path: "/belege/abrufen",
+      body: {
+        herstellerId: "12345",
+        test: false,
+        pfxEncBase64: sealed.toString("base64"),
+        pin,
+        userId,
+        idnr,
+        jahr: 2025,
+      },
+    },
+  ]);
+  await expect(getTaxYear(userId, 2025)).rejects.toMatchObject({ status: 404 });
+});
+
+const abgelehnt = (...returncodes: string[]) => ({ status: "fehler", code: 610101292, returncodes });
+
+test("asks for the activation instead of failing when the retrieval is not enabled", async () => {
+  mockEric(abgelehnt("371015220"));
+  const response = await preview();
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ status: "nicht_freigeschaltet" });
+});
+
+test.each([
+  [abgelehnt("081005223"), 422, "Steuer-ID registriert"],
+  [abgelehnt("371015218"), 422, "passt nicht zur Steuer-ID"],
+  [abgelehnt("080003101"), 502, "Rückgabecode 080003101"],
+  [abgelehnt(), 502, "ERiC-Code 610101292"],
+])("explains a rejected retrieval %#", async (reply, status, message) => {
+  mockEric(reply);
+  const logs = spyOn(console, "log").mockImplementation(() => {});
+  const response = await preview();
+  expect(response.status).toBe(status);
+  expect(await response.json()).toEqual({ message: expect.stringContaining(message) });
+  expect(JSON.stringify(logs.mock.calls)).toContain("edaten_failed");
+});
+
+test.each([{ status: "ok" }, abgelehnt("371015224"), abgelehnt("371015223")])(
+  "activates the retrieval and accepts an existing permission %#",
+  async (reply) => {
+    certificateId = insertCertificate({ test: true });
+    const requests = mockEric(reply);
+    const response = await activate();
+    expect(response.status).toBe(204);
+    expect(requests).toEqual([
+      {
+        path: "/belege/freischalten",
+        body: { herstellerId: "12345", test: true, pfxEncBase64: sealed.toString("base64"), pin, userId },
+      },
+    ]);
+  },
+);
+
+test("reports a rejected activation", async () => {
+  mockEric(abgelehnt("081005223"));
+  expect((await activate()).status).toBe(422);
+});
+
+test("rejects unusable requests before calling ELSTER", async () => {
+  const requests = mockEric(abruf());
+  expect((await post(`${year}/edaten`, { certificateId, pin }, {})).status).toBe(401);
+  expect((await post("/api/v1/edaten/freischaltung", { certificateId, pin }, {})).status).toBe(401);
+  const { kind, titel, payload } = manual(1);
+  const belege = [{ id: "a", titel, entry: { kind, payload } }];
+  expect((await post(`${year}/edaten/import`, { belege }, {})).status).toBe(401);
+  expect((await post("/api/v1/years/2026/edaten", { certificateId, pin })).status).toBe(422);
+  expect((await preview({ certificateId: "missing" })).status).toBe(404);
+  expect((await preview({ certificateId: insertCertificate({ validUntil: "20200101000000Z" }) })).status).toBe(422);
+  const invalidPin = await preview({ pin: "pinü-geheim" });
+  expect(invalidPin.status).toBe(422);
+  expect(await invalidPin.text()).not.toContain("pinü-geheim");
+
+  const { idnr: _idnr, ...person } = profile.person;
+  saveProfile(userId, { ...profile, person });
+  const withoutIdnr = await preview();
+  expect(withoutIdnr.status).toBe(422);
+  expect(await withoutIdnr.json()).toEqual({ message: expect.stringContaining("Steuer-ID") });
+  saveProfile(userId, profile);
+
+  delete process.env.ERIC_HERSTELLER_ID;
+  expect((await preview()).status).toBe(503);
+  process.env.ERIC_HERSTELLER_ID = "12345";
+
+  database.$client.run("update eric_notice_acknowledgements set version = 'previous' where user_id = ?", [userId]);
+  expect((await preview()).status).toBe(403);
+  expect((await activate()).status).toBe(403);
+  expect(requests).toEqual([]);
+});
+
+function submitYear(taxYearId: string) {
+  database
+    .insert(submissions)
+    .values({
+      taxYearId,
+      mode: "sende",
+      datenart: "ESt_2025",
+      eingabenSha256: "a".repeat(64),
+      ticket: "ticket",
+      ericCode: 0,
+      meldungen: [],
+    })
+    .run();
+}
+
+test("leaves a transmitted year alone", async () => {
+  const [beleg] = await vorschau(lstb("a"));
+  submitYear(createEntry(userId, 2025, manual(1)).taxYearId);
+  const requests = mockEric(abruf());
+  expect((await preview()).status).toBe(409);
+  expect((await importieren(auswahl(beleg!))).status).toBe(409);
+  expect(requests).toEqual([]);
+});
+
+test("imports new receipts once and recognises them later", async () => {
+  const [a, b] = await vorschau(lstb("a"), { id: "b", belegart: "VaSt_LErsL", xml: lerslXml });
+  expect((await importieren(auswahl(a!), auswahl(b!))).status).toBe(204);
+  expect((await importieren(auswahl(a!), auswahl(b!))).status).toBe(204);
+  const imported = listEntries(userId, 2025);
+  expect(imported).toHaveLength(2);
+  expect(imported.find(({ kind }) => kind === "lstb")).toMatchObject({
+    titel: "Lohnsteuerbescheinigung",
+    herkunft: "edaten",
+    via: "web",
+    idempotencyKey: "edaten:a",
+    payload: { brutto_cent: 5_000_000 },
+  });
+
+  const again = await vorschau(lstb("a"), lstb("second"), lstb("a2"));
+  expect(again.map(({ status }) => status)).toEqual(["uebernommen", "neu", "neu"]);
+  const [changed, corrected] = await vorschau(lstb("a", lstbXml("51000.00")), lstb("a2"));
+  expect(changed).toMatchObject({ status: "geaendert", vorhanden: [{ idempotencyKey: "edaten:a" }] });
+  expect(corrected!.status).toBe("neu");
+  expect((await importieren(auswahl(changed!))).status).toBe(409);
+  expect((await importieren(auswahl(changed!, changed!.vorhanden[0]))).status).toBe(204);
+  expect(listEntries(userId, 2025, { kind: "lstb" })).toMatchObject([{ payload: { brutto_cent: 5_100_000 } }]);
+
+  const [replacement] = await vorschau(lstb("new-id"));
+  expect(replacement).toMatchObject({ status: "vorhanden", vorhanden: [{ idempotencyKey: "edaten:a" }] });
+});
+
+test("replaces a manual entry and keeps its document, or adds the receipt next to it", async () => {
+  const documentId = database
+    .insert(documents)
+    .values({
+      userId,
+      filename: "lstb.pdf",
+      mime: "application/pdf",
+      size: 1,
+      sha256: "b".repeat(64),
+      klasse: "B",
+      via: "web",
+      storageKey: crypto.randomUUID(),
+    })
+    .returning()
+    .get().id;
+  const existing = createEntry(userId, 2025, { ...manual(100), documentId });
+  const [a, b] = await vorschau(lstb("a"), lstb("b", lstbXml("10.00")));
+  expect(a).toMatchObject({ status: "vorhanden", vorhanden: [{ id: existing.id, amountCent: 100 }] });
+
+  expect((await importieren(auswahl(a!, a!.vorhanden[0]), auswahl(b!))).status).toBe(204);
+  const rows = listEntries(userId, 2025);
+  expect(rows).toHaveLength(2);
+  expect(rows.find(({ id }) => id === existing.id)).toMatchObject({
+    titel: "Lohnsteuerbescheinigung",
+    herkunft: "edaten",
+    documentId,
+    idempotencyKey: "edaten:a",
+    payload: { brutto_cent: 5_000_000 },
+  });
+});
+
+test("changes nothing when one of the choices is outdated", async () => {
+  createEntry(userId, 2025, manual(100));
+  const [a, b] = await vorschau(lstb("a"), lstb("b"));
+  const [vorhanden] = a!.vorhanden;
+  const lohnersatz = createEntry(userId, 2025, {
+    kind: "est1a.lohnersatz",
+    titel: "Elterngeld",
+    herkunft: "nutzer",
+    via: "web",
+    payload: { betrag_cent: 1, ausland: false },
+  });
+  const before = listEntries(userId, 2025);
+  const outdated = await Promise.all(
+    [
+      { ...vorhanden!, updatedAt: "2020-01-01T00:00:00.000Z" },
+      { id: lohnersatz.id, updatedAt: lohnersatz.updatedAt },
+    ].map((ersetzt) => importieren(auswahl(b!), auswahl(a!, ersetzt))),
+  );
+  expect(outdated.map(({ status }) => status)).toEqual([409, 409]);
+  expect((await importieren(auswahl(a!, vorhanden), auswahl(b!, vorhanden))).status).toBe(409);
+  expect((await importieren(auswahl(a!, { ...vorhanden!, id: "missing" }))).status).toBe(404);
+  expect((await importieren({ ...auswahl(a!), entry: { kind: "lstb", payload: { brutto_cent: 1 } } })).status).toBe(
+    422,
+  );
+  expect((await importieren({ ...auswahl(a!), entry: { kind: "offen", payload: {} } })).status).toBe(422);
+  expect(listEntries(userId, 2025)).toEqual(before);
+});
+
+test("keeps the ELSTER origin only while the values are unchanged", async () => {
+  const [a] = await vorschau(lstb("a"));
+  await importieren(auswahl(a!));
+  const put = async (changes: object) => {
+    const [entry] = listEntries(userId, 2025);
+    const { kind, titel, payload, herkunft, via } = entry!;
+    const response = await app.handle(
+      new Request(new URL(`${year}/entries/${entry!.id}`, API_URL).href, {
+        method: "PUT",
+        headers: { cookie, "content-type": "application/json", "x-expected-updated-at": entry!.updatedAt },
+        body: JSON.stringify({ kind, titel, payload, herkunft, via, ...changes }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    return ((await response.json()) as Entry).herkunft;
+  };
+  expect(await put({ titel: "Umbenannt" })).toBe("edaten");
+  expect(await put({ payload: manual(1).payload })).toBe("nutzer");
+  expect(await put({ herkunft: "edaten" })).toBe("nutzer");
+  expect(createEntry(userId, 2025, { ...manual(2), herkunft: "edaten" }).herkunft).toBe("nutzer");
+});

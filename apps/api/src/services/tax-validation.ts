@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { isCertificateExpired, type SubmitInput } from "@tax-tracker/shared/contracts/certificate";
+import type { SubmitInput } from "@tax-tracker/shared/contracts/certificate";
 import type { Profile, ProfileDraft } from "@tax-tracker/shared/contracts/profile";
 import { submissions } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
@@ -9,7 +9,7 @@ import { FELDER } from "@tax-tracker/shared/steuer/felder";
 import { DATENART, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { database } from "../db";
 import { logEvent } from "../logger";
-import { ownedCertificate } from "./certificates";
+import { usableCertificate } from "./certificates";
 import type { createDocumentService } from "./documents";
 import { requireEricNotice } from "./eric-notice";
 import { submitXml, validateXml, type EricMeldung } from "./eric";
@@ -357,6 +357,12 @@ export function resolveHerstellerId(
   return id && !BLOCKED_HERSTELLER_IDS.has(id) ? id : undefined;
 }
 
+export function requireHerstellerId(): string {
+  const herstellerId = resolveHerstellerId();
+  if (!herstellerId) throw new TaxYearError(503, "Die Übermittlung ist auf diesem Server noch nicht eingerichtet.");
+  return herstellerId;
+}
+
 export async function submitTaxYear(
   userId: string,
   jahr: SupportedTaxYear,
@@ -370,10 +376,8 @@ export async function submitTaxYear(
     throw new ConflictError("Die Angaben wurden geändert. Prüfe die aktuelle Erklärung vor der Übermittlung.");
   }
   if (!profile) throw new TaxYearError(422, "Vervollständige zuerst dein Steuerprofil.");
-  const herstellerId = resolveHerstellerId();
-  if (!herstellerId) throw new TaxYearError(503, "Die Übermittlung ist auf diesem Server noch nicht eingerichtet.");
-  const certificate = ownedCertificate(userId, certificateId);
-  if (isCertificateExpired(certificate.validUntil)) throw new TaxYearError(422, "Das Zertifikat ist abgelaufen.");
+  const herstellerId = requireHerstellerId();
+  const certificate = usableCertificate(userId, certificateId);
   if (certificate.test && mode === "sende")
     throw new TaxYearError(422, "Mit einem Testzertifikat ist nur eine Testübermittlung möglich.");
 

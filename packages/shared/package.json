@@ -11,6 +11,7 @@
     "./xml": "./src/xml.ts",
     "./contracts/certificate": "./src/contracts/certificate.ts",
     "./contracts/document": "./src/contracts/document.ts",
+    "./contracts/edaten": "./src/contracts/edaten.ts",
     "./contracts/entry": "./src/contracts/entry.ts",
     "./contracts/eric": "./src/contracts/eric.ts",
     "./contracts/health": "./src/contracts/health.ts",

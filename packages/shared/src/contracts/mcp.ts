@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { supportedTaxYearSchema } from "../steuer/jahreswerte";
-import { EntrySchema, HERKUNFT, travelFields, type Entry } from "./entry";
+import { EntrySchema, HERKUNFT_EINGABE, travelFields, type Entry } from "./entry";
 import { AusnahmeSchema, TagesregelSchema } from "./kalender";
 import { ISO_8859_15, xmlText } from "./xml-text";
 
@@ -58,7 +58,7 @@ const entryFields = {
     .describe("JJJJ-MM-TT. Unbekanntes Datum weglassen, bei n.arbeitsmittel Kaufdatum erfragen. Nie schätzen."),
   payload: z.looseObject({}).describe("Felder aus get_entry_schema(kind, jahr). Geldbeträge in ganzen Cent."),
   herkunft: z
-    .enum(HERKUNFT)
+    .enum(HERKUNFT_EINGABE)
     .describe(
       "beleg = abgelesen, auch ohne Upload oder document_id. nutzer = Nutzerangabe. geschaetzt = bestätigte Schätzung.",
     ),

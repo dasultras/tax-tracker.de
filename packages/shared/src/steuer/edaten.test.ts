@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { EntrySchema } from "../contracts/entry";
 import { findNodes, findText, parseXml } from "../xml";
-import { buildBelegAbholung, buildBelegAnfrage, buildBelegFreischaltung, mapBeleg } from "./edaten";
+import { belegTitel, buildBelegAbholung, buildBelegAnfrage, buildBelegFreischaltung, mapBeleg } from "./edaten";
 
 const idnr = "86095742719";
 const request = { herstellerId: "12345", test: false };
@@ -66,7 +66,9 @@ describe("Belegabruf requests", () => {
 function draft(xml: string) {
   const beleg = mapBeleg(xml, idnr);
   if (!beleg.entry) throw new Error(beleg.grund);
-  expect(EntrySchema.safeParse({ ...beleg.entry, herkunft: "beleg", via: "test" }).error).toBeUndefined();
+  expect(
+    EntrySchema.safeParse({ ...beleg.entry, titel: beleg.titel, herkunft: "edaten", via: "test" }).error,
+  ).toBeUndefined();
   return { ...beleg, entry: beleg.entry };
 }
 
@@ -85,7 +87,7 @@ const lstb = (grundlagen: string, klassen = ["1"], person = idnr) =>
 
 describe("Lohnsteuerbescheinigung", () => {
   test("maps every supported line to cents", () => {
-    const { belegart, entry, nichtUebernommen } = draft(
+    const { titel, entry, nichtUebernommen } = draft(
       lstb(
         "<BruttoArbLohn>54321.09</BruttoArbLohn><LSteuer>8765.43</LSteuer><Soli>12.34</Soli><ArbnKiSteuer>788.88</ArbnKiSteuer>" +
           "<ArbgAnteilRenVers>5051.86</ArbgAnteilRenVers><ArbnAnteilRenVers>5051.87</ArbnAnteilRenVers>" +
@@ -94,10 +96,9 @@ describe("Lohnsteuerbescheinigung", () => {
           "<ArbnAnteilArblVers>706.17</ArbnAnteilArblVers><StFreiArbgLeistg>240.00</StFreiArbgLeistg><PauschArbgLeistg>99.90</PauschArbgLeistg>",
       ),
     );
-    expect(belegart).toBe("VaSt_LStB");
+    expect(titel).toBe("Lohnsteuerbescheinigung");
     expect(entry).toEqual({
       kind: "lstb",
-      titel: "Lohnsteuerbescheinigung",
       payload: {
         arbeitgeber_label: "Müller & Söhne GmbH",
         steuerklasse: 1,
@@ -193,7 +194,6 @@ describe("Kranken- und Pflegeversicherung", () => {
     );
     expect(entry).toEqual({
       kind: "vor.kv_meldung",
-      titel: "Kranken- und Pflegeversicherung",
       payload: {
         kv_basis_cent: 210_100,
         ohne_krankengeld_cent: 10_000,
@@ -260,13 +260,12 @@ const lersl = (betraege: string[]) =>
 
 describe("Lohnersatzleistungen", () => {
   test("nets repayments and keeps the health-related type out of the entry", () => {
-    const { entry } = draft(lersl(["1500.00", "-200.50"]));
-    expect(entry).toEqual({
-      kind: "est1a.lohnersatz",
+    const beleg = draft(lersl(["1500.00", "-200.50"]));
+    expect(beleg).toEqual({
       titel: "Lohnersatzleistung",
-      payload: { betrag_cent: 129_950, ausland: false },
+      entry: { kind: "est1a.lohnersatz", payload: { betrag_cent: 129_950, ausland: false } },
+      nichtUebernommen: [],
     });
-    expect(JSON.stringify(entry)).not.toContain("Krankengeld");
   });
 
   test("offers no entry for a net repayment or an empty receipt", () => {
@@ -276,10 +275,21 @@ describe("Lohnersatzleistungen", () => {
 });
 
 test("names receipts without a counterpart in the app", () => {
+  const ohneEntry = { entry: null, nichtUebernommen: [] };
   expect(mapBeleg("<VaSt_RBM version='202501'/>", idnr)).toEqual({
-    belegart: "VaSt_RBM",
-    entry: null,
+    ...ohneEntry,
+    titel: "Rentenbezugsmitteilung",
     grund: "Diese Belegart kann die App noch nicht übernehmen.",
-    nichtUebernommen: [],
   });
+  expect(mapBeleg("<VaSt_Pers2 version='1'/>", idnr)).toEqual({
+    ...ohneEntry,
+    titel: "Stammdaten",
+    grund: "Stammdaten pflegst du im Profil.",
+  });
+  expect(mapBeleg("<VaSt_Neu/>", idnr).titel).toBe("Beleg VaSt_Neu");
+  expect(mapBeleg(lersl(["1.00"]), "12345678901")).toMatchObject({ titel: "Lohnersatzleistung", entry: null });
+});
+
+test("names a receipt by its type when ELSTER did not deliver the content", () => {
+  expect(belegTitel("VaSt_LStB")).toBe("Lohnsteuerbescheinigung");
 });

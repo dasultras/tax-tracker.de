@@ -304,7 +304,7 @@ export function serializeEntry(row: typeof entries.$inferSelect) {
   return { ...entry, id, taxYearId, createdAt: createdAt.toISOString(), updatedAt: updatedAt.toISOString() };
 }
 
-function entryAmountCent(entry: Entry, rates: Jahreswerte, kalender: KalenderSumme): number | null {
+export function entryAmountCent(entry: Entry, rates: Jahreswerte, kalender: KalenderSumme): number | null {
   switch (entry.kind) {
     case "lstb":
       return entry.payload.brutto_cent;
