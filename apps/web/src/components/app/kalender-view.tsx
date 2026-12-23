@@ -22,7 +22,7 @@ import {
 import { cn } from "cn";
 import { CalendarCheck, CalendarRange, ChevronLeft, ChevronRight, Plus, Receipt, Repeat, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { Popover } from "radix-ui";
+import { DropdownMenu, Popover } from "radix-ui";
 import { useRef, useState, useTransition, type FormEvent, type ReactNode, type SyntheticEvent } from "react";
 import { toast } from "sonner";
 import { ENTRY_LABELS } from "@/components/app/entry-fields";
@@ -313,7 +313,7 @@ export function KalenderView({
       >
         <AddMenu
           locked={locked}
-          onTriggerClick={rememberTrigger}
+          onTrigger={rememberTrigger}
           onSelect={(art) =>
             setDialog(
               art === "regel" ? { art } : art === "beleg" ? { art, datum: defaultDatum } : { art, ab: defaultDatum },
@@ -682,82 +682,66 @@ function Legend({
   );
 }
 
+const ADD_ITEMS = [
+  {
+    art: "ausnahme",
+    icon: CalendarRange,
+    title: "Ausnahme",
+    hint: "Urlaub, Krankheit, Dienstreise oder ein abweichender Tag",
+  },
+  { art: "regel", icon: Repeat, title: "Regel", hint: "Feste Fahrt- oder Homeoffice-Tage je Woche" },
+  { art: "beleg", icon: Receipt, title: "Beleg", hint: "Eintrag mit Datum, auf Wunsch mit Belegdatei" },
+] as const;
+
+type AddAction = (typeof ADD_ITEMS)[number]["art"];
+
 function AddMenu({
   locked,
-  onTriggerClick,
+  onTrigger,
   onSelect,
 }: {
   locked: boolean;
-  onTriggerClick: (event: SyntheticEvent<HTMLElement>) => void;
-  onSelect: (art: "regel" | "ausnahme" | "beleg") => void;
+  onTrigger: (event: SyntheticEvent<HTMLElement>) => void;
+  onSelect: (art: AddAction) => void;
 }) {
+  const selected = useRef<AddAction | null>(null);
+
   return (
-    <Popover.Root>
-      <Popover.Trigger asChild onClick={onTriggerClick}>
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild onPointerDown={onTrigger} onKeyDown={onTrigger}>
         <Button type="button" size="icon" aria-label="Hinzufügen" disabled={locked}>
           <Plus aria-hidden="true" />
         </Button>
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          role="menu"
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
           aria-label="Hinzufügen"
           align="end"
           sideOffset={6}
+          onCloseAutoFocus={(event) => {
+            if (!selected.current) return;
+            event.preventDefault();
+            onSelect(selected.current);
+            selected.current = null;
+          }}
           className="z-50 grid w-72 gap-1 rounded-lg border bg-popover p-1.5 text-sm text-popover-foreground shadow-lg"
         >
-          <MenuItem
-            icon={<CalendarRange aria-hidden="true" className="size-4" />}
-            title="Ausnahme"
-            hint="Urlaub, Krankheit, Dienstreise oder ein abweichender Tag"
-            onClick={() => onSelect("ausnahme")}
-          />
-          <MenuItem
-            icon={<Repeat aria-hidden="true" className="size-4" />}
-            title="Regel"
-            hint="Feste Fahrt- oder Homeoffice-Tage je Woche"
-            onClick={() => onSelect("regel")}
-          />
-          {locked ? null : (
-            <MenuItem
-              icon={<Receipt aria-hidden="true" className="size-4" />}
-              title="Beleg"
-              hint="Eintrag mit Datum, auf Wunsch mit Belegdatei"
-              onClick={() => onSelect("beleg")}
-            />
-          )}
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
-  );
-}
-
-function MenuItem({
-  icon,
-  title,
-  hint,
-  onClick,
-}: {
-  icon: ReactNode;
-  title: string;
-  hint: string;
-  onClick: () => void;
-}) {
-  return (
-    <Popover.Close asChild>
-      <button
-        type="button"
-        role="menuitem"
-        onClick={onClick}
-        className="flex items-start gap-2.5 rounded-md p-2.5 text-left hover:bg-accent-subtle"
-      >
-        <span className="mt-0.5 text-accent">{icon}</span>
-        <span className="grid">
-          {title}
-          <small className="text-xs text-muted-foreground">{hint}</small>
-        </span>
-      </button>
-    </Popover.Close>
+          {ADD_ITEMS.map((item) => (
+            <DropdownMenu.Item
+              key={item.art}
+              onSelect={() => (selected.current = item.art)}
+              className="flex cursor-default items-start gap-2.5 rounded-md p-2.5 text-left outline-none select-none data-highlighted:bg-accent-subtle"
+            >
+              <item.icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-accent" />
+              <span className="grid">
+                {item.title}
+                <small className="text-xs text-muted-foreground">{item.hint}</small>
+              </span>
+            </DropdownMenu.Item>
+          ))}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
   );
 }
 

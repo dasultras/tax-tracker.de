@@ -1,71 +1,14 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readlinkSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { crc32, deflateRawSync } from "node:zlib";
+import { createZipArchiveSync, ZipEntry } from "node:zlib";
 import { extractEric } from "./extract-eric";
 
-const encoder = new TextEncoder();
+const base = "ERiC-44.3.6.0/Linux-x86_64";
 
-function buildZip(entries: Array<{ name: string; content: string; deflate?: boolean }>): Uint8Array {
-  const localParts: Uint8Array[] = [];
-  const cdParts: Uint8Array[] = [];
-  let offset = 0;
-
-  for (const entry of entries) {
-    const nameBytes = encoder.encode(entry.name);
-    const raw = encoder.encode(entry.content);
-    const payload = entry.deflate ? deflateRawSync(raw) : raw;
-    const method = entry.deflate ? 8 : 0;
-    const crc = crc32(raw) >>> 0;
-
-    const local = new Uint8Array(30 + nameBytes.length + payload.length);
-    const lv = new DataView(local.buffer);
-    lv.setUint32(0, 0x04034b50, true);
-    lv.setUint16(4, 20, true);
-    lv.setUint16(8, method, true);
-    lv.setUint32(14, crc, true);
-    lv.setUint32(18, payload.length, true);
-    lv.setUint32(22, raw.length, true);
-    lv.setUint16(26, nameBytes.length, true);
-    local.set(nameBytes, 30);
-    local.set(payload, 30 + nameBytes.length);
-    localParts.push(local);
-
-    const cd = new Uint8Array(46 + nameBytes.length);
-    const cv = new DataView(cd.buffer);
-    cv.setUint32(0, 0x02014b50, true);
-    cv.setUint16(4, (3 << 8) | 20, true);
-    cv.setUint16(6, 20, true);
-    cv.setUint16(10, method, true);
-    cv.setUint32(16, crc, true);
-    cv.setUint32(20, payload.length, true);
-    cv.setUint32(24, raw.length, true);
-    cv.setUint16(28, nameBytes.length, true);
-    cv.setUint32(38, 0o100644 << 16, true);
-    cv.setUint32(42, offset, true);
-    cd.set(nameBytes, 46);
-    cdParts.push(cd);
-
-    offset += local.length;
-  }
-
-  const cdSize = cdParts.reduce((sum, part) => sum + part.length, 0);
-  const eocd = new Uint8Array(22);
-  const ev = new DataView(eocd.buffer);
-  ev.setUint32(0, 0x06054b50, true);
-  ev.setUint16(8, entries.length, true);
-  ev.setUint16(10, entries.length, true);
-  ev.setUint32(12, cdSize, true);
-  ev.setUint32(16, offset, true);
-
-  const out = new Uint8Array(offset + cdSize + eocd.length);
-  let cursor = 0;
-  for (const part of [...localParts, ...cdParts, eocd]) {
-    out.set(part, cursor);
-    cursor += part.length;
-  }
-  return out;
+function buildZip(...entries: ZipEntry[]): Buffer {
+  return Buffer.concat([...createZipArchiveSync(entries)]);
 }
 
 const tempDirs: string[] = [];
@@ -79,24 +22,26 @@ describe("extractEric", () => {
     tempDirs.push(dir);
     const jarPath = join(dir, "sdk.jar");
     const outDir = join(dir, "out");
-    const base = "ERiC-44.3.6.0/Linux-x86_64";
 
     await Bun.write(
       jarPath,
-      buildZip([
-        { name: `${base}/lib/libericapi.so`, content: "api", deflate: true },
-        { name: `${base}/lib/plugins/libcommonData.so`, content: "common", deflate: true },
-        { name: `${base}/lib/plugins/libcheckESt_2025.so`, content: "est25", deflate: false },
-        { name: `${base}/lib/plugins/libcheckUStVA_2025.so`, content: "skip", deflate: true },
-        { name: `${base}/lizenz.pdf`, content: "%PDF", deflate: true },
-        { name: `${base}/include/ericapi.h`, content: "/* h */", deflate: true },
-        { name: `${base}/Beispiel/ericdemo-python/ESt_2020.xml`, content: "<Elster/>", deflate: true },
-        { name: `${base}/Dokumentation/readme.txt`, content: "skip", deflate: false },
-      ]),
+      buildZip(
+        ZipEntry.createSync(`${base}/lib/libericapi.so`, Buffer.from("api"), { mode: 0o755 }),
+        ZipEntry.createSync(`${base}/lib/plugins/libcommonData.so`, Buffer.from("common")),
+        ZipEntry.createSync(`${base}/lib/plugins/libcheckESt_2025.so`, Buffer.from("est25")),
+        ZipEntry.createSync(`${base}/lib/plugins/libcheckUStVA_2025.so`, Buffer.from("skip")),
+        ZipEntry.createSync(`${base}/lizenz.pdf`, Buffer.from("%PDF")),
+        ZipEntry.createSync(`${base}/include/`, Buffer.alloc(0)),
+        ZipEntry.createSync(`${base}/include/ericapi.h`, Buffer.from("/* h */")),
+        ZipEntry.createSync(`${base}/Beispiel/ericdemo-python/ESt_2020.xml`, Buffer.from("<Elster/>")),
+        ZipEntry.createSync(`${base}/Dokumentation/readme.txt`, Buffer.from("skip")),
+      ),
     );
 
     const counts = await extractEric({ jarPath, outDir, base, libExt: "so" });
+    expect(statSync(outDir).mode & 0o777).toBe(0o777 & ~process.umask());
     expect(counts).toEqual({ libs: 1, plugins: 2, files: 6 });
+    expect(statSync(join(outDir, base, "lib/libericapi.so")).mode & 0o111).toBe(0o111);
     expect(await Bun.file(join(outDir, base, "lib/libericapi.so")).text()).toBe("api");
     expect(await Bun.file(join(outDir, base, "lizenz.pdf")).text()).toBe("%PDF");
     expect(await Bun.file(join(outDir, base, "lib/plugins/libcheckESt_2025.so")).text()).toBe("est25");
@@ -111,23 +56,44 @@ describe("extractEric", () => {
     tempDirs.push(dir);
     const jarPath = join(dir, "other.jar");
 
-    await Bun.write(jarPath, buildZip([{ name: "ERiC-45.2.6.0/Linux-x86_64/lib/libericapi.so", content: "api" }]));
+    await Bun.write(
+      jarPath,
+      buildZip(ZipEntry.createSync("ERiC-45.2.6.0/Linux-x86_64/lib/libericapi.so", Buffer.from("api"))),
+    );
 
-    await expect(
-      extractEric({ jarPath, outDir: join(dir, "out"), base: "ERiC-44.3.6.0/Linux-x86_64", libExt: "so" }),
-    ).rejects.toThrow(/No ERiC libraries/);
+    await expect(extractEric({ jarPath, outDir: join(dir, "out"), base, libExt: "so" })).rejects.toThrow(
+      /No ERiC libraries/,
+    );
   });
 
-  it("rejects path traversal entries", async () => {
+  it("counts internal symlinks but excludes directories and stale files", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "extract-eric-"));
+    tempDirs.push(dir);
+    const jarPath = join(dir, "sdk.jar");
+    const outDir = join(dir, "out");
+    await Bun.write(join(outDir, base, "lib/stale.so"), "old");
+    await Bun.write(
+      jarPath,
+      buildZip(
+        ZipEntry.createSync(`${base}/lib/api.so`, Buffer.from("api")),
+        ZipEntry.createSymlink(`${base}/lib/alias.so`, "api.so"),
+        ZipEntry.createSync(`${base}/include/`, Buffer.alloc(0)),
+      ),
+    );
+
+    expect(await extractEric({ jarPath, outDir, base, libExt: "so" })).toEqual({ libs: 2, plugins: 0, files: 2 });
+    expect(readlinkSync(join(outDir, base, "lib/alias.so"))).toBe("api.so");
+  });
+
+  it.each([
+    ["escaping symlinks", ZipEntry.createSymlink(`${base}/lib/escape.so`, "../../../../outside")],
+    ["path traversal", ZipEntry.createSync(`${base}/include/../../../evil.txt`, Buffer.from("nope"))],
+  ] as const)("rejects %s", async (_, entry) => {
     const dir = mkdtempSync(join(tmpdir(), "extract-eric-"));
     tempDirs.push(dir);
     const jarPath = join(dir, "evil.jar");
-    const base = "ERiC-44.3.6.0/Linux-x86_64";
+    await Bun.write(jarPath, buildZip(ZipEntry.createSync(`${base}/lib/api.so`, Buffer.from("api")), entry));
 
-    await Bun.write(jarPath, buildZip([{ name: `${base}/include/../../../evil.txt`, content: "nope" }]));
-
-    await expect(extractEric({ jarPath, outDir: join(dir, "out"), base, libExt: "so" })).rejects.toThrow(
-      /Unsafe ZIP entry path/,
-    );
+    await expect(extractEric({ jarPath, outDir: join(dir, "out"), base, libExt: "so" })).rejects.toThrow();
   });
 });

@@ -19,6 +19,44 @@ async function clearKalender(page: Page) {
   ]);
 }
 
+test("steuert das Hinzufügen-Menü per Tastatur und gibt den Fokus nach jedem Dialog zurück", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/app/kalender?jahr=2025");
+  const trigger = page.getByRole("button", { name: "Hinzufügen", exact: true });
+
+  async function openAndClose(name: string) {
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name });
+    await expect(page.getByRole("menu")).toBeHidden();
+    await expect(dialog.locator(":focus")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(trigger).toBeFocused();
+  }
+
+  await trigger.click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("menuitem", { name: /^Ausnahme/ })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("menuitem", { name: /^Regel/ })).toBeFocused();
+  await capturePrMedia(page, "kalender-hinzufuegen");
+  await openAndClose("Regel hinzufügen");
+
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menuitem", { name: /^Ausnahme/ })).toBeFocused();
+  await openAndClose("Ausnahme eintragen");
+
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("menuitem", { name: /^Ausnahme/ })).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(page.getByRole("menuitem", { name: /^Beleg/ })).toBeFocused();
+  await openAndClose("Beleg erfassen");
+});
+
 test("leitet Fahrtage aus Regeln, Feiertagen und Ausnahmen ab", async ({ page }) => {
   await signIn(page);
   const draft = {
