@@ -1,7 +1,23 @@
 import { ERIC, EricError, Flag, getEric, isEricInitialized, type Eric } from "@tax-tracker/eric";
-import { CERTIFICATE_MAX_BYTES, isCertificateExpired, PIN_PATTERN } from "@tax-tracker/shared/contracts/certificate";
+import { CERTIFICATE_MAX_BYTES, isCertificateExpired } from "@tax-tracker/shared/contracts/certificate";
+import {
+  CheckRequestSchema,
+  FinanzaemterQuerySchema,
+  SealRequestSchema,
+  SubmitRequestSchema,
+  ValidateRequestSchema,
+  type CertificateError,
+  type CheckResponse,
+  type FinanzaemterResponse,
+  type LandnummernResponse,
+  type SealResponse,
+  type SteuernummerResponse,
+  type StorageError,
+  type SubmissionReport,
+  type ValidationReport,
+} from "@tax-tracker/shared/contracts/eric";
 import { open, seal } from "@tax-tracker/shared/crypto";
-import { Elysia, t } from "elysia";
+import { Elysia } from "elysia";
 import { enqueue } from "./queue";
 
 type EricService = Pick<
@@ -24,20 +40,10 @@ interface AppDeps {
   certKey?: Uint8Array;
 }
 
-const cString = t.String({ pattern: "^[^\\x00]*$" });
-// WHY: seal() prepends version, IV and auth tag to the PFX.
-const SEALED_HEADER_BYTES = 29;
-const base64 = (maxBytes: number) =>
-  t.String({
-    minLength: 4,
-    maxLength: Math.ceil(maxBytes / 3) * 4,
-    pattern: "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$",
-  });
-const pin = t.String({ pattern: PIN_PATTERN.source });
-const userId = t.String({ minLength: 1, maxLength: 255, pattern: "^[^\\x00-\\x1f]+$" });
 const CERTIFICATE_FUNCTIONS = new Set(["EricZertifikatOeffnenAusBytes", "EricHoleZertifikatEigenschaften"]);
-const unconfigured = { error: "Certificate storage is not configured" } as const;
-const invalidCertificate = { error: "Invalid certificate or PIN" } as const;
+const unconfigured: StorageError = { error: "Certificate storage is not configured" };
+const invalidRequest: CertificateError = { error: "Invalid request" };
+const invalidCertificate: CertificateError = { error: "Invalid certificate or PIN" };
 
 export function createApp({
   run = (task) => enqueue(() => task(getEric())),
@@ -46,8 +52,8 @@ export function createApp({
 }: Partial<AppDeps> = {}) {
   return new Elysia()
     .onError(({ code, error, status }) => {
-      if (code === "VALIDATION") return status(422, { error: "Invalid request" });
-      if (code === "PARSE") return status(400, { error: "Invalid request" });
+      if (code === "VALIDATION") return status(422, invalidRequest);
+      if (code === "PARSE") return status(400, invalidRequest);
       if (code === "NOT_FOUND") return status(404, { error: "Not found" });
       // INVARIANT: all ERIC_CRYPT_* codes share the 610201xxx range.
       if (error instanceof EricError && CERTIFICATE_FUNCTIONS.has(error.fn) && Math.floor(error.code / 1000) === 610201)
@@ -80,16 +86,9 @@ export function createApp({
           fehler,
           hinweise,
           ...(preview && pdf ? { pdfBase64: Buffer.from(pdf).toString("base64") } : {}),
-        };
+        } satisfies ValidationReport;
       },
-      {
-        body: t.Object({
-          xml: cString,
-          datenartVersion: cString,
-          preview: t.Optional(t.Boolean()),
-          pruefeHinweise: t.Optional(t.Boolean()),
-        }),
-      },
+      { body: ValidateRequestSchema },
     )
     .post(
       "/checks",
@@ -97,45 +96,35 @@ export function createApp({
         run((eric) => {
           switch (body.kind) {
             case "idnr":
-              return { ok: eric.pruefeIdNr(body.value) };
+              return { ok: eric.pruefeIdNr(body.value) } satisfies CheckResponse;
             case "iban":
-              return { ok: eric.pruefeIBAN(body.value) };
+              return { ok: eric.pruefeIBAN(body.value) } satisfies CheckResponse;
             case "bic":
-              return { ok: eric.pruefeBIC(body.value) };
+              return { ok: eric.pruefeBIC(body.value) } satisfies CheckResponse;
             case "bufa":
-              return { ok: eric.pruefeBuFaNummer(body.value) };
+              return { ok: eric.pruefeBuFaNummer(body.value) } satisfies CheckResponse;
             case "steuernummer":
               try {
                 const stnr13 = eric.makeElsterSteuernummer(body.steuernummerBescheid, body.landesNr, body.bufaNr);
-                return { ok: true, stnr13 };
+                return { ok: true, stnr13 } satisfies SteuernummerResponse;
               } catch (error) {
-                if (error instanceof EricError && error.fn === "EricMakeElsterStnr") return { ok: false };
+                if (error instanceof EricError && error.fn === "EricMakeElsterStnr")
+                  return { ok: false } satisfies SteuernummerResponse;
                 throw error;
               }
           }
         }),
-      {
-        body: t.Union([
-          t.Object({
-            kind: t.Union([t.Literal("idnr"), t.Literal("iban"), t.Literal("bic"), t.Literal("bufa")]),
-            value: cString,
-          }),
-          t.Object({
-            kind: t.Literal("steuernummer"),
-            steuernummerBescheid: cString,
-            landesNr: cString,
-            bufaNr: cString,
-          }),
-        ]),
-      },
+      { body: CheckRequestSchema },
     )
     .get(
       "/finanzaemter",
       ({ query: { land } }) =>
         run((eric) =>
-          land === undefined ? { landnummern: eric.finanzamtLandNummern() } : { finanzaemter: eric.finanzaemter(land) },
+          land === undefined
+            ? ({ landnummern: eric.finanzamtLandNummern() } satisfies LandnummernResponse)
+            : ({ finanzaemter: eric.finanzaemter(land) } satisfies FinanzaemterResponse),
         ),
-      { query: t.Object({ land: t.Optional(t.String({ pattern: "^[0-9]{2}$" })) }) },
+      { query: FinanzaemterQuerySchema },
     )
     .post(
       "/certificates/seal",
@@ -143,20 +132,21 @@ export function createApp({
         if (!certKey) return status(503, unconfigured);
         const pfx = Buffer.from(body.pfxBase64, "base64");
         try {
-          if (pfx.length > CERTIFICATE_MAX_BYTES) return status(422, { error: "Invalid request" });
+          if (pfx.length > CERTIFICATE_MAX_BYTES) return status(422, invalidRequest);
           const { tokenTyp, registrierertyp, test, validUntil } = await run((eric) =>
             eric.inspectCertificate(pfx, body.pin),
           );
           if (tokenTyp !== "Software" || registrierertyp === "Organisation" || !validUntil)
-            return status(422, { error: "Unsupported certificate" });
-          if (isCertificateExpired(validUntil)) return status(422, { error: "Certificate expired" });
+            return status(422, { error: "Unsupported certificate" } satisfies CertificateError);
+          if (isCertificateExpired(validUntil))
+            return status(422, { error: "Certificate expired" } satisfies CertificateError);
           const pfxEnc = seal(pfx, certKey, `certificates:${body.userId}`);
-          return { pfxEncBase64: Buffer.from(pfxEnc).toString("base64"), test, validUntil };
+          return { pfxEncBase64: Buffer.from(pfxEnc).toString("base64"), test, validUntil } satisfies SealResponse;
         } finally {
           pfx.fill(0);
         }
       },
-      { body: t.Object({ pfxBase64: base64(CERTIFICATE_MAX_BYTES), pin, userId }) },
+      { body: SealRequestSchema },
     )
     .post(
       "/submit",
@@ -196,20 +186,11 @@ export function createApp({
             ...(antwort?.transferticket ? { transferticket: antwort.transferticket } : {}),
             ...(antwort?.returncodeTH ? { returncodeTH: antwort.returncodeTH } : {}),
             ...(pdf ? { pdfBase64: Buffer.from(pdf).toString("base64") } : {}),
-          };
+          } satisfies SubmissionReport;
         } finally {
           pfx.fill(0);
         }
       },
-      {
-        body: t.Object({
-          xml: cString,
-          datenartVersion: cString,
-          pfxEncBase64: base64(CERTIFICATE_MAX_BYTES + SEALED_HEADER_BYTES),
-          pin,
-          userId,
-          fussText: t.Optional(cString),
-        }),
-      },
+      { body: SubmitRequestSchema },
     );
 }
