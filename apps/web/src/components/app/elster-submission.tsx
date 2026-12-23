@@ -113,6 +113,8 @@ export function ElsterSubmission({
           .submit.post({ mode, certificateId, pin: transientPin, confirmed: true, eingabenSha256 });
         if (!data) {
           const value = error?.value;
+          // UPSTREAM: Eden wraps a failed fetch as 503 with the original Error.
+          if (error?.status === 503 && value instanceof Error) throw value;
           toast.error(
             value && typeof value === "object" && "message" in value && typeof value.message === "string"
               ? value.message

@@ -98,13 +98,13 @@ export function profilesForRedaction(userId: string): ProfileDraft[] {
       where: (row, { eq }) => eq(row.userId, userId),
     })
     .sync();
-  const profiles = submissionProfiles(
+  const submitted = submissionProfiles(
     database,
     userId,
     years.map(({ id }) => id),
   );
   const { profile } = readProfile(database, userId);
-  return profile ? [profile, ...profiles] : profiles;
+  return profile ? [profile, ...submitted] : submitted;
 }
 
 export function getCompleteProfile({ profile }: ProfileSnapshot): Profile | null {

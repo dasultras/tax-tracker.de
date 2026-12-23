@@ -328,6 +328,7 @@ test("zeigt die BIC abhängig von der Länderkennung der IBAN", async ({ page })
   await expect(bic).toBeHidden();
   await iban.fill("AT611904300234573201");
   await expect(bic).toBeVisible();
+  await capturePrMedia(page, "profil-auslandsiban");
   await iban.fill(bank.iban);
   await expect(bic).toBeHidden();
 });
@@ -339,7 +340,7 @@ test("verlangt eine Postleitzahl oder bei Wohnsitz im Ausland den Staat", async 
     adressen: [{ id: "home", strasse: "Feldweg", hausnr: "3", ort: "Dinslaken" }],
     bufa: "5101",
     stnr13: "5101012345678",
-    bank: { keine: false },
+    bank: { keine: false, iban: "AT611904300234573201" },
     religion: [],
     staetten: [],
   };

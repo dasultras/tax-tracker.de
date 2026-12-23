@@ -92,7 +92,7 @@ test("drops calendar-derived days from stored commute and homeoffice payloads", 
   cpSync(migrationsDirectory, folder, { recursive: true });
   const journalPath = join(folder, "meta", "_journal.json");
   const journal = JSON.parse(readFileSync(journalPath, "utf8")) as Journal;
-  journal.entries = journal.entries.filter(({ tag }) => tag !== "0006_kalender_payloads");
+  journal.entries = journal.entries.filter(({ idx }) => idx < 6);
   writeFileSync(journalPath, JSON.stringify(journal));
   const database = createDatabase(":memory:");
   const client = database.$client;

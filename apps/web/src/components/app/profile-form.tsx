@@ -46,7 +46,6 @@ import {
   useWatch,
 } from "react-hook-form";
 import { toast } from "sonner";
-import { SELECT_CLASS } from "@/components/app/entry-fields";
 import { InfoHint } from "@/components/app/info-hint";
 import {
   commuteKm,
