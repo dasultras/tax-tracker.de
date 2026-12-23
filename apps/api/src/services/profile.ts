@@ -65,7 +65,7 @@ export function readProfile(db: Pick<typeof database, "query">, userId: string) 
 
 export type ProfileSnapshot = ReturnType<typeof readProfile>;
 
-export async function getProfile(userId: string): Promise<ProfileDraft | null> {
+export function getProfile(userId: string): ProfileDraft | null {
   return readProfile(database, userId).profile;
 }
 
