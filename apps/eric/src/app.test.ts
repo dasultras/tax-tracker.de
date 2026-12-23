@@ -202,6 +202,8 @@ test.each([
   ["/checks", { kind: "iban", value: { iban: "DE99999999999999999999" } }],
   ["/checks", { kind: "idnr", value: "12345678999\0" }],
   ["/checks", { ...steuernummer, landesNr: null }],
+  ["/validate", { xml: "a\0b", datenartVersion }],
+  ["/validate", { xml, datenartVersion, preview: "true" }],
   ["/validate", { xml: "<IBAN>DE99999999999999999999</IBAN>", datenartVersion: 2025 }],
   ["/finanzaemter?land=181%2F815%2F08155", undefined],
 ] as const)("rejects invalid inputs without including any request values from %s", async (path, body) => {
@@ -327,6 +329,25 @@ describe("certificates", () => {
     expect(response.status).toBe(422);
     expect(JSON.parse(text)).toEqual({ error: "Invalid request" });
     expect(text).not.toContain("123");
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    { xml: "a\0b" },
+    { datenartVersion: "a\0b" },
+    { fussText: "a\0b" },
+    { userId: "a\0b" },
+    { userId: "x".repeat(256) },
+    { pin: "123\n456" },
+    { pfxEncBase64: "AA=A" },
+    { pfxEncBase64: Buffer.alloc(256 * 1024 + 32).toString("base64") },
+  ])("rejects invalid submit input before opening the certificate %#", async (invalid) => {
+    const { app, run } = mockApp();
+    const response = await app.handle(
+      request("/submit", { xml, datenartVersion, pin, userId, pfxEncBase64: "AAAA", ...invalid }),
+    );
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ error: "Invalid request" });
     expect(run).not.toHaveBeenCalled();
   });
 

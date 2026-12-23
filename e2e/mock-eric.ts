@@ -1,8 +1,27 @@
+import {
+  CheckRequestSchema,
+  FinanzaemterQuerySchema,
+  SealRequestSchema,
+  SubmitRequestSchema,
+  ValidateRequestSchema,
+  type CertificateError,
+  type CheckResponse,
+  type EricCheckKind,
+  type EricMeldung,
+  type Finanzamt,
+  type FinanzaemterResponse,
+  type LandnummernResponse,
+  type SealResponse,
+  type SteuernummerResponse,
+  type SubmissionReport,
+  type ValidationReport,
+} from "../packages/shared/src/contracts/eric";
+
 const LANDNUMMERN = [
   { landNr: "51", name: "Nordrhein-Westfalen (51)" },
   { landNr: "52", name: "Nordrhein-Westfalen (52)" },
 ];
-const FINANZAEMTER: Record<string, Array<{ bufaNr: string; name: string }>> = {
+const FINANZAEMTER: Record<string, Finanzamt[]> = {
   "51": [{ bufaNr: "5101", name: "Finanzamt Dinslaken" }],
   "52": [{ bufaNr: "5201", name: "Finanzamt der Vorschau-Fixture" }],
 };
@@ -25,7 +44,7 @@ function isIdNr(idnr: string): boolean {
   return (11 - product) % 10 === Number(idnr[10]);
 }
 
-const CHECKS: Record<string, (value: string) => boolean> = {
+const CHECKS: Record<EricCheckKind, (value: string) => boolean> = {
   idnr: isIdNr,
   iban: isIban,
   bic: (bic) => /^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(bic),
@@ -54,14 +73,9 @@ pdf += `xref\n0 4\n0000000000 65535 f \n${offsets.join("")}trailer\n<< /Size 4 /
 const pdfBase64 = Buffer.from(pdf).toString("base64");
 const PIN = "123456";
 
-async function jsonBody(request: Request): Promise<Record<string, unknown>> {
-  const body: unknown = await request.json().catch(() => null);
-  return typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
-}
-
-// WHY: fixture certificates are plain text, so the mock can tell test and personal certificates apart
-const fixtureCertificate = (base64: unknown) => (typeof base64 === "string" ? atob(base64) : "");
-const invalidCertificate = () => Response.json({ error: "Invalid certificate or PIN" }, { status: 422 });
+const invalidRequest = () => Response.json({ error: "Invalid request" } satisfies CertificateError, { status: 422 });
+const invalidCertificate = () =>
+  Response.json({ error: "Invalid certificate or PIN" } satisfies CertificateError, { status: 422 });
 
 const server = Bun.serve({
   hostname: "127.0.0.1",
@@ -69,29 +83,21 @@ const server = Bun.serve({
   routes: {
     "/health": () => Response.json({ status: "ok", native: "not_initialized" }),
     "/finanzaemter": (request) => {
-      const land = new URL(request.url).searchParams.get("land");
-      if (land === null) return Response.json({ landnummern: LANDNUMMERN });
+      const query = FinanzaemterQuerySchema.safeParse(Object.fromEntries(new URL(request.url).searchParams));
+      if (!query.success) return invalidRequest();
+      const { land } = query.data;
+      if (land === undefined) return Response.json({ landnummern: LANDNUMMERN } satisfies LandnummernResponse);
       const finanzaemter = FINANZAEMTER[land];
       return finanzaemter
-        ? Response.json({ finanzaemter })
+        ? Response.json({ finanzaemter } satisfies FinanzaemterResponse)
         : Response.json({ error: "Unknown Finanzamt land number" }, { status: 404 });
     },
     "/validate": {
       POST: async (request) => {
-        const body: unknown = await request.json();
-        if (
-          !body ||
-          typeof body !== "object" ||
-          !("xml" in body) ||
-          typeof body.xml !== "string" ||
-          !("datenartVersion" in body) ||
-          typeof body.datenartVersion !== "string"
-        ) {
-          return Response.json({ error: "Invalid request" }, { status: 422 });
-        }
-        const preview = "preview" in body && body.preview === true;
-        const { xml } = body;
-        const fehler = [
+        const body = ValidateRequestSchema.safeParse(await request.json().catch(() => null));
+        if (!body.success) return invalidRequest();
+        const { xml, preview } = body.data;
+        const fehler: EricMeldung[] = [
           { kennung: "E0101004", fehlerId: "mockTitel", vordruckZeilennummer: "5" },
           { kennung: "E0101104", fehlerId: "mockStrasse", vordruckZeilennummer: "6" },
           { kennung: "E0100403", fehlerId: "mockBeruf", vordruckZeilennummer: "11" },
@@ -103,30 +109,41 @@ const server = Bun.serve({
             feldidentifikator: `/ESt1A[1]/Allg[1]/A[1]/${kennung}[1]`,
             text: "Rohtext mit Mockfehler",
           }));
-        if (fehler.length) return Response.json({ code: 610001002, valid: false, fehler, hinweise: [] });
-        return Response.json({ code: 0, valid: true, fehler: [], hinweise: [], ...(preview ? { pdfBase64 } : {}) });
+        const valid = fehler.length === 0;
+        return Response.json({
+          code: valid ? 0 : 610001002,
+          codeName: valid ? "ERIC_OK" : "ERIC_GLOBAL_PRUEF_FEHLER",
+          valid,
+          fehler,
+          hinweise: [],
+          ...(valid && preview ? { pdfBase64 } : {}),
+        } satisfies ValidationReport);
       },
     },
     "/certificates/seal": {
       POST: async (request) => {
-        const { pfxBase64, pin } = await jsonBody(request);
-        const certificate = fixtureCertificate(pfxBase64);
+        const body = SealRequestSchema.safeParse(await request.json().catch(() => null));
+        if (!body.success) return invalidRequest();
+        const { pfxBase64, pin } = body.data;
+        const certificate = atob(pfxBase64);
         if (pin !== PIN || !certificate.startsWith("fixture-")) return invalidCertificate();
         if (certificate === "fixture-organisation") {
-          return Response.json({ error: "Unsupported certificate" }, { status: 422 });
+          return Response.json({ error: "Unsupported certificate" } satisfies CertificateError, { status: 422 });
         }
         return Response.json({
           pfxEncBase64: btoa(`sealed:${certificate}`),
           test: certificate === "fixture-test",
           validUntil: "20990101000000Z",
-        });
+        } satisfies SealResponse);
       },
     },
     "/submit": {
       POST: async (request) => {
-        const { pfxEncBase64, pin, xml } = await jsonBody(request);
-        if (pin !== PIN || !fixtureCertificate(pfxEncBase64).startsWith("sealed:fixture-")) return invalidCertificate();
-        const ticket = typeof xml === "string" && xml.includes("<Testmerker>") ? "ettest" : "etsende";
+        const body = SubmitRequestSchema.safeParse(await request.json().catch(() => null));
+        if (!body.success) return invalidRequest();
+        const { pfxEncBase64, pin, xml } = body.data;
+        if (pin !== PIN || !atob(pfxEncBase64).startsWith("sealed:fixture-")) return invalidCertificate();
+        const ticket = xml.includes("<Testmerker>") ? "ettest" : "etsende";
         return Response.json({
           code: 0,
           codeName: "ERIC_OK",
@@ -136,27 +153,19 @@ const server = Bun.serve({
           telenummer: "T-4711",
           transferticket: `${ticket}${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`,
           pdfBase64: Buffer.from(pdf.replace("%%EOF", `% ${ticket}\n%%EOF`)).toString("base64"),
-        });
+        } satisfies SubmissionReport);
       },
     },
     "/checks": {
       POST: async (request) => {
-        const body: unknown = await request.json();
-        if (typeof body !== "object" || body === null || !("kind" in body) || typeof body.kind !== "string") {
-          return Response.json({ error: "Invalid request" }, { status: 422 });
+        const body = CheckRequestSchema.safeParse(await request.json().catch(() => null));
+        if (!body.success) return invalidRequest();
+        const { data } = body;
+        if (data.kind === "steuernummer") {
+          const stnr13 = toStnr13(data.steuernummerBescheid, data.landesNr, data.bufaNr);
+          return Response.json((stnr13 ? { ok: true, stnr13 } : { ok: false }) satisfies SteuernummerResponse);
         }
-        if (body.kind === "steuernummer") {
-          const { steuernummerBescheid, landesNr, bufaNr } = body as Record<string, unknown>;
-          if (typeof steuernummerBescheid !== "string" || typeof landesNr !== "string" || typeof bufaNr !== "string") {
-            return Response.json({ error: "Invalid request" }, { status: 422 });
-          }
-          const stnr13 = toStnr13(steuernummerBescheid, landesNr, bufaNr);
-          return Response.json(stnr13 ? { ok: true, stnr13 } : { ok: false });
-        }
-        const check = CHECKS[body.kind];
-        const value = "value" in body ? body.value : undefined;
-        if (!check || typeof value !== "string") return Response.json({ error: "Invalid request" }, { status: 422 });
-        return Response.json({ ok: check(value) });
+        return Response.json({ ok: CHECKS[data.kind](data.value) } satisfies CheckResponse);
       },
     },
   },
