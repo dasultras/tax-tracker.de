@@ -53,8 +53,7 @@ export async function extractEric(options: {
 
   mkdirSync(outDir, { recursive: true });
   const archive = new Bun.Archive(Bun.file(jarPath));
-  const extractOptions = { glob, mtime: false };
-  const extracted = await archive.extract(outDir, extractOptions);
+  const extracted = await archive.extract(outDir, { glob });
   if (extracted !== entries) throw new Error(`Skipped ZIP entries or unsafe symlinks in ${jarPath}`);
   return { libs, plugins, files };
 }
