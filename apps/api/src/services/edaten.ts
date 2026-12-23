@@ -21,14 +21,16 @@ import {
   TaxYearError,
 } from "./tax-years";
 
-// UPSTREAM: VaSt_Fehlercodes.ods in the ERiC documentation
-const NICHT_FREIGESCHALTET = "371015220";
-const BEREITS_FREIGESCHALTET = new Set(["371015223", "371015224"]);
+// UPSTREAM: VaSt_Fehlercodes.ods pairs old (0800…) and new (3710…) numbers, the retrieval server still answers with the old ones
+const NICHT_FREIGESCHALTET = new Set(["080070316", "371015220"]);
+const BEREITS_FREIGESCHALTET = new Set(["080070320", "371015223", "080070322", "371015224"]);
+const ANDERE_PERSON = "Das Zertifikat passt nicht zur Steuer-ID in deinem Profil.";
 const ABLEHNUNGEN: Record<string, string> = {
   "081005221": "Mit einem Testzertifikat gibt ELSTER hier keine Belege heraus.",
   "081005223":
     "Dein ELSTER-Konto ist nicht auf deine Steuer-ID registriert. Für den Abruf brauchst du ein persönliches Konto mit Steuer-ID bei Mein ELSTER.",
-  "371015218": "Das Zertifikat passt nicht zur Steuer-ID in deinem Profil.",
+  "080070313": ANDERE_PERSON,
+  "371015218": ANDERE_PERSON,
 };
 
 type Uebernahmestatus = "neu" | "vorhanden" | "geaendert" | "uebernommen";
@@ -85,7 +87,8 @@ export async function previewEdaten(userId: string, jahr: SupportedTaxYear, zuga
 
   const result = await fetchBelege({ ...credentials, idnr, jahr });
   if (result.status === "fehler") {
-    if (result.returncodes.includes(NICHT_FREIGESCHALTET)) return { status: "nicht_freigeschaltet" as const };
+    if (result.returncodes.some((code) => NICHT_FREIGESCHALTET.has(code)))
+      return { status: "nicht_freigeschaltet" as const };
     throw rejection(result);
   }
 

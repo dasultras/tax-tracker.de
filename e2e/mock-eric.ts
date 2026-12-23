@@ -215,7 +215,7 @@ const server = Bun.serve({
         return Response.json(
           (freigeschaltet.has(body.data.pfxEncBase64)
             ? { status: "ok", belege: belege(body.data) }
-            : { status: "fehler", code: 610101210, returncodes: ["371015220"] }) satisfies BelegAbrufResponse,
+            : { status: "fehler", code: 610101292, returncodes: ["080070316"] }) satisfies BelegAbrufResponse,
         );
       },
     },

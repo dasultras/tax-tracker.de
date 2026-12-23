@@ -209,8 +209,8 @@ test("previews receipts for the profile's IdNr without creating the year or expo
 
 const abgelehnt = (...returncodes: string[]) => ({ status: "fehler", code: 610101292, returncodes });
 
-test("asks for the activation instead of failing when the retrieval is not enabled", async () => {
-  mockEric(abgelehnt("371015220"));
+test.each(["371015220", "080070316"])("asks for the activation on %s instead of failing", async (returncode) => {
+  mockEric(abgelehnt(returncode));
   const response = await preview();
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ status: "nicht_freigeschaltet" });
@@ -219,6 +219,7 @@ test("asks for the activation instead of failing when the retrieval is not enabl
 test.each([
   [abgelehnt("081005223"), 422, "Steuer-ID registriert"],
   [abgelehnt("371015218"), 422, "passt nicht zur Steuer-ID"],
+  [abgelehnt("080070313"), 422, "passt nicht zur Steuer-ID"],
   [abgelehnt("080003101"), 502, "Rückgabecode 080003101"],
   [abgelehnt(), 502, "ERiC-Code 610101292"],
 ])("explains a rejected retrieval %#", async (reply, status, message) => {
@@ -230,7 +231,7 @@ test.each([
   expect(JSON.stringify(logs.mock.calls)).toContain("edaten_failed");
 });
 
-test.each([{ status: "ok" }, abgelehnt("371015224"), abgelehnt("371015223")])(
+test.each([{ status: "ok" }, ...["371015224", "371015223", "080070322", "080070320"].map((code) => abgelehnt(code))])(
   "activates the retrieval and accepts an existing permission %#",
   async (reply) => {
     certificateId = insertCertificate({ test: true });
