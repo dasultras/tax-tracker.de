@@ -19,10 +19,11 @@ export default async function BelegePage({
   const jahr = await requestTaxYear(params.jahr);
   const kind = EntrySchema.options.find((schema) => schema.shape.kind.value === params.filter)?.shape.kind.value;
   const filter = isEntryGroup(params.filter) || isNachweisFilter(params.filter) ? params.filter : (kind ?? "alle");
-  const [year, profileResult, documentResult] = await Promise.all([
+  const [year, profileResult, documentResult, certificateResult] = await Promise.all([
     loadTaxYear(jahr),
     profileApi.get({ query: { jahr } }).catch(() => null),
     api.api.v1.documents.get().catch(() => null),
+    api.api.v1.certificates.get().catch(() => null),
   ]);
   const profile = profileResult?.data?.profile;
   const staetten = profile?.staetten.map(({ id, label }) => ({ id, label })) ?? [];
@@ -33,6 +34,7 @@ export default async function BelegePage({
       key={jahr}
       jahr={jahr}
       entries={year?.entries ?? []}
+      certificates={certificateResult?.data?.certificates ?? null}
       documents={documentResult?.data?.documents ?? null}
       staetten={staetten}
       commuteDistances={profileResult?.data?.commuteDistances ?? []}

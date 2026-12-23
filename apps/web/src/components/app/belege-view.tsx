@@ -1,5 +1,6 @@
 "use client";
 
+import type { Certificate } from "@tax-tracker/shared/contracts/certificate";
 import type { DocumentList } from "@tax-tracker/shared/contracts/document";
 import type { Entry } from "@tax-tracker/shared/contracts/entry";
 import type { CommuteDistance } from "@tax-tracker/shared/contracts/profile";
@@ -33,6 +34,7 @@ import {
   isLoose,
   klasseLabel,
 } from "@/components/app/document-upload";
+import { ElsterImport } from "@/components/app/elster-import";
 import { ENTRY_LABELS, SELECT_CLASS, type StaettenOptions } from "@/components/app/entry-fields";
 import { confirmEntryClose, EntryForm, type EntryNav } from "@/components/app/entry-form";
 import type { WohnortOption } from "@/components/app/profile-values";
@@ -90,6 +92,7 @@ function matchesFilter(entry: Pick<Entry, "kind" | "herkunft" | "documentId">, f
 
 export function BelegeView({
   entries,
+  certificates,
   documents,
   commuteDistances,
   wohnorte,
@@ -100,6 +103,7 @@ export function BelegeView({
   notice,
 }: {
   entries: readonly EntryRow[];
+  certificates: readonly Certificate[] | null;
   documents: DocumentList["documents"] | null;
   commuteDistances: CommuteDistance[];
   wohnorte: readonly WohnortOption[];
@@ -257,10 +261,13 @@ export function BelegeView({
           looseDocuments.length ? ` · ${plural(looseDocuments.length, "Datei", "Dateien")} ohne Eintrag` : ""
         }`}
       >
-        <Button variant="accent" size="lg" disabled={locked} onClick={() => open({})}>
-          <Plus aria-hidden="true" />
-          Eintrag erfassen
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {certificates ? <ElsterImport jahr={jahr} certificates={certificates} locked={locked} /> : null}
+          <Button variant="accent" size="lg" disabled={locked} onClick={() => open({})}>
+            <Plus aria-hidden="true" />
+            Eintrag erfassen
+          </Button>
+        </div>
       </ScreenHeader>
       {notice}
       {!locked && <DocumentUpload documents={documents} onOpen={(documentId) => open({ documentId })} />}

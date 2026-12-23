@@ -31,6 +31,8 @@ const ABLEHNUNGEN: Record<string, string> = {
   "371015218": "Das Zertifikat passt nicht zur Steuer-ID in deinem Profil.",
 };
 
+type Uebernahmestatus = "neu" | "vorhanden" | "geaendert" | "uebernommen";
+
 const edatenKey = (id: string) => `edaten:${id}`;
 const toEntry = (titel: string, entry: EdatenImport["belege"][number]["entry"]) =>
   parseEntry({ ...entry, titel, herkunft: "edaten", via: "web" });
@@ -92,20 +94,24 @@ export async function previewEdaten(userId: string, jahr: SupportedTaxYear, zuga
   return {
     status: "vorschau" as const,
     belege: result.belege.map(({ id, belegart, xml }) => {
-      const mapped = readBeleg(belegart, xml, idnr);
-      const { entry } = mapped;
-      if (!entry) return { id, ...mapped, status: "nicht_uebernehmbar" as const };
-      const amountCent = entryAmountCent(toEntry(mapped.titel, entry), JAHRESWERTE[jahr], kalenderSumme([]));
-      const beleg = { id, ...mapped, amountCent };
+      const beleg = readBeleg(belegart, xml, idnr);
+      if (!beleg.entry) return { id, ...beleg, status: "nicht_uebernehmbar" as const };
+      const { titel, entry } = beleg;
       const imported = existing.find(({ idempotencyKey }) => idempotencyKey === edatenKey(id));
-      if (imported) {
-        const unchanged = Bun.deepEquals(imported.payload, entry.payload);
-        return { ...beleg, status: unchanged ? "uebernommen" : "geaendert", vorhanden: [imported] } as const;
-      }
-      const vorhanden = existing.filter(
-        ({ kind, idempotencyKey }) => kind === entry.kind && !(idempotencyKey && abgerufen.has(idempotencyKey)),
-      );
-      return { ...beleg, status: vorhanden.length ? "vorhanden" : "neu", vorhanden } as const;
+      const vorhanden = imported
+        ? [imported]
+        : existing.filter(
+            ({ kind, idempotencyKey }) => kind === entry.kind && !(idempotencyKey && abgerufen.has(idempotencyKey)),
+          );
+      const status: Uebernahmestatus = imported
+        ? Bun.deepEquals(imported.payload, entry.payload)
+          ? "uebernommen"
+          : "geaendert"
+        : vorhanden.length
+          ? "vorhanden"
+          : "neu";
+      const amountCent = entryAmountCent(toEntry(titel, entry), JAHRESWERTE[jahr], kalenderSumme([]));
+      return { id, ...beleg, amountCent, status, vorhanden };
     }),
   };
 }

@@ -27,7 +27,7 @@ interface Errors {
   pin?: string;
 }
 
-function errorMessage(value: unknown, fallback: string): string {
+export function errorMessage(value: unknown, fallback: string): string {
   return value && typeof value === "object" && "message" in value && typeof value.message === "string"
     ? value.message
     : fallback;
@@ -183,7 +183,8 @@ export function CertificateUpload({ hasActive }: { hasActive: boolean }) {
             </p>
           ) : (
             <p id="zertifikat-pin-hilfe" className="text-sm text-muted-foreground">
-              Das Passwort prüft nur das Zertifikat und wird nicht gespeichert. Du brauchst es bei jeder Übermittlung.
+              Das Passwort prüft nur das Zertifikat und wird nicht gespeichert. Du brauchst es bei jedem Abruf und jeder
+              Übermittlung.
             </p>
           )}
         </div>

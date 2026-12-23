@@ -7,8 +7,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
+import { CertificateSelect } from "@/components/app/certificate-select";
 import { documentContentHref } from "@/components/app/document-upload";
-import { SELECT_CLASS } from "@/components/app/entry-fields";
 import type { Validation } from "@/components/app/erklaerung-view";
 import { Surface, SurfaceTitle } from "@/components/app/screen";
 import {
@@ -148,21 +148,12 @@ export function ElsterSubmission({
         </p>
       ) : (
         <div className="mt-4 flex flex-col gap-4">
-          <div className="flex max-w-md flex-col gap-2">
-            <Label htmlFor="submission-certificate">Zertifikat</Label>
-            <select
-              id="submission-certificate"
-              value={certificateId}
-              onChange={(event) => setCertificateId(event.target.value)}
-              className={SELECT_CLASS}
-            >
-              {active.map(({ id, label, test }) => (
-                <option key={id} value={id}>
-                  {test ? `${label} (Test)` : label}
-                </option>
-              ))}
-            </select>
-          </div>
+          <CertificateSelect
+            id="submission-certificate"
+            certificates={active}
+            value={certificateId}
+            onChange={setCertificateId}
+          />
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-2 text-sm font-medium">Art der Übermittlung</legend>
             <label className="flex items-start gap-2.5 text-sm">
