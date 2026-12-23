@@ -327,6 +327,13 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   await send();
   await expect(page.getByText(rejected)).toBeVisible();
 
+  const unconfirmed = page.getByText("Die App hat keine Bestätigung erhalten. Prüfe den Übermittlungsstatus.");
+  await page.route(submit, (route) => route.fulfill({ status: 500, body: "Internal Server Error" }), { times: 1 });
+  await send();
+  await expect(unconfirmed).toBeVisible();
+  await page.reload();
+  await page.getByRole("radio", { name: /Verbindlich an ELSTER senden/ }).check();
+
   await page.route(
     submit,
     async (route) => {
@@ -336,7 +343,7 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
     { times: 1 },
   );
   await send();
-  await expect(page.getByText("Die App hat keine Bestätigung erhalten. Prüfe den Übermittlungsstatus.")).toBeVisible();
+  await expect(unconfirmed).toBeVisible();
   await capturePrMedia(page, "elster-verbindungsabbruch");
   await expect(page.getByRole("heading", { name: "Übermittlungsbeleg" })).toBeVisible();
   await page.reload();
