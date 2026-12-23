@@ -13,7 +13,7 @@ import { kalenderSumme, kalenderTage, type KalenderSumme } from "@tax-tracker/sh
 import Holidays from "date-holidays";
 import { database } from "../db";
 import { readProfile, type ProfileSnapshot } from "./profile";
-import { assertTaxYearWritable, parseTaxYear, TaxYearError } from "./tax-years";
+import { assertTaxYearWritable, findTaxYear, TaxYearError } from "./tax-years";
 
 type KalenderReader = Pick<typeof database, "query">;
 
@@ -59,9 +59,9 @@ export function kalenderSummeFuer(
 }
 
 export function getKalender(userId: string, jahr: number) {
-  parseTaxYear(jahr);
   return database.transaction((tx) => {
-    const profile = readProfile(tx, userId);
+    const year = findTaxYear(tx, userId, jahr);
+    const profile = readProfile(tx, userId, year?.id);
     const kalender = tageFuer(tx, userId, jahr, profile);
     return { ...kalender, summe: kalenderSumme(kalender.tage), feiertage: feiertage(jahr, profile.profile?.bufa) };
   });

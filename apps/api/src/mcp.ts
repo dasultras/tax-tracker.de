@@ -53,7 +53,7 @@ import { listDocuments } from "./services/documents";
 import { createEntry, deleteEntry, entryTextFields, listEntries, updateEntry } from "./services/entries";
 import { getHealth } from "./services/health";
 import { addAusnahme, addRegel, deleteAusnahme, deleteRegel, getKalenderUebersicht } from "./services/kalender";
-import { getProfile, getProfileStatus } from "./services/profile";
+import { getProfileStatus, profilesForRedaction } from "./services/profile";
 import { getValidation, profileRedactionValues, validateTaxYear } from "./services/tax-validation";
 import {
   defaultAngaben,
@@ -219,11 +219,11 @@ function saveInput(
 
 async function toolResult(userId: string, run: () => object | Promise<object>): Promise<CallToolResult> {
   try {
-    let profile: ProfileDraft | null | undefined;
+    let profiles: ProfileDraft[] | undefined;
     const text = JSON.stringify(await run(), (key, value: unknown) => {
       if (typeof value !== "string" || (key !== "titel" && !entryTextFields.has(key))) return value;
-      if (profile === undefined) profile = getProfile(userId);
-      return redactPrivateLabels(value, profile);
+      profiles ??= profilesForRedaction(userId);
+      return redactPrivateLabels(value, ...profiles);
     });
     return { content: [{ type: "text", text }], structuredContent: JSON.parse(text) };
   } catch (error) {
@@ -315,20 +315,20 @@ function addressTextValues(addresses: ProfileDraft["adressen"]): { broad: string
 }
 
 // WHY: Stätte names ("VW") and short city names ("Au") match between non-letters; matching all patterns on original text prevents partial matches from hiding house numbers.
-export function redactPrivateLabels(text: string, profile: ProfileDraft | null): string {
-  if (!profile) return text;
+export function redactPrivateLabels(text: string, ...profiles: ProfileDraft[]): string {
+  const addresses = profiles.flatMap((profile) => profile.adressen);
   const patterns: RegExp[] = [];
-  for (const { strasse, hausnr, hausnr_zusatz } of profile.adressen) {
+  for (const { strasse, hausnr, hausnr_zusatz } of addresses) {
     const street = strasse?.trim();
     if (!street || !hausnr) continue;
     const suffix = hausnr_zusatz?.trim() ? `(?:[\\s_-]*${escapeRegExp(hausnr_zusatz.trim())}(?![\\p{L}\\d]))?` : "";
     patterns.push(new RegExp(`${escapeRegExp(street)}[\\s_-]*${hausnr}${suffix}(?!\\d)`, "giu"));
   }
-  for (const { label } of profile.staetten) {
+  for (const { label } of profiles.flatMap((profile) => profile.staetten)) {
     const staetteName = label?.trim();
     if (staetteName) patterns.push(new RegExp(`(?<!\\p{L})${escapeRegExp(staetteName)}(?!\\p{L})`, "giu"));
   }
-  const { broad, exact } = addressTextValues(profile.adressen);
+  const { broad, exact } = addressTextValues(addresses);
   for (const value of broad) patterns.push(new RegExp(escapeRegExp(value), "gi"));
   for (const value of exact) patterns.push(new RegExp(`(?<!\\p{L})${escapeRegExp(value)}(?!\\p{L})`, "giu"));
   const spans: Array<[number, number]> = [];
@@ -354,10 +354,9 @@ export function redactPrivateLabels(text: string, profile: ProfileDraft | null):
   return sanitized + text.slice(cursor);
 }
 
-function redactDocumentFilename(filename: string, profile: ProfileDraft | null): string {
-  if (!profile) return filename;
-  const secrets = profileRedactionValues(profile).filter((value) => value.length >= 3);
-  let sanitized = redactPrivateLabels(filename, profile);
+function redactDocumentFilename(filename: string, profiles: ProfileDraft[]): string {
+  const secrets = profiles.flatMap(profileRedactionValues).filter((value) => value.length >= 3);
+  let sanitized = redactPrivateLabels(filename, ...profiles);
   for (const secret of secrets) {
     const pattern = new RegExp(escapeRegExp(secret), "gi");
     sanitized = sanitized.replaceAll(pattern, "[geschwärzt]");
@@ -478,12 +477,12 @@ function registerTaxReadTools(server: McpServer, { userId }: { userId: string })
     },
     () =>
       toolResult(userId, () => {
-        const profile = getProfile(userId);
+        const profiles = profilesForRedaction(userId);
         return {
           documents: listDocuments(userId).map(
             ({ id, filename, mime, size, klasse, via: source, createdAt, linkedEntries, linkedSubmission }) => ({
               id,
-              ...(klasse === "C" ? { filename: redactDocumentFilename(filename, profile) } : {}),
+              ...(klasse === "C" ? { filename: redactDocumentFilename(filename, profiles) } : {}),
               mime,
               size,
               klasse,
@@ -542,11 +541,11 @@ function registerTaxWriteTools(
     },
     ({ jahr, id, expected_updated_at, ...fields }) =>
       toolResult(userId, () => {
-        const profile = getProfile(userId);
+        const profiles = profilesForRedaction(userId);
         const entry = updateEntry(userId, jahr, id, saveInput(fields, via), {
           expectedUpdatedAt: expected_updated_at,
           preserveDocumentId: fields.document_id === undefined,
-          redactText: (text) => redactPrivateLabels(text, profile),
+          redactText: (text) => redactPrivateLabels(text, ...profiles),
         });
         if (!canReadTax) return { id: entry.id, updatedAt: entry.updatedAt };
         return entry;

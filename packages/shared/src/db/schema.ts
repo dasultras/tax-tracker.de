@@ -408,6 +408,7 @@ export const submissions = sqliteTable(
     mode: text("mode", { enum: SUBMISSION_MODES }).notNull(),
     datenart: text("datenart").notNull(),
     eingabenSha256: text("eingaben_sha256").notNull(),
+    profileEnc: blob("profile_enc").$type<Uint8Array>(),
     ticket: text("ticket").notNull(),
     ericCode: integer("eric_code").notNull(),
     meldungen: text("meldungen", { mode: "json" }).notNull(),

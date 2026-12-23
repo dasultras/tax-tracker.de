@@ -33,8 +33,12 @@ function dataKey(): Uint8Array {
   return DATA_KEY;
 }
 
-function aad(userId: string): string {
-  return `profiles:${userId}`;
+function aad(userId: string, ticket?: string): string {
+  return ticket ? `submissions:${userId}:${ticket}` : `profiles:${userId}`;
+}
+
+export function sealSubmissionProfile(userId: string, ticket: string, profile: Profile): Uint8Array {
+  return seal(JSON.stringify(profile), dataKey(), aad(userId, ticket));
 }
 
 const cachedDistance = CommuteDistanceSchema.extend({ fingerprint: NonEmptyStringSchema.regex(/^v\d+:[a-f0-9]{64}$/) });
@@ -47,8 +51,10 @@ function snapshot(db: Pick<typeof database, "query">, userId: string) {
   return db.query.profiles.findFirst({ where: (profile, { eq }) => eq(profile.userId, userId) }).sync()?.dataEnc;
 }
 
-function decode(blob: Uint8Array, userId: string): StoredProfile {
-  return StoredProfileSchema.parse(JSON.parse(Buffer.from(open(blob, dataKey(), aad(userId))).toString("utf8")));
+function decode(blob: Uint8Array, userId: string, ticket?: string): StoredProfile {
+  return StoredProfileSchema.parse(
+    JSON.parse(Buffer.from(open(blob, dataKey(), aad(userId, ticket))).toString("utf8")),
+  );
 }
 
 function project({ commute_distances = [], ...profile }: StoredProfile) {
@@ -58,15 +64,40 @@ function project({ commute_distances = [], ...profile }: StoredProfile) {
   };
 }
 
-export function readProfile(db: Pick<typeof database, "query">, userId: string) {
+function submissionProfiles(db: Pick<typeof database, "query">, userId: string, yearIds: string[]) {
+  return db.query.submissions
+    .findMany({
+      columns: { ticket: true, profileEnc: true },
+      where: (row, { and, eq, inArray, isNotNull }) =>
+        and(inArray(row.taxYearId, yearIds), eq(row.mode, "sende"), isNotNull(row.profileEnc)),
+    })
+    .sync()
+    .map(({ ticket, profileEnc }) => decode(profileEnc!, userId, ticket));
+}
+
+export function readProfile(db: Pick<typeof database, "query">, userId: string, yearId?: string) {
+  const submitted = yearId && submissionProfiles(db, userId, [yearId])[0];
+  if (submitted) return project(submitted);
   const blob = snapshot(db, userId);
   return blob ? project(decode(blob, userId)) : { profile: null, commuteDistances: [] };
 }
 
 export type ProfileSnapshot = ReturnType<typeof readProfile>;
 
-export function getProfile(userId: string): ProfileDraft | null {
-  return readProfile(database, userId).profile;
+export function profilesForRedaction(userId: string): ProfileDraft[] {
+  const years = database.query.taxYears
+    .findMany({
+      columns: { id: true },
+      where: (row, { eq }) => eq(row.userId, userId),
+    })
+    .sync();
+  const profiles = submissionProfiles(
+    database,
+    userId,
+    years.map(({ id }) => id),
+  );
+  const { profile } = readProfile(database, userId);
+  return profile ? [profile, ...profiles] : profiles;
 }
 
 export function getCompleteProfile({ profile }: ProfileSnapshot): Profile | null {

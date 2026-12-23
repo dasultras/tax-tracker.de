@@ -13,6 +13,7 @@ import { database } from "../db";
 import { acknowledgeEricNotice } from "../services/eric-notice";
 import type { DocumentStorage } from "../services/documents";
 import { setEricFetcher } from "../services/eric";
+import { addAusnahme, getKalenderUebersicht } from "../services/kalender";
 import { saveProfile } from "../services/profile";
 import { resolveHerstellerId } from "../services/tax-validation";
 import { createDocumentRoutes } from "./documents";
@@ -588,6 +589,9 @@ test("sends a test transmission with the sealed certificate, archives the protoc
       protokollDocumentId,
     },
   });
+  const hash = await currentHash();
+  saveProfile(userId, { ...profile, staetten: [] });
+  expect(await currentHash()).not.toBe(hash);
   expect((await yearRequest("/entries", "POST", equipment)).status).toBe(200);
 });
 
@@ -711,6 +715,54 @@ test("maps a wrong PIN to a safe error without storing a submission", async () =
   expect(database.query.submissions.findMany().sync()).toEqual([]);
 });
 
+test("keeps the submitted commute and private labels after a workplace is removed", async () => {
+  process.env.ERIC_HERSTELLER_ID = "12345";
+  saveProfile(userId, profile);
+  const { id: staette_id, label } = profile.staetten[0]!;
+  const { id } = addAusnahme(userId, { art: "fahrt", staette_id, ab: "2022-01-03", bis: "2022-01-03" });
+  try {
+    expect(
+      (
+        await yearRequest("/entries", "POST", {
+          ...equipment,
+          titel: label,
+          kind: "n.wege",
+          payload: { staette_id, km: 10, km_pkw: 10, km_sammel: 0, km_oepnv: 0 },
+        })
+      ).status,
+    ).toBe(200);
+    const hash = await currentHash();
+    mockSubmit({ code: 0 });
+    const sent = await submit({ mode: "sende", certificateId: insertCertificate().id, pin, confirmed: true });
+    expect(await sent.json()).toMatchObject({ valid: true });
+    saveProfile(userId, { ...profile, staetten: [] });
+    expect(await currentHash()).toBe(hash);
+    expect(getKalenderUebersicht(userId, 2022).strecken).toMatchObject([{ tage: 1 }]);
+    expect(await (await yearRequest("/entries")).json()).toMatchObject([{ amountCent: 300 }]);
+    const summary = { werbungskostenCent: 300 };
+    expect(await (await yearRequest("")).json()).toMatchObject({ summary });
+    expect(await (await request("/api/v1/years", { headers: { cookie } })).json()).toContainEqual(
+      expect.objectContaining({ jahr: 2022, summary: expect.objectContaining(summary) }),
+    );
+    expect(await (await request("/api/v1/profile?jahr=2022", { headers: { cookie } })).json()).toMatchObject({
+      profile: { staetten: [{ label }] },
+    });
+    const mcp = await mcpYear("list_entries");
+    expect(mcp).toContain("[geschwärzt]");
+    expect(mcp).not.toContain(label);
+    expect(mcp).toContain('"amountCent":300');
+    const transmission = database.query.submissions
+      .findFirst({ where: (row, { eq }) => eq(row.mode, "sende") })
+      .sync()!;
+    expect(transmission.profileEnc).toBeTruthy();
+    expect(Buffer.from(transmission.profileEnc!).toString()).not.toContain(profile.stnr13!);
+    database.$client.run("update submissions set profile_enc = null where id = ?", [transmission.id]);
+    expect(await currentHash()).not.toBe(hash);
+  } finally {
+    database.$client.run("delete from kalender_ausnahmen where id = ?", [id]);
+  }
+});
+
 test("locks the year only after an accepted real transmission and never from a transfer ticket alone", async () => {
   process.env.ERIC_HERSTELLER_ID = "12345";
   await readyYear();
@@ -780,7 +832,10 @@ test.each(["connection reset", "unexpected HTTP 422"])(
       throw new Error("Connection reset");
     });
     const input = { mode: "sende", certificateId: certificate.id, pin, confirmed: true };
+    const hash = await currentHash();
     expect((await submit(input)).status).toBe(409);
+    saveProfile(userId, { ...profile, staetten: [] });
+    expect(await currentHash()).toBe(hash);
     expect(await (await yearRequest("/validation")).json()).toMatchObject({
       status: "entwurf",
       transmission: null,
@@ -864,15 +919,7 @@ test("rejects duplicate sends and year mutations while a transmission is in prog
   expect(requests).toHaveLength(1);
 });
 
-test("never persists, logs or returns the PIN, including through MCP", async () => {
-  process.env.ERIC_HERSTELLER_ID = "12345";
-  await readyYear();
-  const certificate = insertCertificate({ test: true });
-  const logs = captureLogs();
-  mockSubmit({ code: 0, transferticket: "etsecret0001", pdf: true });
-  const response = await submit({ mode: "sende_test", certificateId: certificate.id, pin, confirmed: true });
-  const responses = [await response.text(), await (await yearRequest("/validation")).text()];
-
+async function mcpYear(name: string) {
   const token = await accessToken([mcpStatusScope, mcpTaxReadScope]);
   const mcp = await request("/mcp", {
     method: "POST",
@@ -886,11 +933,23 @@ test("never persists, logs or returns the PIN, including through MCP", async () 
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
-      params: { name: "get_year_status", arguments: { jahr: 2022 } },
+      params: { name, arguments: { jahr: 2022 } },
     }),
   });
   expect(mcp.status).toBe(200);
-  const mcpText = await mcp.text();
+  return mcp.text();
+}
+
+test("never persists, logs or returns the PIN, including through MCP", async () => {
+  process.env.ERIC_HERSTELLER_ID = "12345";
+  await readyYear();
+  const certificate = insertCertificate({ test: true });
+  const logs = captureLogs();
+  mockSubmit({ code: 0, transferticket: "etsecret0001", pdf: true });
+  const response = await submit({ mode: "sende_test", certificateId: certificate.id, pin, confirmed: true });
+  const responses = [await response.text(), await (await yearRequest("/validation")).text()];
+
+  const mcpText = await mcpYear("get_year_status");
   expect(mcpText).toContain("hasProfile");
   for (const secret of ["etsecret0001", "TN-4711", pin]) expect(mcpText).not.toContain(secret);
 

@@ -48,14 +48,11 @@ export function listEntries(userId: string, jahr: number, filter?: { kind?: stri
   const kind = filter?.kind;
   const validated = EntrySchema.options.find((schema) => schema.shape.kind.value === kind)?.shape.kind.value;
   if (kind !== undefined && !validated) throw new TaxYearError(422, "Unbekannte Eintragsart.");
-  return database.transaction((tx) =>
-    readYearEntries(
-      tx,
-      requireTaxYear(tx, userId, jahr),
-      kalenderSummeFuer(tx, userId, jahr, readProfile(tx, userId)),
-      validated,
-    ),
-  );
+  return database.transaction((tx) => {
+    const year = requireTaxYear(tx, userId, jahr);
+    const kalender = kalenderSummeFuer(tx, userId, jahr, readProfile(tx, userId, year.id));
+    return readYearEntries(tx, year, kalender, validated);
+  });
 }
 
 function parseEntry(input: unknown): Entry {

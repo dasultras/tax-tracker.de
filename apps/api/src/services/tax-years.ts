@@ -19,7 +19,7 @@ import {
 } from "@tax-tracker/shared/steuer/jahreswerte";
 import { database } from "../db";
 import { kalenderSummeFuer } from "./kalender";
-import { getCompleteProfile, type ProfileSnapshot, readProfile } from "./profile";
+import { getCompleteProfile, readProfile } from "./profile";
 
 export class TaxYearError extends Error {
   constructor(
@@ -406,12 +406,8 @@ export function yearSummary(
   };
 }
 
-function yearDetails(
-  db: YearReader,
-  year: TaxYear,
-  snapshot: ProfileSnapshot,
-  equipment: TaxEntry<"n.arbeitsmittel">[],
-) {
+function yearDetails(db: YearReader, year: TaxYear, equipment: TaxEntry<"n.arbeitsmittel">[]) {
+  const snapshot = readProfile(db, year.userId, year.id);
   const profile = getCompleteProfile(snapshot);
   const kalender = kalenderSummeFuer(db, year.userId, year.jahr, snapshot);
   const yearEntries = readYearEntries(db, year, kalender);
@@ -430,14 +426,11 @@ function yearDetails(
 }
 
 export async function getTaxYear(userId: string, jahr: number) {
-  return database.transaction((tx) =>
-    yearDetails(tx, requireTaxYear(tx, userId, jahr), readProfile(tx, userId), allArbeitsmittel(tx, userId)),
-  );
+  return database.transaction((tx) => yearDetails(tx, requireTaxYear(tx, userId, jahr), allArbeitsmittel(tx, userId)));
 }
 
 export async function listTaxYears(userId: string) {
   return database.transaction((tx) => {
-    const snapshot = readProfile(tx, userId);
     const equipment = allArbeitsmittel(tx, userId);
     return tx.query.taxYears
       .findMany({
@@ -449,7 +442,6 @@ export async function listTaxYears(userId: string) {
         const { entries: _entries, ...details } = yearDetails(
           tx,
           serializeTaxYear(year, supportedTaxYearSchema.parse(year.jahr)),
-          snapshot,
           equipment,
         );
         return details;
