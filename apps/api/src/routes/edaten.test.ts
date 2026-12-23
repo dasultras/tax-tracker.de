@@ -2,12 +2,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, spyOn, test }
 import type { Entry } from "@tax-tracker/shared/contracts/entry";
 import type { BelegAbrufResponse } from "@tax-tracker/shared/contracts/eric";
 import type { Profile } from "@tax-tracker/shared/contracts/profile";
-import { migrateDatabase } from "@tax-tracker/shared/db";
 import { certificates, documents, submissions } from "@tax-tracker/shared/db/schema";
-import { parseEnv } from "@tax-tracker/shared/env";
-import { makeSignature } from "better-auth/crypto";
-import { app } from "../app";
-import { auth } from "../auth";
+import { createSession, pin, request, sealed, useTestDatabase } from "../test-support";
 import { database } from "../db";
 import { createEntry, listEntries } from "../services/entries";
 import { acknowledgeEricNotice } from "../services/eric-notice";
@@ -15,11 +11,10 @@ import { setEricFetcher } from "../services/eric";
 import { saveProfile } from "../services/profile";
 import { getTaxYear } from "../services/tax-years";
 
-const { API_URL, DATABASE_PATH } = parseEnv(process.env);
+useTestDatabase();
+
 const year = "/api/v1/years/2025";
 const idnr = "86095742719";
-const pin = "Geheim 123!";
-const sealed = Buffer.from("sealed certificate bytes");
 const profile: Profile = {
   person: { idnr, name: "Muster", vorname: "Kim", geburtsdatum: "1991-03-12" },
   adressen: [{ id: "home", strasse: "Musterallee", hausnr: "642", plz: "46535", ort: "Dinslaken" }],
@@ -33,16 +28,6 @@ let userId: string;
 let cookie: string;
 let certificateId: string;
 
-function reset() {
-  database.$client.run(
-    "delete from submissions where tax_year_id in (select id from tax_years where user_id = ? and jahr = 2025)",
-    [userId],
-  );
-  database.$client.run("delete from tax_years where user_id = ? and jahr = 2025", [userId]);
-  for (const table of ["profiles", "certificates", "documents"])
-    database.$client.run(`delete from ${table} where user_id = ?`, [userId]);
-}
-
 function insertCertificate(values: Partial<typeof certificates.$inferInsert> = {}) {
   return database
     .insert(certificates)
@@ -52,20 +37,12 @@ function insertCertificate(values: Partial<typeof certificates.$inferInsert> = {
 }
 
 beforeAll(async () => {
-  if (DATABASE_PATH !== ":memory:") throw new Error("eDaten tests require an in-memory database");
-  migrateDatabase(database);
-  const { internalAdapter, authCookies, secret } = await auth.$context;
-  const email = "alice@tax-tracker.local";
-  const user =
-    (await internalAdapter.findUserByEmail(email))?.user ??
-    (await internalAdapter.createUser({ email, name: "Alice", emailVerified: true }, { method: "oauth" }));
-  userId = user!.id;
-  const session = await internalAdapter.createSession(userId);
-  cookie = `${authCookies.sessionToken.name}=${encodeURIComponent(`${session!.token}.${await makeSignature(session!.token, secret)}`)}`;
+  const session = await createSession("alice@tax-tracker.local", "Alice");
+  userId = session.user.id;
+  cookie = session.cookie;
 });
 
 beforeEach(() => {
-  reset();
   process.env.ERIC_HERSTELLER_ID = "12345";
   acknowledgeEricNotice(userId);
   saveProfile(userId, profile);
@@ -76,19 +53,16 @@ afterEach(() => mock.restore());
 
 afterAll(() => {
   setEricFetcher(fetch);
-  reset();
   if (ERIC_HERSTELLER_ID === undefined) delete process.env.ERIC_HERSTELLER_ID;
   else process.env.ERIC_HERSTELLER_ID = ERIC_HERSTELLER_ID;
 });
 
 function post(path: string, body: object, headers: Record<string, string> = { cookie }) {
-  return app.handle(
-    new Request(new URL(path, API_URL).href, {
-      method: "POST",
-      headers: { ...headers, "content-type": "application/json" },
-      body: JSON.stringify(body),
-    }),
-  );
+  return request(path, {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
 }
 
 const preview = (overrides: object = {}) => post(`${year}/edaten`, { certificateId, pin, ...overrides });
@@ -399,13 +373,11 @@ test("keeps the ELSTER origin only while the values are unchanged", async () => 
   const put = async (changes: object) => {
     const [entry] = listEntries(userId, 2025);
     const { kind, titel, payload, herkunft, via } = entry!;
-    const response = await app.handle(
-      new Request(new URL(`${year}/entries/${entry!.id}`, API_URL).href, {
-        method: "PUT",
-        headers: { cookie, "content-type": "application/json", "x-expected-updated-at": entry!.updatedAt },
-        body: JSON.stringify({ kind, titel, payload, herkunft, via, ...changes }),
-      }),
-    );
+    const response = await request(`${year}/entries/${entry!.id}`, {
+      method: "PUT",
+      headers: { cookie, "content-type": "application/json", "x-expected-updated-at": entry!.updatedAt },
+      body: JSON.stringify({ kind, titel, payload, herkunft, via, ...changes }),
+    });
     expect(response.status).toBe(200);
     return ((await response.json()) as Entry).herkunft;
   };
