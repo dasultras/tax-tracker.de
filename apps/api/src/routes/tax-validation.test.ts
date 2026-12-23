@@ -2,16 +2,25 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, spyOn, test }
 import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/server";
 import type { Profile } from "@tax-tracker/shared/contracts/profile";
 import { mcpStatusScope, mcpTaxReadScope } from "@tax-tracker/shared/contracts/health";
-import { migrateDatabase } from "@tax-tracker/shared/db";
-import { certificates, oauthClient, oauthClientResource, oauthResource } from "@tax-tracker/shared/db/schema";
+import { certificates } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
-import { makeSignature } from "better-auth/crypto";
+import {
+  captureLogs,
+  createSession,
+  logOutput,
+  mcpAccessToken,
+  memoryDocumentStorage,
+  pin,
+  registerMcpClient,
+  request,
+  responseString,
+  sealed,
+  useTestDatabase,
+} from "../test-support";
 import { Elysia } from "elysia";
-import { app } from "../app";
-import { auth, mcpResource } from "../auth";
+import { auth } from "../auth";
 import { database } from "../db";
 import { acknowledgeEricNotice } from "../services/eric-notice";
-import type { DocumentStorage } from "../services/documents";
 import { setEricFetcher } from "../services/eric";
 import { addAusnahme, getKalenderUebersicht } from "../services/kalender";
 import { saveProfile, sealSubmissionProfile } from "../services/profile";
@@ -19,7 +28,9 @@ import { resolveHerstellerId } from "../services/tax-validation";
 import { createDocumentRoutes } from "./documents";
 import { createTaxValidationRoutes } from "./tax-validation";
 
-const { API_URL, DATABASE_PATH } = parseEnv(process.env);
+useTestDatabase();
+
+const { API_URL } = parseEnv(process.env);
 const clientId = "validation-test-client";
 const redirectUri = "https://example.com/callback";
 const path = "/api/v1/years/2022";
@@ -68,36 +79,11 @@ const equipment = {
   payload: { betrag_cent: 1600, art: "kontofuehrung" },
 };
 const objects = new Map<string, Uint8Array>();
-const storage: DocumentStorage = {
-  async write(key, bytes) {
-    objects.set(key, bytes);
-    return bytes.length;
-  },
-  file(key) {
-    return {
-      async bytes() {
-        const bytes = objects.get(key);
-        if (!bytes) throw new Error("Missing test object");
-        return bytes;
-      },
-    };
-  },
-  async delete(key) {
-    objects.delete(key);
-  },
-};
+const storage = memoryDocumentStorage(objects);
 const testApp = new Elysia().use(createTaxValidationRoutes(storage)).use(createDocumentRoutes(storage));
-const pin = "Geheim 123!";
-const sealed = Buffer.from("sealed certificate bytes");
 const protocolPdf = "%PDF-1.4\nELSTER Übertragungsprotokoll\n%%EOF";
 let userId: string;
 let cookie: string;
-let sessionId: string;
-let ownsUser = false;
-
-function request(pathname: string, init?: RequestInit) {
-  return app.handle(new Request(new URL(pathname, API_URL).href, init));
-}
 
 function yearRequest(suffix: string, method = "GET", body?: object, headers?: Record<string, string>) {
   return request(path + suffix, {
@@ -107,98 +93,23 @@ function yearRequest(suffix: string, method = "GET", body?: object, headers?: Re
   });
 }
 
-async function accessToken(scopes = [mcpStatusScope]): Promise<string> {
-  const verifier = "tax-validation-pdf-test-verifier-01234567890123456789";
-  const authorize = await request(
-    `/api/auth/oauth2/authorize?${new URLSearchParams({
-      client_id: clientId,
-      response_type: "code",
-      redirect_uri: redirectUri,
-      scope: scopes.join(" "),
-      resource: mcpResource,
-      code_challenge_method: "S256",
-      code_challenge: new Bun.CryptoHasher("sha256").update(verifier).digest("base64url"),
-    })}`,
-    { headers: { cookie, accept: "text/html" } },
-  );
-  const code = new URL(authorize.headers.get("location") ?? "", API_URL).searchParams.get("code");
-  expect(code).toBeTruthy();
-  const exchange = await request("/api/auth/oauth2/token", {
-    method: "POST",
-    body: new URLSearchParams({
-      grant_type: "authorization_code",
-      client_id: clientId,
-      code: code!,
-      redirect_uri: redirectUri,
-      code_verifier: verifier,
-      resource: mcpResource,
-    }),
-  });
-  expect(exchange.status).toBe(200);
-  const token = await exchange.json();
-  if (!token || typeof token !== "object" || !("access_token" in token) || typeof token.access_token !== "string") {
-    throw new Error("Missing MCP access token");
-  }
-  return token.access_token;
-}
-
 async function entryId(response: Response): Promise<string> {
-  const body = await response.json();
-  if (!body || typeof body !== "object" || !("id" in body) || typeof body.id !== "string") {
-    throw new Error("Missing entry ID");
-  }
-  return body.id;
+  return responseString(await response.json(), "id");
 }
 
 beforeAll(async () => {
-  if (DATABASE_PATH !== ":memory:") throw new Error("Validation tests require an in-memory database");
-  migrateDatabase(database);
-  const { internalAdapter, authCookies, secret } = await auth.$context;
-  const email = "mcp@tax-tracker.local";
-  const existing = (await internalAdapter.findUserByEmail(email))?.user;
-  const user =
-    existing ??
-    (await internalAdapter.createUser({ email, name: "Validation fixture", emailVerified: true }, { method: "oauth" }));
-  if (!user) throw new Error("Missing test user");
-  userId = user.id;
+  const session = await createSession("mcp@tax-tracker.local", "Validation fixture");
+  userId = session.user.id;
+  cookie = session.cookie;
   acknowledgeEricNotice(userId);
-  ownsUser = !existing;
-  const session = await internalAdapter.createSession(userId);
-  if (!session) throw new Error("Missing test session");
-  sessionId = session.id;
-  cookie = `${authCookies.sessionToken.name}=${encodeURIComponent(`${session.token}.${await makeSignature(session.token, secret)}`)}`;
-
-  database
-    .insert(oauthResource)
-    .values({ id: "mcp", identifier: mcpResource, name: "MCP" })
-    .onConflictDoNothing()
-    .run();
-  database
-    .insert(oauthClient)
-    .values({
-      id: clientId,
-      clientId,
-      redirectUris: [redirectUri],
-      tokenEndpointAuthMethod: "none",
-      grantTypes: ["authorization_code"],
-      scopes: [mcpStatusScope, mcpTaxReadScope],
-      requirePKCE: true,
-      skipConsent: true,
-      name: "Validation fixture",
-    })
-    .run();
-  database.insert(oauthClientResource).values({ id: clientId, clientId, resourceId: mcpResource }).run();
+  registerMcpClient(clientId, redirectUri, {
+    scopes: [mcpStatusScope, mcpTaxReadScope],
+    skipConsent: true,
+    name: "Validation fixture",
+  });
 });
 
 beforeEach(() => {
-  database.$client.run(
-    "delete from submissions where tax_year_id in (select id from tax_years where user_id = ? and jahr = 2022)",
-    [userId],
-  );
-  database.$client.run("delete from tax_years where user_id = ? and jahr = 2022", [userId]);
-  database.$client.run("delete from profiles where user_id = ?", [userId]);
-  database.$client.run("delete from certificates where user_id = ?", [userId]);
-  database.$client.run("delete from documents where user_id = ?", [userId]);
   objects.clear();
 });
 
@@ -206,17 +117,6 @@ afterEach(() => mock.restore());
 
 afterAll(() => {
   setEricFetcher(fetch);
-  database.$client.run(
-    "delete from submissions where tax_year_id in (select id from tax_years where user_id = ? and jahr = 2022)",
-    [userId],
-  );
-  database.$client.run("delete from tax_years where user_id = ? and jahr = 2022", [userId]);
-  database.$client.run("delete from profiles where user_id = ?", [userId]);
-  database.$client.run("delete from certificates where user_id = ?", [userId]);
-  database.$client.run("delete from documents where user_id = ?", [userId]);
-  database.$client.run("delete from oauth_client where id = ?", [clientId]);
-  database.$client.run("delete from session where id = ?", [sessionId]);
-  if (ownsUser) database.$client.run("delete from user where id = ?", [userId]);
 });
 
 test("requires a saved profile and reports the draft for a year that does not exist yet", async () => {
@@ -426,7 +326,7 @@ test("streams an inline RAM PDF only to a web session, including when a caller h
   expect(await pdf.text()).toStartWith("%PDF-");
   expect(database.query.submissions.findFirst().sync()).toBeUndefined();
 
-  const token = { access_token: await accessToken() };
+  const token = { access_token: await mcpAccessToken(cookie, clientId, redirectUri) };
   const blocked = await Promise.all(
     (
       [
@@ -464,12 +364,6 @@ function insertCertificate(values: Partial<typeof certificates.$inferInsert> = {
     .values({ userId, label: "Zertifikat", test: false, validUntil: "20990101000000Z", pfxEnc: sealed, ...values })
     .returning()
     .get();
-}
-
-function captureLogs() {
-  return (["log", "info", "warn", "error"] as const).map((method) =>
-    spyOn(console, method).mockImplementation(() => {}),
-  );
 }
 
 type SubmitReply = { code: number; fehler?: object[]; transferticket?: string; returncodeTH?: string; pdf?: boolean };
@@ -637,7 +531,7 @@ test("rejects unusable submissions before calling ELSTER", async () => {
   });
   expect(invalidPin.status).toBe(422);
   expect(await invalidPin.text()).not.toContain("pinü-geheim");
-  const mcpToken = await accessToken([mcpStatusScope, mcpTaxReadScope]);
+  const mcpToken = await mcpAccessToken(cookie, clientId, redirectUri, [mcpStatusScope, mcpTaxReadScope]);
   expect((await submit(valid, { authorization: `Bearer ${mcpToken}` })).status).toBe(401);
   expect(requests).toEqual([]);
   database.$client.run("delete from certificates where id = ?", [foreign.id]);
@@ -803,7 +697,7 @@ test("locks the year only after an accepted real transmission and never from a t
       meldungen: [{ art: "fehler", fehlerId: "601015001", ref: null }],
     },
   });
-  const output = logs.flatMap((log) => log.mock.calls.flat()).join("\n");
+  const output = logOutput(logs);
   expect(output).toContain("601015001");
   const stored = JSON.stringify(database.query.submissions.findMany().sync());
   for (const data of [rejectedText, output, stored]) {
@@ -937,7 +831,7 @@ test("rejects duplicate sends and year mutations while a transmission is in prog
 });
 
 async function mcpYear(name: string) {
-  const token = await accessToken([mcpStatusScope, mcpTaxReadScope]);
+  const token = await mcpAccessToken(cookie, clientId, redirectUri, [mcpStatusScope, mcpTaxReadScope]);
   const mcp = await request("/mcp", {
     method: "POST",
     headers: {
@@ -971,7 +865,7 @@ test("never persists, logs or returns the PIN, including through MCP", async () 
   for (const secret of ["etsecret0001", "TN-4711", pin]) expect(mcpText).not.toContain(secret);
 
   const dump = Buffer.from(database.$client.serialize()).toString("latin1");
-  const output = logs.flatMap((log) => log.mock.calls.flat()).join("\n");
+  const output = logOutput(logs);
   const stored = [...objects.values()].map((bytes) => Buffer.from(bytes).toString("latin1"));
   for (const data of [...responses, mcpText, dump, output, ...stored]) expect(data).not.toContain(pin);
 });

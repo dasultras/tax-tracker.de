@@ -1,25 +1,31 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/server";
 import { mcpStatusScope } from "@tax-tracker/shared/contracts/health";
 import { ERIC_NOTICE_VERSION } from "@tax-tracker/shared/contracts/me";
 import type { Profile } from "@tax-tracker/shared/contracts/profile";
 import { open, seal } from "@tax-tracker/shared/crypto";
-import { migrateDatabase } from "@tax-tracker/shared/db";
-import { oauthClient, oauthClientResource, oauthResource, profiles } from "@tax-tracker/shared/db/schema";
+import { profiles } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
-import { makeSignature } from "better-auth/crypto";
-import { app } from "../app";
-import { auth, mcpResource } from "../auth";
+import {
+  captureLogs,
+  createSession,
+  logOutput,
+  mcpAccessToken,
+  registerMcpClient,
+  request,
+  useTestDatabase,
+} from "../test-support";
 import { database } from "../db";
 import { setAddressFetcher } from "../services/addresses";
 import { acknowledgeEricNotice } from "../services/eric-notice";
 import { setEricFetcher } from "../services/eric";
 import { getCompleteProfile, getProfileStatus, readProfile, saveProfile } from "../services/profile";
 
-const { API_URL, DATA_KEY } = parseEnv(process.env);
+useTestDatabase();
+
+const { DATA_KEY } = parseEnv(process.env);
 const clientId = "profile-test-client";
 const redirectUri = "https://mcp-client.example/profile-callback";
-const verifier = "profile-test-pkce-verifier-0123456789-abcdefgh";
 const invalidIban = "DE02120300000000202051";
 
 const profile: Profile = {
@@ -47,10 +53,6 @@ let cookie = "";
 let officeRequests = 0;
 let ericDown = false;
 
-function request(path: string, init?: RequestInit) {
-  return app.handle(new Request(new URL(path, API_URL).href, init));
-}
-
 function putProfile(body: object, headers: Record<string, string> = { cookie }) {
   return request("/api/v1/profile", {
     method: "PUT",
@@ -71,51 +73,7 @@ function searchAddress(q: string, headers: Record<string, string> = { cookie }) 
   });
 }
 
-function captureLogs() {
-  return (["log", "info", "warn", "error"] as const).map((method) =>
-    spyOn(console, method).mockImplementation(() => {}),
-  );
-}
-
-function logOutput(logs: ReturnType<typeof captureLogs>) {
-  return logs.flatMap((log) => log.mock.calls.flat()).join("\n");
-}
-
-async function accessToken(): Promise<string> {
-  const authorize = await request(
-    `/api/auth/oauth2/authorize?${new URLSearchParams({
-      client_id: clientId,
-      response_type: "code",
-      redirect_uri: redirectUri,
-      scope: mcpStatusScope,
-      resource: mcpResource,
-      code_challenge_method: "S256",
-      code_challenge: new Bun.CryptoHasher("sha256").update(verifier).digest("base64url"),
-    })}`,
-    { headers: { cookie, accept: "text/html" } },
-  );
-  const code = new URL(authorize.headers.get("location") ?? "", API_URL).searchParams.get("code");
-  if (!code) throw new Error("Missing authorization code");
-  const exchange = await request("/api/auth/oauth2/token", {
-    method: "POST",
-    body: new URLSearchParams({
-      grant_type: "authorization_code",
-      client_id: clientId,
-      code,
-      redirect_uri: redirectUri,
-      code_verifier: verifier,
-      resource: mcpResource,
-    }),
-  });
-  const body: unknown = await exchange.json();
-  if (typeof body !== "object" || body === null || !("access_token" in body) || typeof body.access_token !== "string") {
-    throw new Error("Missing access token");
-  }
-  return body.access_token;
-}
-
 beforeAll(async () => {
-  migrateDatabase(database);
   setEricFetcher(async (incoming) => {
     const url = new URL(incoming.url);
     if (ericDown) throw new TypeError("fetch failed");
@@ -138,38 +96,19 @@ beforeAll(async () => {
     return Response.json({ ok: "value" in body && body.value !== invalidIban });
   });
 
-  database
-    .insert(oauthResource)
-    .values({ id: "mcp", identifier: mcpResource, name: "MCP" })
-    .onConflictDoNothing()
-    .run();
-  database
-    .insert(oauthClient)
-    .values({
-      id: clientId,
-      clientId,
-      redirectUris: [redirectUri],
-      tokenEndpointAuthMethod: "none",
-      grantTypes: ["authorization_code"],
-      scopes: [mcpStatusScope],
-      requirePKCE: true,
-      skipConsent: true,
-      name: "Profile Test Client",
-    })
-    .run();
-  database.insert(oauthClientResource).values({ id: clientId, clientId, resourceId: mcpResource }).run();
-
-  const { internalAdapter, authCookies, secret } = await auth.$context;
-  const email = "alice@tax-tracker.local";
-  const user =
-    (await internalAdapter.findUserByEmail(email))?.user ??
-    (await internalAdapter.createUser({ email, name: "Alice", emailVerified: true }, { method: "oauth" }));
-  if (!user) throw new Error("Missing test user");
-  const session = await internalAdapter.createSession(user.id);
-  if (!session) throw new Error("Missing test session");
-  userId = user.id;
-  cookie = `${authCookies.sessionToken.name}=${encodeURIComponent(`${session.token}.${await makeSignature(session.token, secret)}`)}`;
+  registerMcpClient(clientId, redirectUri, {
+    scopes: [mcpStatusScope],
+    skipConsent: true,
+    name: "Profile Test Client",
+  });
+  const session = await createSession("alice@tax-tracker.local", "Alice");
+  userId = session.user.id;
+  cookie = session.cookie;
   acknowledgeEricNotice(userId);
+});
+
+afterAll(() => {
+  setEricFetcher(fetch);
 });
 
 const providerCalls: Request[] = [];
@@ -324,7 +263,7 @@ describe("profile", () => {
     });
     expect(providerCalls).toHaveLength(0);
     expect(body).not.toContain(invalidIban);
-    const output = logs.flatMap((log) => log.mock.calls.flat()).join("\n");
+    const output = logOutput(logs);
     expect(output).toContain("profile_check_failed");
     expect(output).not.toContain(invalidIban);
   });
@@ -378,10 +317,11 @@ describe("profile", () => {
     expect(response.status).toBe(422);
     expect(JSON.parse(body)).toMatchObject({ type: "validation", errors: [{ path: "bufa" }] });
     expect(body).not.toContain(profile.stnr13);
-    expect(logs.flatMap((log) => log.mock.calls.flat()).join("\n")).not.toContain(profile.stnr13);
+    expect(logOutput(logs)).not.toContain(profile.stnr13);
   });
 
   test("exposes only filled flags and the KI name and period of each Tätigkeitsstätte as status", async () => {
+    saveProfile(userId, profile);
     expect(await getProfileStatus(userId)).toEqual({
       wohnorte: [{ id: "home", name: "Aktueller Wohnort" }],
       filled: {
@@ -689,7 +629,7 @@ describe("profile", () => {
   });
 
   test("rejects MCP OAuth bearer tokens", async () => {
-    const authorization = `Bearer ${await accessToken()}`;
+    const authorization = `Bearer ${await mcpAccessToken(cookie, clientId, redirectUri)}`;
     const mcp = await request("/mcp", {
       method: "POST",
       headers: {

@@ -1,39 +1,18 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import type { Entry } from "@tax-tracker/shared/contracts/entry";
-import type { YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
-import { migrateDatabase } from "@tax-tracker/shared/db";
 import { documents, kalenderAusnahmen, submissions } from "@tax-tracker/shared/db/schema";
-import { parseEnv } from "@tax-tracker/shared/env";
-import { makeSignature } from "better-auth/crypto";
-import { app } from "../app";
-import { auth } from "../auth";
+import { createSessions, request as apiRequest, responseString as stringField, useTestDatabase } from "../test-support";
 import { database } from "../db";
 import { createEntry, listEntries, updateEntry } from "../services/entries";
 import { saveProfile } from "../services/profile";
-import { submittingTaxYears, UNCONFIRMED_ERIC_CODE } from "../services/tax-years";
+import { defaultAngaben, submittingTaxYears, UNCONFIRMED_ERIC_CODE } from "../services/tax-years";
 
-const { API_URL, DATABASE_PATH } = parseEnv(process.env);
+useTestDatabase();
+
 const prefix = "/api/v1/years";
-const accounts = [
-  { email: "alice@tax-tracker.local", name: "Alice" },
-  { email: "mcp@tax-tracker.local", name: "Bob" },
-] as const;
-const sessions = new Map<string, { userId: string; sessionId: string; cookie: string; created: boolean }>();
+let sessions: Awaited<ReturnType<typeof createSessions>>;
 
-const angaben: YearAngaben = {
-  beruf: "Entwickler",
-  antraege: {},
-  elstam_freibetrag: false,
-  ergaenzend: "keine",
-  belege_nachgereicht: false,
-  kap: { guenstiger: false, ueberpruefung: false },
-  verlust: {
-    vortrag_festgestellt: false,
-    verzicht_ruecktrag_gesamt: false,
-    verzicht_ruecktrag_so22: false,
-    verzicht_ruecktrag_so23: false,
-  },
-};
+const angaben = { ...defaultAngaben, beruf: "Entwickler" };
 
 const meta = { titel: "Testeintrag", herkunft: "nutzer", via: "web" } as const;
 const offen = { ...meta, kind: "offen", payload: {} } as const satisfies Entry;
@@ -73,40 +52,7 @@ const lstb = {
 } as const satisfies Entry;
 
 beforeAll(async () => {
-  if (DATABASE_PATH !== ":memory:") throw new Error("Entries tests require an in-memory database");
-  migrateDatabase(database);
-  const { internalAdapter, authCookies, secret } = await auth.$context;
-  await Promise.all(
-    accounts.map(async (account) => {
-      const existing = (await internalAdapter.findUserByEmail(account.email))?.user;
-      const user =
-        existing ?? (await internalAdapter.createUser({ ...account, emailVerified: true }, { method: "oauth" }));
-      if (!user) throw new Error("Test user is missing");
-      const session = await internalAdapter.createSession(user.id);
-      if (!session) throw new Error("Test session is missing");
-      const signature = await makeSignature(session.token, secret);
-      sessions.set(account.name, {
-        userId: user.id,
-        sessionId: session.id,
-        cookie: `${authCookies.sessionToken.name}=${encodeURIComponent(`${session.token}.${signature}`)}`,
-        created: !existing,
-      });
-    }),
-  );
-});
-
-afterAll(() => {
-  for (const { userId, sessionId, created } of sessions.values()) {
-    database.$client.run("delete from submissions where tax_year_id in (select id from tax_years where user_id = ?)", [
-      userId,
-    ]);
-    database.$client.run("delete from tax_years where user_id = ?", [userId]);
-    database.$client.run("delete from kalender_ausnahmen where user_id = ?", [userId]);
-    database.$client.run("delete from profiles where user_id = ?", [userId]);
-    database.$client.run("delete from documents where user_id = ? and via = 'entries-test'", [userId]);
-    database.$client.run("delete from session where id = ?", [sessionId]);
-    if (created) database.$client.run("delete from user where id = ?", [userId]);
-  }
+  sessions = await createSessions();
 });
 
 function request(
@@ -117,27 +63,18 @@ function request(
   expectedUpdatedAt?: string,
 ) {
   const headers = new Headers();
-  if (account) {
-    const session = sessions.get(account);
-    if (!session) throw new Error("Test session is missing");
-    headers.set("cookie", session.cookie);
-  }
+  if (account) headers.set("cookie", sessions[account].cookie);
   if (body !== undefined) headers.set("content-type", "application/json");
   if (expectedUpdatedAt) headers.set("x-expected-updated-at", expectedUpdatedAt);
-  return app.handle(
-    new Request(new URL(`${prefix}${path}`, API_URL).href, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-    }),
-  );
+  return apiRequest(`${prefix}${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
 }
 
 async function responseString(response: Pick<Response, "json">, key = "id"): Promise<string> {
-  const body: unknown = await response.json();
-  const value = body && typeof body === "object" ? Reflect.get(body, key) : undefined;
-  if (typeof value !== "string") throw new Error(`Missing response field ${key}`);
-  return value;
+  return stringField(await response.json(), key);
 }
 
 describe("tax years and entries", () => {
@@ -169,7 +106,7 @@ describe("tax years and entries", () => {
   });
 
   test("captures all M2 kinds, filters by kind and calculates previews", async () => {
-    const userId = sessions.get("Alice")!.userId;
+    const userId = sessions.Alice.user.id;
     saveProfile(userId, {
       person: {},
       adressen: [{ id: "home" }],
@@ -248,13 +185,7 @@ describe("tax years and entries", () => {
     const id = await responseString(original.clone());
     const updatedAt = await responseString(original, "updatedAt");
     try {
-      updateEntry(
-        sessions.get("Alice")!.userId,
-        2024,
-        id,
-        { ...offen, titel: "Aus MCP" },
-        { expectedUpdatedAt: updatedAt },
-      );
+      updateEntry(sessions.Alice.user.id, 2024, id, { ...offen, titel: "Aus MCP" }, { expectedUpdatedAt: updatedAt });
       expect((await request(`${path}/${id}`, "PUT", offen, "Alice", updatedAt)).status).toBe(409);
       expect((await request(`${path}/${id}`, "PUT", offen)).status).toBe(422);
       expect(await (await request(path)).json()).toMatchObject([{ id, titel: "Aus MCP" }]);
@@ -307,7 +238,7 @@ describe("tax years and entries", () => {
       const document = database
         .insert(documents)
         .values({
-          userId: sessions.get("Alice")!.userId,
+          userId: sessions.Alice.user.id,
           storageKey: crypto.randomUUID(),
           sha256: crypto.randomUUID(),
           mime: "application/pdf",
@@ -367,12 +298,10 @@ describe("tax years and entries", () => {
     expect((await request(`${path}/${aliceEntryId}`, "PUT", offen, "Bob", aliceUpdatedAt)).status).toBe(404);
     expect((await request(`${path}/${aliceEntryId}`, "DELETE", undefined, "Bob")).status).toBe(404);
 
-    const bob = sessions.get("Bob");
-    if (!bob) throw new Error("Bob is missing");
     const doc = database
       .insert(documents)
       .values({
-        userId: bob.userId,
+        userId: sessions.Bob.user.id,
         storageKey: crypto.randomUUID(),
         sha256: crypto.randomUUID(),
         mime: "application/pdf",
@@ -443,7 +372,7 @@ describe("tax years and entries", () => {
 });
 
 test("binds pre-profile commutes on first profile save and preserves residence across retries, edits and moves", () => {
-  const userId = sessions.get("Alice")!.userId;
+  const userId = sessions.Alice.user.id;
   database.$client.run("delete from profiles where user_id = ?", [userId]);
   const base = {
     person: {},

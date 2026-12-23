@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/server";
 import {
   DOCUMENT_MAX_BYTES,
@@ -6,115 +6,69 @@ import {
   DocumentUploadResponseSchema,
 } from "@tax-tracker/shared/contracts/document";
 import { mcpStatusScope } from "@tax-tracker/shared/contracts/health";
-import { migrateDatabase } from "@tax-tracker/shared/db";
-import { oauthClient, oauthClientResource, oauthResource, submissions } from "@tax-tracker/shared/db/schema";
+import { submissions } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
-import { makeSignature } from "better-auth/crypto";
+import {
+  authorizationEndpoint,
+  authorizationQuery,
+  createSessions,
+  exchangeCode,
+  memoryDocumentStorage,
+  registerMcpClient,
+  request as oauth,
+  responseString,
+  useTestDatabase,
+} from "../test-support";
 import { Elysia } from "elysia";
 import { app } from "../app";
-import { auth, mcpResource, oauthIssuer } from "../auth";
+import { oauthIssuer } from "../auth";
 import { database } from "../db";
 import type { DocumentStorage } from "../services/documents";
 import { createDocumentRoutes } from "./documents";
 import { entryRoutes } from "./entries";
 
-const { API_URL, DATABASE_PATH } = parseEnv(process.env);
+useTestDatabase();
+
+const { API_URL } = parseEnv(process.env);
 const prefix = "/api/v1/documents";
 const objects = new Map<string, Uint8Array>();
 let writes = 0;
 let failDelete = false;
 let waitForConcurrentWrite: (() => Promise<void>) | undefined;
 
+const memory = memoryDocumentStorage(objects);
 const storage: DocumentStorage = {
+  file: memory.file,
   async write(path, bytes) {
     writes++;
     await waitForConcurrentWrite?.();
-    objects.set(path, bytes);
-    return bytes.length;
-  },
-  file(path) {
-    return {
-      async bytes() {
-        const bytes = objects.get(path);
-        if (!bytes) throw new Error("Missing test object");
-        return bytes;
-      },
-    };
+    return memory.write(path, bytes);
   },
   async delete(path) {
     if (failDelete) throw new Error("Test storage unavailable");
-    objects.delete(path);
+    return memory.delete(path);
   },
 };
 const testApp = new Elysia().use(createDocumentRoutes(storage)).use(entryRoutes);
-const sessions = new Map<string, { userId: string; sessionId: string; cookie: string; created: boolean }>();
+let sessions: Awaited<ReturnType<typeof createSessions>>;
 const pdf = "%PDF-1.7\nTest receipt\n%%EOF";
 const clientId = "documents-test-client";
 const redirectUri = "https://example.com/callback";
 
 beforeAll(async () => {
-  if (DATABASE_PATH !== ":memory:") throw new Error("Documents tests require an in-memory database");
-  migrateDatabase(database);
-  const { internalAdapter, authCookies, secret } = await auth.$context;
-  const accounts = [
-    ["Alice", "alice@tax-tracker.local"],
-    ["Bob", "mcp@tax-tracker.local"],
-  ] as const;
-  await Promise.all(
-    accounts.map(async ([name, email]) => {
-      const existing = (await internalAdapter.findUserByEmail(email))?.user;
-      const user =
-        existing ?? (await internalAdapter.createUser({ name, email, emailVerified: true }, { method: "oauth" }));
-      const session = user && (await internalAdapter.createSession(user.id));
-      if (!user || !session) throw new Error("Missing test session");
-      const signature = await makeSignature(session.token, secret);
-      sessions.set(name, {
-        userId: user.id,
-        sessionId: session.id,
-        cookie: `${authCookies.sessionToken.name}=${encodeURIComponent(`${session.token}.${signature}`)}`,
-        created: !existing,
-      });
-    }),
-  );
-  database
-    .insert(oauthResource)
-    .values({ id: "mcp", identifier: mcpResource, name: "MCP" })
-    .onConflictDoNothing()
-    .run();
-  database
-    .insert(oauthClient)
-    .values({
-      id: clientId,
-      clientId,
-      redirectUris: [redirectUri],
-      tokenEndpointAuthMethod: "none",
-      grantTypes: ["authorization_code"],
-      scopes: [mcpStatusScope],
-      requirePKCE: true,
-    })
-    .run();
-  database.insert(oauthClientResource).values({ id: clientId, clientId, resourceId: mcpResource }).run();
+  sessions = await createSessions();
+  registerMcpClient(clientId, redirectUri, { scopes: [mcpStatusScope] });
 });
 
-afterAll(() => {
-  database.$client.run("delete from oauth_client where client_id = ?", [clientId]);
-  for (const { userId, sessionId, created } of sessions.values()) {
-    database.$client.run("delete from session where id = ?", [sessionId]);
-    if (created) database.$client.run("delete from user where id = ?", [userId]);
-  }
+beforeEach(() => {
+  writes = 0;
+  objects.clear();
 });
 
 function request(path: string, init: RequestInit = {}, account: "Alice" | "Bob" | null = "Alice") {
   const headers = new Headers(init.headers);
-  const cookie = account && sessions.get(account)?.cookie;
-  if (cookie) headers.set("cookie", cookie);
+  if (account) headers.set("cookie", sessions[account].cookie);
   return testApp.handle(new Request(new URL(path, API_URL).href, { ...init, headers }));
-}
-
-function responseString(body: unknown, key: string): string {
-  const value = body && typeof body === "object" ? Reflect.get(body, key) : undefined;
-  if (typeof value !== "string") throw new Error(`Missing response field ${key}`);
-  return value;
 }
 
 function upload(file: File, klasse?: string) {
@@ -143,22 +97,9 @@ function entryRequest(path: string, method: "POST" | "PUT", documentId?: string,
   });
 }
 
-function oauth(path: string, init: RequestInit) {
-  return app.handle(new Request(new URL(path, API_URL).href, init));
-}
-
 async function mcpAccessToken(cookie: string): Promise<string> {
-  const verifier = "documents-pkce-verifier-01234567890-abcdefgh";
-  const query = new URLSearchParams({
-    client_id: clientId,
-    response_type: "code",
-    redirect_uri: redirectUri,
-    scope: mcpStatusScope,
-    resource: mcpResource,
-    code_challenge_method: "S256",
-    code_challenge: new Bun.CryptoHasher("sha256").update(verifier).digest("base64url"),
-  });
-  const authorize = await oauth(`/api/auth/oauth2/authorize?${query}`, { headers: { cookie, accept: "text/html" } });
+  const query = authorizationQuery(clientId, redirectUri, [mcpStatusScope]);
+  const authorize = await oauth(`${authorizationEndpoint}?${query}`, { headers: { cookie, accept: "text/html" } });
   const consentUrl = new URL(authorize.headers.get("location") ?? "", oauthIssuer);
   expect(consentUrl.pathname).toBe("/consent");
   const consent = await oauth("/api/auth/oauth2/consent", {
@@ -167,19 +108,8 @@ async function mcpAccessToken(cookie: string): Promise<string> {
     body: JSON.stringify({ accept: true, oauth_query: consentUrl.search.slice(1) }),
   });
   expect(consent.status).toBe(200);
-  const code = new URL(responseString(await consent.json(), "url")).searchParams.get("code");
-  if (!code) throw new Error("Missing OAuth code");
-  const exchange = await oauth("/api/auth/oauth2/token", {
-    method: "POST",
-    body: new URLSearchParams({
-      grant_type: "authorization_code",
-      client_id: clientId,
-      code,
-      redirect_uri: redirectUri,
-      code_verifier: verifier,
-      resource: mcpResource,
-    }),
-  });
+  const callback = new URL(responseString(await consent.json(), "url"));
+  const exchange = await exchangeCode(clientId, redirectUri, callback);
   expect(exchange.status).toBe(200);
   return responseString(await exchange.json(), "access_token");
 }
@@ -218,9 +148,7 @@ test("encrypts receipts, returns linked entries on duplicates and protects conte
   expect((await request(`${path}/content`, {}, "Bob")).status).toBe(403);
   expect((await request(path, { method: "DELETE" }, "Bob")).status).toBe(403);
 
-  const alice = sessions.get("Alice");
-  if (!alice) throw new Error("Missing test account");
-  const token = await mcpAccessToken(alice.cookie);
+  const token = await mcpAccessToken(sessions.Alice.cookie);
   const bearer = { authorization: `Bearer ${token}` };
   const mcp = await app.handle(
     new Request(new URL("/mcp", API_URL).href, {
@@ -318,13 +246,12 @@ test("promotes a duplicate receipt to class B without replacing its object", asy
 
 test("cleans up the losing object from simultaneous uploads", async () => {
   const file = new File([pdf, "\nConcurrent"], "Gleichzeitig.pdf", { type: "application/pdf" });
-  const previousWrites = writes;
   const firstWrite = Promise.withResolvers<void>();
   const secondWrite = Promise.withResolvers<void>();
   const releaseSecond = Promise.withResolvers<void>();
   const storedClasses: string[] = [];
   waitForConcurrentWrite = () => {
-    if (writes - previousWrites === 1) {
+    if (writes === 1) {
       firstWrite.resolve();
       return secondWrite.promise;
     }
@@ -354,7 +281,7 @@ test("cleans up the losing object from simultaneous uploads", async () => {
   expect(storedClasses).toEqual(["B"]);
   const persisted = DocumentUploadResponseSchema.parse(await (await upload(file, "C")).json());
   expect(persisted.document).toEqual(second.document);
-  expect(writes - previousWrites).toBe(2);
+  expect(writes).toBe(2);
   expect(objects.size).toBe(1);
   expect((await request(`${prefix}/${first.document.id}`, { method: "DELETE" })).status).toBe(204);
 });
