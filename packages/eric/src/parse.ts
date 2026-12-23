@@ -3,6 +3,7 @@
  * Bewusst regexbasiert: die Struktur ist flach und stabil, das spart eine
  * XML-Abhaengigkeit im Backend.
  */
+import { decodeEntities, findNodes, findText, parseXml } from "@tax-tracker/shared/xml";
 
 export interface Meldung {
   art: "fehler" | "hinweis";
@@ -22,36 +23,9 @@ export interface Meldung {
   text: string;
 }
 
-const XML_ENTITIES: Record<string, string> = {
-  "&amp;": "&",
-  "&lt;": "<",
-  "&gt;": ">",
-  "&quot;": '"',
-  "&apos;": "'",
-};
-
 function tag(block: string, name: string): string | undefined {
   const m = block.match(new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`));
-  if (!m) return undefined;
-  return m[1]!
-    .replace(/&(?:amp|lt|gt|quot|apos|#\d+|#x[\da-fA-F]+);/g, (entity) => {
-      const named = XML_ENTITIES[entity];
-      if (named !== undefined) return named;
-      const codePoint = entity.startsWith("&#x")
-        ? Number.parseInt(entity.slice(3, -1), 16)
-        : Number.parseInt(entity.slice(2, -1), 10);
-      if (
-        codePoint === 9 ||
-        codePoint === 10 ||
-        codePoint === 13 ||
-        (codePoint >= 0x20 && codePoint <= 0xd7ff) ||
-        (codePoint >= 0xe000 && codePoint <= 0xfffd) ||
-        (codePoint >= 0x10000 && codePoint <= 0x10ffff)
-      )
-        return String.fromCodePoint(codePoint);
-      return entity;
-    })
-    .trim();
+  return m ? decodeEntities(m[1]!).trim() : undefined;
 }
 
 function num(block: string, name: string): number | undefined {
@@ -140,4 +114,34 @@ export function parseZertifikatEigenschaften(xml: string): ZertifikatEigenschaft
     test: tag(xml, "Testzertifikat") === "true",
     ...(validUntil !== undefined ? { validUntil } : {}),
   };
+}
+
+export interface BelegVerweis {
+  id: string;
+  belegart: string;
+  hashwert: string;
+}
+
+const DATENABHOLUNG = "DatenTeil/Nutzdatenblock/Nutzdaten/Datenabholung";
+
+export function parseBelegAnfrage(serverantwort: string): BelegVerweis[] {
+  return findNodes(parseXml(serverantwort), `${DATENABHOLUNG}/Anfrage/Id`).flatMap(({ attributes }) => {
+    const { id, belegart, hashwert } = attributes;
+    return id && belegart && hashwert ? [{ id, belegart, hashwert }] : [];
+  });
+}
+
+export function parseBelegAbholung(serverantwort: string): { id: string; datenpaket?: string }[] {
+  return findNodes(parseXml(serverantwort), `${DATENABHOLUNG}/Abholung`).flatMap((abholung) => {
+    const { id } = abholung.attributes;
+    const datenpaket = findText(abholung, "Datenpaket")?.replace(/\s+/g, "");
+    return id ? [{ id, ...(datenpaket ? { datenpaket } : {}) }] : [];
+  });
+}
+
+export function decodeXmlBytes(bytes: Uint8Array): string {
+  const declaration = new TextDecoder("latin1").decode(bytes.subarray(0, 200));
+  const encoding = /^<\?xml[^>]*\sencoding=["']([\w.-]+)["']/.exec(declaration)?.[1]?.toLowerCase() ?? "utf-8";
+  if (encoding !== "utf-8" && encoding !== "iso-8859-15") throw new TypeError(`Unsupported XML encoding ${encoding}`);
+  return new TextDecoder(encoding, { fatal: true }).decode(bytes);
 }

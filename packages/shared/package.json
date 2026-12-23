@@ -8,6 +8,7 @@
     "./crypto": "./src/crypto.ts",
     "./euro": "./src/euro.ts",
     "./german-date": "./src/german-date.ts",
+    "./xml": "./src/xml.ts",
     "./contracts/certificate": "./src/contracts/certificate.ts",
     "./contracts/document": "./src/contracts/document.ts",
     "./contracts/entry": "./src/contracts/entry.ts",

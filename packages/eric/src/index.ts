@@ -7,16 +7,20 @@ import { getLibrary, resolveLibDir } from "./ffi";
 import { ERIC, codeName } from "./codes";
 import { toCString } from "./cstring";
 import {
+  decodeXmlBytes,
+  parseBelegAbholung,
+  parseBelegAnfrage,
   parseFinanzamtLandNummern,
   parseFinanzaemter,
   parseVorgangXml,
   parseZertifikatEigenschaften,
+  type BelegVerweis,
   type Meldung,
   type ZertifikatEigenschaften,
 } from "./parse";
 
-export { ERIC, codeName, parseVorgangXml };
-export type { Meldung, ZertifikatEigenschaften };
+export { ERIC, codeName, parseBelegAbholung, parseBelegAnfrage, parseVorgangXml };
+export type { BelegVerweis, Meldung, ZertifikatEigenschaften };
 
 /** Bearbeitungsflags aus include/eric_types.h (eric_bearbeitung_flag_t). */
 export const Flag = {
@@ -120,8 +124,15 @@ export class Eric {
     }
   }
 
+  #readBytes(handle: Pointer): Uint8Array {
+    const inhalt = this.#lib.EricRueckgabepufferInhalt(handle);
+    const laenge = this.#lib.EricRueckgabepufferLaenge(handle);
+    // WHY: ERiC frees the buffer afterwards, so the bytes need their own copy
+    return inhalt && laenge ? new Uint8Array(toArrayBuffer(inhalt, 0, laenge)).slice() : new Uint8Array();
+  }
+
   #readBuffer(handle: Pointer): string {
-    return this.#lib.EricRueckgabepufferInhalt(handle)?.toString() ?? "";
+    return new TextDecoder().decode(this.#readBytes(handle));
   }
 
   #withCertificate<T>(pfx: Uint8Array, pin: string, fn: (handle: number, pin: Buffer) => T): T {
@@ -276,6 +287,18 @@ export class Eric {
         if (code !== ERIC.ERIC_OK) throw new EricError(code, "EricHoleZertifikatEigenschaften");
         return parseZertifikatEigenschaften(this.#readBuffer(buf));
       }),
+    );
+  }
+
+  dekodiereBelege(datenpakete: string[], { pfx, pin }: { pfx: Uint8Array; pin: string }): string[] {
+    return this.#withCertificate(pfx, pin, (handle, pinBuffer) =>
+      datenpakete.map((datenpaket) =>
+        this.#withBuffer((buf) => {
+          const code = this.#lib.EricDekodiereDaten(handle, pinBuffer, toCString(datenpaket), buf);
+          if (code !== ERIC.ERIC_OK) throw new EricError(code, "EricDekodiereDaten");
+          return decodeXmlBytes(this.#readBytes(buf));
+        }),
+      ),
     );
   }
 
