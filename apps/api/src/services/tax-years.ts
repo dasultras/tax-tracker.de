@@ -416,7 +416,7 @@ export function loadYear(
   const checked = profile && !result.fehler.length && latestValid && latestValid.eingabenSha256 === hash();
   const status: TaxYearStatus = transmission ? "uebermittelt" : checked ? "geprueft" : "entwurf";
   const latest = validations[0];
-  return { year, profile, kalender, entries, equipment, result, hash, status, history, latest, transmission };
+  return { year, entries, equipment, result, hash, status, history, latest, transmission };
 }
 
 function yearDetails(db: YearReader, year: TaxYear, equipment?: ReturnType<typeof readArbeitsmittel>) {
