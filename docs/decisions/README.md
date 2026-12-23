@@ -32,6 +32,7 @@ Nicht rein gehören Fachregeln (sie stehen im [Datenmodell](../Datenmodell.md)),
 | [0010](0010-mcp-schreibzugriff-fuer-cimd-und-dcr.md)    | CIMD- und DCR-Clients dürfen nach Freigabe über MCP schreiben        |
 | [0011](0011-pendlerstrecken-im-profil.md)               | Pendlerstrecken werden verschlüsselt im Profil gespeichert           |
 | [0012](0012-wohnadressen-mit-zeitraeumen.md)            | Wohnadressen haben feste IDs und eigene Zeiträume                    |
+| [0013](0013-profil-bei-uebermittlung.md)                | Echtübermittlungen speichern den verwendeten Profilstand             |
 
 ## Vorlage
 

@@ -46,7 +46,6 @@ import {
   useWatch,
 } from "react-hook-form";
 import { toast } from "sonner";
-import { SELECT_CLASS } from "@/components/app/entry-fields";
 import { InfoHint } from "@/components/app/info-hint";
 import {
   commuteKm,
@@ -1423,12 +1422,7 @@ function ProfileEditor({ profile, commuteDistances: initialDistances, offices, j
   const [otherHolder, setOtherHolder] = useState(
     Boolean(profile?.bank.inhaber || focus === "bank.inhaber" || elsterErrors["bank.inhaber"]),
   );
-  const [foreignAccount, setForeignAccount] = useState(
-    focus === "bank.iban_ausland" || Boolean(elsterErrors["bank.iban_ausland"]),
-  );
-  const bothAccounts = Boolean(saved?.bank.iban && saved.bank.iban_ausland);
-  const ibanField = (bothAccounts ? foreignAccount : saved?.bank.iban_ausland) ? "bank.iban_ausland" : "bank.iban";
-  const iban = getValues(ibanField) ?? "";
+  const iban = bank.iban ?? "";
   const showBic = Boolean(
     bank.bic ||
     (/^[A-Z]{2}/.test(iban) && !iban.startsWith("DE")) ||
@@ -1477,10 +1471,10 @@ function ProfileEditor({ profile, commuteDistances: initialDistances, offices, j
         return;
       }
     }
-    form.setFocus(focus === "bank.iban" || focus === "bank.iban_ausland" ? ibanField : (focus as ProfileField));
+    form.setFocus(focus as ProfileField);
     // WHY: group refs like religion have no single input, so setFocus leaves the focus unchanged
     if (document.activeElement === document.body) document.getElementById("elster-profilfehler")?.focus();
-  }, [focus, form, ibanField]);
+  }, [focus, form]);
 
   function discardChanges() {
     reset();
@@ -1541,10 +1535,6 @@ function ProfileEditor({ profile, commuteDistances: initialDistances, offices, j
           return;
         }
         if (error?.status === 422 && error.value && "errors" in error.value) {
-          const accountError = error.value.errors.find(
-            ({ path }) => path === "bank.iban" || path === "bank.iban_ausland",
-          );
-          if (accountError) setForeignAccount(accountError.path === "bank.iban_ausland");
           for (const { path, message } of error.value.errors)
             setError(path as ProfileField, { type: "server", message });
           toast.error("Prüf die markierten Felder.");
@@ -1570,8 +1560,7 @@ function ProfileEditor({ profile, commuteDistances: initialDistances, offices, j
       }
       toast.error(saveFailed);
     },
-    (errors) => {
-      if (errors.bank?.iban || errors.bank?.iban_ausland) setForeignAccount(!errors.bank.iban);
+    () => {
       toast.error("Prüf die markierten Felder.");
     },
   );
@@ -1728,22 +1717,8 @@ function ProfileEditor({ profile, commuteDistances: initialDistances, offices, j
             <FieldError id={`${bankKeineId}-error`}>{bankKeineError}</FieldError>
             {!bank.keine ? (
               <div className={grid}>
-                {bothAccounts && (
-                  <FieldLabel className="sm:col-span-2">
-                    Konto
-                    <select
-                      className={SELECT_CLASS}
-                      value={ibanField}
-                      onChange={(event) => setForeignAccount(event.target.value === "bank.iban_ausland")}
-                    >
-                      <option value="bank.iban">Inland</option>
-                      <option value="bank.iban_ausland">Ausland</option>
-                    </select>
-                  </FieldLabel>
-                )}
                 <ProfileInput
-                  key={ibanField}
-                  name={ibanField}
+                  name="bank.iban"
                   label="IBAN"
                   optional
                   className={mono}

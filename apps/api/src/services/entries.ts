@@ -48,14 +48,11 @@ export function listEntries(userId: string, jahr: number, filter?: { kind?: stri
   const kind = filter?.kind;
   const validated = EntrySchema.options.find((schema) => schema.shape.kind.value === kind)?.shape.kind.value;
   if (kind !== undefined && !validated) throw new TaxYearError(422, "Unbekannte Eintragsart.");
-  return database.transaction((tx) =>
-    readYearEntries(
-      tx,
-      requireTaxYear(tx, userId, jahr),
-      kalenderSummeFuer(tx, userId, jahr, readProfile(tx, userId)),
-      validated,
-    ),
-  );
+  return database.transaction((tx) => {
+    const year = requireTaxYear(tx, userId, jahr);
+    const kalender = kalenderSummeFuer(tx, userId, jahr, readProfile(tx, userId, year.id));
+    return readYearEntries(tx, year, kalender, validated);
+  });
 }
 
 function parseEntry(input: unknown): Entry {
@@ -113,12 +110,22 @@ export function createEntry(userId: string, jahr: number, input: unknown) {
   );
 }
 
+export const entryTextFields = new Set(["arbeitgeber_label", "institut_label", "quelle_label", "asset", "plattform"]);
+export const REDACTED = "[geschwärzt]";
+
+export function assertNotRedacted({ titel, payload }: Entry): void {
+  const texts = Object.entries(payload).flatMap(([key, value]) => (entryTextFields.has(key) ? [String(value)] : []));
+  if ([titel, ...texts].some((text) => text.includes(REDACTED))) {
+    throw new TaxYearError(422, `Ersetze „${REDACTED}“ durch die vollständige Bezeichnung.`);
+  }
+}
+
 export function updateEntry(
   userId: string,
   jahr: number,
   id: string,
   input: unknown,
-  options?: { expectedUpdatedAt?: string; preserveDocumentId?: boolean; redactTitel?: (titel: string) => string },
+  options?: { expectedUpdatedAt?: string; preserveDocumentId?: boolean; redactText?: (text: string) => string },
 ) {
   const entry = parseEntry(input);
   return database.transaction(
@@ -134,11 +141,25 @@ export function updateEntry(
       if (entry.idempotencyKey !== undefined && entry.idempotencyKey !== existing.idempotencyKey) {
         throw new ConflictError("Der Idempotenzschlüssel eines Eintrags kann nicht geändert werden.");
       }
-      const titel = options?.redactTitel?.(existing.titel) === entry.titel ? existing.titel : entry.titel;
       const previous = serializeEntry(existing);
+      const redact = options?.redactText;
+      if (redact) {
+        if (entry.titel === redact(previous.titel)) entry.titel = previous.titel;
+        if (entry.kind === previous.kind) {
+          for (const [key, value] of Object.entries(previous.payload)) {
+            if (
+              entryTextFields.has(key) &&
+              typeof value === "string" &&
+              Reflect.get(entry.payload, key) === redact(value)
+            )
+              Object.assign(entry.payload, { [key]: value });
+          }
+        }
+        assertNotRedacted(entry);
+      }
       if (entry.kind === "n.wege") bindResidence(entry, readProfile(tx, userId), previous);
-      const content = entryContent({ ...entry, titel, documentId: resolvedDocumentId });
-      assertArbeitsmittelYearsWritable(tx, year, [previous], [{ ...entry, titel }]);
+      const content = entryContent({ ...entry, documentId: resolvedDocumentId });
+      assertArbeitsmittelYearsWritable(tx, year, [previous], [entry]);
       const now = Date.now();
       const updatedAt = new Date(now > existing.updatedAt.getTime() ? now : existing.updatedAt.getTime() + 1);
       database.$client.run(

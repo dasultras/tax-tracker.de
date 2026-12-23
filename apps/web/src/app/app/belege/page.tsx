@@ -21,7 +21,7 @@ export default async function BelegePage({
   const filter = isEntryGroup(params.filter) || isNachweisFilter(params.filter) ? params.filter : (kind ?? "alle");
   const [year, profileResult, documentResult] = await Promise.all([
     loadTaxYear(jahr),
-    profileApi.get().catch(() => null),
+    profileApi.get({ query: { jahr } }).catch(() => null),
     api.api.v1.documents.get().catch(() => null),
   ]);
   const profile = profileResult?.data?.profile;

@@ -113,11 +113,13 @@ export function ElsterSubmission({
           .submit.post({ mode, certificateId, pin: transientPin, confirmed: true, eingabenSha256 });
         if (!data) {
           const value = error?.value;
-          toast.error(
+          const message =
             value && typeof value === "object" && "message" in value && typeof value.message === "string"
               ? value.message
-              : "Die Übermittlung konnte nicht abgeschlossen werden.",
-          );
+              : null;
+          // UPSTREAM: Eden wraps a failed fetch as 503 with the original Error, and the Next.js proxy answers a lost API connection with a plain 500.
+          if (error && error.status >= 500 && (value instanceof Error || message === null)) throw error;
+          toast.error(message ?? "Die Übermittlung konnte nicht abgeschlossen werden.");
           if (error?.status === 409) router.refresh();
           return;
         }

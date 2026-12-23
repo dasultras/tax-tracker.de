@@ -1288,6 +1288,55 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       },
     });
     expect(await call("list_entries", { jahr })).toMatchObject({ structuredContent: { entries: [] } });
+    const payslip = {
+      jahr: 2024,
+      kind: "lstb",
+      titel: "Lohn",
+      herkunft: "beleg",
+      payload: {
+        arbeitgeber_label: profile.staetten[0]!.label,
+        steuerklasse: 1,
+        brutto_cent: 100_000,
+        lohnsteuer_cent: 0,
+        soli_cent: 0,
+        kist_cent: 0,
+        rv_an_cent: 0,
+        rv_ag_cent: 0,
+        kv_an_cent: 0,
+        pv_an_cent: 0,
+        av_an_cent: 0,
+      },
+    };
+    const masked = { payload: { arbeitgeber_label: "[geschwärzt]" } };
+    expect(await call("add_entry", payslip)).toMatchObject({ structuredContent: masked });
+    expect(await call("list_entries", { jahr: 2024 })).toMatchObject({ structuredContent: { entries: [masked] } });
+    const payslipId = listEntries(owner.id, 2024)[0]!.id;
+    expect(
+      await call("update_entry", {
+        ...payslip,
+        id: payslipId,
+        payload: { ...payslip.payload, ...masked.payload, brutto_cent: 200_000 },
+      }),
+    ).toMatchObject({ structuredContent: masked });
+    expect(listEntries(owner.id, 2024)[0]?.payload).toMatchObject({ ...payslip.payload, brutto_cent: 200_000 });
+    const beforeMaskedWrites = listEntries(owner.id, 2024);
+    const maskedWrites = [
+      { ...payslip, titel: "Lohn [geschwärzt]" },
+      { ...payslip, payload: { ...payslip.payload, arbeitgeber_label: "[geschwärzt] Werk 2" } },
+      { ...payslip, kind: "kap.ohne_abzug", payload: { quelle_label: "[geschwärzt]", inland: true, ertraege_cent: 0 } },
+    ];
+    const rejections = await Promise.all(
+      maskedWrites.flatMap((write) => [call("add_entry", write), call("update_entry", { ...write, id: payslipId })]),
+    );
+    for (const rejection of rejections) {
+      expect(rejection).toMatchObject({
+        isError: true,
+        structuredContent: { status: 422, message: expect.stringContaining("[geschwärzt]") },
+      });
+    }
+    expect(listEntries(owner.id, 2024)).toEqual(beforeMaskedWrites);
+    await call("delete_entry", { jahr: 2024, id: payslipId });
+
     const workplaceEntry = createEntry(owner.id, 2024, {
       kind: entry.kind,
       payload: entry.payload,

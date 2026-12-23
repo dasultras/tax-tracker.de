@@ -207,12 +207,12 @@ test("maps correction paths to the section containing the field", () => {
   expect(profileSection("adresse.strasse")).toBe("adressen");
   expect(profileSection("adressen.1.plz")).toBe("adressen");
   expect(profileSection("stnr13")).toBe("bufa");
-  expect(profileSection("bank.iban_ausland")).toBe("bank");
+  expect(profileSection("bank.iban")).toBe("bank");
   expect(profileSection("staetten.0.von")).toBe("staetten");
 });
 
-test("preserves both existing account numbers when editing a profile", () => {
-  const bank = { keine: false, iban: "DE89370400440532013000", iban_ausland: "AT611904300234573201" };
+test("preserves a foreign IBAN and BIC when editing a profile", () => {
+  const bank = { keine: false, iban: "AT611904300234573201", bic: "BKAUATWW" };
   const values = toProfileValues({ ...profile, bank });
   expect(toProfileDraft(normalizeValues(values)).bank).toEqual(bank);
 });

@@ -147,6 +147,23 @@ for (const jahr of [2022, 2023, 2024, 2025] as const) {
   });
 }
 
+test("maps the only IBAN by country and sends the BIC only for foreign accounts", () => {
+  const bank = { keine: false, iban: "AT611904300234573201", bic: "BKAUATWW" };
+  const foreign = buildEst(2025, fixture(2025, { ...profile, bank }), ticket, "validiere");
+  expect(foreign.xml).toContain(`<E0102603>${bank.iban}</E0102603>`);
+  expect(foreign.xml).toContain(`<E0102201>${bank.bic}</E0102201>`);
+  expect(foreign.xml).not.toContain("E0102102");
+  expect(foreign.trace.E0102603).toMatchObject({ ref: { profile: "bank.iban" } });
+  const domestic = buildEst(
+    2025,
+    fixture(2025, { ...profile, bank: { ...profile.bank, bic: bank.bic } }),
+    ticket,
+    "validiere",
+  );
+  expect(domestic.xml).toContain(`<E0102102>${profile.bank.iban}</E0102102>`);
+  expect(domestic.xml).not.toMatch(/E0102603|E0102201/);
+});
+
 test("sets the test marker only in test send mode and supports a known tax number", () => {
   const eingaben = fixture(2025, { ...profile, bufa: "9181", stnr13: "9181081508155" });
   const { xml, trace } = buildEst(2025, eingaben, ticket, "sende_test", "12345");

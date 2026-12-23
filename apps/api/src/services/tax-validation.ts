@@ -14,7 +14,7 @@ import type { createDocumentService } from "./documents";
 import { requireEricNotice } from "./eric-notice";
 import { submitXml, validateXml, type EricMeldung } from "./eric";
 import { kalenderSummeFuer } from "./kalender";
-import { getCompleteProfile, readProfile } from "./profile";
+import { getCompleteProfile, readProfile, sealSubmissionProfile } from "./profile";
 import {
   allArbeitsmittel,
   assertTaxYearWritable,
@@ -105,7 +105,7 @@ export function redactMeldungen(meldungen: readonly EricMeldung[], trace: EstTra
 function readValidation(userId: string, jahr: SupportedTaxYear) {
   return database.transaction((tx) => {
     const year = findTaxYear(tx, userId, jahr);
-    const snapshot = readProfile(tx, userId);
+    const snapshot = readProfile(tx, userId, year?.id);
     const profile = getCompleteProfile(snapshot);
     const kalender = kalenderSummeFuer(tx, userId, jahr, snapshot);
     const entries = year ? readYearEntries(tx, year, kalender) : [];
@@ -392,6 +392,7 @@ export async function submitTaxYear(
           datenart: DATENART[jahr],
           eingabenSha256: hash,
           ticket,
+          profileEnc: mode === "sende" ? sealSubmissionProfile(userId, ticket, profile) : null,
           ericCode: UNCONFIRMED_ERIC_CODE,
           meldungen: [],
         })
@@ -435,8 +436,15 @@ export async function submitTaxYear(
       transferticket: result.transferticket ?? null,
     };
     database.$client.run(
-      "update submissions set eric_code = ?, meldungen = ?, telenummer = ?, transferticket = ? where id = ?",
-      [row.ericCode, JSON.stringify(meldungen), row.telenummer, row.transferticket, row.id],
+      "update submissions set eric_code = ?, meldungen = ?, telenummer = ?, transferticket = ?, profile_enc = ? where id = ?",
+      [
+        row.ericCode,
+        JSON.stringify(meldungen),
+        row.telenummer,
+        row.transferticket,
+        isValidEricCode(result.code) ? attempt.profileEnc : null,
+        row.id,
+      ],
     );
     if (valid) {
       const protokollDocumentId = await archiveProtocol(

@@ -316,9 +316,35 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   ).toBe(true);
   await page.goto("/app/erklaerung?jahr=2024");
   await page.getByRole("radio", { name: /Verbindlich an ELSTER senden/ }).check();
-  await page.getByRole("button", { name: "Verbindlich senden …" }).click();
-  await page.getByLabel("Passwort des Zertifikats").fill(fixturePin);
-  await page.getByRole("alertdialog").getByRole("button", { name: "Verbindlich senden", exact: true }).click();
+  async function send() {
+    await page.getByRole("button", { name: "Verbindlich senden …" }).click();
+    await page.getByLabel("Passwort des Zertifikats").fill(fixturePin);
+    await page.getByRole("alertdialog").getByRole("button", { name: "Verbindlich senden", exact: true }).click();
+  }
+  const submit = "**/api/v1/years/2024/submit";
+  const rejected = "Die Übermittlung ist auf diesem Server noch nicht eingerichtet.";
+  await page.route(submit, (route) => route.fulfill({ status: 503, json: { message: rejected } }), { times: 1 });
+  await send();
+  await expect(page.getByText(rejected)).toBeVisible();
+
+  const unconfirmed = page.getByText("Die App hat keine Bestätigung erhalten. Prüfe den Übermittlungsstatus.");
+  await page.route(submit, (route) => route.fulfill({ status: 500, body: "Internal Server Error" }), { times: 1 });
+  await send();
+  await expect(unconfirmed).toBeVisible();
+  await page.reload();
+  await page.getByRole("radio", { name: /Verbindlich an ELSTER senden/ }).check();
+
+  await page.route(
+    submit,
+    async (route) => {
+      expect((await route.fetch()).ok()).toBe(true);
+      await route.abort("connectionreset");
+    },
+    { times: 1 },
+  );
+  await send();
+  await expect(unconfirmed).toBeVisible();
+  await capturePrMedia(page, "elster-verbindungsabbruch");
   await expect(page.getByRole("heading", { name: "Übermittlungsbeleg" })).toBeVisible();
   await page.reload();
   await expect(page.getByText("Übermittelt", { exact: true })).toBeVisible();

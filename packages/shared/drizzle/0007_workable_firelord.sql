@@ -1,0 +1,1 @@
+ALTER TABLE `submissions` ADD `profile_enc` blob;

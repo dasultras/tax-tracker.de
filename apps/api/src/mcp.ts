@@ -50,10 +50,18 @@ import {
   referenceText,
 } from "./mcp-reference";
 import { listDocuments } from "./services/documents";
-import { createEntry, deleteEntry, listEntries, updateEntry } from "./services/entries";
+import {
+  assertNotRedacted,
+  createEntry,
+  deleteEntry,
+  entryTextFields,
+  listEntries,
+  REDACTED,
+  updateEntry,
+} from "./services/entries";
 import { getHealth } from "./services/health";
 import { addAusnahme, addRegel, deleteAusnahme, deleteRegel, getKalenderUebersicht } from "./services/kalender";
-import { getProfile, getProfileStatus } from "./services/profile";
+import { getProfileStatus, profilesForRedaction } from "./services/profile";
 import { getValidation, profileRedactionValues, validateTaxYear } from "./services/tax-validation";
 import {
   defaultAngaben,
@@ -217,10 +225,15 @@ function saveInput(
   return result.data;
 }
 
-async function toolResult(run: () => object | Promise<object>): Promise<CallToolResult> {
+async function toolResult(userId: string, run: () => object | Promise<object>): Promise<CallToolResult> {
   try {
-    const data = await run();
-    return { content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data };
+    let profiles: ProfileDraft[] | undefined;
+    const text = JSON.stringify(await run(), (key, value: unknown) => {
+      if (typeof value !== "string" || (key !== "titel" && !entryTextFields.has(key))) return value;
+      profiles ??= profilesForRedaction(userId);
+      return redactPrivateLabels(value, ...profiles);
+    });
+    return { content: [{ type: "text", text }], structuredContent: JSON.parse(text) };
   } catch (error) {
     const status = error instanceof TaxYearError ? error.status : 500;
     const message =
@@ -310,20 +323,20 @@ function addressTextValues(addresses: ProfileDraft["adressen"]): { broad: string
 }
 
 // WHY: Stätte names ("VW") and short city names ("Au") match between non-letters; matching all patterns on original text prevents partial matches from hiding house numbers.
-export function redactPrivateLabels(text: string, profile: ProfileDraft | null): string {
-  if (!profile) return text;
+export function redactPrivateLabels(text: string, ...profiles: ProfileDraft[]): string {
+  const addresses = profiles.flatMap((profile) => profile.adressen);
   const patterns: RegExp[] = [];
-  for (const { strasse, hausnr, hausnr_zusatz } of profile.adressen) {
+  for (const { strasse, hausnr, hausnr_zusatz } of addresses) {
     const street = strasse?.trim();
     if (!street || !hausnr) continue;
     const suffix = hausnr_zusatz?.trim() ? `(?:[\\s_-]*${escapeRegExp(hausnr_zusatz.trim())}(?![\\p{L}\\d]))?` : "";
     patterns.push(new RegExp(`${escapeRegExp(street)}[\\s_-]*${hausnr}${suffix}(?!\\d)`, "giu"));
   }
-  for (const { label } of profile.staetten) {
+  for (const { label } of profiles.flatMap((profile) => profile.staetten)) {
     const staetteName = label?.trim();
     if (staetteName) patterns.push(new RegExp(`(?<!\\p{L})${escapeRegExp(staetteName)}(?!\\p{L})`, "giu"));
   }
-  const { broad, exact } = addressTextValues(profile.adressen);
+  const { broad, exact } = addressTextValues(addresses);
   for (const value of broad) patterns.push(new RegExp(escapeRegExp(value), "gi"));
   for (const value of exact) patterns.push(new RegExp(`(?<!\\p{L})${escapeRegExp(value)}(?!\\p{L})`, "giu"));
   const spans: Array<[number, number]> = [];
@@ -343,19 +356,18 @@ export function redactPrivateLabels(text: string, profile: ProfileDraft | null):
   let sanitized = "";
   let cursor = 0;
   for (const [start, end] of merged) {
-    sanitized += text.slice(cursor, start) + "[geschwärzt]";
+    sanitized += text.slice(cursor, start) + REDACTED;
     cursor = end;
   }
   return sanitized + text.slice(cursor);
 }
 
-function redactDocumentFilename(filename: string, profile: ProfileDraft | null): string {
-  if (!profile) return filename;
-  const secrets = profileRedactionValues(profile).filter((value) => value.length >= 3);
-  let sanitized = redactPrivateLabels(filename, profile);
+function redactDocumentFilename(filename: string, profiles: ProfileDraft[]): string {
+  const secrets = profiles.flatMap(profileRedactionValues).filter((value) => value.length >= 3);
+  let sanitized = redactPrivateLabels(filename, ...profiles);
   for (const secret of secrets) {
     const pattern = new RegExp(escapeRegExp(secret), "gi");
-    sanitized = sanitized.replaceAll(pattern, "[geschwärzt]");
+    sanitized = sanitized.replaceAll(pattern, REDACTED);
   }
   const compactName = sanitized.replace(/[\s_-]+/g, "").toLowerCase();
   if (secrets.some((secret) => secret.length >= 6 && compactName.includes(secret.toLowerCase()))) {
@@ -364,7 +376,7 @@ function redactDocumentFilename(filename: string, profile: ProfileDraft | null):
   return sanitized;
 }
 
-function registerEntrySchemaTool(server: McpServer) {
+function registerEntrySchemaTool(server: McpServer, userId: string) {
   server.registerTool(
     "get_entry_schema",
     {
@@ -375,7 +387,7 @@ function registerEntrySchemaTool(server: McpServer) {
       annotations: readOnly,
     },
     ({ kind, jahr }) =>
-      toolResult(() => ({
+      toolResult(userId, () => ({
         kind,
         jahr,
         hinweis: STBERG_HINWEIS,
@@ -395,7 +407,7 @@ function registerTaxReadTools(server: McpServer, { userId }: { userId: string })
       inputSchema: mcpInput(mcpYearInput),
       annotations: readOnly,
     },
-    ({ jahr }) => toolResult(() => getKalenderUebersicht(userId, jahr)),
+    ({ jahr }) => toolResult(userId, () => getKalenderUebersicht(userId, jahr)),
   );
   server.registerTool(
     "get_profile_status",
@@ -405,7 +417,7 @@ function registerTaxReadTools(server: McpServer, { userId }: { userId: string })
         "Zeigt ausgefüllte Profilbereiche, Tätigkeitsstätten mit KI-Namen und Wohnorte mit neutralen Namen, jeweils mit ID und Zeitraum. Fehlende Stammdaten in der Web-App ergänzen.",
       annotations: readOnly,
     },
-    () => toolResult(() => getProfileStatus(userId)),
+    () => toolResult(userId, () => getProfileStatus(userId)),
   );
   server.registerTool(
     "get_jahreswerte",
@@ -417,7 +429,7 @@ function registerTaxReadTools(server: McpServer, { userId }: { userId: string })
       annotations: readOnly,
     },
     ({ jahr }) =>
-      toolResult(() => ({
+      toolResult(userId, () => ({
         ...(jahr === undefined ? JAHRESWERTE : JAHRESWERTE[jahr]),
         hinweise: JAHRESWERTE_HINWEISE,
         normen: getJahreswerteNormen(jahr),
@@ -433,7 +445,7 @@ function registerTaxReadTools(server: McpServer, { userId }: { userId: string })
       annotations: readOnly,
     },
     ({ jahr }) =>
-      toolResult(async () => {
+      toolResult(userId, async () => {
         if (jahr === undefined) {
           const years = await listTaxYears(userId);
           return { years: years.map(({ jahr: year, status, summary }) => ({ jahr: year, status, summary })) };
@@ -449,7 +461,6 @@ function registerTaxReadTools(server: McpServer, { userId }: { userId: string })
           userId,
           jahr,
         );
-        const profile = await getProfile(userId);
         const { ergaenzend_text: _freitext, ...angaben } = year?.angaben ?? defaultAngaben;
         return {
           jahr,
@@ -458,12 +469,7 @@ function registerTaxReadTools(server: McpServer, { userId }: { userId: string })
           status,
           hasProfile,
           vorschau,
-          herleitung: herleitung.map(({ posten, ...field }) => ({
-            ...field,
-            ...(posten && {
-              posten: posten.map((item) => ({ ...item, titel: redactPrivateLabels(item.titel, profile) })),
-            }),
-          })),
+          herleitung,
           serverMeldungen: redactServerMeldungen(serverMeldungen),
           submission: redactSubmission(submission),
         };
@@ -478,22 +484,19 @@ function registerTaxReadTools(server: McpServer, { userId }: { userId: string })
       annotations: readOnly,
     },
     () =>
-      toolResult(async () => {
-        const profile = await getProfile(userId);
+      toolResult(userId, () => {
+        const profiles = profilesForRedaction(userId);
         return {
           documents: listDocuments(userId).map(
             ({ id, filename, mime, size, klasse, via: source, createdAt, linkedEntries, linkedSubmission }) => ({
               id,
-              ...(klasse === "C" ? { filename: redactDocumentFilename(filename, profile) } : {}),
+              ...(klasse === "C" ? { filename: redactDocumentFilename(filename, profiles) } : {}),
               mime,
               size,
               klasse,
               via: source,
               createdAt,
-              linkedEntries: linkedEntries.map((entry) => ({
-                ...entry,
-                titel: redactPrivateLabels(entry.titel, profile),
-              })),
+              linkedEntries,
               linkedSubmission,
             }),
           ),
@@ -509,15 +512,9 @@ function registerTaxReadTools(server: McpServer, { userId }: { userId: string })
       annotations: readOnly,
     },
     ({ jahr, kind }) =>
-      toolResult(async () => {
+      toolResult(userId, () => {
         try {
-          const profile = await getProfile(userId);
-          return {
-            entries: listEntries(userId, jahr, { kind }).map((entry) => ({
-              ...entry,
-              titel: redactPrivateLabels(entry.titel, profile),
-            })),
-          };
+          return { entries: listEntries(userId, jahr, { kind }) };
         } catch (error) {
           if (error instanceof TaxYearError && error.status === 404) return { entries: [] };
           throw error;
@@ -540,10 +537,10 @@ function registerTaxWriteTools(
       annotations: append,
     },
     ({ jahr, ...fields }) =>
-      toolResult(async () => {
-        const profile = await getProfile(userId);
-        const entry = createEntry(userId, jahr, saveInput(fields, via));
-        return { ...entry, titel: redactPrivateLabels(entry.titel, profile) };
+      toolResult(userId, () => {
+        const entry = saveInput(fields, via);
+        assertNotRedacted(entry);
+        return createEntry(userId, jahr, entry);
       }),
   );
   server.registerTool(
@@ -556,16 +553,15 @@ function registerTaxWriteTools(
       annotations: destructive,
     },
     ({ jahr, id, expected_updated_at, ...fields }) =>
-      toolResult(async () => {
-        const profile = await getProfile(userId);
-        const redactTitel = (titel: string) => redactPrivateLabels(titel, profile);
+      toolResult(userId, () => {
+        const profiles = profilesForRedaction(userId);
         const entry = updateEntry(userId, jahr, id, saveInput(fields, via), {
           expectedUpdatedAt: expected_updated_at,
           preserveDocumentId: fields.document_id === undefined,
-          redactTitel,
+          redactText: (text) => redactPrivateLabels(text, ...profiles),
         });
         if (!canReadTax) return { id: entry.id, updatedAt: entry.updatedAt };
-        return { ...entry, titel: redactTitel(entry.titel) };
+        return entry;
       }),
   );
   server.registerTool(
@@ -578,7 +574,7 @@ function registerTaxWriteTools(
       annotations: destructive,
     },
     ({ jahr, id }) =>
-      toolResult(() => {
+      toolResult(userId, () => {
         deleteEntry(userId, jahr, id);
         return { deleted: true };
       }),
@@ -592,7 +588,7 @@ function registerTaxWriteTools(
       inputSchema: mcpInput(mcpAddTagesregelInput),
       annotations: append,
     },
-    (input) => toolResult(() => addRegel(userId, input)),
+    (input) => toolResult(userId, () => addRegel(userId, input)),
   );
   server.registerTool(
     "delete_tagesregel",
@@ -603,7 +599,7 @@ function registerTaxWriteTools(
       annotations: destructive,
     },
     ({ id }) =>
-      toolResult(() => {
+      toolResult(userId, () => {
         deleteRegel(userId, id);
         return { deleted: true };
       }),
@@ -617,7 +613,7 @@ function registerTaxWriteTools(
       inputSchema: mcpInput(mcpAddAusnahmeInput),
       annotations: append,
     },
-    (input) => toolResult(() => addAusnahme(userId, input)),
+    (input) => toolResult(userId, () => addAusnahme(userId, input)),
   );
   server.registerTool(
     "delete_ausnahme",
@@ -628,7 +624,7 @@ function registerTaxWriteTools(
       annotations: destructive,
     },
     ({ id }) =>
-      toolResult(() => {
+      toolResult(userId, () => {
         deleteAusnahme(userId, id);
         return { deleted: true };
       }),
@@ -643,7 +639,7 @@ function registerTaxWriteTools(
       annotations: destructive,
     },
     ({ jahr, ...patch }) =>
-      toolResult(async () => {
+      toolResult(userId, async () => {
         const updated = patchTaxYearAngaben(userId, jahr, patch);
         if (!canReadTax) return { jahr, updated: true };
         const { status, vorschau, serverMeldungen } = await getValidation(userId, jahr);
@@ -667,7 +663,7 @@ function registerTaxWriteTools(
       annotations: append,
     },
     ({ jahr }) =>
-      toolResult(async () => {
+      toolResult(userId, async () => {
         const { submission, serverMeldungen, ...result } = await validateTaxYear(userId, jahr);
         if (!canReadTax) return { jahr, valid: result.valid, stale: submission.stale };
         return {
@@ -923,11 +919,11 @@ const protectedRequest = requireMcpAuth(
             outputSchema: healthSchema,
             annotations: readOnly,
           },
-          () => toolResult(getHealth),
+          () => toolResult(userId, getHealth),
         );
         registerResources(server);
         registerPrompts(server);
-        if (canReadTax || canWriteTax) registerEntrySchemaTool(server);
+        if (canReadTax || canWriteTax) registerEntrySchemaTool(server, userId);
         if (canReadTax) registerTaxReadTools(server, { userId });
         if (canWriteTax) registerTaxWriteTools(server, { userId, via, canReadTax });
         return server;
