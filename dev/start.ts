@@ -38,7 +38,8 @@ let stopping = false;
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
   process.on(signal, () => {
     stopping = true;
-    dev?.kill(signal);
+    // WHY: bun run --parallel does not forward signals, so signal its whole process group
+    if (dev) process.kill(-dev.pid, signal);
   });
 }
 
@@ -47,6 +48,7 @@ if (exitCode === 0 && !stopping) {
   dev = Bun.spawn([process.execPath, "run", "dev:apps"], {
     cwd: repoRoot,
     env,
+    detached: true,
     stdin: "inherit",
     stdout: "inherit",
     stderr: "inherit",
