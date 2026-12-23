@@ -12,6 +12,7 @@ import {
   parseBelegAnfrage,
   parseFinanzamtLandNummern,
   parseFinanzaemter,
+  parseReturncodes,
   parseVorgangXml,
   parseZertifikatEigenschaften,
   type BelegVerweis,
@@ -19,7 +20,7 @@ import {
   type ZertifikatEigenschaften,
 } from "./parse";
 
-export { ERIC, codeName, parseBelegAbholung, parseBelegAnfrage, parseVorgangXml };
+export { ERIC, codeName, parseBelegAbholung, parseBelegAnfrage, parseReturncodes, parseVorgangXml };
 export type { BelegVerweis, Meldung, ZertifikatEigenschaften };
 
 /** Bearbeitungsflags aus include/eric_types.h (eric_bearbeitung_flag_t). */

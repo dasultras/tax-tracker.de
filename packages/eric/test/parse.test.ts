@@ -3,6 +3,7 @@ import {
   decodeXmlBytes,
   parseBelegAbholung,
   parseBelegAnfrage,
+  parseReturncodes,
   parseFinanzamtLandNummern,
   parseFinanzaemter,
   parseVorgangXml,
@@ -218,6 +219,25 @@ describe("Belegabruf responses", () => {
         ),
       ),
     ).toEqual([{ id: "vb30", datenpaket: "MIAGCSqG" }, { id: "vb31" }]);
+  });
+});
+
+const rc = (code: string) => `<RC><Rueckgabe><Code>${code}</Code><Text>privat</Text></Rueckgabe></RC>`;
+
+describe("parseReturncodes", () => {
+  test("collects the failures of both header levels in the documented nine-digit form", () => {
+    expect(
+      parseReturncodes(
+        `<Elster><TransferHeader>${rc("81005223")}</TransferHeader><DatenTeil>` +
+          `<Nutzdatenblock><NutzdatenHeader>${rc("0")}</NutzdatenHeader></Nutzdatenblock>` +
+          `<Nutzdatenblock><NutzdatenHeader>${rc("371015220")}</NutzdatenHeader></Nutzdatenblock>` +
+          `<Nutzdatenblock><NutzdatenHeader>${rc("privat")}</NutzdatenHeader></Nutzdatenblock></DatenTeil></Elster>`,
+      ),
+    ).toEqual(["081005223", "371015220"]);
+  });
+
+  test("handles a missing server answer", () => {
+    expect(parseReturncodes("")).toEqual([]);
   });
 });
 

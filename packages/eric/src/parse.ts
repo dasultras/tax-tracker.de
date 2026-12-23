@@ -139,6 +139,16 @@ export function parseBelegAbholung(serverantwort: string): { id: string; datenpa
   });
 }
 
+// INVARIANT: only the numbers leave this function, the texts next to them can carry profile values.
+export function parseReturncodes(serverantwort: string): string[] {
+  if (!serverantwort) return [];
+  const antwort = parseXml(serverantwort);
+  return ["TransferHeader", "DatenTeil/Nutzdatenblock/NutzdatenHeader"]
+    .flatMap((header) => findNodes(antwort, `${header}/RC/Rueckgabe/Code`))
+    .filter(({ text }) => /^\d{1,9}$/.test(text) && Number(text) !== 0)
+    .map(({ text }) => text.padStart(9, "0"));
+}
+
 export function decodeXmlBytes(bytes: Uint8Array): string {
   const declaration = new TextDecoder("latin1").decode(bytes.subarray(0, 200));
   const encoding = /^<\?xml[^>]*\sencoding=["']([\w.-]+)["']/.exec(declaration)?.[1]?.toLowerCase() ?? "utf-8";
