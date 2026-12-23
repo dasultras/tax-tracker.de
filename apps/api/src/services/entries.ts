@@ -111,6 +111,14 @@ export function createEntry(userId: string, jahr: number, input: unknown) {
 }
 
 export const entryTextFields = new Set(["arbeitgeber_label", "institut_label", "quelle_label", "asset", "plattform"]);
+export const REDACTED = "[geschwärzt]";
+
+export function assertNotRedacted({ titel, payload }: Entry): void {
+  const texts = Object.entries(payload).flatMap(([key, value]) => (entryTextFields.has(key) ? [String(value)] : []));
+  if ([titel, ...texts].some((text) => text.includes(REDACTED))) {
+    throw new TaxYearError(422, `Ersetze „${REDACTED}“ durch die vollständige Bezeichnung.`);
+  }
+}
 
 export function updateEntry(
   userId: string,
@@ -147,6 +155,7 @@ export function updateEntry(
               Object.assign(entry.payload, { [key]: value });
           }
         }
+        assertNotRedacted(entry);
       }
       if (entry.kind === "n.wege") bindResidence(entry, readProfile(tx, userId), previous);
       const content = entryContent({ ...entry, documentId: resolvedDocumentId });

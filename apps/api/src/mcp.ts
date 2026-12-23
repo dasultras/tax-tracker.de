@@ -50,7 +50,15 @@ import {
   referenceText,
 } from "./mcp-reference";
 import { listDocuments } from "./services/documents";
-import { createEntry, deleteEntry, entryTextFields, listEntries, updateEntry } from "./services/entries";
+import {
+  assertNotRedacted,
+  createEntry,
+  deleteEntry,
+  entryTextFields,
+  listEntries,
+  REDACTED,
+  updateEntry,
+} from "./services/entries";
 import { getHealth } from "./services/health";
 import { addAusnahme, addRegel, deleteAusnahme, deleteRegel, getKalenderUebersicht } from "./services/kalender";
 import { getProfileStatus, profilesForRedaction } from "./services/profile";
@@ -348,7 +356,7 @@ export function redactPrivateLabels(text: string, ...profiles: ProfileDraft[]): 
   let sanitized = "";
   let cursor = 0;
   for (const [start, end] of merged) {
-    sanitized += text.slice(cursor, start) + "[geschwärzt]";
+    sanitized += text.slice(cursor, start) + REDACTED;
     cursor = end;
   }
   return sanitized + text.slice(cursor);
@@ -359,7 +367,7 @@ function redactDocumentFilename(filename: string, profiles: ProfileDraft[]): str
   let sanitized = redactPrivateLabels(filename, ...profiles);
   for (const secret of secrets) {
     const pattern = new RegExp(escapeRegExp(secret), "gi");
-    sanitized = sanitized.replaceAll(pattern, "[geschwärzt]");
+    sanitized = sanitized.replaceAll(pattern, REDACTED);
   }
   const compactName = sanitized.replace(/[\s_-]+/g, "").toLowerCase();
   if (secrets.some((secret) => secret.length >= 6 && compactName.includes(secret.toLowerCase()))) {
@@ -528,7 +536,12 @@ function registerTaxWriteTools(
       inputSchema: mcpInput(mcpAddEntryInput),
       annotations: append,
     },
-    ({ jahr, ...fields }) => toolResult(userId, () => createEntry(userId, jahr, saveInput(fields, via))),
+    ({ jahr, ...fields }) =>
+      toolResult(userId, () => {
+        const entry = saveInput(fields, via);
+        assertNotRedacted(entry);
+        return createEntry(userId, jahr, entry);
+      }),
   );
   server.registerTool(
     "update_entry",

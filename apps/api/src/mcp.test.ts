@@ -1319,6 +1319,22 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       }),
     ).toMatchObject({ structuredContent: masked });
     expect(listEntries(owner.id, 2024)[0]?.payload).toMatchObject({ ...payslip.payload, brutto_cent: 200_000 });
+    const beforeMaskedWrites = listEntries(owner.id, 2024);
+    const maskedWrites = [
+      { ...payslip, titel: "Lohn [geschwärzt]" },
+      { ...payslip, payload: { ...payslip.payload, arbeitgeber_label: "[geschwärzt] Werk 2" } },
+      { ...payslip, kind: "kap.ohne_abzug", payload: { quelle_label: "[geschwärzt]", inland: true, ertraege_cent: 0 } },
+    ];
+    const rejections = await Promise.all(
+      maskedWrites.flatMap((write) => [call("add_entry", write), call("update_entry", { ...write, id: payslipId })]),
+    );
+    for (const rejection of rejections) {
+      expect(rejection).toMatchObject({
+        isError: true,
+        structuredContent: { status: 422, message: expect.stringContaining("[geschwärzt]") },
+      });
+    }
+    expect(listEntries(owner.id, 2024)).toEqual(beforeMaskedWrites);
     await call("delete_entry", { jahr: 2024, id: payslipId });
 
     const workplaceEntry = createEntry(owner.id, 2024, {
