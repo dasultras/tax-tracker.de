@@ -33,6 +33,7 @@ Nicht rein gehören Fachregeln (sie stehen im [Datenmodell](../Datenmodell.md)),
 | [0011](0011-pendlerstrecken-im-profil.md)               | Pendlerstrecken werden verschlüsselt im Profil gespeichert           |
 | [0012](0012-wohnadressen-mit-zeitraeumen.md)            | Wohnadressen haben feste IDs und eigene Zeiträume                    |
 | [0013](0013-profil-bei-uebermittlung.md)                | Echtübermittlungen speichern den verwendeten Profilstand             |
+| [0014](0014-belegabruf-mit-vorschau.md)                 | Der Belegabruf speichert nur ausgewählte Werte aus einer Vorschau    |
 
 ## Vorlage
 
