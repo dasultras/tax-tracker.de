@@ -31,7 +31,6 @@ const adresseSchema = z.strictObject({
 
 const bankSchema = z.strictObject({
   iban: ibanSchema.optional(),
-  iban_ausland: ibanSchema.optional(),
   bic: z
     .string()
     .regex(/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/)
@@ -126,8 +125,8 @@ const profileShape = {
     .regex(/^[0-9]{4}0[0-9]{8}$/)
     .optional(),
   fa_bisher_by_year: z.partialRecord(supportedTaxYearSchema, xmlText(999)).optional(),
-  bank: bankSchema.refine((bank) => bank.keine || bank.iban !== undefined || bank.iban_ausland !== undefined, {
-    message: "iban or iban_ausland is required unless keine is set",
+  bank: bankSchema.refine((bank) => bank.keine || bank.iban !== undefined, {
+    message: "iban is required unless keine is set",
     path: ["iban"],
   }),
   religion: z.array(z.strictObject({ ab: z.iso.date(), code: z.string().regex(/^\d{2}$/) })),

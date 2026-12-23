@@ -12,7 +12,7 @@ export default async function KalenderPage({ searchParams }: { searchParams: Pro
   const jahr = await requestTaxYear((await searchParams).jahr);
   const [kalender, profileResult, year, documentResult] = await Promise.all([
     api.api.v1.kalender({ jahr }).get(),
-    profileApi.get().catch(() => null),
+    profileApi.get({ query: { jahr } }).catch(() => null),
     loadTaxYear(jahr),
     api.api.v1.documents.get().catch(() => null),
   ]);

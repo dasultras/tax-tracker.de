@@ -217,15 +217,9 @@ export function mapEstFields(jahr: SupportedTaxYear, input: ReturnType<typeof be
   if (bank?.keine) {
     write("keinKonto", true, { profile: "bank.keine" });
   } else if (bank) {
-    const accounts = [
-      ["bank.iban", bank.iban],
-      ["bank.iban_ausland", bank.iban_ausland],
-    ] as const;
-    const domestic = accounts.find(([, iban]) => iban?.startsWith("DE"));
-    const foreign = accounts.find(([, iban]) => iban && !iban.startsWith("DE"));
-    write("iban", domestic?.[1], { profile: domestic?.[0] ?? "bank.iban" });
-    write("ibanAusland", foreign?.[1], { profile: foreign?.[0] ?? "bank.iban_ausland" });
-    write("bic", foreign ? bank.bic : undefined, { profile: "bank.bic" });
+    const foreign = bank.iban && !bank.iban.startsWith("DE");
+    write(foreign ? "ibanAusland" : "iban", bank.iban, { profile: "bank.iban" });
+    if (foreign) write("bic", bank.bic, { profile: "bank.bic" });
     write("eigenesKonto", !bank.inhaber, { profile: "bank.inhaber" });
     write("inhaber", bank.inhaber, { profile: "bank.inhaber" });
   }

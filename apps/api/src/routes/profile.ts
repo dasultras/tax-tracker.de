@@ -7,17 +7,20 @@ import { requireEricNotice } from "../services/eric-notice";
 import { searchAddresses } from "../services/addresses";
 import { listAllFinanzaemter, listFinanzaemter, listLandnummern, makeStnr13 } from "../services/eric";
 import { checkProfile, readProfile, saveWebProfile } from "../services/profile";
+import { findTaxYear } from "../services/tax-years";
 import { yearResponse } from "./tax-years";
 
 export const profileRoutes = new Elysia({ prefix: "/api/v1/profile" })
   .use(authMacro)
   .get(
     "",
-    ({ user, set }) => {
-      set.headers["cache-control"] = "no-store";
-      return readProfile(database, user.id);
-    },
-    { auth: true },
+    ({ user, query, set }) =>
+      yearResponse(() => {
+        set.headers["cache-control"] = "no-store";
+        const year = query.jahr === undefined ? undefined : findTaxYear(database, user.id, query.jahr);
+        return readProfile(database, user.id, year?.id);
+      }),
+    { auth: true, query: t.Object({ jahr: t.Optional(t.Numeric()) }) },
   )
   .put(
     "",
