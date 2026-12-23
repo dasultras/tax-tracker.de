@@ -1,13 +1,13 @@
-import { beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
-import { migrateDatabase } from "@tax-tracker/shared/db";
+import { createSession as createTestSession, useTestDatabase } from "./test-support";
 import { user } from "@tax-tracker/shared/db/schema";
 import { createAuthEndpoint } from "better-auth/api";
 import { app } from "./app";
 import { auth, mcpResource, oauthIssuer } from "./auth";
 import { database } from "./db";
 
-beforeAll(() => migrateDatabase(database));
+useTestDatabase();
 
 test("enabling DCR does not throttle local OIDC sign-ins", async () => {
   const endpoint = new URL("/api/auth/sign-in/social", oauthIssuer);
@@ -117,22 +117,14 @@ test("allows offline consent for refresh-capable DCR clients with omitted or rea
       `
         import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
         import { migrateDatabase } from "@tax-tracker/shared/db";
-        import { makeSignature } from "better-auth/crypto";
+        import { createSession } from "./test-support";
         import { app } from "./app";
         import { auth, mcpResource, oauthIssuer } from "./auth";
         import { database } from "./db";
 
         migrateDatabase(database);
-        const { adapter, internalAdapter, authCookies, secret } = await auth.$context;
-        const member = await internalAdapter.createUser(
-          { email: "mcp@tax-tracker.local", name: "DCR test", emailVerified: true },
-          { method: "oauth" },
-        );
-        if (!member) throw new Error("Missing allowed test user");
-        const session = await internalAdapter.createSession(member.id);
-        if (!session) throw new Error("Missing session");
-        const signature = await makeSignature(session.token, secret);
-        const cookie = \`\${authCookies.sessionToken.name}=\${encodeURIComponent(\`\${session.token}.\${signature}\`)}\`;
+        const { adapter } = await auth.$context;
+        const { cookie } = await createSession("mcp@tax-tracker.local", "DCR test");
         const redirectUri = "https://mcp-client.example/callback";
         const expectedScopes = [mcpStatusScope, mcpTaxReadScope, "offline_access"];
         const results = [];
@@ -286,16 +278,9 @@ describe("email allowlist", () => {
 
   test("rejects sessions for existing users with unverified email", async () => {
     const { internalAdapter } = await auth.$context;
-    const alice = await internalAdapter.findUserByEmail("alice@tax-tracker.local");
-    if (!alice) throw new Error("Missing allowed test user");
-
-    await internalAdapter.updateUser(alice.user.id, { emailVerified: false });
-    try {
-      const session = await internalAdapter.createSession(alice.user.id);
-      expect(session).toBeNull();
-    } finally {
-      await internalAdapter.updateUser(alice.user.id, { emailVerified: true });
-    }
+    const { user: alice } = await createTestSession("alice@tax-tracker.local", "Alice");
+    await internalAdapter.updateUser(alice.id, { emailVerified: false });
+    expect(await internalAdapter.createSession(alice.id)).toBeNull();
   });
 });
 

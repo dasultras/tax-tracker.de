@@ -1,52 +1,41 @@
-import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, test } from "bun:test";
 import {
   CERTIFICATE_MAX_BYTES,
   CertificateListSchema,
   CertificateSchema,
 } from "@tax-tracker/shared/contracts/certificate";
 import { mcpStatusScope } from "@tax-tracker/shared/contracts/health";
-import { migrateDatabase } from "@tax-tracker/shared/db";
-import { certificates, oauthClient, oauthClientResource, oauthResource } from "@tax-tracker/shared/db/schema";
-import { parseEnv } from "@tax-tracker/shared/env";
-import { makeSignature } from "better-auth/crypto";
-import { app } from "../app";
-import { auth, mcpResource } from "../auth";
+import { certificates } from "@tax-tracker/shared/db/schema";
+import {
+  captureLogs,
+  createSessions,
+  logOutput,
+  mcpAccessToken,
+  pin,
+  registerMcpClient,
+  request,
+  sealed,
+  useTestDatabase,
+} from "../test-support";
 import { database } from "../db";
 import { acknowledgeEricNotice } from "../services/eric-notice";
 import { setEricFetcher } from "../services/eric";
 
-const { API_URL, DATABASE_PATH } = parseEnv(process.env);
+useTestDatabase();
+
 const prefix = "/api/v1/certificates";
 const clientId = "certificates-test-client";
 const redirectUri = "https://example.com/certificates-callback";
-const pin = "Geheim 123!";
 const pfx = Buffer.from("personal PKCS#12 fixture bytes");
-const sealed = Buffer.from("sealed certificate bytes");
-const sessions = new Map<string, { userId: string; sessionId: string; cookie: string; created: boolean }>();
+let sessions: Awaited<ReturnType<typeof createSessions>>;
 let sealRequests: Array<Record<string, unknown>> = [];
 
-function request(path: string, init?: RequestInit) {
-  return app.handle(new Request(new URL(path, API_URL).href, init));
-}
-
-function session(name: "Alice" | "Bob") {
-  const value = sessions.get(name);
-  if (!value) throw new Error(`Missing ${name} session`);
-  return value;
-}
-
-function upload(fields: { file?: File; pin?: string; label?: string }, cookie = session("Alice").cookie) {
+function upload(fields: { file?: File; pin?: string; label?: string }, cookie = sessions.Alice.cookie) {
   const form = new FormData();
   if (fields.file) form.set("file", fields.file);
   if (fields.pin !== undefined) form.set("pin", fields.pin);
   if (fields.label !== undefined) form.set("label", fields.label);
   return request(prefix, { method: "POST", headers: { cookie }, body: form });
-}
-
-function captureLogs() {
-  return (["log", "info", "warn", "error"] as const).map((method) =>
-    spyOn(console, method).mockImplementation(() => {}),
-  );
 }
 
 function storedCertificates(userId: string) {
@@ -57,89 +46,18 @@ function storedCertificates(userId: string) {
     .all(userId);
 }
 
-async function accessToken(): Promise<string> {
-  const verifier = "certificates-test-pkce-verifier-0123456789-abcdefgh";
-  const authorize = await request(
-    `/api/auth/oauth2/authorize?${new URLSearchParams({
-      client_id: clientId,
-      response_type: "code",
-      redirect_uri: redirectUri,
-      scope: mcpStatusScope,
-      resource: mcpResource,
-      code_challenge_method: "S256",
-      code_challenge: new Bun.CryptoHasher("sha256").update(verifier).digest("base64url"),
-    })}`,
-    { headers: { cookie: session("Alice").cookie, accept: "text/html" } },
-  );
-  const code = new URL(authorize.headers.get("location") ?? "", API_URL).searchParams.get("code");
-  if (!code) throw new Error("Missing authorization code");
-  const exchange = await request("/api/auth/oauth2/token", {
-    method: "POST",
-    body: new URLSearchParams({
-      grant_type: "authorization_code",
-      client_id: clientId,
-      code,
-      redirect_uri: redirectUri,
-      code_verifier: verifier,
-      resource: mcpResource,
-    }),
-  });
-  const body: unknown = await exchange.json();
-  if (typeof body !== "object" || body === null || !("access_token" in body) || typeof body.access_token !== "string")
-    throw new Error("Missing access token");
-  return body.access_token;
-}
-
 beforeAll(async () => {
-  if (DATABASE_PATH !== ":memory:") throw new Error("Certificate tests require an in-memory database");
-  migrateDatabase(database);
-  const { internalAdapter, authCookies, secret } = await auth.$context;
-  const users = [
-    ["Alice", "alice@tax-tracker.local"],
-    ["Bob", "mcp@tax-tracker.local"],
-  ] as const;
-  await Promise.all(
-    users.map(async ([name, email]) => {
-      const existing = (await internalAdapter.findUserByEmail(email))?.user;
-      const user =
-        existing ?? (await internalAdapter.createUser({ name, email, emailVerified: true }, { method: "oauth" }));
-      const created = user && (await internalAdapter.createSession(user.id));
-      if (!user || !created) throw new Error("Missing test session");
-      acknowledgeEricNotice(user.id);
-      sessions.set(name, {
-        userId: user.id,
-        sessionId: created.id,
-        cookie: `${authCookies.sessionToken.name}=${encodeURIComponent(`${created.token}.${await makeSignature(created.token, secret)}`)}`,
-        created: !existing,
-      });
-    }),
-  );
-  database
-    .insert(oauthResource)
-    .values({ id: "mcp", identifier: mcpResource, name: "MCP" })
-    .onConflictDoNothing()
-    .run();
-  database
-    .insert(oauthClient)
-    .values({
-      id: clientId,
-      clientId,
-      redirectUris: [redirectUri],
-      tokenEndpointAuthMethod: "none",
-      grantTypes: ["authorization_code"],
-      scopes: [mcpStatusScope],
-      requirePKCE: true,
-      skipConsent: true,
-      name: "Certificates fixture",
-    })
-    .run();
-  database.insert(oauthClientResource).values({ id: clientId, clientId, resourceId: mcpResource }).run();
+  sessions = await createSessions();
+  for (const { user } of Object.values(sessions)) acknowledgeEricNotice(user.id);
+  registerMcpClient(clientId, redirectUri, {
+    scopes: [mcpStatusScope],
+    skipConsent: true,
+    name: "Certificates fixture",
+  });
 });
 
 beforeEach(() => {
   sealRequests = [];
-  for (const { userId } of sessions.values())
-    database.$client.run("delete from certificates where user_id = ?", [userId]);
   setEricFetcher(async (incoming) => {
     expect(new URL(incoming.url).pathname).toBe("/certificates/seal");
     const body = (await incoming.json()) as Record<string, unknown>;
@@ -159,12 +77,6 @@ afterEach(() => mock.restore());
 
 afterAll(() => {
   setEricFetcher(fetch);
-  database.$client.run("delete from oauth_client where id = ?", [clientId]);
-  for (const { userId, sessionId, created } of sessions.values()) {
-    database.$client.run("delete from certificates where user_id = ?", [userId]);
-    database.$client.run("delete from session where id = ?", [sessionId]);
-    if (created) database.$client.run("delete from user where id = ?", [userId]);
-  }
 });
 
 test("seals an uploaded certificate and stores only metadata and the sealed PFX", async () => {
@@ -182,15 +94,15 @@ test("seals an uploaded certificate and stores only metadata and the sealed PFX"
     validUntil: "2028-07-10T09:23:07Z",
     createdAt: expect.any(String),
   });
-  expect(sealRequests).toEqual([{ pfxBase64: pfx.toString("base64"), pin, userId: session("Alice").userId }]);
+  expect(sealRequests).toEqual([{ pfxBase64: pfx.toString("base64"), pin, userId: sessions.Alice.user.id }]);
 
-  const [row, ...rest] = storedCertificates(session("Alice").userId);
+  const [row, ...rest] = storedCertificates(sessions.Alice.user.id);
   expect(rest).toEqual([]);
   expect(row).toMatchObject({ label: "Mein Zertifikat2028.pfx", test: 0, valid_until: "20280710092307Z" });
   expect(Buffer.from(row!.pfx_enc).equals(sealed)).toBe(true);
 
   const dump = Buffer.from(database.$client.serialize()).toString("latin1");
-  const output = logs.flatMap((log) => log.mock.calls.flat()).join("\n");
+  const output = logOutput(logs);
   for (const data of [dump, output, text]) {
     expect(data).not.toContain(pin);
     expect(data).not.toContain(pfx.toString());
@@ -202,13 +114,13 @@ test("lists own certificates newest first and keeps a custom label", async () =>
   expect((await upload({ file: new File([pfx], "alt.pfx"), pin, label: "  Altes Zertifikat " })).status).toBe(201);
   // Make ordering deterministic when both uploads land in the same timestamp tick.
   database.$client.run("update certificates set created_at = created_at - 1 where user_id = ?", [
-    session("Alice").userId,
+    sessions.Alice.user.id,
   ]);
   const testCertificate = new File([Buffer.from("test certificate")], "test-softidnr-pse.pfx");
   expect((await upload({ file: testCertificate, pin, label: "" })).status).toBe(201);
-  expect((await upload({ file: new File([pfx], "bob.pfx"), pin }, session("Bob").cookie)).status).toBe(201);
+  expect((await upload({ file: new File([pfx], "bob.pfx"), pin }, sessions.Bob.cookie)).status).toBe(201);
 
-  const response = await request(prefix, { headers: { cookie: session("Alice").cookie } });
+  const response = await request(prefix, { headers: { cookie: sessions.Alice.cookie } });
   expect(response.headers.get("cache-control")).toBe("no-store");
   const { certificates: list } = CertificateListSchema.parse(await response.json());
   expect(list.map(({ label, test: isTest }) => ({ label, test: isTest }))).toEqual([
@@ -236,20 +148,20 @@ test("rejects a wrong PIN, an organisation certificate, invalid PINs and oversiz
   const bodies = await Promise.all(responses.map((response) => response.text()));
   expect(JSON.parse(bodies[0]!)).toEqual({ message: "Zertifikat oder Passwort stimmt nicht." });
   expect(JSON.parse(bodies[1]!).message).toContain("persönliches Software-Zertifikat");
-  const output = logs.flatMap((log) => log.mock.calls.flat()).join("\n");
+  const output = logOutput(logs);
   for (const data of [...bodies, output]) {
     for (const secret of [pin, "falsch", "pinü-geheim"]) expect(data).not.toContain(secret);
   }
-  expect(storedCertificates(session("Alice").userId)).toEqual([]);
+  expect(storedCertificates(sessions.Alice.user.id)).toEqual([]);
 });
 
 test("deletes only own certificates", async () => {
   const alice = CertificateSchema.parse(await (await upload({ file: new File([pfx], "a.pfx"), pin })).json());
   const bob = CertificateSchema.parse(
-    await (await upload({ file: new File([pfx], "b.pfx"), pin }, session("Bob").cookie)).json(),
+    await (await upload({ file: new File([pfx], "b.pfx"), pin }, sessions.Bob.cookie)).json(),
   );
   const remove = (id: string) =>
-    request(`${prefix}/${id}`, { method: "DELETE", headers: { cookie: session("Alice").cookie } });
+    request(`${prefix}/${id}`, { method: "DELETE", headers: { cookie: sessions.Alice.cookie } });
 
   expect((await remove(bob.id)).status).toBe(403);
   expect((await remove("missing")).status).toBe(404);
@@ -268,7 +180,7 @@ test("accepts only web sessions, never MCP bearer tokens", async () => {
   const [stored] = database
     .insert(certificates)
     .values({
-      userId: session("Alice").userId,
+      userId: sessions.Alice.user.id,
       label: "x",
       test: false,
       validUntil: "20280710092307Z",
@@ -276,7 +188,7 @@ test("accepts only web sessions, never MCP bearer tokens", async () => {
     })
     .returning()
     .all();
-  const authorization = `Bearer ${await accessToken()}`;
+  const authorization = `Bearer ${await mcpAccessToken(sessions.Alice.cookie, clientId, redirectUri)}`;
   const form = new FormData();
   form.set("file", new File([pfx], "a.pfx"));
   form.set("pin", pin);

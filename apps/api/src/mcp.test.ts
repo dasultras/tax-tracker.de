@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { createCimdClientDiscovery } from "@better-auth/cimd";
 import {
   CLIENT_CAPABILITIES_META_KEY,
@@ -9,17 +9,21 @@ import { EntrySchema } from "@tax-tracker/shared/contracts/entry";
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
 import type { Profile, ProfileDraft } from "@tax-tracker/shared/contracts/profile";
 import { seal } from "@tax-tracker/shared/crypto";
-import { migrateDatabase } from "@tax-tracker/shared/db";
-import {
-  certificates,
-  documents,
-  oauthClient,
-  oauthClientResource,
-  oauthResource,
-} from "@tax-tracker/shared/db/schema";
+import { certificates, documents } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
-import { makeSignature } from "better-auth/crypto";
-import { app } from "./app";
+import {
+  authorizationEndpoint,
+  authorizationQuery,
+  captureLogs,
+  createSession,
+  exchangeCode,
+  logOutput,
+  registerMcpClient,
+  request,
+  responseString,
+  tokenEndpoint,
+  useTestDatabase,
+} from "./test-support";
 import { auth, mcpResource, oauthIssuer } from "./auth";
 import { database } from "./db";
 import { setLogLevel } from "./logger";
@@ -33,21 +37,15 @@ import { saveProfile } from "./services/profile";
 import { getValidation, profileRedactionValues } from "./services/tax-validation";
 import { defaultAngaben, getTaxYear, upsertTaxYear } from "./services/tax-years";
 
-const { API_URL, DATA_KEY } = parseEnv(process.env);
-const authorizationEndpoint = "/api/auth/oauth2/authorize";
-const tokenEndpoint = "/api/auth/oauth2/token";
+useTestDatabase();
+
+const { DATA_KEY } = parseEnv(process.env);
 const redirectUri = "https://mcp-client.example/callback";
 const clientId = "integration-mcp-client";
 const otherClientId = "other-mcp-client";
 const refreshLifetimeMs = 30 * 86_400_000;
 const offlineScopes = [mcpStatusScope, mcpTaxReadScope, "offline_access"];
 const writeScopes = [mcpStatusScope, mcpTaxWriteScope];
-const verifier = "integration-pkce-verifier-01234567890-abcdefgh";
-const createdUsers: string[] = [];
-
-function request(path: string, init?: RequestInit) {
-  return app.handle(new Request(new URL(path, API_URL).href, init));
-}
 
 function postMcpBody(body: string | ReadableStream<Uint8Array>, token: string, headers?: Record<string, string>) {
   return request("/mcp", {
@@ -84,28 +82,9 @@ async function authorizeClient(
 ) {
   const id = client?.id ?? clientId;
   const callbackUri = client?.redirectUri ?? redirectUri;
-  const { internalAdapter, authCookies, secret } = await auth.$context;
-  const existing = (await internalAdapter.findUserByEmail(email))?.user;
-  const user =
-    existing ??
-    (await internalAdapter.createUser({ email, name: "MCP test", emailVerified: true }, { method: "oauth" }));
-  if (!user) throw new Error("Missing test user");
-  if (!existing) createdUsers.push(user.id);
-  const session = await internalAdapter.createSession(user.id);
-  if (!session) throw new Error("Failed to create test session");
-  const signature = await makeSignature(session.token, secret);
-  const cookie = `${authCookies.sessionToken.name}=${encodeURIComponent(`${session.token}.${signature}`)}`;
-
-  const authorizeQuery = new URLSearchParams({
-    client_id: id,
-    response_type: "code",
-    prompt: "consent",
-    redirect_uri: callbackUri,
-    ...(scopes && { scope: scopes.join(" ") }),
-    resource: mcpResource,
-    code_challenge_method: "S256",
-    code_challenge: new Bun.CryptoHasher("sha256").update(verifier).digest("base64url"),
-  });
+  const { user, cookie } = await createSession(email, "MCP test");
+  const authorizeQuery = authorizationQuery(id, callbackUri, scopes);
+  authorizeQuery.set("prompt", "consent");
   const authorize = await request(`${authorizationEndpoint}?${authorizeQuery}`, {
     headers: { cookie, accept: "text/html" },
   });
@@ -129,30 +108,8 @@ async function authorizeClient(
     body: JSON.stringify({ accept: true, scope: consentScopes?.join(" "), oauth_query: consentUrl.search.slice(1) }),
   });
   expect(consent.status).toBe(200);
-  const consentBody = await consent.json();
-  if (
-    !consentBody ||
-    typeof consentBody !== "object" ||
-    !("url" in consentBody) ||
-    typeof consentBody.url !== "string"
-  ) {
-    throw new Error("Missing OAuth callback URL");
-  }
-  const callback = new URL(consentBody.url);
-  const code = callback.searchParams.get("code");
-  expect(code).toBeTruthy();
-
-  const exchange = await request(tokenEndpoint, {
-    method: "POST",
-    body: new URLSearchParams({
-      grant_type: "authorization_code",
-      client_id: id,
-      code: code ?? "",
-      redirect_uri: callbackUri,
-      code_verifier: verifier,
-      resource: mcpResource,
-    }),
-  });
+  const callback = new URL(responseString(await consent.json(), "url"));
+  const exchange = await exchangeCode(id, callbackUri, callback);
   const tokens = await readTokens(exchange);
   return { user, cookie, authorizeQuery, tokens, detailsBody };
 }
@@ -193,33 +150,13 @@ async function expectRefreshError(response: Response, error: string) {
 }
 
 beforeAll(() => {
-  migrateDatabase(database);
-  database
-    .insert(oauthResource)
-    .values({ id: "mcp", identifier: mcpResource, name: "MCP" })
-    .onConflictDoNothing()
-    .run();
   for (const id of [clientId, otherClientId]) {
-    database
-      .insert(oauthClient)
-      .values({
-        id,
-        clientId: id,
-        redirectUris: [redirectUri],
-        tokenEndpointAuthMethod: "none",
-        grantTypes: ["authorization_code", "refresh_token"],
-        scopes: [mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope, "offline_access"],
-        requirePKCE: true,
-        name: "Integration Client",
-      })
-      .run();
-    database.insert(oauthClientResource).values({ id, clientId: id, resourceId: mcpResource }).run();
+    registerMcpClient(id, redirectUri, {
+      grantTypes: ["authorization_code", "refresh_token"],
+      scopes: [mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope, "offline_access"],
+      name: "Integration Client",
+    });
   }
-});
-
-afterAll(() => {
-  database.$client.run("delete from oauth_client where id in (?, ?)", [clientId, otherClientId]);
-  for (const id of createdUsers) database.$client.run("delete from user where id = ?", [id]);
 });
 
 describe("MCP OAuth", () => {
@@ -272,20 +209,7 @@ describe("MCP OAuth", () => {
   test("preserves full native redirect URI and keeps non-CIMD https clients unverified", async () => {
     const id = "https://static-client.example/app";
     const nativeCallback = "myapp://oauth/callback";
-    database
-      .insert(oauthClient)
-      .values({
-        id,
-        clientId: id,
-        redirectUris: [nativeCallback],
-        tokenEndpointAuthMethod: "none",
-        grantTypes: ["authorization_code"],
-        scopes: [mcpStatusScope, mcpTaxReadScope],
-        requirePKCE: true,
-        name: "Integration Client",
-      })
-      .run();
-    database.insert(oauthClientResource).values({ id, clientId: id, resourceId: mcpResource }).run();
+    registerMcpClient(id, nativeCallback, { scopes: [mcpStatusScope, mcpTaxReadScope], name: "Integration Client" });
     try {
       const { detailsBody } = await authorizeClient("mcp@tax-tracker.local", [mcpStatusScope], undefined, {
         id,
@@ -884,10 +808,11 @@ describe("MCP OAuth", () => {
   });
 });
 
-function resultId(response: unknown): string {
-  const value = (response as { structuredContent?: { id?: unknown } } | null)?.structuredContent?.id;
-  if (typeof value !== "string") throw new Error("Missing ID");
-  return value;
+function resultField(response: unknown, key: string): string {
+  if (!response || typeof response !== "object" || !("structuredContent" in response)) {
+    throw new Error("Missing tool result");
+  }
+  return responseString(response.structuredContent, key);
 }
 
 test("keeps public messages and collapses multiple Class B messages per list", () => {
@@ -939,10 +864,52 @@ test("collapses Class B errors and hints independently, including year field ref
   }
 });
 
+const taxScopes = [mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope];
+
+let catalogNames: Set<string> | undefined;
+let called: Set<string> | undefined;
+
 test("isolates account data and keeps Class B plaintext out of every MCP tool response", async () => {
-  const taxScopes = [mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope];
-  const { user: owner, tokens } = await authorizeClient("mcp@tax-tracker.local", taxScopes);
-  const { user: other, tokens: otherTokens } = await authorizeClient("alice@tax-tracker.local", taxScopes);
+  const { tokens } = await authorizeClient("mcp@tax-tracker.local", taxScopes);
+  const catalog = await rpcResult(await postMcp("tools/list", {}, tokens.access_token));
+  if (!catalog || typeof catalog !== "object" || !("result" in catalog)) throw new Error("Missing tool catalog");
+  const { result } = catalog;
+  if (!result || typeof result !== "object" || !("tools" in result) || !Array.isArray(result.tools)) {
+    throw new Error("Missing tools");
+  }
+
+  const tools: unknown[] = result.tools;
+  catalogNames = new Set(tools.map((tool) => responseString(tool, "name")));
+  expect(tools).toMatchSnapshot("full-scope MCP tool catalog");
+
+  const catalogJson = JSON.stringify(tools);
+  expect(catalogJson).not.toContain("9007199254740991");
+  expect(catalogJson).not.toContain("\\x20-\\x7E");
+  const addEntryTool = tools.find(
+    (tool: unknown): tool is { name: string; description: string; inputSchema: { properties: { payload: object } } } =>
+      Boolean(tool && typeof tool === "object" && "name" in tool && tool.name === "add_entry"),
+  );
+  expect(addEntryTool?.description).not.toContain("Anlage KAP:");
+  expect(addEntryTool?.inputSchema.properties.payload).not.toHaveProperty("anyOf");
+  const updateEntryTool = tools.find(
+    (
+      tool: unknown,
+    ): tool is {
+      name: string;
+      annotations?: { destructiveHint?: boolean };
+      inputSchema: { properties: { payload: object } };
+    } => Boolean(tool && typeof tool === "object" && "name" in tool && tool.name === "update_entry"),
+  );
+  expect(updateEntryTool?.annotations?.destructiveHint).toBe(true);
+  expect(updateEntryTool?.inputSchema.properties.payload).not.toHaveProperty("anyOf");
+});
+
+afterAll(function checkToolCoverage() {
+  // WHY: a name filter can select just the catalog or one tool scenario.
+  if (catalogNames && called) expect(called).toEqual(catalogNames);
+});
+
+describe("MCP tools", () => {
   const jahr = 2023;
   const profile = {
     person: {
@@ -996,11 +963,6 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
   const { id: currentId, ...currentPrivate } = profile.adressen[0]!;
   const { id: homeId, bis: lastDay, ...homePrivate } = profile.adressen[1]!;
   const homeSecrets = [...Object.values(homePrivate), homePrivate.ort.slice(0, 20)];
-  const secrets = profileRedactionValues(profile);
-  expect(secrets).toEqual(expect.arrayContaining(homeSecrets));
-  expect(secrets).not.toContain(currentId);
-  expect(secrets).not.toContain(homeId);
-  expect(secrets).not.toContain(lastDay);
   const privateValues = [
     ...homeSecrets,
     ...Object.values(profile.person),
@@ -1026,10 +988,98 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     idempotency_key: "one-monitor",
   };
 
-  const called = new Set<string>();
-  async function call(name: string, args: object = {}, token = tokens.access_token) {
-    const response = await postMcp("tools/call", { name, arguments: args }, token);
-    const body = await response.clone().text();
+  const fingerprint = "v1:" + "f".repeat(64);
+  const classBDocId = crypto.randomUUID();
+  const classCDocId = crypto.randomUUID();
+  const classCIbanDocId = crypto.randomUUID();
+
+  let owner: Awaited<ReturnType<typeof authorizeClient>>;
+  let other: typeof owner;
+  let writeOnly: string;
+  let providerCalls = 0;
+  let logs: ReturnType<typeof captureLogs>;
+
+  beforeAll(async () => {
+    called = new Set<string>();
+    owner = await authorizeClient("mcp@tax-tracker.local", taxScopes);
+    other = await authorizeClient("alice@tax-tracker.local", taxScopes);
+    writeOnly = (await authorizeClient("mcp@tax-tracker.local", writeScopes)).tokens.access_token;
+    if (!DATA_KEY) throw new Error("Missing data key");
+    const stored = {
+      ...profile,
+      commute_distances: [{ wohnort_id: "home", staette_id: profile.staetten[0]!.id, km: 87654321, fingerprint }],
+    };
+    const encrypted = seal(JSON.stringify(stored), DATA_KEY, `profiles:${owner.user.id}`);
+    database.$client.run("insert into profiles (user_id,data_enc) values (?,?)", [owner.user.id, encrypted]);
+    database
+      .insert(documents)
+      .values([
+        {
+          id: classBDocId,
+          userId: owner.user.id,
+          storageKey: `${owner.user.id}/${classBDocId}.enc`,
+          sha256: "a".repeat(64),
+          mime: "application/pdf",
+          size: 1024,
+          filename: `Lohnsteuerbescheinigung_2023_${profile.person.name}_${profile.stnr13}.pdf`,
+          klasse: "B",
+          via: "web",
+        },
+        {
+          id: classCDocId,
+          userId: owner.user.id,
+          storageKey: `${owner.user.id}/${classCDocId}.enc`,
+          sha256: "b".repeat(64),
+          mime: "application/pdf",
+          size: 512,
+          filename: `Rechnung_${profile.person.name}_${profile.staetten[0]!.label}_VW2023_Altweg_Monitor.pdf`,
+          klasse: "C",
+          via: "web",
+        },
+        {
+          id: classCIbanDocId,
+          userId: owner.user.id,
+          storageKey: `${owner.user.id}/${classCIbanDocId}.enc`,
+          sha256: "c".repeat(64),
+          mime: "application/pdf",
+          size: 256,
+          filename: "Kontoauszug_DE71_2105_0170_0013_7849_26.pdf",
+          klasse: "C",
+          via: "web",
+        },
+      ])
+      .run();
+    database
+      .insert(certificates)
+      .values({
+        userId: owner.user.id,
+        label: certificateLabel,
+        test: false,
+        validUntil: "20990101000000Z",
+        pfxEnc: encryptedPfx,
+      })
+      .run();
+  });
+
+  beforeEach(() => {
+    logs = captureLogs();
+    providerCalls = 0;
+    setAddressFetcher(async () => {
+      providerCalls++;
+      return Response.error();
+    });
+  });
+
+  afterEach(() => {
+    setAddressFetcher(fetch);
+    setEricFetcher(fetch);
+    const output = logOutput(logs);
+    for (const log of logs) log.mockRestore();
+    expectPrivateValuesHidden(output);
+    expect(providerCalls).toBe(0);
+  });
+
+  function expectPrivateValuesHidden(body: string) {
     // WHY: random UUIDs can contain digits that coincide with short profile values.
     const wireBody = body.replaceAll(/\b[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\b/gi, "");
     for (const value of privateValues) {
@@ -1043,110 +1093,57 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     const code = profile.religion[0]!.code;
     expect(wireBody.replaceAll('\\"', '"')).not.toContain(`"${code}"`);
     expect(wireBody).not.toContain(` | ${code}`);
+  }
+
+  async function call(name: string, args: object = {}, token = owner.tokens.access_token) {
+    const response = await postMcp("tools/call", { name, arguments: args }, token);
+    const body = await response.clone().text();
+    expectPrivateValuesHidden(body);
     const rpc = await rpcResult(response);
     if (!rpc || typeof rpc !== "object" || !("result" in rpc)) throw new Error(`Missing result for ${name}`);
-    if (token === tokens.access_token) called.add(name);
+    if (token === owner.tokens.access_token) called!.add(name);
     return rpc.result;
   }
 
-  if (!DATA_KEY) throw new Error("Missing data key");
-  const fingerprint = "v1:" + "f".repeat(64);
-  const stored = {
-    ...profile,
-    commute_distances: [{ wohnort_id: "home", staette_id: profile.staetten[0]!.id, km: 87654321, fingerprint }],
-  };
-  const encrypted = seal(JSON.stringify(stored), DATA_KEY, `profiles:${owner.id}`);
-  database.$client.run("insert into profiles (user_id,data_enc) values (?,?)", [owner.id, encrypted]);
-  const classBDocId = crypto.randomUUID();
-  const classCDocId = crypto.randomUUID();
-  const classCIbanDocId = crypto.randomUUID();
-  database
-    .insert(documents)
-    .values([
-      {
-        id: classBDocId,
-        userId: owner.id,
-        storageKey: `${owner.id}/${classBDocId}.enc`,
-        sha256: "a".repeat(64),
-        mime: "application/pdf",
-        size: 1024,
-        filename: `Lohnsteuerbescheinigung_2023_${profile.person.name}_${profile.stnr13}.pdf`,
-        klasse: "B",
-        via: "web",
-      },
-      {
-        id: classCDocId,
-        userId: owner.id,
-        storageKey: `${owner.id}/${classCDocId}.enc`,
-        sha256: "b".repeat(64),
-        mime: "application/pdf",
-        size: 512,
-        filename: `Rechnung_${profile.person.name}_${profile.staetten[0]!.label}_VW2023_Altweg_Monitor.pdf`,
-        klasse: "C",
-        via: "web",
-      },
-      {
-        id: classCIbanDocId,
-        userId: owner.id,
-        storageKey: `${owner.id}/${classCIbanDocId}.enc`,
-        sha256: "c".repeat(64),
-        mime: "application/pdf",
-        size: 256,
-        filename: "Kontoauszug_DE71_2105_0170_0013_7849_26.pdf",
-        klasse: "C",
-        via: "web",
-      },
-    ])
-    .run();
-  const certificateFixture = database
-    .insert(certificates)
-    .values({
-      userId: owner.id,
-      label: certificateLabel,
-      test: false,
-      validUntil: "20990101000000Z",
-      pfxEnc: encryptedPfx,
-    })
-    .returning({ id: certificates.id })
-    .get();
-  let providerCalls = 0;
-  setAddressFetcher(async () => {
-    providerCalls++;
-    return Response.error();
-  });
-  try {
-    const catalog = await rpcResult(await postMcp("tools/list", {}, tokens.access_token));
-    if (!catalog || typeof catalog !== "object" || !("result" in catalog)) throw new Error("Missing tool catalog");
-    const { result } = catalog;
-    if (!result || typeof result !== "object" || !("tools" in result) || !Array.isArray(result.tools)) {
-      throw new Error("Missing tools");
-    }
+  function createWorkplaceEntry() {
+    return createEntry(owner.user.id, 2024, {
+      kind: entry.kind,
+      payload: entry.payload,
+      herkunft: entry.herkunft,
+      via: "web",
+      datum: "2024-05-03",
+      titel: `Parkplatz ${profile.staetten[0]!.label} und vw2024`,
+      documentId: classCDocId,
+    });
+  }
 
-    expect(result.tools).toMatchSnapshot("full-scope MCP tool catalog");
+  async function addMonitor() {
+    const created = await call("add_entry", { ...entry, document_id: classCDocId });
+    return { created, id: resultField(created, "id"), updatedAt: resultField(created, "updatedAt") };
+  }
 
-    const catalogJson = JSON.stringify(result.tools);
-    expect(catalogJson).not.toContain("9007199254740991");
-    expect(catalogJson).not.toContain("\\x20-\\x7E");
-    const addEntryTool = result.tools.find(
-      (
-        tool: unknown,
-      ): tool is { name: string; description: string; inputSchema: { properties: { payload: object } } } =>
-        Boolean(tool && typeof tool === "object" && "name" in tool && tool.name === "add_entry"),
-    );
-    expect(addEntryTool?.description).not.toContain("Anlage KAP:");
-    expect(addEntryTool?.inputSchema.properties.payload).not.toHaveProperty("anyOf");
-    const updateEntryTool = result.tools.find(
-      (
-        tool: unknown,
-      ): tool is {
-        name: string;
-        annotations?: { destructiveHint?: boolean };
-        inputSchema: { properties: { payload: object } };
-      } => Boolean(tool && typeof tool === "object" && "name" in tool && tool.name === "update_entry"),
-    );
-    expect(updateEntryTool?.annotations?.destructiveHint).toBe(true);
-    expect(updateEntryTool?.inputSchema.properties.payload).not.toHaveProperty("anyOf");
+  async function prepareYear() {
+    const { id } = await addMonitor();
+    const priorDesk = await call("add_entry", {
+      jahr: 2022,
+      kind: "n.arbeitsmittel",
+      titel: `Schreibtisch ${profile.staetten[0]!.label} Altweg`,
+      datum: "2022-01-10",
+      payload: { betrag_cent: 120_000, ust_pct: 19, beruflicher_anteil_pct: 100, nutzungsdauer_jahre: 3 },
+      herkunft: "beleg",
+    });
+    const priorDeskId = resultField(priorDesk, "id");
+    expect(priorDesk).toMatchObject({ structuredContent: { titel: "Schreibtisch [geschwärzt] [geschwärzt]" } });
+    expect(listEntries(owner.user.id, 2022)[0]?.titel).toBe(`Schreibtisch ${profile.staetten[0]!.label} Altweg`);
+    upsertTaxYear(owner.user.id, jahr, {
+      ...defaultAngaben,
+      ergaenzend: "vertieft",
+      ergaenzend_text: rawEricText,
+    });
+    return { id, priorDeskId };
+  }
 
+  test("returns system status and schemas for every entry kind", async () => {
     expect(await call("get_system_status")).toMatchObject({ structuredContent: { status: "ok" } });
     const schemaResults = await Promise.all(
       EntrySchema.options.map(async (option) => {
@@ -1179,6 +1176,9 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
         normen: expect.arrayContaining([expect.objectContaining({ norm: expect.stringContaining("22.02.2022") })]),
       },
     });
+  });
+
+  test("redacts filenames and isolates documents by account", async () => {
     const docsResult = await call("list_documents");
     expect(docsResult).toMatchObject({
       structuredContent: {
@@ -1208,9 +1208,17 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     const docsJson = JSON.stringify(docsResult);
     expect(docsJson).not.toContain("sha256");
     expect(docsJson).not.toContain("Lohnsteuerbescheinigung");
-    expect(await call("list_documents", {}, otherTokens.access_token)).toMatchObject({
+    expect(await call("list_documents", {}, other.tokens.access_token)).toMatchObject({
       structuredContent: { documents: [] },
     });
+  });
+
+  test("reports profile completeness and anonymous residences and workplaces", async () => {
+    const secrets = profileRedactionValues(profile);
+    expect(secrets).toEqual(expect.arrayContaining(homeSecrets));
+    expect(secrets).not.toContain(currentId);
+    expect(secrets).not.toContain(homeId);
+    expect(secrets).not.toContain(lastDay);
     expect(await call("get_profile_status")).toMatchObject({
       structuredContent: {
         filled: { person: true, "person.idnr": true, bank: true },
@@ -1224,7 +1232,10 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
         ],
       },
     });
-    const regelId = resultId(
+  });
+
+  test("derives commutes across a move and protects calendar exceptions", async () => {
+    const regelId = resultField(
       await call("add_tagesregel", {
         art: "fahrt",
         staette_id: "reference-workplace",
@@ -1232,8 +1243,12 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
         alle_n_wochen: 1,
         ab: `${jahr}-01-02`,
       }),
+      "id",
     );
-    const urlaubId = resultId(await call("add_ausnahme", { art: "urlaub", ab: `${jahr}-08-07`, bis: `${jahr}-08-11` }));
+    const urlaubId = resultField(
+      await call("add_ausnahme", { art: "urlaub", ab: `${jahr}-08-07`, bis: `${jahr}-08-11` }),
+      "id",
+    );
     const kalender = await call("get_kalender", { jahr });
     expect(kalender).toMatchObject({
       structuredContent: {
@@ -1249,7 +1264,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       },
     });
     expect(JSON.stringify(kalender)).not.toContain("feiertag");
-    expect(await call("delete_ausnahme", { id: urlaubId }, otherTokens.access_token)).toMatchObject({
+    expect(await call("delete_ausnahme", { id: urlaubId }, other.tokens.access_token)).toMatchObject({
       isError: true,
       structuredContent: { status: 404 },
     });
@@ -1259,6 +1274,9 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     expect(await call("delete_tagesregel", { id: regelId })).toMatchObject({
       structuredContent: { deleted: true },
     });
+  });
+
+  test("returns statutory amounts and the preview for an empty year", async () => {
     expect(await call("get_jahreswerte")).toMatchObject({
       structuredContent: {
         2023: { an_pauschbetrag_cent: 123_000 },
@@ -1288,6 +1306,9 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       },
     });
     expect(await call("list_entries", { jahr })).toMatchObject({ structuredContent: { entries: [] } });
+  });
+
+  test("preserves masked employer names and rejects fabricated redactions", async () => {
     const payslip = {
       jahr: 2024,
       kind: "lstb",
@@ -1310,7 +1331,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     const masked = { payload: { arbeitgeber_label: "[geschwärzt]" } };
     expect(await call("add_entry", payslip)).toMatchObject({ structuredContent: masked });
     expect(await call("list_entries", { jahr: 2024 })).toMatchObject({ structuredContent: { entries: [masked] } });
-    const payslipId = listEntries(owner.id, 2024)[0]!.id;
+    const payslipId = listEntries(owner.user.id, 2024)[0]!.id;
     expect(
       await call("update_entry", {
         ...payslip,
@@ -1318,8 +1339,8 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
         payload: { ...payslip.payload, ...masked.payload, brutto_cent: 200_000 },
       }),
     ).toMatchObject({ structuredContent: masked });
-    expect(listEntries(owner.id, 2024)[0]?.payload).toMatchObject({ ...payslip.payload, brutto_cent: 200_000 });
-    const beforeMaskedWrites = listEntries(owner.id, 2024);
+    expect(listEntries(owner.user.id, 2024)[0]?.payload).toMatchObject({ ...payslip.payload, brutto_cent: 200_000 });
+    const beforeMaskedWrites = listEntries(owner.user.id, 2024);
     const maskedWrites = [
       { ...payslip, titel: "Lohn [geschwärzt]" },
       { ...payslip, payload: { ...payslip.payload, arbeitgeber_label: "[geschwärzt] Werk 2" } },
@@ -1334,18 +1355,12 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
         structuredContent: { status: 422, message: expect.stringContaining("[geschwärzt]") },
       });
     }
-    expect(listEntries(owner.id, 2024)).toEqual(beforeMaskedWrites);
+    expect(listEntries(owner.user.id, 2024)).toEqual(beforeMaskedWrites);
     await call("delete_entry", { jahr: 2024, id: payslipId });
+  });
 
-    const workplaceEntry = createEntry(owner.id, 2024, {
-      kind: entry.kind,
-      payload: entry.payload,
-      herkunft: entry.herkunft,
-      via: "web",
-      datum: "2024-05-03",
-      titel: `Parkplatz ${profile.staetten[0]!.label} und vw2024`,
-      documentId: classCDocId,
-    });
+  test("preserves private titles on edits and masks linked entries", async () => {
+    const workplaceEntry = createWorkplaceEntry();
     expect(await call("list_entries", { jahr: 2024 })).toMatchObject({
       structuredContent: { entries: [{ titel: "Parkplatz [geschwärzt] und [geschwärzt]2024" }] },
     });
@@ -1360,11 +1375,6 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
         herkunft: entry.herkunft,
       }),
     ).toMatchObject({ structuredContent: { titel: "Parkplatz [geschwärzt] und [geschwärzt]2024" } });
-    const { tokens: writeOnlyTokens } = await authorizeClient("mcp@tax-tracker.local", [
-      mcpStatusScope,
-      mcpTaxWriteScope,
-    ]);
-    const writeOnly = writeOnlyTokens.access_token;
     const writeOnlyUpdate = await call(
       "update_entry",
       {
@@ -1382,7 +1392,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       id: workplaceEntry.id,
       updatedAt: expect.any(String),
     });
-    expect(listEntries(owner.id, 2024)[0]?.titel).toBe(workplaceEntry.titel);
+    expect(listEntries(owner.user.id, 2024)[0]?.titel).toBe(workplaceEntry.titel);
     expect(await call("list_documents")).toMatchObject({
       structuredContent: {
         documents: expect.arrayContaining([
@@ -1393,8 +1403,11 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
         ]),
       },
     });
+  });
 
-    expect(await call("add_entry", { ...entry, via: profile.person.vorname, userId: other.id })).toMatchObject({
+  test("rejects invalid entries without echoing private input", async () => {
+    const workplaceEntry = createWorkplaceEntry();
+    expect(await call("add_entry", { ...entry, via: profile.person.vorname, userId: other.user.id })).toMatchObject({
       isError: true,
       content: [{ text: expect.stringContaining("Entferne unbekannte Felder") }],
     });
@@ -1448,51 +1461,10 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       isError: true,
       structuredContent: { message: expect.stringContaining("km_gefahren") },
     });
-    const created = await call("add_entry", { ...entry, document_id: classCDocId });
-    if (
-      !created ||
-      typeof created !== "object" ||
-      !("structuredContent" in created) ||
-      !created.structuredContent ||
-      typeof created.structuredContent !== "object" ||
-      !("id" in created.structuredContent) ||
-      typeof created.structuredContent.id !== "string" ||
-      !("updatedAt" in created.structuredContent) ||
-      typeof created.structuredContent.updatedAt !== "string"
-    )
-      throw new Error("Missing entry ID or updatedAt");
-    const { id, updatedAt: initialUpdatedAt } = created.structuredContent;
-    expect(created).toMatchObject({ structuredContent: { via: clientId, documentId: classCDocId } });
-    expect(await call("add_entry", { ...entry, document_id: classCDocId })).toEqual(created);
-    expect(await call("add_entry", { ...entry, titel: "Anderer Monitor" })).toMatchObject({
-      isError: true,
-      structuredContent: { status: 409, message: expect.stringContaining("Idempotenzschlüssel") },
-    });
-    const priorDesk = await call("add_entry", {
-      jahr: 2022,
-      kind: "n.arbeitsmittel",
-      titel: `Schreibtisch ${profile.staetten[0]!.label} Altweg`,
-      datum: "2022-01-10",
-      payload: { betrag_cent: 120_000, ust_pct: 19, beruflicher_anteil_pct: 100, nutzungsdauer_jahre: 3 },
-      herkunft: "beleg",
-    });
-    if (
-      !priorDesk ||
-      typeof priorDesk !== "object" ||
-      !("structuredContent" in priorDesk) ||
-      !priorDesk.structuredContent ||
-      typeof priorDesk.structuredContent !== "object" ||
-      !("id" in priorDesk.structuredContent) ||
-      typeof priorDesk.structuredContent.id !== "string"
-    )
-      throw new Error("Missing prior desk ID");
-    expect(priorDesk).toMatchObject({ structuredContent: { titel: "Schreibtisch [geschwärzt] [geschwärzt]" } });
-    expect(listEntries(owner.id, 2022)[0]?.titel).toBe(`Schreibtisch ${profile.staetten[0]!.label} Altweg`);
-    upsertTaxYear(owner.id, jahr, {
-      ...defaultAngaben,
-      ergaenzend: "vertieft",
-      ergaenzend_text: rawEricText,
-    });
+  });
+
+  test("redacts prior-year depreciation and limits write-only year updates", async () => {
+    const { id, priorDeskId } = await prepareYear();
     expect(await call("get_year_status", { jahr })).toMatchObject({
       structuredContent: {
         angaben: { ergaenzend: "vertieft" },
@@ -1500,10 +1472,10 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
           expect.objectContaining({
             anlage: "N",
             feldkennung: "E0204403",
-            entryIds: expect.arrayContaining([priorDesk.structuredContent.id, id]),
+            entryIds: expect.arrayContaining([priorDeskId, id]),
             posten: expect.arrayContaining([
               expect.objectContaining({
-                id: priorDesk.structuredContent.id,
+                id: priorDeskId,
                 titel: "Schreibtisch [geschwärzt] [geschwärzt]",
                 kaufdatum: "2022-01-10",
                 afaCent: 40_000,
@@ -1518,19 +1490,29 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     expect(await call("get_year_status")).toMatchObject({
       structuredContent: { years: expect.arrayContaining([expect.objectContaining({ jahr, status: "entwurf" })]) },
     });
+  });
+
+  test("isolates entries by account and protects retries, edits and document links", async () => {
+    const { created, id, updatedAt: initialUpdatedAt } = await addMonitor();
+    expect(created).toMatchObject({ structuredContent: { via: clientId, documentId: classCDocId } });
+    expect(await call("add_entry", { ...entry, document_id: classCDocId })).toEqual(created);
+    expect(await call("add_entry", { ...entry, titel: "Anderer Monitor" })).toMatchObject({
+      isError: true,
+      structuredContent: { status: 409, message: expect.stringContaining("Idempotenzschlüssel") },
+    });
     expect(await call("list_entries", { jahr, kind: entry.kind })).toMatchObject({
       structuredContent: { entries: [{ id }] },
     });
     expect(await call("list_entries", { jahr, kind: "lstb" })).toMatchObject({ structuredContent: { entries: [] } });
 
-    expect(await call("list_entries", { jahr }, otherTokens.access_token)).toMatchObject({
+    expect(await call("list_entries", { jahr }, other.tokens.access_token)).toMatchObject({
       structuredContent: { entries: [] },
     });
-    expect(await call("update_entry", { ...entry, id }, otherTokens.access_token)).toMatchObject({
+    expect(await call("update_entry", { ...entry, id }, other.tokens.access_token)).toMatchObject({
       isError: true,
       structuredContent: { status: 404 },
     });
-    expect(await call("delete_entry", { jahr, id }, otherTokens.access_token)).toMatchObject({
+    expect(await call("delete_entry", { jahr, id }, other.tokens.access_token)).toMatchObject({
       isError: true,
       structuredContent: { status: 404 },
     });
@@ -1547,16 +1529,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     expect(preservedDocUpdate).toMatchObject({
       structuredContent: { id, titel: "Arbeitsmonitor", via: clientId, documentId: classCDocId },
     });
-    const secondUpdatedAt =
-      preservedDocUpdate &&
-      typeof preservedDocUpdate === "object" &&
-      "structuredContent" in preservedDocUpdate &&
-      preservedDocUpdate.structuredContent &&
-      typeof preservedDocUpdate.structuredContent === "object" &&
-      "updatedAt" in preservedDocUpdate.structuredContent &&
-      typeof preservedDocUpdate.structuredContent.updatedAt === "string"
-        ? preservedDocUpdate.structuredContent.updatedAt
-        : "";
+    const secondUpdatedAt = resultField(preservedDocUpdate, "updatedAt");
     expect(secondUpdatedAt).not.toBe(initialUpdatedAt);
     expect(
       await call("update_entry", { ...entry, id, titel: "Veraltet", expected_updated_at: initialUpdatedAt }),
@@ -1573,6 +1546,10 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     });
     expect(unlinkedDocUpdate).toMatchObject({ structuredContent: { id, titel: "Arbeitsmonitor" } });
     expect(JSON.stringify(unlinkedDocUpdate)).not.toContain(classCDocId);
+  });
+
+  test("rejects wallet addresses and long holding periods and protects private year notes", async () => {
+    await prepareYear();
     expect(
       await call("add_entry", {
         jahr,
@@ -1610,16 +1587,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       },
       herkunft: "beleg",
     });
-    if (
-      !certificate ||
-      typeof certificate !== "object" ||
-      !("structuredContent" in certificate) ||
-      !certificate.structuredContent ||
-      typeof certificate.structuredContent !== "object" ||
-      !("id" in certificate.structuredContent) ||
-      typeof certificate.structuredContent.id !== "string"
-    )
-      throw new Error("Missing KAP entry ID");
+    const certificateId = resultField(certificate, "id");
     expect(
       await call("add_entry", {
         jahr,
@@ -1665,18 +1633,21 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
         serverMeldungen: { fehler: [] },
       },
     });
-    expect((await getTaxYear(owner.id, jahr)).angaben.ergaenzend_text).toBe(rawEricText);
-    expect(await call("delete_entry", { jahr, id: certificate.structuredContent.id })).toMatchObject({
+    expect((await getTaxYear(owner.user.id, jahr)).angaben.ergaenzend_text).toBe(rawEricText);
+    expect(await call("delete_entry", { jahr, id: certificateId })).toMatchObject({
       structuredContent: { deleted: true },
     });
+  });
 
-    saveProfile(owner.id, {
+  test("hides private validation errors and hints in year status", async () => {
+    await prepareYear();
+    saveProfile(owner.user.id, {
       ...profile,
       bufa: "9101",
       stnr13: "9101047392816",
       person: { ...profile.person, geburtsdatum: "2026-01-01" },
     });
-    const validation = await getValidation(owner.id, jahr);
+    const validation = await getValidation(owner.user.id, jahr);
     expect(validation.serverMeldungen.hinweise).toContainEqual(
       expect.objectContaining({ code: "bufa-plz-bundesland" }),
     );
@@ -1693,16 +1664,18 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     for (const value of ["geburtsdatum", "Geburtsdatum", "bufa-plz-bundesland", "Bundesländern"]) {
       expect(JSON.stringify(profileRedacted)).not.toContain(value);
     }
-    saveProfile(owner.id, profile);
+  });
 
-    acknowledgeEricNotice(owner.id);
-    database.$client.run("delete from eric_notice_acknowledgements where user_id = ?", [other.id]);
-    expect(await call("validate_year", { jahr }, otherTokens.access_token)).toMatchObject({
+  test("requires notice and profile and redacts failed and successful ERiC checks", async () => {
+    const { id } = await prepareYear();
+    acknowledgeEricNotice(owner.user.id);
+    database.$client.run("delete from eric_notice_acknowledgements where user_id = ?", [other.user.id]);
+    expect(await call("validate_year", { jahr }, other.tokens.access_token)).toMatchObject({
       isError: true,
       structuredContent: { status: 403, message: expect.stringContaining("ELSTER-Datenschutzhinweise") },
     });
-    acknowledgeEricNotice(other.id);
-    expect(await call("validate_year", { jahr }, otherTokens.access_token)).toMatchObject({
+    acknowledgeEricNotice(other.user.id);
+    expect(await call("validate_year", { jahr }, other.tokens.access_token)).toMatchObject({
       isError: true,
       structuredContent: { status: 422, message: "Vervollständige zuerst dein Steuerprofil." },
     });
@@ -1741,61 +1714,32 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       structuredContent: { status: 404 },
     });
     expect(await call("list_entries", { jahr })).toMatchObject({ structuredContent: { entries: [] } });
+  });
 
-    const tools: unknown[] = result.tools;
-    const toolNames = tools.map((tool) => {
-      if (!tool || typeof tool !== "object" || !("name" in tool) || typeof tool.name !== "string") {
-        throw new Error("Missing tool name");
-      }
-      return tool.name;
-    });
-    expect(called).toEqual(new Set(toolNames));
+  test("rejects MCP tokens on web-only routes", async () => {
+    const authorization = `Bearer ${owner.tokens.access_token}`;
     const uploadForm = new FormData();
     uploadForm.set("file", new File(["%PDF-1.7\n%%EOF"], "test.pdf", { type: "application/pdf" }));
     uploadForm.set("klasse", "B");
     const webOnlyRequests: Array<[string, RequestInit]> = [
-      ["/api/v1/profile", { method: "GET", headers: { authorization: `Bearer ${tokens.access_token}` } }],
+      ["/api/v1/profile", { method: "GET", headers: { authorization } }],
       [
         "/api/v1/profile",
         {
           method: "PUT",
-          headers: { authorization: `Bearer ${tokens.access_token}`, "content-type": "application/json" },
+          headers: { authorization, "content-type": "application/json" },
           body: JSON.stringify(profile),
         },
       ],
-      [
-        `/api/v1/years/${jahr}/preview.pdf`,
-        { method: "GET", headers: { authorization: `Bearer ${tokens.access_token}` } },
-      ],
-      ["/api/v1/documents", { method: "GET", headers: { authorization: `Bearer ${tokens.access_token}` } }],
-      [
-        "/api/v1/documents",
-        { method: "POST", headers: { authorization: `Bearer ${tokens.access_token}` }, body: uploadForm },
-      ],
-      [
-        `/api/v1/documents/${classBDocId}/content`,
-        { method: "GET", headers: { authorization: `Bearer ${tokens.access_token}` } },
-      ],
-      [
-        `/api/v1/documents/${classBDocId}`,
-        { method: "DELETE", headers: { authorization: `Bearer ${tokens.access_token}` } },
-      ],
+      [`/api/v1/years/${jahr}/preview.pdf`, { method: "GET", headers: { authorization } }],
+      ["/api/v1/documents", { method: "GET", headers: { authorization } }],
+      ["/api/v1/documents", { method: "POST", headers: { authorization }, body: uploadForm }],
+      [`/api/v1/documents/${classBDocId}/content`, { method: "GET", headers: { authorization } }],
+      [`/api/v1/documents/${classBDocId}`, { method: "DELETE", headers: { authorization } }],
     ];
     const responses = await Promise.all(webOnlyRequests.map(([path, init]) => request(path, init)));
     expect(responses.map((response) => response.status)).toEqual([401, 401, 401, 401, 401, 401, 401]);
-    expect(providerCalls).toBe(0);
-  } finally {
-    setAddressFetcher(fetch);
-    setEricFetcher(fetch);
-    database.$client.run("delete from certificates where id = ?", [certificateFixture.id]);
-    database.$client.run(
-      "delete from submissions where tax_year_id in (select id from tax_years where user_id = ? and jahr in (?, 2022))",
-      [owner.id, jahr],
-    );
-    database.$client.run("delete from tax_years where user_id = ? and jahr in (?, 2022, 2024)", [owner.id, jahr]);
-    database.$client.run("delete from documents where id in (?, ?, ?)", [classBDocId, classCDocId, classCIbanDocId]);
-    database.$client.run("delete from profiles where user_id = ?", [owner.id]);
-  }
+  });
 });
 
 test("redacts all address text fields without stripping house numbers or suffixes from titles", () => {
