@@ -14,7 +14,7 @@ import { acknowledgeEricNotice } from "../services/eric-notice";
 import type { DocumentStorage } from "../services/documents";
 import { setEricFetcher } from "../services/eric";
 import { addAusnahme, getKalenderUebersicht } from "../services/kalender";
-import { saveProfile } from "../services/profile";
+import { saveProfile, sealSubmissionProfile } from "../services/profile";
 import { resolveHerstellerId } from "../services/tax-validation";
 import { createDocumentRoutes } from "./documents";
 import { createTaxValidationRoutes } from "./tax-validation";
@@ -756,6 +756,12 @@ test("keeps the submitted commute and private labels after a workplace is remove
       .sync()!;
     expect(transmission.profileEnc).toBeTruthy();
     expect(Buffer.from(transmission.profileEnc!).toString()).not.toContain(profile.stnr13!);
+    const legacy = { ...profile, bank: { ...profile.bank, iban_ausland: "AT611904300234573201" } };
+    database.$client.run("update submissions set profile_enc = ? where id = ?", [
+      sealSubmissionProfile(userId, transmission.ticket, legacy),
+      transmission.id,
+    ]);
+    expect(await currentHash()).toBe(hash);
     database.$client.run("update submissions set profile_enc = null where id = ?", [transmission.id]);
     expect(await currentHash()).not.toBe(hash);
   } finally {

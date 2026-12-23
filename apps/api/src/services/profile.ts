@@ -43,6 +43,13 @@ export function sealSubmissionProfile(userId: string, ticket: string, profile: P
 
 const cachedDistance = CommuteDistanceSchema.extend({ fingerprint: NonEmptyStringSchema.regex(/^v\d+:[a-f0-9]{64}$/) });
 const StoredProfileSchema = ProfileDraftSchema.safeExtend({
+  bank: ProfileDraftSchema.shape.bank
+    .extend({ iban_ausland: ProfileDraftSchema.shape.bank.shape.iban })
+    .transform(({ iban_ausland, ...bank }) => {
+      if (iban_ausland && (!bank.iban || (!bank.iban.startsWith("DE") && iban_ausland.startsWith("DE"))))
+        bank.iban = iban_ausland;
+      return bank;
+    }),
   commute_distances: cachedDistance.array().optional(),
 });
 type StoredProfile = ReturnType<typeof StoredProfileSchema.parse>;
@@ -110,11 +117,7 @@ export async function checkProfile({ bufa, person, bank }: ProfileDraft): Promis
     ["person.idnr", "idnr", person.idnr],
   ];
   if (!bank.keine) {
-    checks.push(
-      ["bank.iban", "iban", bank.iban],
-      ["bank.iban_ausland", "iban", bank.iban_ausland],
-      ["bank.bic", "bic", bank.bic],
-    );
+    checks.push(["bank.iban", "iban", bank.iban], ["bank.bic", "bic", bank.bic]);
   }
   const results = await Promise.all(
     checks.map(async ([path, kind, value]) =>

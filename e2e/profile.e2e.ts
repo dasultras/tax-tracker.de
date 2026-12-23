@@ -315,21 +315,21 @@ test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsst
   await expect(workplaceSelect).toHaveValue(/^[a-f0-9-]{36}$/);
 });
 
-test("wechselt zwischen gespeicherten Inlands- und Auslandskonten", async ({ page }) => {
+test("zeigt die BIC abhängig von der Länderkennung der IBAN", async ({ page }) => {
   await signIn(page);
-  const bank = { keine: false, iban: "DE89370400440532013000", iban_ausland: "AT611904300234573201" };
+  const bank = { keine: false, iban: "DE89370400440532013000" };
   const draft = { person: {}, adressen: [{ id: "home" }], bank, religion: [], staetten: [] };
   expect((await page.request.put("/api/v1/profile", { data: draft })).ok()).toBe(true);
   await page.goto("/app/profil");
   await page.getByRole("button", { name: /^Bankverbindung/ }).click();
-  const account = page.getByRole("combobox", { name: "Konto" });
   const iban = page.getByLabel(/^IBAN/);
+  const bic = page.getByLabel(/^BIC/);
   await expect(iban).toHaveValue(bank.iban);
-  await account.selectOption({ label: "Ausland" });
-  await expect(iban).toHaveValue(bank.iban_ausland);
-  await expect(page.getByLabel(/^BIC/)).toBeVisible();
-  await account.selectOption({ label: "Inland" });
-  await expect(iban).toHaveValue(bank.iban);
+  await expect(bic).toBeHidden();
+  await iban.fill("AT611904300234573201");
+  await expect(bic).toBeVisible();
+  await iban.fill(bank.iban);
+  await expect(bic).toBeHidden();
 });
 
 test("verlangt eine Postleitzahl oder bei Wohnsitz im Ausland den Staat", async ({ page }) => {
@@ -339,7 +339,7 @@ test("verlangt eine Postleitzahl oder bei Wohnsitz im Ausland den Staat", async 
     adressen: [{ id: "home", strasse: "Feldweg", hausnr: "3", ort: "Dinslaken" }],
     bufa: "5101",
     stnr13: "5101012345678",
-    bank: { keine: false, iban_ausland: "AT611904300234573201" },
+    bank: { keine: false },
     religion: [],
     staetten: [],
   };
@@ -347,7 +347,7 @@ test("verlangt eine Postleitzahl oder bei Wohnsitz im Ausland den Staat", async 
   await page.goto("/app/profil");
 
   await page.getByRole("button", { name: /^Bankverbindung/ }).click();
-  await expect(page.getByLabel(/^IBAN/)).toHaveValue(profile.bank.iban_ausland);
+  await expect(page.getByLabel(/^IBAN/)).toHaveValue(profile.bank.iban);
   await expect(page.getByLabel(/^BIC/)).toBeVisible();
   const postcode = page.getByLabel(/^Postleitzahl/);
   const country = page.getByLabel("Staat", { exact: true });

@@ -3,9 +3,9 @@ import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/server";
 import { mcpStatusScope } from "@tax-tracker/shared/contracts/health";
 import { ERIC_NOTICE_VERSION } from "@tax-tracker/shared/contracts/me";
 import type { Profile } from "@tax-tracker/shared/contracts/profile";
-import { open } from "@tax-tracker/shared/crypto";
+import { open, seal } from "@tax-tracker/shared/crypto";
 import { migrateDatabase } from "@tax-tracker/shared/db";
-import { oauthClient, oauthClientResource, oauthResource } from "@tax-tracker/shared/db/schema";
+import { oauthClient, oauthClientResource, oauthResource, profiles } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
 import { makeSignature } from "better-auth/crypto";
 import { app } from "../app";
@@ -274,6 +274,32 @@ describe("profile", () => {
       commute_distances: [{ ...distance, fingerprint: expect.stringMatching(/^v1:[a-f0-9]{64}$/) }],
     });
     expect(() => open(stored, DATA_KEY, "profiles:other-user")).toThrow();
+  });
+
+  const domestic = profile.bank.iban!;
+  const foreign = "AT611904300234573201";
+  test.each([
+    [undefined, foreign, foreign],
+    [foreign, domestic, domestic],
+    [domestic, foreign, domestic],
+    [domestic, "DE91100000000123456789", domestic],
+    [foreign, "BE68539007547034", foreign],
+  ])("reads one IBAN from encrypted accounts %s and %s", (iban, iban_ausland, expected) => {
+    const bank = { keine: false, iban, iban_ausland, bic: "BKAUATWW" };
+    const dataEnc = seal(JSON.stringify({ ...profile, bank }), DATA_KEY!, `profiles:${userId}`);
+    database
+      .insert(profiles)
+      .values({ userId, dataEnc })
+      .onConflictDoUpdate({ target: profiles.userId, set: { dataEnc } })
+      .run();
+    const saved = readProfile(database, userId).profile!.bank;
+    expect(saved.iban).toBe(expected);
+    expect(saved).not.toHaveProperty("iban_ausland");
+    if (expected === foreign) expect(saved.bic).toBe(bank.bic);
+  });
+
+  test("rejects a second account on new writes", async () => {
+    expect((await putProfile({ ...profile, bank: { ...profile.bank, iban_ausland: foreign } })).status).toBe(422);
   });
 
   test("drops bank details when there is no bank account", async () => {
