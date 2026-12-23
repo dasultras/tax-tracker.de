@@ -83,16 +83,13 @@ for (const call of [submit, seal]) {
   });
 }
 
-test("rejects malformed responses with a plain error without response values", async () => {
-  setEricFetcher(async () => Response.json({ ...accepted, fehler: [{ art: "private", text: "private" }], ok: true }));
-  for (const call of [
-    validate,
-    listLandnummern,
-    () => listFinanzaemter("51"),
-    () => makeStnr13({ steuernummerBescheid: "123", landesNr: "51", bufaNr: "5101" }),
-  ]) {
-    await expect(call()).rejects.toEqual(new Error("Unexpected ERiC service response"));
-  }
-  setEricFetcher(async () => Response.json({ ok: "private" }));
-  await expect(checkValue("iban", "value")).rejects.toEqual(new Error("Unexpected ERiC service response"));
+test.each([
+  [validate, { ...accepted, fehler: [{ art: "private", text: "private" }] }],
+  [listLandnummern, { landnummern: [{ landNr: "private" }] }],
+  [() => listFinanzaemter("51"), { finanzaemter: [{ name: "private" }] }],
+  [() => makeStnr13({ steuernummerBescheid: "123", landesNr: "51", bufaNr: "5101" }), { ok: true }],
+  [() => checkValue("iban", "value"), { ok: "private" }],
+] as const)("rejects malformed responses without exposing response values %#", async (call, body) => {
+  setEricFetcher(async () => Response.json(body));
+  await expect(call()).rejects.toEqual(new Error("Unexpected ERiC service response"));
 });

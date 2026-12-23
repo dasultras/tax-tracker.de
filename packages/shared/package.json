@@ -11,6 +11,7 @@
     "./contracts/certificate": "./src/contracts/certificate.ts",
     "./contracts/document": "./src/contracts/document.ts",
     "./contracts/entry": "./src/contracts/entry.ts",
+    "./contracts/eric": "./src/contracts/eric.ts",
     "./contracts/health": "./src/contracts/health.ts",
     "./contracts/kalender": "./src/contracts/kalender.ts",
     "./contracts/mcp": "./src/contracts/mcp.ts",
