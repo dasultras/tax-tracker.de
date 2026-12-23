@@ -2,14 +2,13 @@ import { isDeepStrictEqual } from "node:util";
 import { EntrySchema, type Entry } from "@tax-tracker/shared/contracts/entry";
 import { findFahrtStrecke, type KalenderSumme } from "@tax-tracker/shared/steuer/kalender";
 import { YearAngabenSchema, type YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
-import { entries, submissions, taxYears } from "@tax-tracker/shared/db/schema";
+import { entries, taxYears } from "@tax-tracker/shared/db/schema";
 import {
   arbeitsmittelEffect,
   berechne,
   commuteAmounts,
   eingabenSha256,
   tripFare,
-  type TaxEntry,
 } from "@tax-tracker/shared/steuer/berechne";
 import {
   JAHRESWERTE,
@@ -40,7 +39,6 @@ type TaxYear = Omit<typeof taxYears.$inferSelect, "jahr" | "createdAt"> & {
   jahr: SupportedTaxYear;
   createdAt: string;
 };
-type Submission = typeof submissions.$inferSelect;
 type TaxYearStatus = "entwurf" | "geprueft" | "uebermittelt";
 
 export const defaultAngaben: YearAngaben = {
@@ -58,7 +56,7 @@ export const defaultAngaben: YearAngaben = {
   },
 };
 
-type YearReader = Pick<typeof database, "query">;
+export type YearReader = Pick<typeof database, "query">;
 type YearWriter = Pick<typeof database, "query" | "insert">;
 
 export function parseTaxYear(jahr: number): SupportedTaxYear {
@@ -108,52 +106,23 @@ export function wasSent(db: YearReader, yearId: string): boolean {
   return sent !== undefined;
 }
 
-export function validationSubmissions(db: YearReader, yearId: string) {
-  return db.query.submissions
-    .findMany({
-      where: (row, { and, eq }) => and(eq(row.taxYearId, yearId), eq(row.mode, "validiere")),
-      orderBy: (row, { desc }) => [desc(row.createdAt), desc(row.id)],
-    })
-    .sync();
-}
-
-export function yearStatus(
-  db: YearReader,
-  yearId: string,
-  validations: Submission[],
-  currentHash: string | null,
-): TaxYearStatus {
-  if (wasSent(db, yearId)) return "uebermittelt";
-  const latestValid = validations.find(
-    ({ ericCode, meldungen }) =>
-      isValidEricCode(ericCode) &&
-      Array.isArray(meldungen) &&
-      meldungen.every(
-        (meldung: unknown) =>
-          typeof meldung === "object" && meldung !== null && "art" in meldung && meldung.art === "hinweis",
-      ),
-  );
-  return latestValid && latestValid.eingabenSha256 === currentHash ? "geprueft" : "entwurf";
-}
-
-function arbeitsmittelForYear(db: YearReader, yearId: string) {
+function readArbeitsmittel(db: YearReader, owner: { userId: string } | { yearId: string }) {
   return db.query.entries
     .findMany({
-      where: (row, { and, eq }) => and(eq(row.taxYearId, yearId), eq(row.kind, "n.arbeitsmittel")),
+      extras: (row, { sql }) => ({
+        jahr: sql<number>`(select jahr from tax_years where id = ${row.taxYearId})`.as("jahr"),
+      }),
+      where: (row, { and, eq, inArray, sql }) =>
+        and(
+          eq(row.kind, "n.arbeitsmittel"),
+          "yearId" in owner
+            ? eq(row.taxYearId, owner.yearId)
+            : inArray(row.taxYearId, sql`(select id from tax_years where user_id = ${owner.userId})`),
+        ),
     })
     .sync()
-    .map(serializeEntry)
+    .map(({ jahr, ...row }) => ({ ...serializeEntry(row), jahr }))
     .filter((entry) => entry.kind === "n.arbeitsmittel");
-}
-
-export function allArbeitsmittel(db: YearReader, userId: string) {
-  return db.query.taxYears
-    .findMany({
-      where: (row, { eq }) => eq(row.userId, userId),
-      columns: { id: true },
-    })
-    .sync()
-    .flatMap(({ id }) => arbeitsmittelForYear(db, id));
 }
 
 // INVARIANT: one API process owns the SQLite database and its in-flight transmissions.
@@ -285,7 +254,7 @@ export function deleteTaxYear(userId: string, jahr: number): void {
         })
         .sync();
       if (sent) throw new ConflictError("Für dieses Steuerjahr liegt bereits eine Übermittlung vor.");
-      assertArbeitsmittelYearsWritable(tx, year, arbeitsmittelForYear(tx, year.id));
+      assertArbeitsmittelYearsWritable(tx, year, readArbeitsmittel(tx, { yearId: year.id }));
       database.$client.run("delete from submissions where tax_year_id = ? and mode != 'sende'", [year.id]);
       database.$client.run("delete from tax_years where id = ?", [year.id]);
     },
@@ -371,11 +340,16 @@ function entryAmountCent(entry: Entry, rates: Jahreswerte, kalender: KalenderSum
   }
 }
 
-export function readYearEntries(db: YearReader, year: TaxYear, kalender: KalenderSumme, kind?: Entry["kind"]) {
-  const rates = JAHRESWERTE[year.jahr];
-  return db.query.entries
+type YearKey = { userId: string; jahr: SupportedTaxYear; id?: string };
+
+export function readYearEntries(db: YearReader, { userId, jahr, id }: YearKey, kind?: Entry["kind"]) {
+  const snapshot = readProfile(db, userId, id);
+  const kalender = kalenderSummeFuer(db, userId, jahr, snapshot);
+  if (id === undefined) return { snapshot, kalender, entries: [] };
+  const rates = JAHRESWERTE[jahr];
+  const entries = db.query.entries
     .findMany({
-      where: (row, { and, eq }) => and(eq(row.taxYearId, year.id), kind === undefined ? undefined : eq(row.kind, kind)),
+      where: (row, { and, eq }) => and(eq(row.taxYearId, id), kind === undefined ? undefined : eq(row.kind, kind)),
       orderBy: (row, { desc }) => [desc(row.datum), desc(row.createdAt), desc(row.id)],
     })
     .sync()
@@ -383,6 +357,7 @@ export function readYearEntries(db: YearReader, year: TaxYear, kalender: Kalende
       const entry = serializeEntry(row);
       return { ...entry, amountCent: entryAmountCent(entry, rates, kalender) };
     });
+  return { snapshot, kalender, entries };
 }
 
 export function yearSummary(
@@ -406,44 +381,65 @@ export function yearSummary(
   };
 }
 
-function yearDetails(db: YearReader, year: TaxYear, equipment: TaxEntry<"n.arbeitsmittel">[]) {
-  const snapshot = readProfile(db, year.userId, year.id);
+export function loadYear(
+  db: YearReader,
+  userId: string,
+  jahr: SupportedTaxYear,
+  year = findTaxYear(db, userId, jahr),
+  equipment = readArbeitsmittel(db, { userId }),
+) {
+  const { snapshot, kalender, entries } = readYearEntries(db, year ?? { userId, jahr });
   const profile = getCompleteProfile(snapshot);
-  const kalender = kalenderSummeFuer(db, year.userId, year.jahr, snapshot);
-  const yearEntries = readYearEntries(db, year, kalender);
-  const { vorschau, fehler } = berechne(year.jahr, profile, year, yearEntries, equipment, kalender);
-  const validations = validationSubmissions(db, year.id);
-  const currentHash =
-    profile && validations.length && !fehler.length
-      ? eingabenSha256(year.jahr, profile, year.angaben, yearEntries, equipment, kalender)
-      : null;
-  return {
-    ...year,
-    status: yearStatus(db, year.id, validations, currentHash),
-    entries: yearEntries,
-    summary: yearSummary(yearEntries, vorschau),
-  };
+  const angaben = year?.angaben ?? defaultAngaben;
+  const result = berechne(jahr, profile, { angaben }, entries, equipment, kalender);
+  const history = year
+    ? db.query.submissions
+        .findMany({
+          where: (row, { eq }) => eq(row.taxYearId, year.id),
+          orderBy: (row, { desc }) => [desc(row.createdAt), desc(row.id)],
+        })
+        .sync()
+    : [];
+  const transmission = history.find(({ mode, ericCode }) => mode === "sende" && isValidEricCode(ericCode));
+  const validations = history.filter(({ mode }) => mode === "validiere");
+  const latestValid = validations.find(
+    ({ ericCode, meldungen }) =>
+      isValidEricCode(ericCode) &&
+      Array.isArray(meldungen) &&
+      meldungen.every(
+        (meldung: unknown) =>
+          typeof meldung === "object" && meldung !== null && "art" in meldung && meldung.art === "hinweis",
+      ),
+  );
+  let cachedHash: string | undefined;
+  const hash = () => (cachedHash ??= eingabenSha256(jahr, profile, angaben, entries, equipment, kalender));
+  const checked = profile && !result.fehler.length && latestValid && latestValid.eingabenSha256 === hash();
+  const status: TaxYearStatus = transmission ? "uebermittelt" : checked ? "geprueft" : "entwurf";
+  const latest = validations[0];
+  return { year, profile, kalender, entries, equipment, result, hash, status, history, latest, transmission };
+}
+
+function yearDetails(db: YearReader, year: TaxYear, equipment?: ReturnType<typeof readArbeitsmittel>) {
+  const { entries, status, result } = loadYear(db, year.userId, year.jahr, year, equipment);
+  return { ...year, status, entries, summary: yearSummary(entries, result.vorschau) };
 }
 
 export async function getTaxYear(userId: string, jahr: number) {
-  return database.transaction((tx) => yearDetails(tx, requireTaxYear(tx, userId, jahr), allArbeitsmittel(tx, userId)));
+  return database.transaction((tx) => yearDetails(tx, requireTaxYear(tx, userId, jahr)));
 }
 
 export async function listTaxYears(userId: string) {
   return database.transaction((tx) => {
-    const equipment = allArbeitsmittel(tx, userId);
+    const equipment = readArbeitsmittel(tx, { userId });
     return tx.query.taxYears
       .findMany({
         where: (row, { eq }) => eq(row.userId, userId),
         orderBy: (row, { desc }) => [desc(row.jahr)],
       })
       .sync()
-      .map((year) => {
-        const { entries: _entries, ...details } = yearDetails(
-          tx,
-          serializeTaxYear(year, supportedTaxYearSchema.parse(year.jahr)),
-          equipment,
-        );
+      .map((row) => {
+        const year = serializeTaxYear(row, supportedTaxYearSchema.parse(row.jahr));
+        const { entries: _entries, ...details } = yearDetails(tx, year, equipment);
         return details;
       });
   });
