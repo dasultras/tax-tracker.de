@@ -442,7 +442,7 @@ export async function submitTaxYear(
         JSON.stringify(meldungen),
         row.telenummer,
         row.transferticket,
-        valid ? attempt.profileEnc : null,
+        isValidEricCode(result.code) ? attempt.profileEnc : null,
         row.id,
       ],
     );

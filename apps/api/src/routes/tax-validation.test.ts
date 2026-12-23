@@ -769,6 +769,17 @@ test("keeps the submitted commute and private labels after a workplace is remove
   }
 });
 
+test("keeps the submitted profile when an accepted transmission also reports errors", async () => {
+  process.env.ERIC_HERSTELLER_ID = "12345";
+  await readyYear();
+  const hash = await currentHash();
+  mockSubmit({ code: 0, fehler: [{ art: "fehler", text: "Hinweis" }] });
+  const sent = await submit({ mode: "sende", certificateId: insertCertificate().id, pin, confirmed: true });
+  expect(await sent.json()).toMatchObject({ status: "uebermittelt", valid: false });
+  saveProfile(userId, { ...profile, staetten: [] });
+  expect(await currentHash()).toBe(hash);
+});
+
 test("locks the year only after an accepted real transmission and never from a transfer ticket alone", async () => {
   process.env.ERIC_HERSTELLER_ID = "12345";
   await readyYear();
