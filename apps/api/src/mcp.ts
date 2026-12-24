@@ -38,6 +38,7 @@ import { createInsufficientScopeError } from "better-auth/oauth2";
 import { Elysia } from "elysia";
 import { version } from "../package.json";
 import { auth, authMacro, isAllowedUser, mcpResource, oauthIssuer } from "./auth";
+import { database } from "./db";
 import { isLogLevelEnabled, logEvent } from "./logger";
 import {
   getEntryGuidance,
@@ -55,21 +56,21 @@ import {
   createEntry,
   deleteEntry,
   entryTextFields,
-  listEntries,
   REDACTED,
   updateEntry,
 } from "./services/entries";
 import { getHealth } from "./services/health";
 import { addAusnahme, addRegel, deleteAusnahme, deleteRegel, getKalenderUebersicht } from "./services/kalender";
 import { getProfileStatus, profilesForRedaction } from "./services/profile";
-import { getValidation, profileRedactionValues, validateTaxYear } from "./services/tax-validation";
+import { getValidation, profileRedactionValues, readYearValidation, validateTaxYear } from "./services/tax-validation";
 import {
-  defaultAngaben,
-  getTaxYear,
+  findTaxYear,
   listTaxYears,
   patchTaxYearAngaben,
+  readYearEntries,
   TaxYearError,
   yearSummary,
+  type YearReader,
 } from "./services/tax-years";
 
 const { API_URL, WEB_ORIGINS } = parseEnv(process.env);
@@ -227,26 +228,42 @@ function saveInput(
   return result.data;
 }
 
+function toolContent(db: YearReader, userId: string, data: object): CallToolResult {
+  let profiles: ProfileDraft[] | undefined;
+  const text = JSON.stringify(data, (key, value: unknown) => {
+    if (typeof value !== "string" || (key !== "titel" && !entryTextFields.has(key))) return value;
+    profiles ??= profilesForRedaction(userId, db);
+    return redactPrivateLabels(value, ...profiles);
+  });
+  return { content: [{ type: "text", text }], structuredContent: JSON.parse(text) };
+}
+
+function toolError(error: unknown): CallToolResult {
+  const status = error instanceof TaxYearError ? error.status : 500;
+  const message =
+    error instanceof TaxYearError && error.status !== 500
+      ? error.message
+      : "Die Aktion ist fehlgeschlagen. Versuch es erneut oder prüfe die Angaben in der Web-App.";
+  return {
+    isError: true,
+    content: [{ type: "text", text: message }],
+    structuredContent: { status, message },
+  };
+}
+
 async function toolResult(userId: string, run: () => object | Promise<object>): Promise<CallToolResult> {
   try {
-    let profiles: ProfileDraft[] | undefined;
-    const text = JSON.stringify(await run(), (key, value: unknown) => {
-      if (typeof value !== "string" || (key !== "titel" && !entryTextFields.has(key))) return value;
-      profiles ??= profilesForRedaction(userId);
-      return redactPrivateLabels(value, ...profiles);
-    });
-    return { content: [{ type: "text", text }], structuredContent: JSON.parse(text) };
+    return toolContent(database, userId, await run());
   } catch (error) {
-    const status = error instanceof TaxYearError ? error.status : 500;
-    const message =
-      error instanceof TaxYearError && error.status !== 500
-        ? error.message
-        : "Die Aktion ist fehlgeschlagen. Versuch es erneut oder prüfe die Angaben in der Web-App.";
-    return {
-      isError: true,
-      content: [{ type: "text", text: message }],
-      structuredContent: { status, message },
-    };
+    return toolError(error);
+  }
+}
+
+function readToolResult(userId: string, read: (tx: YearReader) => object): CallToolResult {
+  try {
+    return database.transaction((tx) => toolContent(tx, userId, read(tx)));
+  } catch (error) {
+    return toolError(error);
   }
 }
 
@@ -446,28 +463,20 @@ function registerTaxReadTools(server: McpServer, { userId }: { userId: string })
       inputSchema: mcpInput(mcpOptionalYearInput),
       annotations: readOnly,
     },
-    ({ jahr }) =>
-      toolResult(userId, async () => {
-        if (jahr === undefined) {
+    ({ jahr }) => {
+      if (jahr === undefined)
+        return toolResult(userId, async () => {
           const years = await listTaxYears(userId);
           return { years: years.map(({ jahr: year, status, summary }) => ({ jahr: year, status, summary })) };
-        }
-
-        let year: Awaited<ReturnType<typeof getTaxYear>> | undefined;
-        try {
-          year = await getTaxYear(userId, jahr);
-        } catch (error) {
-          if (!(error instanceof TaxYearError && error.status === 404)) throw error;
-        }
-        const { status, hasProfile, vorschau, herleitung, serverMeldungen, submission } = await getValidation(
-          userId,
-          jahr,
-        );
-        const { ergaenzend_text: _freitext, ...angaben } = year?.angaben ?? defaultAngaben;
+        });
+      return readToolResult(userId, (tx) => {
+        const { eingaben, entries, view } = readYearValidation(tx, userId, jahr);
+        const { status, hasProfile, vorschau, herleitung, serverMeldungen, submission } = view;
+        const { ergaenzend_text: _freitext, ...angaben } = eingaben.angaben;
         return {
           jahr,
           angaben,
-          summary: year?.summary ?? yearSummary([], vorschau),
+          summary: yearSummary(entries, vorschau),
           status,
           hasProfile,
           vorschau,
@@ -475,7 +484,8 @@ function registerTaxReadTools(server: McpServer, { userId }: { userId: string })
           serverMeldungen: redactServerMeldungen(serverMeldungen),
           submission: redactSubmission(submission),
         };
-      }),
+      });
+    },
   );
   server.registerTool(
     "list_documents",
@@ -514,13 +524,9 @@ function registerTaxReadTools(server: McpServer, { userId }: { userId: string })
       annotations: readOnly,
     },
     ({ jahr, kind }) =>
-      toolResult(userId, () => {
-        try {
-          return { entries: listEntries(userId, jahr, { kind }) };
-        } catch (error) {
-          if (error instanceof TaxYearError && error.status === 404) return { entries: [] };
-          throw error;
-        }
+      readToolResult(userId, (tx) => {
+        const year = findTaxYear(tx, userId, jahr);
+        return { entries: year ? readYearEntries(tx, year, kind).entries : [] };
       }),
   );
 }

@@ -91,19 +91,19 @@ export function readProfile(db: Pick<typeof database, "query">, userId: string, 
 
 export type ProfileSnapshot = ReturnType<typeof readProfile>;
 
-export function profilesForRedaction(userId: string): ProfileDraft[] {
-  const years = database.query.taxYears
+export function profilesForRedaction(userId: string, db: Pick<typeof database, "query"> = database): ProfileDraft[] {
+  const years = db.query.taxYears
     .findMany({
       columns: { id: true },
       where: (row, { eq }) => eq(row.userId, userId),
     })
     .sync();
   const submitted = submissionProfiles(
-    database,
+    db,
     userId,
     years.map(({ id }) => id),
   );
-  const { profile } = readProfile(database, userId);
+  const { profile } = readProfile(db, userId);
   return profile ? [profile, ...submitted] : submitted;
 }
 
