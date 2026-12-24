@@ -650,11 +650,7 @@ export function mapEstFields(jahr: SupportedTaxYear, input: ReturnType<typeof be
     }
     if (personKey === "kvPerson") {
       // UPSTREAM: the official Vorberechnungen use the payroll refund lines as soon as E2001203 is present
-      const kvAmLohn =
-        roundEuro(
-          sumBy(lstb, ({ payload }) => payload.kv_an_cent),
-          FELDER.kvAn.round,
-        ) !== 0;
+      const kvAmLohn = amounts.has(FELDER.kvAn.kennung);
       const meldungFields: [FieldKey, (payload: (typeof kvMeldungen)[number]["payload"]) => number][] = [
         ["kvMeldungBasis", ({ kv_basis_cent }) => kv_basis_cent],
         ["kvMeldungMitKrankengeld", krankengeldCent],
