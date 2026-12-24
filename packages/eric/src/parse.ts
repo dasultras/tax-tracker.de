@@ -149,9 +149,13 @@ export function parseReturncodes(serverantwort: string): string[] {
     .map(({ text }) => text.padStart(9, "0"));
 }
 
-export function decodeXmlBytes(bytes: Uint8Array): string {
+export function decodeXmlBytes(bytes: Uint8Array): string | null {
   const declaration = new TextDecoder("latin1").decode(bytes.subarray(0, 200));
   const encoding = /^<\?xml[^>]*\sencoding=["']([\w.-]+)["']/.exec(declaration)?.[1]?.toLowerCase() ?? "utf-8";
-  if (encoding !== "utf-8" && encoding !== "iso-8859-15") throw new TypeError(`Unsupported XML encoding ${encoding}`);
-  return new TextDecoder(encoding, { fatal: true }).decode(bytes);
+  if (encoding !== "utf-8" && encoding !== "iso-8859-15") return null;
+  try {
+    return new TextDecoder(encoding, { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
 }

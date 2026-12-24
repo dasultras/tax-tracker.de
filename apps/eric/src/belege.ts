@@ -54,7 +54,7 @@ export function rufeBelegeAb(
   }
 
   const verweise = parseBelegAnfrage(liste.serverantwort);
-  const belege = new Map<string, string>();
+  const belege = new Map<string, string | null>();
   for (let start = 0; start < verweise.length; start += MAX_ABHOLUNGEN) {
     const ids = verweise.slice(start, start + MAX_ABHOLUNGEN).map(({ id }) => id);
     const abholung = sende(eric, buildBelegAbholung({ ...anfrage, ids }), DATENART, zugang);
@@ -68,7 +68,7 @@ export function rufeBelegeAb(
       pakete.map(({ datenpaket }) => datenpaket),
       zugang,
     );
-    for (const [index, { id }] of pakete.entries()) belege.set(id, dekodiert[index]!);
+    for (const [index, { id }] of pakete.entries()) belege.set(id, dekodiert[index] ?? null);
   }
   return {
     status: "ok",

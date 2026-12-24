@@ -32,6 +32,14 @@ export const Flag = {
   VALIDIERE_OHNE_FREIGABEDATUM: 1 << 8,
 } as const;
 
+// WHY: these codes blame a single package, everything else is a certificate or ERiC failure
+const UNREADABLE_PACKAGE = new Set<number>([
+  ERIC.ERIC_CRYPT_E_P7_READ,
+  ERIC.ERIC_CRYPT_E_P7_DECODE,
+  ERIC.ERIC_CRYPT_E_P7_RECIPIENT,
+  ERIC.ERIC_CRYPT_E_DECRYPT,
+]);
+
 export class EricError extends Error {
   constructor(
     readonly code: number,
@@ -291,11 +299,12 @@ export class Eric {
     );
   }
 
-  dekodiereBelege(datenpakete: string[], { pfx, pin }: { pfx: Uint8Array; pin: string }): string[] {
+  dekodiereBelege(datenpakete: string[], { pfx, pin }: { pfx: Uint8Array; pin: string }): (string | null)[] {
     return this.#withCertificate(pfx, pin, (handle, pinBuffer) =>
       datenpakete.map((datenpaket) =>
         this.#withBuffer((buf) => {
           const code = this.#lib.EricDekodiereDaten(handle, pinBuffer, toCString(datenpaket), buf);
+          if (UNREADABLE_PACKAGE.has(code)) return null;
           if (code !== ERIC.ERIC_OK) throw new EricError(code, "EricDekodiereDaten");
           return decodeXmlBytes(this.#readBytes(buf));
         }),

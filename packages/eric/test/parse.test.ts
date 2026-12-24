@@ -250,9 +250,9 @@ describe("decodeXmlBytes", () => {
     expect(decodeXmlBytes(new TextEncoder().encode(umlautXml("UTF-8")))).toBe(umlautXml("UTF-8"));
   });
 
-  test("defaults to UTF-8 and rejects bytes that do not fit", () => {
+  test("defaults to UTF-8 and returns null for unreadable bytes", () => {
     expect(decodeXmlBytes(new TextEncoder().encode("<Name>ü</Name>"))).toBe("<Name>ü</Name>");
-    expect(() => decodeXmlBytes(Uint8Array.of(0x3c, 0xfc, 0x3e))).toThrow(TypeError);
-    expect(() => decodeXmlBytes(new TextEncoder().encode(umlautXml("UTF-16")))).toThrow("Unsupported XML encoding");
+    expect(decodeXmlBytes(Uint8Array.of(0x3c, 0xfc, 0x3e))).toBeNull();
+    expect(decodeXmlBytes(new TextEncoder().encode(umlautXml("UTF-16")))).toBeNull();
   });
 });

@@ -15,16 +15,14 @@ const crypto = { pfx: new Uint8Array(await Bun.file(demo).arrayBuffer()), pin: "
 
 using eric = new Eric();
 
-assert.deepEqual(eric.dekodiereBelege([DATENPAKET, DATENPAKET], crypto), [BELEG, BELEG]);
-console.log("Receipts -> decrypted as ISO-8859-15");
+assert.deepEqual(eric.dekodiereBelege([DATENPAKET, "bm8gQ01T", DATENPAKET], crypto), [BELEG, null, BELEG]);
+console.log("Receipts -> decrypted as ISO-8859-15, the invalid package is skipped");
 
 assert.throws(
-  () => eric.dekodiereBelege(["bm8gQ01T"], crypto),
+  () => eric.dekodiereBelege([DATENPAKET], { ...crypto, pin: "654321" }),
   (error: unknown) => {
     assert.ok(error instanceof EricError);
-    assert.equal(error.fn, "EricDekodiereDaten");
-    assert.equal(Math.floor(error.code / 1000), 610201, `${error.message} is not an ERIC_CRYPT code`);
-    console.log(`Invalid package -> ${error.message}`);
+    console.log(`Wrong PIN -> ${error.message}`);
     return true;
   },
 );
