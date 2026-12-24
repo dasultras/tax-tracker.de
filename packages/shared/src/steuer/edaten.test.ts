@@ -199,6 +199,7 @@ describe("Kranken- und Pflegeversicherung", () => {
         ohne_krankengeld_cent: 10_000,
         pv_cent: 30_000,
         erstattet_cent: 3_500,
+        erstattet_mit_krankengeld_cent: 2_000,
         zuschuss_cent: 5_000,
       },
     });
@@ -210,6 +211,7 @@ describe("Kranken- und Pflegeversicherung", () => {
       kv_basis_cent: 0,
       pv_cent: 0,
       erstattet_cent: 15_000,
+      erstattet_mit_krankengeld_cent: 15_000,
     });
   });
 

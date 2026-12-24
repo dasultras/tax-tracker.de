@@ -140,6 +140,8 @@ function issueMessage({ code, path, message }: InputIssue): string {
   if (field === "payload.empfaenger_art") return "Wähle gemeinnuetzig oder partei als Empfängerart.";
   if (field === "payload.ohne_krankengeld_cent" && code === "custom")
     return "Der Anteil ohne Krankengeld darf den gesamten Basis-KV-Beitrag nicht übersteigen.";
+  if (field === "payload.erstattet_mit_krankengeld_cent" && code === "custom")
+    return "Der Anteil mit Krankengeld darf die erstatteten Basisbeiträge nicht übersteigen.";
   if (field === "payload.ausland") return "Gib ausland als true oder false an.";
   if (message === "must not contain wallet addresses, IBANs or account identifiers")
     return `Verwende für ${field} nur den Namen der Börse, Bank oder Plattform – keine Wallet-Adresse, IBAN oder Kontokennung.`;

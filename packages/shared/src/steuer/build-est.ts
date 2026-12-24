@@ -649,19 +649,33 @@ export function mapEstFields(jahr: SupportedTaxYear, input: ReturnType<typeof be
       write(key, cent, refs(rows));
     }
     if (personKey === "kvPerson") {
-      const meldungFields = [
-        ["kvMeldungBasis", "kv_basis_cent"],
-        ["kvMeldungMitKrankengeld", "kv_basis_cent"],
-        ["kvMeldungPv", "pv_cent"],
-        ["kvMeldungErstattet", "erstattet_cent"],
-        ["kvMeldungZuschuss", "zuschuss_cent"],
-        ["kvMeldungWahl", "wahl_cent"],
-      ] as const;
+      // UPSTREAM: the official Vorberechnungen use the payroll refund lines as soon as E2001203 is present
+      const kvAmLohn =
+        roundEuro(
+          sumBy(lstb, ({ payload }) => payload.kv_an_cent),
+          FELDER.kvAn.round,
+        ) !== 0;
+      const meldungFields: [FieldKey, (payload: (typeof kvMeldungen)[number]["payload"]) => number][] = [
+        ["kvMeldungBasis", ({ kv_basis_cent }) => kv_basis_cent],
+        ["kvMeldungMitKrankengeld", krankengeldCent],
+        ["kvMeldungPv", ({ pv_cent }) => pv_cent],
+        [kvAmLohn ? "kvAnErstattet" : "kvMeldungErstattet", ({ erstattet_cent }) => erstattet_cent ?? 0],
+        kvAmLohn
+          ? [
+              "kvAnErstattetOhneKrankengeld",
+              ({ erstattet_cent, erstattet_mit_krankengeld_cent }) =>
+                (erstattet_cent ?? 0) - (erstattet_mit_krankengeld_cent ?? 0),
+            ]
+          : [
+              "kvMeldungErstattetMitKrankengeld",
+              ({ erstattet_mit_krankengeld_cent }) => erstattet_mit_krankengeld_cent ?? 0,
+            ],
+        ["kvMeldungZuschuss", ({ zuschuss_cent }) => zuschuss_cent ?? 0],
+        ["kvMeldungWahl", ({ wahl_cent }) => wahl_cent ?? 0],
+      ];
       for (const [key, value] of meldungFields) {
-        const rows = kvMeldungen.filter(({ payload }) => payload[value]);
-        const cent = sumBy(rows, ({ payload }) =>
-          key === "kvMeldungMitKrankengeld" ? krankengeldCent(payload) : (payload[value] ?? 0),
-        );
+        const rows = kvMeldungen.filter(({ payload }) => value(payload));
+        const cent = sumBy(rows, ({ payload }) => value(payload));
         if (roundEuro(cent, FELDER[key].round) === 0) continue;
         write(personKey, "PersonA", refs(kvMeldungen));
         write(key, cent, refs(rows));

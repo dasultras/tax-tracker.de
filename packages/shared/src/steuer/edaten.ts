@@ -164,6 +164,7 @@ const KRV_ARTEN = {
   mitKrankengeld: ["02"],
   pflege: ["05"],
   erstattet: ["06", "07", "10"],
+  erstattetMitKrankengeld: ["07"],
   zuschuss: ["15", "16"],
   zuschussZurueck: ["17", "18"],
 };
@@ -212,6 +213,7 @@ function mapKrv(beleg: XmlNode, idnr: string): Zuordnung {
         ohne_krankengeld_cent: summe("ohneKrankengeld") || undefined,
         pv_cent: summe("pflege"),
         erstattet_cent: summe("erstattet") || undefined,
+        erstattet_mit_krankengeld_cent: summe("erstattetMitKrankengeld") || undefined,
         zuschuss_cent: zuschuss || undefined,
       },
     },

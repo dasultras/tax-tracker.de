@@ -275,13 +275,24 @@ export const EntrySchema = z.discriminatedUnion("kind", [
         ohne_krankengeld_cent: cent.optional().describe("Darin enthaltener Anteil ohne Anspruch auf Krankengeld"),
         pv_cent: cent.describe("Beitrag zur sozialen Pflegeversicherung außerhalb der Lohnsteuerbescheinigung"),
         erstattet_cent: cent.optional().describe("Erstattete Basisbeiträge zur Kranken- und Pflegeversicherung"),
+        erstattet_mit_krankengeld_cent: cent
+          .optional()
+          .describe("In erstattet_cent enthaltene Krankenversicherungsbeiträge mit Anspruch auf Krankengeld"),
         zuschuss_cent: cent.optional().describe("Steuerfreie Zuschüsse außerhalb der Lohnsteuerbescheinigung"),
         wahl_cent: cent.optional().describe("Beiträge für Wahlleistungen und Zusatzversicherungen nach Erstattungen"),
       })
       .refine(({ kv_basis_cent, ohne_krankengeld_cent }) => (ohne_krankengeld_cent ?? 0) <= kv_basis_cent, {
         message: "ohne_krankengeld_cent must not exceed kv_basis_cent",
         path: ["ohne_krankengeld_cent"],
-      }),
+      })
+      .refine(
+        ({ erstattet_cent, erstattet_mit_krankengeld_cent }) =>
+          (erstattet_mit_krankengeld_cent ?? 0) <= (erstattet_cent ?? 0),
+        {
+          message: "erstattet_mit_krankengeld_cent must not exceed erstattet_cent",
+          path: ["erstattet_mit_krankengeld_cent"],
+        },
+      ),
   ),
   entry(
     "vor.versicherung",

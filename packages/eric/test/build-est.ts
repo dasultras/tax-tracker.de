@@ -527,6 +527,33 @@ try {
     );
     assert.deepEqual(undeclaredPbResult.fehler, []);
 
+    const income = entries.find(({ id }) => id === "income")!;
+    const refund = { kv_basis_cent: 0, pv_cent: 0, erstattet_cent: 15_000, erstattet_mit_krankengeld_cent: 10_000 };
+    for (const [name, lohn, payload, expected] of [
+      ["payroll", [income], refund, "<E2001605>150</E2001605><E2001705>50</E2001705></AN>"],
+      [
+        "self-paid",
+        [],
+        { ...refund, kv_basis_cent: 200_000, pv_cent: 30_000 },
+        "<E2002207>150</E2002207><E2002302>100</E2002302></And_Pers>",
+      ],
+    ] as const) {
+      const refundCase = berechne(
+        jahr,
+        profile,
+        { angaben: { ...angaben, kap: { guenstiger: false, ueberpruefung: false } } },
+        [...lohn, { ...metadata, id: "refund", kind: "vor.kv_meldung", payload }],
+        [],
+        keinKalender,
+      );
+      assert.deepEqual(refundCase.fehler, []);
+      const refundXml = buildEst(jahr, refundCase.eingaben, "00000000000000000000000000000006", "validiere").xml;
+      assert.ok(refundXml.includes(expected), `${datenart} ${name} refund`);
+      const refundResult = eric.bearbeiteVorgang(refundXml, datenart, Flag.VALIDIERE);
+      assert.equal(refundResult.code, ERIC.ERIC_OK, `${datenart} ${name} refund: ${refundResult.rueckgabe}`);
+      assert.deepEqual(refundResult.fehler, []);
+    }
+
     assert.deepEqual(readdirSync(sandbox), filesBefore);
     console.log(`${datenart}: ERIC_OK, 0 Fehler, PDF im RAM, ESt 1 A, N, KAP, SO, SA, VOR, Sonstiges und Mob`);
   }
