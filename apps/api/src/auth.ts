@@ -1,8 +1,8 @@
-import { sign, type KeyObject } from "node:crypto";
+import { createPrivateKey, sign, type KeyObject } from "node:crypto";
 import { cimd } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
-import { getAuthenticatorName, passkey } from "@better-auth/passkey";
+import { passkey } from "@better-auth/passkey";
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
 import { parseEnv } from "@tax-tracker/shared/env";
 import { betterAuth } from "better-auth";
@@ -13,7 +13,9 @@ import { Elysia } from "elysia";
 import { database } from "./db";
 
 const env = parseEnv(process.env);
-const { APPLE_PRIVATE_KEY } = env;
+const appleKey =
+  env.APPLE_PRIVATE_KEY &&
+  createPrivateKey({ key: env.APPLE_PRIVATE_KEY, encoding: "base64", format: "der", type: "pkcs8" });
 const allowedEmails = new Set(env.AUTH_ALLOWED_EMAILS);
 const dynamicBaseURL = env.EXTRA_WEB_ORIGINS.length > 0;
 const defaultClientScopes = [mcpStatusScope, mcpTaxReadScope];
@@ -84,12 +86,12 @@ export const auth = betterAuth({
       google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET },
     }),
     ...(env.APPLE_CLIENT_ID &&
-      APPLE_PRIVATE_KEY && {
+      appleKey && {
         apple: {
           clientId: env.APPLE_CLIENT_ID,
           // WHY: Apple secrets expire, so every token request signs a new one.
           get clientSecret() {
-            return appleClientSecret(APPLE_PRIVATE_KEY);
+            return appleClientSecret(appleKey);
           },
           // WHY: Apple sends the name only once, even when the allowlist rejects that first sign-in.
           mapProfileToUser: ({ name, email }) => ({ name: name || email }),
@@ -188,11 +190,6 @@ export const auth = betterAuth({
             rpName: "Tax-Tracker",
             // WHY: a passkey replaces the whole sign-in: found without an email address, unlocked by PIN or biometrics.
             authenticatorSelection: { residentKey: "required", userVerification: "required" },
-            registration: {
-              afterVerification: ({ verification }) => ({
-                name: getAuthenticatorName(verification.registrationInfo?.aaguid),
-              }),
-            },
           }),
         ]
       : []),

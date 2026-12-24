@@ -50,11 +50,12 @@ function AppleIcon() {
   );
 }
 
-const PROVIDERS = {
+const OPTIONS = {
   google: { label: "Mit Google anmelden", icon: <GoogleIcon /> },
   apple: { label: "Mit Apple anmelden", icon: <AppleIcon /> },
   oidc: { label: "Mit Single Sign-on anmelden", icon: <LogIn aria-hidden="true" data-icon="inline-start" /> },
-} satisfies Record<SignInProvider, unknown>;
+  passkey: { label: "Mit Passkey anmelden", icon: <Fingerprint aria-hidden="true" data-icon="inline-start" /> },
+} satisfies Record<SignInProvider | "passkey", unknown>;
 
 async function post(path: string, body: object): Promise<{ url?: string }> {
   const response = await fetch(`/api/auth${path}`, {
@@ -135,31 +136,19 @@ export function SignIn({
           {ERRORS.get(failure) ?? "Die Anmeldung hat nicht geklappt. Versuch es noch einmal."}
         </p>
       ) : null}
-      {providers.map((provider) => (
+      {[...providers, ...(passkeys ? (["passkey"] as const) : [])].map((option) => (
         <Button
-          key={provider}
+          key={option}
           variant="outline"
           size="xl"
           className="w-full rounded-full bg-card"
           disabled={pending}
-          onClick={() => signIn(provider)}
+          onClick={() => (option === "passkey" ? signInWithPasskey() : signIn(option))}
         >
-          {PROVIDERS[provider].icon}
-          {PROVIDERS[provider].label}
+          {OPTIONS[option].icon}
+          {OPTIONS[option].label}
         </Button>
       ))}
-      {passkeys ? (
-        <Button
-          variant="outline"
-          size="xl"
-          className="w-full rounded-full bg-card"
-          disabled={pending}
-          onClick={signInWithPasskey}
-        >
-          <Fingerprint aria-hidden="true" data-icon="inline-start" />
-          Mit Passkey anmelden
-        </Button>
-      ) : null}
     </div>
   );
 }

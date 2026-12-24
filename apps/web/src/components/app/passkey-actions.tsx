@@ -102,7 +102,7 @@ export function PasskeyDeleteButton({ id, label }: { id: string; label: string }
         <AlertDialogHeader>
           <AlertDialogTitle>Passkey löschen?</AlertDialogTitle>
           <AlertDialogDescription>
-            Mit „{label}“ kannst du dich danach nicht mehr anmelden. Entferne ihn auch auf deinem Gerät.
+            Mit dem {label} kannst du dich danach nicht mehr anmelden. Entferne ihn auch auf deinem Gerät.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

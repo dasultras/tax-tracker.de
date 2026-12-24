@@ -72,7 +72,7 @@ test("sets up a passkey, signs in with it and deletes it", async ({ page }) => {
   await expect(page).toHaveURL("/app");
 
   await page.goto("/app/passkeys");
-  await page.getByRole("button", { name: "Passkey löschen" }).click();
+  await page.getByRole("button", { name: /^Passkey vom .+ löschen$/ }).click();
   await page.getByRole("button", { name: "Löschen", exact: true }).click();
   await expect(page.getByRole("list", { name: "Eingerichtete Passkeys" })).toHaveCount(0);
 });

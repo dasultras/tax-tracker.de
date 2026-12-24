@@ -1,4 +1,3 @@
-import { createPrivateKey } from "node:crypto";
 import { z } from "zod";
 
 export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
@@ -35,15 +34,10 @@ const keySchema = z
   .refine((key) => key.length === 32, "must be 32 bytes encoded as hex or base64");
 
 // WHY: env files hold one line per value, so the PEM header, footer and line breaks of the .p8 file are optional.
-const applePrivateKeySchema = z.string().transform((value, ctx) => {
-  try {
-    const der = Buffer.from(value.replace(/-----[^-]+-----|\\n|\s/g, ""), "base64");
-    return createPrivateKey({ key: der, format: "der", type: "pkcs8" });
-  } catch {
-    ctx.addIssue({ code: "custom", message: "must be the content of the .p8 file from Apple" });
-    return z.NEVER;
-  }
-});
+const applePrivateKeySchema = z
+  .string()
+  .transform((value) => value.replace(/-----[^-]+-----|\\n|\s/g, ""))
+  .pipe(z.base64("must be the content of the .p8 file from Apple"));
 
 export type SignInProvider = "google" | "apple" | "oidc";
 

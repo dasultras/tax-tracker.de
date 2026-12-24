@@ -5,6 +5,7 @@ import { LEGAL_ENV_KEYS, parseEnv, parseLegalEnv } from "./env";
 const appleKey = generateKeyPairSync("ec", { namedCurve: "P-256" })
   .privateKey.export({ format: "pem", type: "pkcs8" })
   .toString();
+const appleKeyLine = appleKey.replace(/-----.+-----|\n/g, "");
 const google = { GOOGLE_CLIENT_ID: "google", GOOGLE_CLIENT_SECRET: "secret" };
 const apple = {
   APPLE_CLIENT_ID: "de.example.web",
@@ -64,10 +65,10 @@ describe("environment", () => {
     expect(parseEnv({ ...oidc, GOOGLE_CLIENT_ID: "", APPLE_CLIENT_ID: "" }).SIGN_IN_PROVIDERS).toEqual(["oidc"]);
   });
 
-  test.each([appleKey, appleKey.replaceAll("\n", "\\n"), appleKey.replace(/-----.+-----|\n/g, "")])(
+  test.each([appleKey, appleKey.replaceAll("\n", "\\n"), appleKeyLine])(
     "reads the Apple key with and without PEM formatting",
     (APPLE_PRIVATE_KEY) => {
-      expect(parseEnv({ ...apple, APPLE_PRIVATE_KEY }).APPLE_PRIVATE_KEY?.asymmetricKeyType).toBe("ec");
+      expect(parseEnv({ ...apple, APPLE_PRIVATE_KEY }).APPLE_PRIVATE_KEY).toBe(appleKeyLine);
     },
   );
 
@@ -116,7 +117,8 @@ describe("environment", () => {
   test.each([
     { ...google, GOOGLE_CLIENT_SECRET: "" },
     { ...apple, APPLE_KEY_ID: "" },
-    { ...apple, APPLE_PRIVATE_KEY: "not a key" },
+    { ...apple, APPLE_PRIVATE_KEY: "-----BEGIN PRIVATE KEY-----" },
+    { ...apple, APPLE_PRIVATE_KEY: "./AuthKey_KEY.p8" },
     { ...oidc, OIDC_ISSUER: "" },
     { ...google, AUTH_ACCESS_MODE: "oidc" },
     { ...apple, AUTH_ACCESS_MODE: "oidc" },

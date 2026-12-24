@@ -19,7 +19,7 @@ export default async function PasskeysPage() {
     cache: "no-store",
   });
   if (!response.ok) throw new Error("Die Passkeys konnten nicht geladen werden.");
-  const passkeys: { id: string; name: string | null; createdAt: string }[] = await response.json();
+  const passkeys: { id: string; createdAt: string }[] = await response.json();
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
@@ -29,15 +29,15 @@ export default async function PasskeysPage() {
       />
       {passkeys.length ? (
         <ul aria-label="Eingerichtete Passkeys" className="divide-y rounded-lg border bg-card">
-          {passkeys.map(({ id, name, createdAt }) => (
-            <li key={id} className="flex items-center justify-between gap-4 px-4 py-3 sm:px-5">
-              <div className="min-w-0">
-                <p className="truncate font-medium">{name ?? "Passkey"}</p>
-                <p className="text-sm text-muted-foreground">Eingerichtet am {formatDate(createdAt.slice(0, 10))}</p>
-              </div>
-              <PasskeyDeleteButton id={id} label={name ?? "Passkey"} />
-            </li>
-          ))}
+          {passkeys.map(({ id, createdAt }) => {
+            const label = `Passkey vom ${formatDate(createdAt.slice(0, 10))}`;
+            return (
+              <li key={id} className="flex items-center justify-between gap-4 px-4 py-3 sm:px-5">
+                <p className="font-medium">{label}</p>
+                <PasskeyDeleteButton id={id} label={label} />
+              </li>
+            );
+          })}
         </ul>
       ) : null}
       <PasskeyAddButton />
