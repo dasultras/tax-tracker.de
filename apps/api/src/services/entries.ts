@@ -3,7 +3,6 @@ import { EntrySchema, type Entry } from "@tax-tracker/shared/contracts/entry";
 import { aktuelleAdresse } from "@tax-tracker/shared/steuer/kalender";
 import { entries } from "@tax-tracker/shared/db/schema";
 import { database } from "../db";
-import { kalenderSummeFuer } from "./kalender";
 import { readProfile } from "./profile";
 import {
   assertArbeitsmittelYearsWritable,
@@ -50,8 +49,7 @@ export function listEntries(userId: string, jahr: number, filter?: { kind?: stri
   if (kind !== undefined && !validated) throw new TaxYearError(422, "Unbekannte Eintragsart.");
   return database.transaction((tx) => {
     const year = requireTaxYear(tx, userId, jahr);
-    const kalender = kalenderSummeFuer(tx, userId, jahr, readProfile(tx, userId, year.id));
-    return readYearEntries(tx, year, kalender, validated);
+    return readYearEntries(tx, year, validated).entries;
   });
 }
 

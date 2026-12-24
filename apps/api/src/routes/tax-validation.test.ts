@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, spyOn, test }
 import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/server";
 import type { Profile } from "@tax-tracker/shared/contracts/profile";
 import { mcpStatusScope, mcpTaxReadScope } from "@tax-tracker/shared/contracts/health";
-import { certificates } from "@tax-tracker/shared/db/schema";
+import { certificates, entries } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
 import {
   captureLogs,
@@ -24,7 +24,8 @@ import { acknowledgeEricNotice } from "../services/eric-notice";
 import { setEricFetcher } from "../services/eric";
 import { addAusnahme, getKalenderUebersicht } from "../services/kalender";
 import { saveProfile, sealSubmissionProfile } from "../services/profile";
-import { resolveHerstellerId } from "../services/tax-validation";
+import { getValidation, resolveHerstellerId } from "../services/tax-validation";
+import { ensureTaxYear } from "../services/tax-years";
 import { createDocumentRoutes } from "./documents";
 import { createTaxValidationRoutes } from "./tax-validation";
 
@@ -129,6 +130,30 @@ test("requires a saved profile and reports the draft for a year that does not ex
   expect((await yearRequest("/preview.pdf")).status).toBe(422);
   expect((await yearRequest("")).status).toBe(404);
   expect((await request("/api/v1/years/2026/validation", { headers: { cookie } })).status).toBe(422);
+});
+
+test("keeps the validation hash stable across year and profile states with prior depreciation", async () => {
+  saveProfile(userId, profile);
+  database
+    .insert(entries)
+    .values({
+      id: "desk",
+      taxYearId: ensureTaxYear(userId, 2022).id,
+      kind: "n.arbeitsmittel",
+      titel: "Schreibtisch",
+      datum: "2022-01-10",
+      payload: { betrag_cent: 120_000, ust_pct: 19, beruflicher_anteil_pct: 100, nutzungsdauer_jahre: 3 },
+      herkunft: "beleg",
+      via: "web",
+    })
+    .run();
+  const missing = await getValidation(userId, 2023);
+  const existing = await currentHash();
+  saveProfile(userId, { ...profile, person: {} });
+  const incomplete = await currentHash();
+  expect(missing.eingabenSha256).toBe("e754d14b033bee10734d4f6655ceebc9807c3a530b04b058abce4cf8e328f86c");
+  expect(existing).toBe("54e17b6a1c1aa8be8316bf66a2505b5857c878d4db4680e9c9e5b86117837854");
+  expect(incomplete).toBe("129881610c288021c1614ce853994451b38a48db577312aeea35b8aca5638ecd");
 });
 
 test("records a successful ELSTER check with hints and invalidates it after an entry changes", async () => {
