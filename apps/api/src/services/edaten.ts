@@ -1,7 +1,14 @@
 import type { EdatenImport, EdatenZugang } from "@tax-tracker/shared/contracts/edaten";
 import type { BelegFehler } from "@tax-tracker/shared/contracts/eric";
 import { entries } from "@tax-tracker/shared/db/schema";
-import { belegTitel, mapBeleg, type Beleg } from "@tax-tracker/shared/steuer/edaten";
+import {
+  belegTitel,
+  differingKeys,
+  mapBeleg,
+  sameEmployer,
+  type Beleg,
+  type BelegEntry,
+} from "@tax-tracker/shared/steuer/edaten";
 import { JAHRESWERTE, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { kalenderSumme } from "@tax-tracker/shared/steuer/kalender";
 import { database } from "../db";
@@ -27,14 +34,14 @@ const NICHT_FREIGESCHALTET = new Set(["080070316", "371015220"]);
 const BEREITS_FREIGESCHALTET = new Set(["080070320", "371015223", "080070322", "371015224"]);
 const ANDERE_PERSON = "Das Zertifikat passt nicht zur Steuer-ID in deinem Profil.";
 const ABLEHNUNGEN: Record<string, string> = {
-  "081005221": "Mit einem Testzertifikat gibt ELSTER hier keine Belege heraus.",
+  "081005221": "Mit einem Testzertifikat gibt ELSTER hier keine Bescheinigungen heraus.",
   "081005223":
     "Dein ELSTER-Konto ist nicht auf deine Steuer-ID registriert. Für den Abruf brauchst du ein persönliches Konto mit Steuer-ID bei Mein ELSTER.",
   "080070313": ANDERE_PERSON,
   "371015218": ANDERE_PERSON,
 };
 
-type Uebernahmestatus = "neu" | "vorhanden" | "geaendert" | "uebernommen";
+type Existing = Extract<ReturnType<typeof readYearEntries>["entries"][number], BelegEntry>;
 
 const toEntry = (titel: string, entry: EdatenImport["belege"][number]["entry"]) =>
   parseEntry({ ...entry, titel, herkunft: "edaten", via: "web" });
@@ -72,7 +79,7 @@ function readBeleg(belegart: string, xml: string | null, idnr: string): Beleg {
     if (beleg.entry) toEntry(beleg.titel, beleg.entry);
     return beleg;
   } catch {
-    return unreadable("Die App kann diesen Beleg nicht lesen. Trag die Werte selbst ein.");
+    return unreadable("Die App kann diese Bescheinigung nicht lesen. Trag die Werte selbst ein.");
   }
 }
 
@@ -102,26 +109,67 @@ export async function previewEdaten(userId: string, jahr: SupportedTaxYear, zuga
     };
   });
   const abgerufen = new Set(result.belege.map(({ id }) => id));
+  const previews = result.belege.map(({ id, belegart, xml }) => {
+    const beleg = readBeleg(belegart, xml, idnr);
+    if (!beleg.entry) return { id, ...beleg, status: "nicht_uebernehmbar" as const };
+    const { entry, titel } = beleg;
+    const amountCent = entryAmountCent(toEntry(titel, entry), JAHRESWERTE[jahr], kalenderSumme([]));
+    const sameKind = existing.filter((row): row is Existing => row.kind === entry.kind);
+    const unique = sameKind.length === 1 && result.belege.filter((item) => item.belegart === belegart).length === 1;
+    const candidates = sameKind
+      .flatMap((row) => {
+        const source = edatenIds.get(row.id);
+        if (source && source !== id && abgerufen.has(source)) return [];
+        const differences = differingKeys(row.payload, entry.payload);
+        const distance = Math.abs((row.amountCent ?? 0) - (amountCent ?? 0));
+        const comparable =
+          entry.kind === "lstb"
+            ? row.kind === "lstb" && sameEmployer(row.payload.arbeitgeber_label, entry.payload.arbeitgeber_label)
+            : unique;
+        const priority = source === id ? -2 : !differences.length ? -1 : comparable ? distance : Infinity;
+        return [{ id, row, distance, priority, equal: !differences.length }];
+      })
+      .toSorted((a, b) => a.distance - b.distance);
+    return { id, ...beleg, candidates };
+  });
+
+  const pairs = previews
+    .flatMap((item) => (item.entry ? item.candidates : []))
+    .filter((pair) => Number.isFinite(pair.priority));
+  const matches = new Map<string, (typeof pairs)[number]>();
+  const reservedIds = new Set<string>();
+  const reservedRows = new Set<Existing>();
+  for (const group of Map.groupBy(
+    pairs.toSorted((a, b) => a.priority - b.priority),
+    (pair) => pair.priority,
+  ).values()) {
+    const active = group.filter(({ id, row }) => !reservedIds.has(id) && !reservedRows.has(row));
+    for (const pair of active) {
+      const { id, row } = pair;
+      reservedIds.add(id);
+      reservedRows.add(row);
+      if (active.some((other) => other !== pair && (other.id === id || other.row === row))) continue;
+      matches.set(id, pair);
+    }
+  }
+
+  const used = new Set([...matches.values()].map(({ row }) => row));
   return {
     status: "vorschau" as const,
     vorhandeneIds: existing.map(({ id }) => id),
-    belege: result.belege.map(({ id, belegart, xml }) => {
-      const beleg = readBeleg(belegart, xml, idnr);
-      if (!beleg.entry) return { id, ...beleg, status: "nicht_uebernehmbar" as const };
-      const { titel, entry } = beleg;
-      const imported = existing.find((row) => edatenIds.get(row.id) === id);
-      const vorhanden = imported
-        ? [imported]
-        : existing.filter((row) => row.kind === entry.kind && !abgerufen.has(edatenIds.get(row.id) ?? ""));
-      const status: Uebernahmestatus = imported
-        ? Bun.deepEquals(imported.payload, entry.payload)
-          ? "uebernommen"
-          : "geaendert"
+    belege: previews.map((item) => {
+      if (!item.entry) return item;
+      const { candidates, ...beleg } = item;
+      const match = matches.get(beleg.id);
+      const vorhanden = match ? [match.row] : candidates.map(({ row }) => row).filter((row) => !used.has(row));
+      const status: "gleich" | "abweichend" | "unklar" | "neu" = match
+        ? match.equal
+          ? "gleich"
+          : "abweichend"
         : vorhanden.length
-          ? "vorhanden"
+          ? "unklar"
           : "neu";
-      const amountCent = entryAmountCent(toEntry(titel, entry), JAHRESWERTE[jahr], kalenderSumme([]));
-      return { id, ...beleg, amountCent, status, vorhanden };
+      return { ...beleg, status, vorhanden };
     }),
   };
 }
@@ -136,15 +184,21 @@ export function importEdaten(userId: string, jahr: SupportedTaxYear, { vorhanden
         (row) => !vorhandeneIds.includes(row.id) && !belege.some(({ id }) => id === row.edatenId),
       );
       if (unseen.some((row) => belege.some(({ entry }) => entry.kind === row.kind)))
-        throw new ConflictError("Inzwischen gibt es einen neuen Eintrag dieser Art. Ruf die Belege erneut ab.");
+        throw new ConflictError(
+          "Inzwischen gibt es einen neuen Eintrag dieser Art. Ruf die Bescheinigungen erneut ab.",
+        );
       for (const { id: edatenId, titel, entry, ersetzt } of belege) {
         const { kind, payload } = toEntry(titel, entry);
+        if (kind === "vor.kv_meldung" && ersetzt) {
+          const own = rows.find((row) => row.id === ersetzt.id)?.payload;
+          if (own && "wahl_cent" in own) payload.wahl_cent = own.wahl_cent;
+        }
         const imported = tx.query.entries
           .findFirst({ where: (row, { and, eq }) => and(eq(row.taxYearId, year.id), eq(row.edatenId, edatenId)) })
           .sync();
         if (imported && Bun.deepEquals(imported.payload, payload)) continue;
         if (imported && imported.id !== ersetzt?.id)
-          throw new ConflictError("Ein Beleg wurde bereits übernommen. Ruf die Belege erneut ab.");
+          throw new ConflictError("Eine Bescheinigung wurde bereits übernommen. Ruf die Bescheinigungen erneut ab.");
         if (!ersetzt) {
           tx.insert(entries)
             .values({ taxYearId: year.id, kind, titel, payload, herkunft: "edaten", via: "web", edatenId })
@@ -153,10 +207,10 @@ export function importEdaten(userId: string, jahr: SupportedTaxYear, { vorhanden
         }
         const replaced = requireEntry(tx, year.id, ersetzt.id);
         if (replaced.kind !== kind || replaced.updatedAt.toISOString() !== ersetzt.updatedAt)
-          throw new ConflictError("Ein Eintrag wurde zwischenzeitlich geändert. Ruf die Belege erneut ab.");
+          throw new ConflictError("Ein Eintrag wurde zwischenzeitlich geändert. Ruf die Bescheinigungen erneut ab.");
         database.$client.run(
-          "update entries set titel = ?, payload = ?, herkunft = 'edaten', via = 'web', edaten_id = ?, updated_at = ? where id = ?",
-          [titel, JSON.stringify(payload), edatenId, nextUpdatedAt(replaced.updatedAt).getTime(), replaced.id],
+          "update entries set payload = ?, herkunft = 'edaten', via = 'web', edaten_id = ?, updated_at = ? where id = ?",
+          [JSON.stringify(payload), edatenId, nextUpdatedAt(replaced.updatedAt).getTime(), replaced.id],
         );
       }
     },

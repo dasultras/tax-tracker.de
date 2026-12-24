@@ -165,7 +165,6 @@ test("previews receipts for the profile's IdNr without creating the year or expo
   expect(belege[0]).toMatchObject({
     entry: { kind: "lstb", payload: { arbeitgeber_label: "Beispiel GmbH", brutto_cent: 5_000_000 } },
     nichtUebernommen: [{ label: "Kammerbeitrag", cent: 1_200 }],
-    amountCent: 5_000_000,
     vorhanden: [],
   });
   expect(requests).toEqual([
@@ -299,16 +298,87 @@ test("imports new receipts once and recognises them later", async () => {
   });
 
   const again = await vorschau(lstb("a"), lstb("second"), lstb("a2"));
-  expect(again.map(({ status }) => status)).toEqual(["uebernommen", "neu", "neu"]);
+  expect(again.map(({ status }) => status)).toEqual(["gleich", "neu", "neu"]);
   const [changed, corrected] = await vorschau(lstb("a", lstbXml("51000.00")), lstb("a2"));
-  expect(changed).toMatchObject({ status: "geaendert", vorhanden: [{ kind: "lstb" }] });
+  expect(changed).toMatchObject({ status: "abweichend", vorhanden: [{ kind: "lstb" }] });
   expect(corrected!.status).toBe("neu");
   expect((await importieren(auswahl(changed!))).status).toBe(409);
   expect((await importieren(auswahl(changed!, changed!.vorhanden[0]))).status).toBe(204);
   expect(listEntries(userId, 2025, { kind: "lstb" })).toMatchObject([{ payload: { brutto_cent: 5_100_000 } }]);
 
   const [replacement] = await vorschau(lstb("new-id"));
-  expect(replacement).toMatchObject({ status: "vorhanden", vorhanden: [{ kind: "lstb" }] });
+  expect(replacement).toMatchObject({ status: "abweichend", vorhanden: [{ kind: "lstb" }] });
+});
+
+test("recognises identical unknown labels without matching different wages by them", async () => {
+  const unknown = lstb("a", lstbXml("10.00", "Arbeitgeber"));
+  const [item] = await vorschau(unknown);
+  expect((await importieren(auswahl(item!))).status).toBe(204);
+  expect((await vorschau(unknown))[0]!.status).toBe("gleich");
+  expect((await vorschau(lstb("b", lstbXml("11.00", "Arbeitgeber"))))[0]!.status).toBe("unklar");
+});
+
+test("reserves equal wages before matching the closest gross wage for the same employer", async () => {
+  const close = createEntry(userId, 2025, manual(900));
+  const exact = createEntry(userId, 2025, manual(1_000));
+  createEntry(userId, 2025, manual(100));
+  const [changed, equal] = await vorschau(lstb("a", lstbXml("10.10", "Beispiel AG")), lstb("b", lstbXml("10.00")));
+  expect(changed).toMatchObject({ status: "abweichend", vorhanden: [{ id: close.id }] });
+  expect(equal).toMatchObject({ status: "gleich", vorhanden: [{ id: exact.id }] });
+});
+
+test("keeps all unresolved candidates in amount order without consuming them", async () => {
+  const near = createEntry(userId, 2025, manual(900));
+  const a = lstb("a", lstbXml("10.00", "Nordstern"));
+  const b = lstb("b", lstbXml("11.00", "Nordlicht"));
+  for (const item of await vorschau(a, b))
+    expect(item).toMatchObject({ status: "unklar", vorhanden: [{ id: near.id }] });
+  const far = createEntry(userId, 2025, manual(100));
+  const [item] = await vorschau(a);
+  expect(item).toMatchObject({ status: "unklar", vorhanden: [{ id: near.id }, { id: far.id }] });
+});
+
+test("does not break equally close wage matches by retrieval order", async () => {
+  createEntry(userId, 2025, manual(100));
+  const items = await vorschau(lstb("a", lstbXml("0.90")), lstb("b", lstbXml("1.10")));
+  expect(items.map(({ status }) => status)).toEqual(["unklar", "unklar"]);
+});
+
+test("only pairs different insurance contributions when unique across the full year and retrieval", async () => {
+  const insurance = {
+    kind: "vor.kv_meldung",
+    titel: "Kasse",
+    herkunft: "nutzer",
+    via: "web",
+    payload: { kv_basis_cent: 100, pv_cent: 0, wahl_cent: 50 },
+  } as const;
+  const own = createEntry(userId, 2025, insurance);
+  const a = {
+    id: "a",
+    belegart: "VaSt_KRV",
+    xml:
+      `<VaSt_KRV><BetroffenerFall><BetroffenePerson><NatPerson><IdNr>${idnr}</IdNr></NatPerson>` +
+      "<WeiterePerson><NNPers><Firmenname>Kasse</Firmenname></NNPers></WeiterePerson></BetroffenePerson></BetroffenerFall>" +
+      "<Vertragsdaten><Beitragsdaten><BetragArt>02</BetragArt><MerkmalBeitragArt>1</MerkmalBeitragArt><Betrag>2.00</Betrag></Beitragsdaten></Vertragsdaten></VaSt_KRV>",
+  };
+  const b = { ...a, id: "b", xml: a.xml.replace("2.00", "3.00") };
+  expect((await vorschau(a))[0]).toMatchObject({ status: "abweichend", vorhanden: [{ id: own.id }] });
+  expect((await vorschau(a, b)).map(({ status }) => status)).toEqual(["unklar", "unklar"]);
+  expect((await vorschau(a, { ...b, xml: null }))[0]!.status).toBe("unklar");
+  createEntry(userId, 2025, { ...insurance, payload: { kv_basis_cent: 300, pv_cent: 0 } });
+  expect((await vorschau(a, b)).map(({ status }) => status)).toEqual(["unklar", "gleich"]);
+  const [changed] = await vorschau(a);
+  const selection = auswahl(
+    changed!,
+    changed!.vorhanden.find((row) => row.id === own.id),
+  );
+  expect((await importieren(selection)).status).toBe(204);
+  expect((await importieren(selection)).status).toBe(204);
+  expect(listEntries(userId, 2025).find((row) => row.id === own.id)?.payload).toMatchObject({
+    wahl_cent: 50,
+    kv_basis_cent: 200,
+  });
+  expect((await vorschau(a))[0]!.status).toBe("gleich");
 });
 
 test("replaces a manual entry and keeps its document, or adds the receipt next to it", async () => {
@@ -327,14 +397,14 @@ test("replaces a manual entry and keeps its document, or adds the receipt next t
     .returning()
     .get().id;
   const existing = createEntry(userId, 2025, { ...manual(100), documentId });
-  const [a, b] = await vorschau(lstb("a"), lstb("b", lstbXml("10.00")));
-  expect(a).toMatchObject({ status: "vorhanden", vorhanden: [{ id: existing.id, amountCent: 100 }] });
+  const [a, b] = await vorschau(lstb("a"), lstb("b", lstbXml("10.00", "Nordstern")));
+  expect(a).toMatchObject({ status: "abweichend", vorhanden: [{ id: existing.id, amountCent: 100 }] });
 
   expect((await importieren(auswahl(a!, a!.vorhanden[0]), auswahl(b!))).status).toBe(204);
   const rows = listEntries(userId, 2025);
   expect(rows).toHaveLength(2);
   expect(rows.find(({ id }) => id === existing.id)).toMatchObject({
-    titel: "Lohnsteuerbescheinigung",
+    titel: existing.titel,
     herkunft: "edaten",
     documentId,
     payload: { brutto_cent: 5_000_000 },
@@ -383,7 +453,7 @@ test("keeps the idempotency key of a replaced entry", async () => {
   const input = { ...manual(5_000_000), idempotencyKey: "edaten:a" };
   createEntry(userId, 2025, input);
   const [a] = await vorschau(lstb("a"));
-  expect(a!.status).toBe("vorhanden");
+  expect(a!.status).toBe("gleich");
   expect((await importieren(auswahl(a!, a!.vorhanden[0]))).status).toBe(204);
   expect(() => createEntry(userId, 2025, input)).toThrow("Idempotenzschlüssel");
   expect(listEntries(userId, 2025)).toHaveLength(1);

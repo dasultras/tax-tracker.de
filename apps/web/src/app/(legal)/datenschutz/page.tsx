@@ -166,11 +166,11 @@ export default async function DatenschutzPage() {
         das Übertragungsprotokoll als verschlüsseltes PDF.
       </p>
       <p>
-        Wenn du in der Web-App deine Belege von ELSTER abrufst, sendet ERiC deine Steuer-ID und das Steuerjahr an ELSTER
-        und meldet sich mit deinem Zertifikat an. Schaltest du den Belegabruf dort ein, gilt das für dein ELSTER-Konto.
-        ELSTER liefert, was Arbeitgeber, Krankenkassen und Behörden über dich gemeldet haben. Tax-Tracker zeigt dir
-        diese Belege als Vorschau und speichert nur die Werte, die du übernimmst. Sie sind danach normale Einträge und
-        auch über MCP abrufbar.
+        Wenn du in der Web-App „Vorausgefüllte Steuererklärung (Abruf von Bescheinigungen)“ nutzt, sendet ERiC deine
+        Steuer-ID und das Steuerjahr an ELSTER und meldet sich mit deinem Zertifikat an. Schaltest du den Abruf dort
+        ein, gilt das für dein ELSTER-Konto. ELSTER liefert, was Arbeitgeber, Krankenkassen und Behörden über dich
+        gemeldet haben. Tax-Tracker zeigt dir diese Bescheinigungen als Vorschau und speichert nur die Werte, die du
+        übernimmst. Sie sind danach normale Einträge und auch über MCP abrufbar.
       </p>
       <p>
         Vor dem Speichern des Profils und der ersten ERiC-Nutzung bestätigst du die Kenntnisnahme der Hinweise zu

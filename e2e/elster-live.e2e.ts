@@ -137,10 +137,10 @@ test("ruft Testbelege vom ELSTER-Testserver ab und übernimmt sie", async ({ pag
   await page.goto("/app/belege?jahr=2024");
   const dialog = page.getByRole("dialog");
   async function load() {
-    await page.getByRole("button", { name: "Von ELSTER abrufen" }).click();
+    await page.getByRole("button", { name: "Bescheinigungen abrufen" }).click();
     await dialog.getByLabel("Passwort des Zertifikats").fill(testPin);
-    await dialog.getByRole("button", { name: "Belege abrufen" }).click();
-    await expect(dialog.getByRole("heading", { name: "Nicht übernehmbar" })).toBeVisible({ timeout: 60_000 });
+    await dialog.getByRole("button", { name: "Abrufen" }).click();
+    await expect(dialog.getByRole("region", { name: "Bescheinigungen" })).toBeVisible({ timeout: 60_000 });
   }
 
   await load();
@@ -151,6 +151,6 @@ test("ruft Testbelege vom ELSTER-Testserver ab und übernimmt sie", async ({ pag
   await expect(page.getByRole("row").filter({ hasText: "ELSTER" })).toHaveCount(count);
 
   await load();
-  await expect(dialog.getByRole("heading", { name: "Nichts Neues zum Übernehmen" })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Alles stimmt mit ELSTER überein" })).toBeVisible();
   await expect(dialog.getByRole("checkbox")).toHaveCount(0);
 });

@@ -63,15 +63,67 @@ type Payload<Kind extends Entry["kind"]> = Extract<Entry, { kind: Kind }>["paylo
 export type BelegEntry = {
   [Kind in EdatenKind]: { kind: Kind; payload: Payload<Kind> };
 }[EdatenKind];
+
+const UNKNOWN_EMPLOYER = "Arbeitgeber";
+const legalForms = new Set([
+  "gmbh",
+  "ggmbh",
+  "ag",
+  "se",
+  "kg",
+  "kgaa",
+  "ohg",
+  "ug",
+  "haftungsbeschränkt",
+  "gbr",
+  "egbr",
+  "ev",
+  "eg",
+  "ek",
+  "mbh",
+  "co",
+  "ltd",
+]);
+
+function employerWords(name: string): string[] {
+  if (name.toLowerCase() === UNKNOWN_EMPLOYER.toLowerCase()) return [];
+  return name
+    .toLowerCase()
+    .replace(/\be\.\s*([vkg])\b/g, "e$1")
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word && !legalForms.has(word));
+}
+
+export function sameEmployer(left: string, right: string): boolean {
+  const a = employerWords(left);
+  const b = employerWords(right);
+  const length = Math.min(a.length, b.length);
+  return length > 0 && a.slice(0, length).every((word, i) => word === b[i]);
+}
+
+export function differingKeys(own: BelegEntry["payload"], reported: BelegEntry["payload"]): string[] {
+  const keys = new Set([...Object.keys(own), ...Object.keys(reported)]);
+  return [...keys].filter((key) => {
+    if (key === "wahl_cent") return false;
+    const a: unknown = Reflect.get(own, key);
+    const b: unknown = Reflect.get(reported, key);
+    if (a === b) return false;
+    if (key === "arbeitgeber_label") return typeof a !== "string" || typeof b !== "string" || !sameEmployer(a, b);
+    return (a || 0) !== (b || 0);
+  });
+}
+
 export type NichtUebernommen = { label: string } & ({ cent: number } | { text: string });
-type Zuordnung = { nichtUebernommen: NichtUebernommen[] } & ({ entry: BelegEntry } | { entry: null; grund: string });
+type Zuordnung = { nichtUebernommen: NichtUebernommen[] } & (
+  { entry: BelegEntry } | { entry: null; grund: string | null }
+);
 export type Beleg = { titel: string } & Zuordnung;
 
 const STAMMDATEN = "Stammdaten";
-const ANDERE_PERSON = "Der Beleg gehört laut IdNr zu einer anderen Person.";
-const NEGATIV = "Der Beleg enthält negative Beträge, die die App nicht abbilden kann.";
+const ANDERE_PERSON = "Die Bescheinigung gehört laut IdNr zu einer anderen Person.";
+const NEGATIV = "Die Bescheinigung enthält negative Beträge, die die App nicht abbilden kann.";
 
-const ohneEntry = (grund: string, nichtUebernommen: NichtUebernommen[] = []): Zuordnung => ({
+const ohneEntry = (grund: string | null, nichtUebernommen: NichtUebernommen[] = []): Zuordnung => ({
   entry: null,
   grund,
   nichtUebernommen,
@@ -120,7 +172,7 @@ function mapLstb(beleg: XmlNode): Zuordnung {
   // UPSTREAM: the official Vorberechnungen also assign the receipt by its first ELStAM block
   const [klasse = "0", ...weitereKlassen] = elstamWerte("Steuerklasse/Klasse");
   const payload = {
-    arbeitgeber_label: findText(beleg, "ArbGName") ?? "Arbeitgeber",
+    arbeitgeber_label: findText(beleg, "ArbGName") ?? UNKNOWN_EMPLOYER,
     steuerklasse: Number(klasse),
     brutto_cent: betrag("BruttoArbLohn"),
     lohnsteuer_cent: betrag("LSteuer"),
@@ -153,7 +205,7 @@ function mapLstb(beleg: XmlNode): Zuordnung {
     nichtUebernommen.push(/^-?\d+\.\d{2}$/.test(text) ? { label, cent: parseEuro(text) } : { label, text });
   }
 
-  if (klasse === "0") return ohneEntry("Auf dem Beleg fehlt eine Steuerklasse von 1 bis 6.", nichtUebernommen);
+  if (klasse === "0") return ohneEntry("Auf der Bescheinigung fehlt eine Steuerklasse von 1 bis 6.", nichtUebernommen);
   if (Object.values(payload).some((wert) => typeof wert === "number" && wert < 0))
     return ohneEntry(NEGATIV, nichtUebernommen);
   return { entry: { kind: "lstb", payload }, nichtUebernommen };
@@ -187,7 +239,7 @@ function mapKrv(beleg: XmlNode, idnr: string): Zuordnung {
   const eigene: { art: string; betrag: number }[] = [];
   for (const daten of findNodes(beleg, "Vertragsdaten/Beitragsdaten")) {
     if (!/^(?:EUR|Euro|€)$/i.test(findText(daten, "Waehrung") ?? "EUR"))
-      return ohneEntry("Der Beleg enthält Beträge in einer anderen Währung als Euro.");
+      return ohneEntry("Die Bescheinigung enthält Beträge in einer anderen Währung als Euro.");
     const art = findText(daten, "BetragArt") ?? "";
     const betrag = cent(daten, "Betrag");
     if (findText(daten, "MerkmalBeitragArt") !== "1")
@@ -199,7 +251,10 @@ function mapKrv(beleg: XmlNode, idnr: string): Zuordnung {
     else eigene.push({ art, betrag });
   }
   if (!eigene.some(({ betrag }) => betrag))
-    return ohneEntry("Der Beleg enthält keine eigenen Beiträge zur gesetzlichen Versicherung.", nichtUebernommen);
+    return ohneEntry(
+      "Die Bescheinigung enthält keine eigenen Beiträge zur gesetzlichen Versicherung.",
+      nichtUebernommen,
+    );
 
   const summe = (feld: keyof typeof KRV_ARTEN) =>
     sumBy(eigene, ({ art, betrag }) => (KRV_ARTEN[feld].includes(art) ? betrag : 0));
@@ -224,7 +279,7 @@ function mapKrv(beleg: XmlNode, idnr: string): Zuordnung {
 function mapLohnersatz(beleg: XmlNode): Zuordnung {
   const summe = sumBy(findNodes(beleg, "Leistung"), (leistung) => cent(leistung, "Betrag"));
   if (summe < 0) return ohneEntry(NEGATIV);
-  if (summe === 0) return ohneEntry("Der Beleg enthält keinen Betrag.");
+  if (summe === 0) return ohneEntry("Die Bescheinigung enthält keinen Betrag.");
   return {
     entry: { kind: "est1a.lohnersatz", payload: { betrag_cent: summe, ausland: false } },
     nichtUebernommen: [],
@@ -256,18 +311,14 @@ const OHNE_ZUORDNUNG: Record<string, string> = {
 };
 
 export function belegTitel(belegart: string): string {
-  return BELEGARTEN[belegart]?.titel ?? OHNE_ZUORDNUNG[belegart] ?? `Beleg ${belegart}`;
+  return BELEGARTEN[belegart]?.titel ?? OHNE_ZUORDNUNG[belegart] ?? `Bescheinigung ${belegart}`;
 }
 
 export function mapBeleg(xml: string, idnr: string): Beleg {
   const beleg = parseXml(xml);
   const titel = belegTitel(beleg.name);
   const zuordnung = BELEGARTEN[beleg.name];
-  if (!zuordnung) {
-    const grund =
-      titel === STAMMDATEN ? "Stammdaten pflegst du im Profil." : "Diese Belegart kann die App noch nicht übernehmen.";
-    return { titel, ...ohneEntry(grund) };
-  }
+  if (!zuordnung) return { titel, ...ohneEntry(null) };
   if (findText(beleg, zuordnung.person) !== idnr) return { titel, ...ohneEntry(ANDERE_PERSON) };
   return { titel, ...zuordnung.map(beleg, idnr) };
 }

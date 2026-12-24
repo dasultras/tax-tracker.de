@@ -100,6 +100,17 @@ const belege = ({ idnr, jahr }: BelegAbrufRequest) => [
       "<ArbnAnteilArblVers>631.81</ArbnAnteilArblVers><LeistungenProgVorbeh>812.50</LeistungenProgVorbeh></Besteuerungsgrund></VaSt_LStB>",
   },
   {
+    id: `side-${jahr}`,
+    belegart: "VaSt_LStB",
+    xml:
+      `<VaSt_LStB><ArbGName>Hafenkontor Services GmbH</ArbGName><Allgemein><IdNr>${idnr}</IdNr></Allgemein>` +
+      "<Besteuerungsmerkmal><ELStAM><Steuerklasse><Klasse>6</Klasse></Steuerklasse></ELStAM></Besteuerungsmerkmal>" +
+      "<Besteuerungsgrund><BruttoArbLohn>6240.00</BruttoArbLohn><LSteuer>690.00</LSteuer>" +
+      "<ArbgAnteilRenVers>580.32</ArbgAnteilRenVers><ArbnAnteilRenVers>580.32</ArbnAnteilRenVers>" +
+      "<ArbnAnteilKrankVers>530.40</ArbnAnteilKrankVers><ArbnAnteilPflegVers>149.76</ArbnAnteilPflegVers>" +
+      "<ArbnAnteilArblVers>81.12</ArbnAnteilArblVers></Besteuerungsgrund></VaSt_LStB>",
+  },
+  {
     id: `krv-${jahr}`,
     belegart: "VaSt_KRV",
     xml:

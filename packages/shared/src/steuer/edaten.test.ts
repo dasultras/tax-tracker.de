@@ -1,7 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { EntrySchema } from "../contracts/entry";
 import { findNodes, findText, parseXml } from "../xml";
-import { belegTitel, buildBelegAbholung, buildBelegAnfrage, buildBelegFreischaltung, mapBeleg } from "./edaten";
+import {
+  belegTitel,
+  buildBelegAbholung,
+  buildBelegAnfrage,
+  buildBelegFreischaltung,
+  mapBeleg,
+  sameEmployer,
+  differingKeys,
+} from "./edaten";
 
 const idnr = "86095742719";
 const request = { herstellerId: "12345", test: false };
@@ -65,7 +73,7 @@ describe("Belegabruf requests", () => {
 
 function draft(xml: string) {
   const beleg = mapBeleg(xml, idnr);
-  if (!beleg.entry) throw new Error(beleg.grund);
+  if (!beleg.entry) throw new Error(beleg.grund ?? "expected an entry");
   expect(
     EntrySchema.safeParse({ ...beleg.entry, titel: beleg.titel, herkunft: "edaten", via: "test" }).error,
   ).toBeUndefined();
@@ -84,6 +92,27 @@ const lstb = (grundlagen: string, klassen = ["1"], person = idnr) =>
   `<Allgemein><IdNr>${person}</IdNr><Name>Muster</Name></Allgemein><Dauer><Jahr>2025</Jahr></Dauer><Besteuerungsmerkmal>` +
   klassen.map((klasse) => `<ELStAM><Steuerklasse><Klasse>${klasse}</Klasse></Steuerklasse></ELStAM>`).join("") +
   `</Besteuerungsmerkmal><Besteuerungsgrund>${grundlagen}</Besteuerungsgrund></VaSt_LStB>`;
+
+test.each([
+  ["Nordlicht", "NORDLICHT Handel GmbH", true],
+  ["Müller-Söhne GmbH & Co. KG", "Müller Söhne AG", true],
+  ["Verein e. V.", "Verein GbR", true],
+  ["Nordlicht", "Nordstern", false],
+  ["Nord", "Nordlicht", false],
+  ["Nordlicht Handel", "Nordlicht Technik", false],
+  ["GmbH", "AG", false],
+  ["Arbeitgeber", "Arbeitgeber Nordlicht", false],
+  ["...", "Nordlicht", false],
+])("compares whole employer words in %s and %s", (a, b, expected) => {
+  expect(sameEmployer(a, b)).toBe(expected);
+  expect(sameEmployer(b, a)).toBe(expected);
+});
+
+test("compares optional fields on both sides and treats missing amounts as zero", () => {
+  const own = { kv_basis_cent: 100, pv_cent: 0, wahl_cent: 10, erstattet_cent: 0 };
+  const reported = { kv_basis_cent: 100, pv_cent: 0, zuschuss_cent: 20 };
+  expect(differingKeys(own, reported).toSorted()).toEqual(["zuschuss_cent"]);
+});
 
 describe("Lohnsteuerbescheinigung", () => {
   test("maps every supported line to cents", () => {
@@ -281,14 +310,14 @@ test("names receipts without a counterpart in the app", () => {
   expect(mapBeleg("<VaSt_RBM version='202501'/>", idnr)).toEqual({
     ...ohneEntry,
     titel: "Rentenbezugsmitteilung",
-    grund: "Diese Belegart kann die App noch nicht übernehmen.",
+    grund: null,
   });
   expect(mapBeleg("<VaSt_Pers2 version='1'/>", idnr)).toEqual({
     ...ohneEntry,
     titel: "Stammdaten",
-    grund: "Stammdaten pflegst du im Profil.",
+    grund: null,
   });
-  expect(mapBeleg("<VaSt_Neu/>", idnr).titel).toBe("Beleg VaSt_Neu");
+  expect(mapBeleg("<VaSt_Neu/>", idnr).titel).toBe("Bescheinigung VaSt_Neu");
   expect(mapBeleg(lersl(["1.00"]), "12345678901")).toMatchObject({ titel: "Lohnersatzleistung", entry: null });
 });
 

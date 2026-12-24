@@ -5,7 +5,7 @@ import { capturePrMedia } from "./pr-media";
 const pin = "123456";
 const entries = "/api/v1/years/2025/entries";
 
-test("schaltet den Belegabruf frei und übernimmt ausgewählte Belege von ELSTER", async ({ page }) => {
+test("schaltet den Abruf ein und vergleicht Bescheinigungen mit eigenen Einträgen", async ({ page }) => {
   await page.goto("/login");
   await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
   await page.getByRole("button", { name: /^Kim/ }).click();
@@ -44,14 +44,46 @@ test("schaltet den Belegabruf frei und übernimmt ausgewählte Belege von ELSTER
     },
   });
   expect(manual.ok()).toBe(true);
+  const sideJob = await page.request.post(entries, {
+    data: {
+      kind: "lstb",
+      titel: "Nebenjob",
+      herkunft: "nutzer",
+      via: "web",
+      payload: {
+        arbeitgeber_label: "Nordlicht",
+        steuerklasse: 6,
+        brutto_cent: 620000,
+        lohnsteuer_cent: 68200,
+        soli_cent: 0,
+        kist_cent: 0,
+        rv_an_cent: 57660,
+        rv_ag_cent: 57660,
+        kv_an_cent: 0,
+        pv_an_cent: 14976,
+        av_an_cent: 8112,
+      },
+    },
+  });
+  expect(sideJob.ok()).toBe(true);
+  const insurance = await page.request.post(entries, {
+    data: {
+      kind: "vor.kv_meldung",
+      titel: "Krankenkasse",
+      herkunft: "nutzer",
+      via: "web",
+      payload: { kv_basis_cent: 31240, pv_cent: 6820, wahl_cent: 1500 },
+    },
+  });
+  expect(insurance.ok()).toBe(true);
 
   await page.goto("/app/belege?jahr=2025");
-  const dialog = page.getByRole("dialog", { name: "Belege von ELSTER 2025" });
-  const openDialog = () => page.getByRole("button", { name: "Von ELSTER abrufen" }).click();
+  const dialog = page.getByRole("dialog", { name: "Vorausgefüllte Steuererklärung 2025" });
+  const openDialog = () => page.getByRole("button", { name: "Bescheinigungen abrufen" }).click();
   async function load() {
     await openDialog();
     await dialog.getByLabel("Passwort des Zertifikats").fill(pin);
-    await dialog.getByRole("button", { name: "Belege abrufen" }).click();
+    await dialog.getByRole("button", { name: "Abrufen" }).click();
   }
 
   await openDialog();
@@ -74,57 +106,78 @@ test("schaltet den Belegabruf frei und übernimmt ausgewählte Belege von ELSTER
 
   await openDialog();
   await expect(dialog.getByLabel("Passwort des Zertifikats")).toBeFocused();
-  await capturePrMedia(page, "elster-abruf-zugang");
   await dialog.getByLabel("Passwort des Zertifikats").fill("falsch");
-  await dialog.getByRole("button", { name: "Belege abrufen" }).click();
+  await dialog.getByRole("button", { name: "Abrufen" }).click();
   await expect(dialog.getByRole("alert")).toBeVisible();
   await expect(dialog.getByLabel("Passwort des Zertifikats")).toHaveValue("");
   await dialog.getByLabel("Passwort des Zertifikats").fill(pin);
-  await dialog.getByRole("button", { name: "Belege abrufen" }).click();
-  await expect(dialog.getByRole("heading", { name: "Belegabruf einmalig einschalten" })).toBeFocused();
+  await dialog.getByRole("button", { name: "Abrufen" }).click();
+  await expect(dialog.getByRole("heading", { name: "Abruf von Bescheinigungen einschalten" })).toBeFocused();
+  const info = dialog.getByRole("link", { name: "Mehr dazu bei ELSTER" });
+  await expect(info).toHaveAttribute("href", "https://www.elster.de/eportal/infoseite/belegabruf_(privatpersonen)");
+  await expect(info).toHaveAttribute("target", "_blank");
   await capturePrMedia(page, "elster-abruf-einschalten");
-  await dialog.getByRole("button", { name: "Belegabruf einschalten" }).click();
-  await expect(dialog.getByRole("heading", { name: "Der Belegabruf ist eingeschaltet" })).toBeFocused();
-  await capturePrMedia(page, "elster-abruf-eingeschaltet");
+  await dialog.getByRole("button", { name: "Abruf einschalten" }).click();
+  await expect(dialog.getByRole("heading", { name: "Der Abruf ist eingeschaltet" })).toBeFocused();
   await dialog.getByRole("button", { name: "Schließen" }).last().click();
 
   await load();
-  await expect(dialog.getByRole("heading", { name: "Was möchtest du übernehmen?" })).toBeFocused();
-  await expect(dialog.getByText("Bei 1 Beleg fehlt deine Entscheidung.")).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "2 Belege übernehmen" })).toBeDisabled();
-  await expect(dialog.getByText("Rentenbezugsmitteilung")).toBeVisible();
-  await capturePrMedia(page, "elster-abruf-vorschau");
-  await dialog.getByRole("radio", { name: /„Lohn aus der Papierbescheinigung“ ersetzen/ }).check();
-  await dialog.getByRole("checkbox", { name: /Lohnersatzleistung/ }).uncheck();
-  await expect(dialog.getByText("2 von 3 ausgewählt")).toBeVisible();
-  await dialog.getByText("Alle Werte, 1 Angabe ohne Übernahme").click();
-  await expect(dialog.getByText("Leistungen mit Progressionsvorbehalt")).toBeVisible();
-  await capturePrMedia(page, "elster-abruf-auswahl");
-
-  await dialog.getByText("Alle Werte, 1 Angabe ohne Übernahme").click();
+  const yes = dialog.getByRole("button", { name: "Ja, derselbe" });
+  const save = dialog.getByRole("button", { name: "2 übernehmen" });
+  await expect(dialog.getByText("Eine Zuordnung fehlt noch")).toBeVisible();
+  await expect(save).toBeDisabled();
+  await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(2);
+  await expect(dialog.getByText("Nicht übernommen: Rentenbezugsmitteilung, Stammdaten")).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Selbst eintragen" })).toBeVisible();
+  await expect(dialog.getByText(/Leistungen mit Progressionsvorbehalt/)).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await capturePrMedia(page, "elster-abruf-unklar");
+  await yes.click();
+  const side = dialog.getByRole("checkbox", { name: /Nebenjob/ });
+  await expect(side).toBeFocused();
+  await expect(side).toBeChecked();
+  await capturePrMedia(page, "elster-abruf-vergleich");
+  await dialog.getByRole("cell", { name: "6.200,00 €" }).click();
+  await expect(side).not.toBeChecked();
+  await dialog.getByRole("cell", { name: "6.240,00 €" }).click();
+  await expect(side).toBeChecked();
+  await dialog.getByRole("button", { name: "Zuordnung ändern" }).click();
+  await expect(yes).toBeFocused();
   await page.setViewportSize({ width: 375, height: 744 });
   expect(await page.evaluate("document.documentElement.scrollWidth")).toBeLessThanOrEqual(375);
+  expect(await dialog.getByRole("table").evaluate((table) => table.scrollWidth <= table.clientWidth)).toBe(true);
+  await page.setViewportSize({ width: 375, height: 1360 });
   await capturePrMedia(page, "elster-abruf-mobil");
-  await page.setViewportSize({ width: 1280, height: 720 });
-
-  await dialog.getByRole("button", { name: "2 Belege übernehmen" }).click();
-  await expect(page.getByText("2 Belege übernommen.")).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await dialog.getByRole("button", { name: "Nein, neu aufnehmen" }).click();
+  const fresh = dialog.getByRole("checkbox", { name: /Hafenkontor/ });
+  await expect(fresh).toBeChecked();
+  await dialog.getByRole("button", { name: /weitere Werte/ }).click();
+  await expect(dialog.getByRole("cell", { name: "690,00 €" })).toBeVisible();
+  await fresh.uncheck();
+  await save.click();
+  await expect(page.getByText("2 Bescheinigungen übernommen.")).toBeVisible();
   await expect(dialog).toBeHidden();
-  const wages = page.getByRole("row").filter({ hasText: "Lohnsteuerbescheinigung" });
+  const wages = page.getByRole("row").filter({ hasText: "Lohn aus der Papierbescheinigung" });
   await expect(wages).toContainText("48.600,75 €");
   await expect(wages).toContainText("ELSTER");
-  await expect(page.getByRole("row").filter({ hasText: "Kranken- und Pflegeversicherung" })).toBeVisible();
-  await expect(page.getByRole("row").filter({ hasText: "Lohn aus der Papierbescheinigung" })).toHaveCount(0);
-  await expect(page.getByRole("row").filter({ hasText: "Lohnersatzleistung" })).toHaveCount(0);
-  await capturePrMedia(page, "elster-abruf-belegliste");
-
+  const job = page.getByRole("row").filter({ hasText: "Nebenjob" });
+  await expect(job).toContainText("6.200,00 €");
   await load();
-  await expect(dialog.getByRole("heading", { name: "Schon übernommen" })).toBeVisible();
-  await expect(dialog.getByRole("checkbox")).toHaveCount(1);
-  await expect(dialog.getByRole("radio")).toHaveCount(0);
-  await dialog.getByText("Alle Werte, 1 Angabe ohne Übernahme").click();
-  await expect(dialog.getByText("Leistungen mit Progressionsvorbehalt")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: /Alles gleich/ })).toHaveCount(3);
+  await expect(dialog.getByRole("checkbox")).toHaveCount(0);
+  await expect(dialog.getByText("Selbst eintragen")).toBeVisible();
+  await page.mouse.move(0, 0);
+  if (process.env.CAPTURE_PR_MEDIA === "1")
+    await expect(page.getByText("2 Bescheinigungen übernommen.")).toBeHidden({ timeout: 8000 });
   await capturePrMedia(page, "elster-abruf-erneut");
-  await dialog.getByRole("button", { name: "1 Beleg übernehmen" }).click();
-  await expect(page.getByRole("row").filter({ hasText: "Lohnersatzleistung" })).toBeVisible();
+  await yes.click();
+  await expect(side).toBeChecked();
+  await dialog.getByRole("button", { name: "1 übernehmen" }).click();
+  await expect(page.getByText("1 Bescheinigung übernommen.")).toBeVisible();
+  await expect(job).toContainText("6.240,00 €");
+  await expect(job).toContainText("ELSTER");
+  if (process.env.CAPTURE_PR_MEDIA === "1")
+    await expect(page.getByText("1 Bescheinigung übernommen.")).toBeHidden({ timeout: 8000 });
+  await capturePrMedia(page, "elster-abruf-belegliste");
 });
