@@ -7,7 +7,7 @@ import { kalenderSumme } from "@tax-tracker/shared/steuer/kalender";
 import { database } from "../db";
 import { logEvent } from "../logger";
 import { usableCertificate } from "./certificates";
-import { listEntries, nextUpdatedAt, parseEntry, requireEntry } from "./entries";
+import { nextUpdatedAt, parseEntry, requireEntry } from "./entries";
 import { requireEricNotice } from "./eric-notice";
 import { activateBelege, fetchBelege } from "./eric";
 import { readProfile } from "./profile";
@@ -18,6 +18,7 @@ import {
   entryAmountCent,
   findTaxYear,
   insertTaxYear,
+  readYearEntries,
   TaxYearError,
 } from "./tax-years";
 
@@ -35,7 +36,6 @@ const ABLEHNUNGEN: Record<string, string> = {
 
 type Uebernahmestatus = "neu" | "vorhanden" | "geaendert" | "uebernommen";
 
-const edatenKey = (id: string) => `edaten:${id}`;
 const toEntry = (titel: string, entry: EdatenImport["belege"][number]["entry"]) =>
   parseEntry({ ...entry, titel, herkunft: "edaten", via: "web" });
 
@@ -61,19 +61,17 @@ export async function activateEdaten(userId: string, zugang: EdatenZugang): Prom
 }
 
 function readBeleg(belegart: string, xml: string | null, idnr: string): Beleg {
-  const unreadable = (grund: string): Beleg => ({
-    titel: belegTitel(belegart),
-    entry: null,
-    grund,
-    nichtUebernommen: [],
-  });
-  if (xml === null) return unreadable("ELSTER hat den Inhalt nicht mitgeliefert. Versuch es später erneut.");
+  const unreadable = (grund: string): Beleg => {
+    logEvent("error", "edaten_unreadable");
+    return { titel: belegTitel(belegart), entry: null, grund, nichtUebernommen: [] };
+  };
+  if (xml === null)
+    return unreadable("Der Inhalt fehlt oder ist beschädigt. Versuch es später erneut oder trag die Werte selbst ein.");
   try {
     const beleg = mapBeleg(xml, idnr);
     if (beleg.entry) toEntry(beleg.titel, beleg.entry);
     return beleg;
   } catch {
-    logEvent("error", "edaten_unreadable");
     return unreadable("Die App kann diesen Beleg nicht lesen. Trag die Werte selbst ein.");
   }
 }
@@ -92,20 +90,29 @@ export async function previewEdaten(userId: string, jahr: SupportedTaxYear, zuga
     throw rejection(result);
   }
 
-  const existing = findTaxYear(database, userId, jahr) ? listEntries(userId, jahr) : [];
-  const abgerufen = new Set(result.belege.map(({ id }) => edatenKey(id)));
+  const { existing, edatenIds } = database.transaction((tx) => {
+    const current = findTaxYear(tx, userId, jahr);
+    if (!current) return { existing: [], edatenIds: new Map<string, string | null>() };
+    const rows = tx.query.entries
+      .findMany({ columns: { id: true, edatenId: true }, where: (row, { eq }) => eq(row.taxYearId, current.id) })
+      .sync();
+    return {
+      existing: readYearEntries(tx, current).entries,
+      edatenIds: new Map(rows.map(({ id, edatenId }) => [id, edatenId])),
+    };
+  });
+  const abgerufen = new Set(result.belege.map(({ id }) => id));
   return {
     status: "vorschau" as const,
+    vorhandeneIds: existing.map(({ id }) => id),
     belege: result.belege.map(({ id, belegart, xml }) => {
       const beleg = readBeleg(belegart, xml, idnr);
       if (!beleg.entry) return { id, ...beleg, status: "nicht_uebernehmbar" as const };
       const { titel, entry } = beleg;
-      const imported = existing.find(({ idempotencyKey }) => idempotencyKey === edatenKey(id));
+      const imported = existing.find((row) => edatenIds.get(row.id) === id);
       const vorhanden = imported
         ? [imported]
-        : existing.filter(
-            ({ kind, idempotencyKey }) => kind === entry.kind && !(idempotencyKey && abgerufen.has(idempotencyKey)),
-          );
+        : existing.filter((row) => row.kind === entry.kind && !abgerufen.has(edatenIds.get(row.id) ?? ""));
       const status: Uebernahmestatus = imported
         ? Bun.deepEquals(imported.payload, entry.payload)
           ? "uebernommen"
@@ -119,25 +126,28 @@ export async function previewEdaten(userId: string, jahr: SupportedTaxYear, zuga
   };
 }
 
-export function importEdaten(userId: string, jahr: SupportedTaxYear, { belege }: EdatenImport): void {
+export function importEdaten(userId: string, jahr: SupportedTaxYear, { vorhandeneIds, belege }: EdatenImport): void {
   database.transaction(
     (tx) => {
       const year = findTaxYear(tx, userId, jahr) ?? insertTaxYear(tx, userId, jahr);
       assertTaxYearWritable(tx, year.id);
-      for (const { id, titel, entry, ersetzt } of belege) {
+      const rows = tx.query.entries.findMany({ where: (row, { eq }) => eq(row.taxYearId, year.id) }).sync();
+      const unseen = rows.filter(
+        (row) => !vorhandeneIds.includes(row.id) && !belege.some(({ id }) => id === row.edatenId),
+      );
+      if (unseen.some((row) => belege.some(({ entry }) => entry.kind === row.kind)))
+        throw new ConflictError("Inzwischen gibt es einen neuen Eintrag dieser Art. Ruf die Belege erneut ab.");
+      for (const { id: edatenId, titel, entry, ersetzt } of belege) {
         const { kind, payload } = toEntry(titel, entry);
-        const idempotencyKey = edatenKey(id);
         const imported = tx.query.entries
-          .findFirst({
-            where: (row, { and, eq }) => and(eq(row.taxYearId, year.id), eq(row.idempotencyKey, idempotencyKey)),
-          })
+          .findFirst({ where: (row, { and, eq }) => and(eq(row.taxYearId, year.id), eq(row.edatenId, edatenId)) })
           .sync();
         if (imported && Bun.deepEquals(imported.payload, payload)) continue;
         if (imported && imported.id !== ersetzt?.id)
           throw new ConflictError("Ein Beleg wurde bereits übernommen. Ruf die Belege erneut ab.");
         if (!ersetzt) {
           tx.insert(entries)
-            .values({ taxYearId: year.id, kind, titel, payload, herkunft: "edaten", via: "web", idempotencyKey })
+            .values({ taxYearId: year.id, kind, titel, payload, herkunft: "edaten", via: "web", edatenId })
             .run();
           continue;
         }
@@ -145,8 +155,8 @@ export function importEdaten(userId: string, jahr: SupportedTaxYear, { belege }:
         if (replaced.kind !== kind || replaced.updatedAt.toISOString() !== ersetzt.updatedAt)
           throw new ConflictError("Ein Eintrag wurde zwischenzeitlich geändert. Ruf die Belege erneut ab.");
         database.$client.run(
-          "update entries set titel = ?, payload = ?, herkunft = 'edaten', via = 'web', idempotency_key = ?, updated_at = ? where id = ?",
-          [titel, JSON.stringify(payload), idempotencyKey, nextUpdatedAt(replaced.updatedAt).getTime(), replaced.id],
+          "update entries set titel = ?, payload = ?, herkunft = 'edaten', via = 'web', edaten_id = ?, updated_at = ? where id = ?",
+          [titel, JSON.stringify(payload), edatenId, nextUpdatedAt(replaced.updatedAt).getTime(), replaced.id],
         );
       }
     },

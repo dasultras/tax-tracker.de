@@ -28,13 +28,20 @@ import { plural } from "@/lib/format";
 
 const edatenRoute = (jahr: SupportedTaxYear) => getBrowserApi().api.v1.years({ jahr }).edaten;
 type Abruf = NonNullable<Awaited<ReturnType<ReturnType<typeof edatenRoute>["post"]>>["data"]>;
-type Beleg = Extract<Abruf, { status: "vorschau" }>["belege"][number];
+type Vorschau = Extract<Abruf, { status: "vorschau" }>;
+type Beleg = Vorschau["belege"][number];
 type Vorschlag = Exclude<Beleg, { status: "nicht_uebernehmbar" }>;
 type Step =
   | { name: "zugang" }
   | { name: "freischaltung" }
   | { name: "freigeschaltet" }
-  | { name: "vorschau"; waehlbar: Vorschlag[]; uebernommen: Vorschlag[]; ohneEintrag: Beleg[] };
+  | {
+      name: "vorschau";
+      vorhandeneIds: Vorschau["vorhandeneIds"];
+      waehlbar: Vorschlag[];
+      uebernommen: Vorschlag[];
+      ohneEintrag: Beleg[];
+    };
 
 const NEU = "neu";
 const AUSLASSEN = "auslassen";
@@ -107,6 +114,7 @@ function ElsterImportFlow({
         setChoices({});
         setStep({
           name: "vorschau",
+          vorhandeneIds: data.vorhandeneIds,
           waehlbar: vorschlaege.filter(({ status }) => status !== "uebernommen"),
           uebernommen: vorschlaege.filter(({ status }) => status === "uebernommen"),
           ohneEintrag: data.belege.filter(({ status }) => status === "nicht_uebernehmbar"),
@@ -240,7 +248,7 @@ function ElsterImportFlow({
       </StepLayout>
     );
 
-  const { waehlbar, uebernommen, ohneEintrag } = step;
+  const { vorhandeneIds, waehlbar, uebernommen, ohneEintrag } = step;
   const choiceOf = ({ id, status }: Vorschlag) => choices[id] ?? (status === "neu" ? NEU : undefined);
   const undecided = waehlbar.filter((beleg) => !choiceOf(beleg)).length;
   const selected = waehlbar.filter((beleg) => {
@@ -255,6 +263,7 @@ function ElsterImportFlow({
     startTransition(async () => {
       try {
         const { error: failure } = await edatenRoute(jahr).import.post({
+          vorhandeneIds,
           belege: selected.map((beleg) => {
             const replaced = beleg.vorhanden.find(({ id }) => id === choiceOf(beleg));
             return {
@@ -344,7 +353,10 @@ function ElsterImportFlow({
             {uebernommen.map((beleg) => (
               <li key={beleg.id} className="flex items-start gap-2">
                 <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success" />
-                {[beleg.titel, belegDetail(beleg)].filter(Boolean).join(", ")}
+                <div className="min-w-0 flex-1">
+                  {[beleg.titel, belegDetail(beleg)].filter(Boolean).join(", ")}
+                  <BelegValues beleg={beleg} />
+                </div>
               </li>
             ))}
           </ul>

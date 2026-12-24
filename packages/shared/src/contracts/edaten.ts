@@ -8,6 +8,7 @@ const EDATEN_KINDS = ["lstb", "vor.kv_meldung", "est1a.lohnersatz"] as const;
 export type EdatenKind = (typeof EDATEN_KINDS)[number];
 
 export const EdatenImportSchema = z.object({
+  vorhandeneIds: z.array(z.string()),
   belege: z
     .array(
       z.object({

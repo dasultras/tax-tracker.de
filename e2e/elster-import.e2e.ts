@@ -122,6 +122,8 @@ test("schaltet den Belegabruf frei und übernimmt ausgewählte Belege von ELSTER
   await expect(dialog.getByRole("heading", { name: "Schon übernommen" })).toBeVisible();
   await expect(dialog.getByRole("checkbox")).toHaveCount(1);
   await expect(dialog.getByRole("radio")).toHaveCount(0);
+  await dialog.getByText("Alle Werte, 1 Angabe ohne Übernahme").click();
+  await expect(dialog.getByText("Leistungen mit Progressionsvorbehalt")).toBeVisible();
   await capturePrMedia(page, "elster-abruf-erneut");
   await dialog.getByRole("button", { name: "1 Beleg übernehmen" }).click();
   await expect(page.getByRole("row").filter({ hasText: "Lohnersatzleistung" })).toBeVisible();

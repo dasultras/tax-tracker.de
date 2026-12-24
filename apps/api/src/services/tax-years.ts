@@ -263,7 +263,7 @@ export function deleteTaxYear(userId: string, jahr: number): void {
 }
 
 export function serializeEntry(row: typeof entries.$inferSelect) {
-  const { id, taxYearId, createdAt, updatedAt, datum, documentId, idempotencyKey, ...content } = row;
+  const { id, taxYearId, createdAt, updatedAt, datum, documentId, idempotencyKey, edatenId: _, ...content } = row;
   const entry = EntrySchema.parse({
     ...content,
     datum: datum ?? undefined,

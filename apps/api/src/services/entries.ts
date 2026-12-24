@@ -173,7 +173,7 @@ export function updateEntry(
       assertArbeitsmittelYearsWritable(tx, year, [previous], [entry]);
       const updatedAt = nextUpdatedAt(existing.updatedAt);
       database.$client.run(
-        "update entries set kind = ?, titel = ?, datum = ?, payload = ?, herkunft = ?, via = ?, document_id = ?, updated_at = ? where id = ?",
+        "update entries set kind = ?, titel = ?, datum = ?, payload = ?, herkunft = ?, via = ?, document_id = ?, edaten_id = ?, updated_at = ? where id = ?",
         [
           content.kind,
           content.titel,
@@ -182,6 +182,7 @@ export function updateEntry(
           content.herkunft,
           content.via,
           content.documentId,
+          content.kind === existing.kind ? existing.edatenId : null,
           updatedAt.getTime(),
           existing.id,
         ],

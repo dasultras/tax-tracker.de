@@ -5,7 +5,7 @@ import type { Profile } from "@tax-tracker/shared/contracts/profile";
 import { certificates, documents, submissions } from "@tax-tracker/shared/db/schema";
 import { createSession, pin, request, sealed, useTestDatabase } from "../test-support";
 import { database } from "../db";
-import { createEntry, listEntries } from "../services/entries";
+import { createEntry, listEntries, updateEntry } from "../services/entries";
 import { acknowledgeEricNotice } from "../services/eric-notice";
 import { setEricFetcher } from "../services/eric";
 import { saveProfile } from "../services/profile";
@@ -86,6 +86,7 @@ const abruf = (...belege: Extract<BelegAbrufResponse, { status: "ok" }>["belege"
 const lstb = (id: string, xml: string | null = lstbXml("50000.00")) => ({ id, belegart: "VaSt_LStB", xml });
 
 type Vorschau = {
+  vorhandeneIds: string[];
   belege: {
     id: string;
     titel: string;
@@ -94,13 +95,16 @@ type Vorschau = {
     vorhanden: { id: string; updatedAt: string }[];
   }[];
 };
+let vorhandeneIds: string[];
 async function vorschau(...belege: Parameters<typeof abruf>) {
   mockEric(abruf(...belege));
   const response = await preview();
   expect(response.status).toBe(200);
-  return ((await response.json()) as Vorschau).belege;
+  const body = (await response.json()) as Vorschau;
+  ({ vorhandeneIds } = body);
+  return body.belege;
 }
-const importieren = (...belege: object[]) => post(`${year}/edaten/import`, { belege });
+const importieren = (...belege: object[]) => post(`${year}/edaten/import`, { vorhandeneIds, belege });
 const auswahl = ({ id, titel, entry }: Vorschau["belege"][number], ersetzt?: { id: string; updatedAt: string }) => ({
   id,
   titel,
@@ -149,7 +153,7 @@ test("previews receipts for the profile's IdNr without creating the year or expo
     expect(JSON.stringify(logs.mock.calls)).not.toContain(secret);
   }
   const { belege, ...rest } = JSON.parse(text) as Vorschau;
-  expect(rest).toEqual({ status: "vorschau" } as object);
+  expect(rest as object).toEqual({ status: "vorschau", vorhandeneIds: [] });
   expect(belege.map(({ id, titel, status }) => [id, titel, status])).toEqual([
     ["a", "Lohnsteuerbescheinigung", "neu"],
     ["b", "Lohnersatzleistung", "neu"],
@@ -232,7 +236,7 @@ test("rejects unusable requests before calling ELSTER", async () => {
   expect((await post("/api/v1/edaten/freischaltung", { certificateId, pin }, {})).status).toBe(401);
   const { kind, titel, payload } = manual(1);
   const belege = [{ id: "a", titel, entry: { kind, payload } }];
-  expect((await post(`${year}/edaten/import`, { belege }, {})).status).toBe(401);
+  expect((await post(`${year}/edaten/import`, { vorhandeneIds: [], belege }, {})).status).toBe(401);
   expect((await post("/api/v1/years/2026/edaten", { certificateId, pin })).status).toBe(422);
   expect((await preview({ certificateId: "missing" })).status).toBe(404);
   expect((await preview({ certificateId: insertCertificate({ validUntil: "20200101000000Z" }) })).status).toBe(422);
@@ -291,21 +295,20 @@ test("imports new receipts once and recognises them later", async () => {
     titel: "Lohnsteuerbescheinigung",
     herkunft: "edaten",
     via: "web",
-    idempotencyKey: "edaten:a",
     payload: { brutto_cent: 5_000_000 },
   });
 
   const again = await vorschau(lstb("a"), lstb("second"), lstb("a2"));
   expect(again.map(({ status }) => status)).toEqual(["uebernommen", "neu", "neu"]);
   const [changed, corrected] = await vorschau(lstb("a", lstbXml("51000.00")), lstb("a2"));
-  expect(changed).toMatchObject({ status: "geaendert", vorhanden: [{ idempotencyKey: "edaten:a" }] });
+  expect(changed).toMatchObject({ status: "geaendert", vorhanden: [{ kind: "lstb" }] });
   expect(corrected!.status).toBe("neu");
   expect((await importieren(auswahl(changed!))).status).toBe(409);
   expect((await importieren(auswahl(changed!, changed!.vorhanden[0]))).status).toBe(204);
   expect(listEntries(userId, 2025, { kind: "lstb" })).toMatchObject([{ payload: { brutto_cent: 5_100_000 } }]);
 
   const [replacement] = await vorschau(lstb("new-id"));
-  expect(replacement).toMatchObject({ status: "vorhanden", vorhanden: [{ idempotencyKey: "edaten:a" }] });
+  expect(replacement).toMatchObject({ status: "vorhanden", vorhanden: [{ kind: "lstb" }] });
 });
 
 test("replaces a manual entry and keeps its document, or adds the receipt next to it", async () => {
@@ -334,7 +337,6 @@ test("replaces a manual entry and keeps its document, or adds the receipt next t
     titel: "Lohnsteuerbescheinigung",
     herkunft: "edaten",
     documentId,
-    idempotencyKey: "edaten:a",
     payload: { brutto_cent: 5_000_000 },
   });
 });
@@ -365,6 +367,43 @@ test("changes nothing when one of the choices is outdated", async () => {
   );
   expect((await importieren({ ...auswahl(a!), entry: { kind: "offen", payload: {} } })).status).toBe(422);
   expect(listEntries(userId, 2025)).toEqual(before);
+});
+
+test("rejects a preview that misses an entry added in the meantime", async () => {
+  createEntry(userId, 2025, manual(1));
+  const [a] = await vorschau(lstb("a"));
+  createEntry(userId, 2025, manual(5_000_000));
+  const before = listEntries(userId, 2025);
+  expect((await importieren(auswahl(a!))).status).toBe(409);
+  expect((await importieren(auswahl(a!, a!.vorhanden[0]))).status).toBe(409);
+  expect(listEntries(userId, 2025)).toEqual(before);
+});
+
+test("keeps the idempotency key of a replaced entry", async () => {
+  const input = { ...manual(5_000_000), idempotencyKey: "edaten:a" };
+  createEntry(userId, 2025, input);
+  const [a] = await vorschau(lstb("a"));
+  expect(a!.status).toBe("vorhanden");
+  expect((await importieren(auswahl(a!, a!.vorhanden[0]))).status).toBe(204);
+  expect(() => createEntry(userId, 2025, input)).toThrow("Idempotenzschlüssel");
+  expect(listEntries(userId, 2025)).toHaveLength(1);
+});
+
+test("offers a receipt again once its entry became a different kind", async () => {
+  const [a] = await vorschau(lstb("a"));
+  await importieren(auswahl(a!));
+  const [entry] = listEntries(userId, 2025);
+  updateEntry(userId, 2025, entry!.id, {
+    kind: "offen",
+    titel: "Unklar",
+    herkunft: "nutzer",
+    via: "web",
+    payload: {},
+  });
+  const [again] = await vorschau(lstb("a"));
+  expect(again!.status).toBe("neu");
+  expect((await importieren(auswahl(again!))).status).toBe(204);
+  expect(listEntries(userId, 2025).map(({ kind }) => kind)).toEqual(expect.arrayContaining(["offen", "lstb"]));
 });
 
 test("keeps the ELSTER origin only while the values are unchanged", async () => {

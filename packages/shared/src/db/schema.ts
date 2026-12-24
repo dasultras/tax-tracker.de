@@ -388,10 +388,12 @@ export const entries = sqliteTable(
     via: text("via").notNull(),
     documentId: text("document_id").references(() => documents.id),
     idempotencyKey: text("idempotency_key"),
+    edatenId: text("edaten_id"),
     ...timestamps,
   },
   (table) => [
     uniqueIndex("entries_tax_year_id_idempotency_key_unique").on(table.taxYearId, table.idempotencyKey),
+    uniqueIndex("entries_tax_year_id_edaten_id_unique").on(table.taxYearId, table.edatenId),
     index("entries_tax_year_id_kind_idx").on(table.taxYearId, table.kind),
     check("entries_payload_json", jsonValid(table.payload)),
     check("entries_herkunft_check", oneOf(table.herkunft, HERKUNFT)),
