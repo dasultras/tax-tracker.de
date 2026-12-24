@@ -10,6 +10,49 @@ import { database } from "./db";
 
 useTestDatabase();
 
+test("publishes only the names and IDs of enabled providers and logs skipped settings without values", async () => {
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "--no-env-file",
+      "-e",
+      `
+        import { app } from "./app";
+        const response = await app.handle(new Request("http://localhost/api/v1/sign-in-providers"));
+        console.log(await response.text());
+      `,
+    ],
+    {
+      cwd: import.meta.dir,
+      env: {
+        DATABASE_PATH: ":memory:",
+        GITHUB_CLIENT_ID: "hidden-id",
+        GITHUB_CLIENT_SECRET: "hidden-secret",
+        DISCORD_CLIENT_ID: "hidden-id",
+        DISCORD_CLIENT_SECRET: "hidden-secret",
+        GOOGLE_CLIENT_ID: "hidden-id",
+        GOOGLE_CLIENT_SECRET: "  ",
+        MICROSOFT_CLIENT_SECRET: "hidden-secret",
+        SPOTIFY_CLIENT_ID: "hidden-id",
+        SPOTIFY_CLIENT_SECRET: "hidden-secret",
+      },
+      stdout: "pipe",
+    },
+  );
+  const output = await new Response(child.stdout).text();
+  expect(await child.exited).toBe(0);
+  expect(output).not.toContain("hidden-");
+  const lines = output.trim().split("\n");
+  expect(JSON.parse(lines.pop()!)).toEqual([
+    { id: "discord", name: "Discord" },
+    { id: "github", name: "GitHub" },
+  ]);
+  expect(lines).toHaveLength(3);
+  expect(output).toContain("GOOGLE_CLIENT_SECRET");
+  expect(output).toContain("MICROSOFT_CLIENT_ID");
+  expect(output).toContain("spotify");
+});
+
 test("enabling DCR does not throttle local OIDC sign-ins", async () => {
   const endpoint = new URL("/api/auth/sign-in/social", oauthIssuer);
   const signIn = () =>

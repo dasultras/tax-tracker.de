@@ -1,19 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { generateKeyPairSync } from "node:crypto";
 import { LEGAL_ENV_KEYS, parseEnv, parseLegalEnv } from "./env";
-
-const appleKey = generateKeyPairSync("ec", { namedCurve: "P-256" })
-  .privateKey.export({ format: "pem", type: "pkcs8" })
-  .toString();
-const appleKeyLine = appleKey.replace(/-----.+-----|\n/g, "");
-const google = { GOOGLE_CLIENT_ID: "google", GOOGLE_CLIENT_SECRET: "secret" };
-const apple = {
-  APPLE_CLIENT_ID: "de.example.web",
-  APPLE_TEAM_ID: "TEAM",
-  APPLE_KEY_ID: "KEY",
-  APPLE_PRIVATE_KEY: appleKey,
-};
-const oidc = { OIDC_CLIENT_ID: "oidc", OIDC_ISSUER: "https://id.example.com/" };
 
 describe("environment", () => {
   test("provides local development defaults", () => {
@@ -24,7 +10,6 @@ describe("environment", () => {
     expect(env.ERIC_URL).toBe(`http://localhost:${env.ERIC_PORT}`);
     expect(env.DATABASE_PATH).toBeUndefined();
     expect(env.BETTER_AUTH_URL).toBe(env.WEB_ORIGIN);
-    expect(env.SIGN_IN_PROVIDERS).toEqual([]);
     expect(env.PASSKEYS_ENABLED).toBe(true);
     expect(env.AUTH_ALLOWED_EMAILS).toEqual([]);
     expect(env.DOCUMENT_STORAGE).toBe("filesystem");
@@ -56,21 +41,6 @@ describe("environment", () => {
     expect(parseEnv({ ERIC_HERSTELLER_ID: "12345" }).ERIC_HERSTELLER_ID).toBe("12345");
     expect(parseEnv({ LOG_LEVEL: "debug" }).LOG_LEVEL).toBe("debug");
   });
-
-  test("enables the configured sign-in providers", () => {
-    expect(parseEnv({ ...google, ...apple, ...oidc })).toMatchObject({
-      SIGN_IN_PROVIDERS: ["google", "apple", "oidc"],
-      OIDC_DISCOVERY_URL: "https://id.example.com/.well-known/openid-configuration",
-    });
-    expect(parseEnv({ ...oidc, GOOGLE_CLIENT_ID: "", APPLE_CLIENT_ID: "" }).SIGN_IN_PROVIDERS).toEqual(["oidc"]);
-  });
-
-  test.each([appleKey, appleKey.replaceAll("\n", "\\n"), appleKeyLine])(
-    "reads the Apple key with and without PEM formatting",
-    (APPLE_PRIVATE_KEY) => {
-      expect(parseEnv({ ...apple, APPLE_PRIVATE_KEY }).APPLE_PRIVATE_KEY).toBe(appleKeyLine);
-    },
-  );
 
   test("offers passkeys only with an allowlist on HTTPS or localhost", () => {
     expect(parseEnv({ WEB_ORIGIN: "https://tax.example.com" }).PASSKEYS_ENABLED).toBe(true);
@@ -115,13 +85,6 @@ describe("environment", () => {
   });
 
   test.each([
-    { ...google, GOOGLE_CLIENT_SECRET: "" },
-    { ...apple, APPLE_KEY_ID: "" },
-    { ...apple, APPLE_PRIVATE_KEY: "-----BEGIN PRIVATE KEY-----" },
-    { ...apple, APPLE_PRIVATE_KEY: "./AuthKey_KEY.p8" },
-    { ...oidc, OIDC_ISSUER: "" },
-    { ...google, AUTH_ACCESS_MODE: "oidc" },
-    { ...apple, AUTH_ACCESS_MODE: "oidc" },
     { DOCUMENT_STORAGE: "paperless" },
     { DOCUMENT_STORAGE: "s3", S3_BUCKET: "receipts", S3_ACCESS_KEY_ID: "key-id", S3_SECRET_ACCESS_KEY: "secret" },
     { DOCUMENT_STORAGE: "s3", S3_REGION: "auto", S3_ACCESS_KEY_ID: "key-id", S3_SECRET_ACCESS_KEY: "secret" },

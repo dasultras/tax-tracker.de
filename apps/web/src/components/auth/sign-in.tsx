@@ -1,10 +1,10 @@
 "use client";
 
-import type { SignInProvider } from "@tax-tracker/shared/env";
 import { ArrowLeft, CircleAlert, CircleCheck, CircleX, Fingerprint, LogIn } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useRef, useState, useTransition, type CSSProperties, type ReactNode } from "react";
 import { TaxTrackerLogo } from "@/components/tax-tracker-logo";
+import type { getSignInMethods } from "@/lib/api";
 import styles from "./sign-in.module.css";
 import { Button } from "@/components/ui/button";
 
@@ -53,12 +53,11 @@ function AppleIcon() {
   );
 }
 
-const OPTIONS = {
-  google: { label: "Mit Google anmelden", icon: <GoogleIcon /> },
-  apple: { label: "Mit Apple anmelden", icon: <AppleIcon /> },
-  oidc: { label: "Mit Single Sign-on anmelden", icon: <LogIn aria-hidden="true" className="size-[18px]" /> },
-  passkey: { label: "Mit Passkey anmelden", icon: <Fingerprint aria-hidden="true" className="size-[18px]" /> },
-} satisfies Record<SignInProvider | "passkey", unknown>;
+const icons: Record<string, ReactNode> = {
+  google: <GoogleIcon />,
+  apple: <AppleIcon />,
+  passkey: <Fingerprint aria-hidden="true" className="size-[18px]" />,
+};
 
 async function post(path: string, body: object): Promise<{ url?: string }> {
   const response = await fetch(`/api/auth${path}`, {
@@ -71,11 +70,7 @@ async function post(path: string, body: object): Promise<{ url?: string }> {
   return result;
 }
 
-type Methods = {
-  providers: SignInProvider[];
-  passkeys: boolean;
-  children: ReactNode;
-};
+type Methods = Awaited<ReturnType<typeof getSignInMethods>> & { children: ReactNode };
 
 function SignInSheet({
   providers,
@@ -88,12 +83,18 @@ function SignInSheet({
 }: Methods & {
   failure?: string;
   pending?: boolean;
-  onSelect?: (method: keyof typeof OPTIONS) => void;
+  onSelect?: (method: string) => void;
   outcome?: "success" | "failure";
 }) {
-  const options = [...providers, ...(passkeys ? (["passkey"] as const) : [])];
+  const options = providers?.slice() ?? [];
+  if (providers && passkeys) options.push({ id: "passkey", name: "Passkey" });
+  const rows = Math.max(1, options.length);
   return (
-    <div className={styles.scene} data-count={options.length}>
+    <div
+      className={styles.scene}
+      data-count={options.length}
+      style={{ "--rows": rows, "--desktop-rows": Math.ceil(rows / 2) } as CSSProperties}
+    >
       <TaxTrackerLogo size="xl" className="mb-7 md:mb-[38px]" />
       <div className={styles.tray}>
         <div className={styles.slot}>
@@ -102,7 +103,7 @@ function SignInSheet({
               <div className={styles.corners} aria-hidden="true">
                 <i />
               </div>
-              {!providers.length && (
+              {providers?.length === 0 && (
                 <p className="text-center text-muted-foreground">
                   Für diese Instanz ist noch kein Anmeldedienst eingerichtet.
                 </p>
@@ -117,20 +118,20 @@ function SignInSheet({
                 </p>
               )}
               <div className="grid gap-x-[18px] gap-y-[15px] py-[5px] md:grid-cols-2 md:gap-y-[17px]">
-                {options.map((option) => (
+                {options.map(({ id, name }) => (
                   <Button
-                    key={option}
-                    variant={option === "passkey" || (option === "oidc" && options.length === 1) ? "accent" : "outline"}
+                    key={id}
+                    variant={id === "passkey" || (id === "oidc" && options.length === 1) ? "accent" : "outline"}
                     size="lg"
-                    data-provider={option}
-                    className="relative w-full gap-2 rounded-[7px] px-1 font-semibold before:absolute before:inset-x-0 before:-inset-y-[5px] md:gap-2.5 md:last:odd:col-span-2"
+                    data-provider={id}
+                    className="relative h-auto min-h-9 w-full gap-2 rounded-[7px] px-1 font-semibold whitespace-normal before:absolute before:inset-x-0 before:-inset-y-[5px] md:gap-2.5 md:last:odd:col-span-2"
                     aria-disabled={pending}
                     onClick={() => {
-                      if (!pending) onSelect?.(option);
+                      if (!pending) onSelect?.(id);
                     }}
                   >
-                    {OPTIONS[option].icon}
-                    {OPTIONS[option].label}
+                    {icons[id] ?? <LogIn aria-hidden="true" className="size-[18px]" />}
+                    Mit {name} anmelden
                   </Button>
                 ))}
               </div>
@@ -242,7 +243,7 @@ export function SignIn({
     setPlaying(true);
   }
 
-  function signIn(provider: SignInProvider) {
+  function signIn(provider: string) {
     startTransition(async () => {
       try {
         const { url } = await post("/sign-in/social", {
@@ -290,7 +291,7 @@ export function SignIn({
       {playing && <Outcome {...methods} result="failure" onFinish={() => setPlaying(false)} />}
       <SignInSheet
         {...methods}
-        failure={failure}
+        failure={methods.providers ? failure : "unreachable"}
         pending={pending}
         onSelect={(option) => (option === "passkey" ? signInWithPasskey() : signIn(option))}
       />

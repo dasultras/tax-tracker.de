@@ -11,8 +11,7 @@ Compose veröffentlicht nur den Port von `web`. Leite den HTTPS-Verkehr für die
 - Ein veröffentlichtes Release-Image mit ERiC unter `ghcr.io/dasultras/tax-tracker.de:latest`
 - Bun ≥ 1.5.0 auf dem Host für `init-env`
 - Eine Domain mit TLS
-- Mindestens ein Anmeldedienst: Google, Apple oder ein OpenID-Connect-Provider wie Pocket ID, Authentik, Keycloak oder
-  Zitadel
+- Mindestens ein Anmeldedienst für die erste Anmeldung, zum Beispiel Google, GitHub oder ein eigener OIDC-Provider
 
 ## 1. Repository klonen
 
@@ -26,26 +25,40 @@ Die ERiC-Bibliotheken und ihre Lizenz sind enthalten.
 
 ## 2. Anmeldung einrichten
 
-Lege bei mindestens einem Anbieter einen Client an. Die Anmeldeseite zeigt jeden Anbieter, dessen `*_CLIENT_ID` in `.env`
-steht. Fehlt dazu ein Pflichtwert, startet die API nicht.
+Lege bei jedem gewünschten Anbieter einen Client an. Die Redirect URI lautet
+`https://<deine-domain>/api/auth/callback/<provider>`. Setze für `<provider>` die ID in Kleinbuchstaben ein.
 
-| Anbieter                                                                | Redirect URI                                      | Variablen                                                               |
-| ----------------------------------------------------------------------- | ------------------------------------------------- | ----------------------------------------------------------------------- |
-| [Google](https://console.cloud.google.com/apis/credentials)             | `https://<deine-domain>/api/auth/callback/google` | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                              |
-| [Apple](https://developer.apple.com/account/resources/identifiers/list) | `https://<deine-domain>/api/auth/callback/apple`  | `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` |
-| OpenID Connect                                                          | `https://<deine-domain>/api/auth/callback/oidc`   | `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_ISSUER`                   |
+Für die meisten [Anbieter von Better Auth](https://better-auth.com/docs/concepts/oauth) reichen zwei Variablen in `.env`.
+Der Name vor `_CLIENT_ID` und `_CLIENT_SECRET` ist die ID in Großbuchstaben.
 
-- **Apple** setzt das Apple Developer Program und eine öffentliche HTTPS-Domain voraus. `APPLE_CLIENT_ID` ist die Services
-  ID, `APPLE_PRIVATE_KEY` der Inhalt der `.p8`-Datei in einer Zeile. Wer „E-Mail-Adresse verbergen“ wählt, meldet sich mit
-  einer Apple-Relay-Adresse an und braucht diese in der Allowlist.
-- **OpenID Connect** braucht einen Confidential Client mit den Scopes `openid profile email`. Der Provider muss
-  `email_verified: true` liefern. Sonst braucht es ein eigenes `mapProfileToUser` in `apps/api/src/auth.ts`.
+| Anbieter                                                       | Pfad der Redirect URI        | Variablen                                    |
+| -------------------------------------------------------------- | ---------------------------- | -------------------------------------------- |
+| [Google](https://better-auth.com/docs/authentication/google)   | `/api/auth/callback/google`  | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`   |
+| [GitHub](https://better-auth.com/docs/authentication/github)   | `/api/auth/callback/github`  | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`   |
+| [Discord](https://better-auth.com/docs/authentication/discord) | `/api/auth/callback/discord` | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` |
+
+- [Apple](https://developer.apple.com/documentation/signinwithapple/configuring-your-environment-for-sign-in-with-apple)
+  setzt eine App im App Store mit „Mit Apple anmelden“ und eine öffentliche HTTPS-Domain voraus. Verwende für `apple`
+  die Services ID als `APPLE_CLIENT_ID`, dazu `APPLE_TEAM_ID`, `APPLE_KEY_ID` und den Inhalt der `.p8`-Datei in einer Zeile
+  als `APPLE_PRIVATE_KEY`. Die API erzeugt daraus das Client Secret. Wer die E-Mail-Adresse verbirgt, braucht die
+  [Relay-Adresse](https://support.apple.com/de-de/105078) in der Allowlist.
+- [Amazon Cognito](https://better-auth.com/docs/authentication/cognito) braucht für `cognito` zusätzlich
+  `COGNITO_DOMAIN` (ohne `https://`), `COGNITO_REGION` und `COGNITO_USERPOOL_ID`.
+- Verwende für [PayPal](https://better-auth.com/docs/authentication/paypal) einen Live-Client.
+- Für eigenes [OpenID Connect](https://better-auth.com/docs/plugins/generic-oauth) ist die ID `oidc`. Setze
+  `OIDC_CLIENT_ID` und entweder `OIDC_ISSUER` oder `OIDC_DISCOVERY_URL`. Bei einem Confidential Client kommt
+  `OIDC_CLIENT_SECRET` dazu. Gib die Scopes `openid profile email` frei.
+
+Die API prüft beim Start die lokalen Einstellungen. Fehlt ein Pflichtwert oder kann der Anbieter keine bestätigte
+E-Mail-Adresse liefern, überspringt die API ihn und protokolliert den Grund in `docker compose logs api`.
+Die übrigen Anbieter bleiben aktiv. Ob der Anbieter die Zugangsdaten akzeptiert und die E-Mail-Adresse des Kontos
+bestätigt, zeigt sich erst bei der Anmeldung.
 
 Meldet sich jemand über verschiedene Anbieter mit derselben bestätigten E-Mail-Adresse an, landet er im selben Konto.
 
 **Passkeys** richten Nutzer nach der ersten Anmeldung im Kontomenü selbst ein. Dafür braucht es
-`AUTH_ACCESS_MODE=allowlist` und HTTPS. Passkeys gelten nur für die Domain in `BETTER_AUTH_URL`; nach einem Domainwechsel
-müssen sie neu eingerichtet werden.
+`AUTH_ACCESS_MODE=allowlist` und HTTPS oder `localhost`. Passkeys gelten für die Domain in `BETTER_AUTH_URL`.
+Nach einem Domainwechsel müssen sie neu eingerichtet werden.
 
 ## 3. `.env` erzeugen
 
@@ -53,15 +66,15 @@ müssen sie neu eingerichtet werden.
 bun run init-env
 ```
 
-Das Skript erzeugt alle Secrets und Schlüssel, fragt nach den freigeschalteten Adressen (`AUTH_ALLOWED_EMAILS`,
+Das Skript erzeugt `BETTER_AUTH_SECRET` und `DATA_KEY`, fragt nach den freigeschalteten Adressen (`AUTH_ALLOWED_EMAILS`,
 kommagetrennt) und schreibt `.env` mit Modus `600`. Ohne Terminal liest es die Adressen aus der Umgebung.
 Danach in `.env` setzen:
 
-| Variable                        | Wert                                                                                                                                                    |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `WEB_ORIGIN`, `BETTER_AUTH_URL` | `https://<deine-domain>`                                                                                                                                |
-| Variablen deiner Anbieter       | Werte aus [Schritt 2](#2-anmeldung-einrichten)                                                                                                          |
-| `AUTH_ACCESS_MODE`              | `allowlist` beibehalten; `oidc` nur, wenn dein OIDC-Provider den Client selbst auf die richtigen Nutzer beschränkt. Mit Google oder Apple nicht erlaubt |
+| Variable                        | Wert                                                                                                                                                                                        |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WEB_ORIGIN`, `BETTER_AUTH_URL` | `https://<deine-domain>`                                                                                                                                                                    |
+| Variablen deiner Anbieter       | Werte aus [Schritt 2](#2-anmeldung-einrichten)                                                                                                                                              |
+| `AUTH_ACCESS_MODE`              | Bei `allowlist` sind nur bestätigte Adressen aus `AUTH_ALLOWED_EMAILS` zugelassen. Bei `oidc` entscheidet allein der eigene OIDC-Provider. Alle anderen Anmeldearten sind dann deaktiviert. |
 
 ## 4. Starten
 
@@ -120,6 +133,6 @@ Zum Wiederherstellen kopierst du das Verzeichnis bei gestopptem Stack mit `docke
 
 ## Konfiguration
 
-Alle Variablen mit Zweck und Default stehen kommentiert in [`.env.example`](../.env.example); `bun run init-env`
-übernimmt die Kommentare in deine `.env`. Die API prüft die Werte beim Start mit
-[`packages/shared/src/env.ts`](../packages/shared/src/env.ts).
+`bun run init-env` übernimmt die Kommentare aus [`.env.example`](../.env.example) in deine `.env`.
+Die API prüft beim Start die [allgemeinen Einstellungen](../packages/shared/src/env.ts) und die
+[Anmeldedienste](../apps/api/src/auth-providers.ts). Bei Docker Compose erhält nur die API die Zugangsdaten der Anbieter.

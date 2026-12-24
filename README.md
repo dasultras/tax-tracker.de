@@ -42,8 +42,8 @@
   employers, health insurers and authorities with your entries and import only the values you select.
 - **Data classes:** certificates and PINs never reach the model. Profile data and receipts are encrypted with
   AES-256-GCM.
-- **Self-hosted:** one Docker Compose stack with SQLite and encrypted receipt files. Sign in with Google, Apple, your
-  own OpenID Connect provider or a passkey. S3 storage is optional.
+- **Self-hosted:** one Docker Compose stack with SQLite and encrypted receipt files. Sign in with a configured Better Auth
+  provider, your own OpenID Connect provider or a passkey. S3 storage is optional.
 
 ## Self-hosting
 

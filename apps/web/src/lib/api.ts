@@ -5,13 +5,18 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 
-const { API_URL, BETTER_AUTH_URL } = parseEnv(process.env);
+const { API_URL, BETTER_AUTH_URL, PASSKEYS_ENABLED } = parseEnv(process.env);
 export const mcpUrl = new URL("/mcp", BETTER_AUTH_URL).href;
 
 export const api = treaty<App>(API_URL, {
   headers: async () => ({ cookie: (await cookies()).toString() }),
   parseDate: false,
 });
+
+export async function getSignInMethods() {
+  const result = await api.api.v1["sign-in-providers"].get().catch(() => null);
+  return { providers: result?.data ?? null, passkeys: PASSKEYS_ENABLED };
+}
 
 export const getMe = cache(async () => {
   const { data: me, error } = await api.api.v1.me.get();

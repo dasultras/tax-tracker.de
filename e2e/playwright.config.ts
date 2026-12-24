@@ -12,12 +12,6 @@ const live = process.env.ELSTER_LIVE === "1";
 if (live && (!process.env.ERIC_HERSTELLER_ID || !process.env.ELSTER_TEST_PFX)) {
   throw new Error("ELSTER_LIVE requires ERIC_HERSTELLER_ID and ELSTER_TEST_PFX");
 }
-const signIn = {
-  GOOGLE_CLIENT_ID: "e2e.apps.googleusercontent.com",
-  GOOGLE_CLIENT_SECRET: "e2e-google-secret",
-  OIDC_CLIENT_ID: "tax-tracker-dev",
-  OIDC_ISSUER: `http://127.0.0.1:${process.env.DEV_OIDC_PORT ?? "9090"}/dev-oidc`,
-};
 const apiPort = 3001;
 const apiUrl = `http://127.0.0.1:${apiPort}`;
 const liveTempDir = live ? mkdtempSync(join(tmpdir(), "tax-tracker-live-eric-")) : undefined;
@@ -80,7 +74,12 @@ export default defineConfig({
         DATABASE_PATH: ":memory:",
         AUTH_ALLOWED_EMAILS: "alice@tax-tracker.local,robin@tax-tracker.local,kim@tax-tracker.local",
         MCP_ALLOW_DCR: "true",
-        ...signIn,
+        GOOGLE_CLIENT_ID: "e2e.apps.googleusercontent.com",
+        GOOGLE_CLIENT_SECRET: "e2e-google-secret",
+        GITHUB_CLIENT_ID: "e2e-github",
+        GITHUB_CLIENT_SECRET: "e2e-github-secret",
+        OIDC_CLIENT_ID: "tax-tracker-dev",
+        OIDC_ISSUER: `http://127.0.0.1:${process.env.DEV_OIDC_PORT ?? "9090"}/dev-oidc`,
         DATA_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
         ERIC_URL: "http://127.0.0.1:3002",
         OPENPLZ_URL: "http://127.0.0.1:3003",
@@ -96,7 +95,6 @@ export default defineConfig({
       url: "http://localhost:3000/login",
       timeout: 120_000,
       env: {
-        ...signIn,
         API_URL: apiUrl,
         EXTRA_WEB_ORIGINS: "http://127.0.0.1:3000",
         PUBLIC_HOMEPAGE: "true",

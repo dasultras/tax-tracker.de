@@ -1,11 +1,9 @@
-import { parseEnv } from "@tax-tracker/shared/env";
 import type { Metadata } from "next";
 import { LegalLinks } from "@/components/legal-links";
 import { SignIn } from "@/components/auth/sign-in";
+import { getSignInMethods } from "@/lib/api";
 
 export const metadata: Metadata = { title: "Anmelden", robots: { index: false }, referrer: "no-referrer" };
-
-const { SIGN_IN_PROVIDERS, PASSKEYS_ENABLED } = parseEnv(process.env);
 
 export default async function LoginPage({
   searchParams,
@@ -32,8 +30,7 @@ export default async function LoginPage({
 
   return (
     <SignIn
-      providers={SIGN_IN_PROVIDERS}
-      passkeys={PASSKEYS_ENABLED}
+      {...await getSignInMethods()}
       error={typeof error === "string" ? error : undefined}
       callbackURL={callback}
       oauthQuery={oauthQuery}

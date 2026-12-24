@@ -1,4 +1,3 @@
-import { createPrivateKey, sign, type KeyObject } from "node:crypto";
 import { cimd } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
@@ -10,12 +9,11 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { genericOAuth, jwt } from "better-auth/plugins";
 import { Elysia } from "elysia";
+import { readSignInProviders } from "./auth-providers";
 import { database } from "./db";
 
 const env = parseEnv(process.env);
-const appleKey =
-  env.APPLE_PRIVATE_KEY &&
-  createPrivateKey({ key: env.APPLE_PRIVATE_KEY, encoding: "base64", format: "der", type: "pkcs8" });
+const { socialProviders, oidc } = readSignInProviders(process.env, env.AUTH_ACCESS_MODE);
 const allowedEmails = new Set(env.AUTH_ALLOWED_EMAILS);
 const dynamicBaseURL = env.EXTRA_WEB_ORIGINS.length > 0;
 const defaultClientScopes = [mcpStatusScope, mcpTaxReadScope];
@@ -24,24 +22,6 @@ const additionalClientScopes = [mcpTaxWriteScope, offlineAccessScope];
 const mcpScopes = [...defaultClientScopes, ...additionalClientScopes];
 export const oauthIssuer = new URL(env.BETTER_AUTH_URL).origin;
 export const mcpResource = new URL("/mcp", oauthIssuer).href;
-
-function appleClientSecret(privateKey: KeyObject): string {
-  const issuedAt = Math.floor(Date.now() / 1000);
-  const content = [
-    { alg: "ES256", kid: env.APPLE_KEY_ID },
-    {
-      iss: env.APPLE_TEAM_ID,
-      iat: issuedAt,
-      exp: issuedAt + 3600,
-      aud: "https://appleid.apple.com",
-      sub: env.APPLE_CLIENT_ID,
-    },
-  ]
-    .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
-    .join(".");
-  const signature = sign("sha256", Buffer.from(content), { key: privateKey, dsaEncoding: "ieee-p1363" });
-  return `${content}.${signature.toString("base64url")}`;
-}
 
 function isAllowedEmail(email: string): boolean {
   return env.AUTH_ACCESS_MODE === "oidc" || allowedEmails.has(email.toLowerCase());
@@ -68,7 +48,7 @@ export const auth = betterAuth({
       }
     : env.BETTER_AUTH_URL,
   // WHY: Apple returns to the callback with a cross-site form POST.
-  trustedOrigins: env.APPLE_CLIENT_ID ? [...env.WEB_ORIGINS, "https://appleid.apple.com"] : env.WEB_ORIGINS,
+  trustedOrigins: socialProviders.apple ? [...env.WEB_ORIGINS, "https://appleid.apple.com"] : env.WEB_ORIGINS,
   advanced: {
     // WHY: the Next.js proxy forwards the browser host only as X-Forwarded-Host
     trustedProxyHeaders: dynamicBaseURL,
@@ -81,23 +61,7 @@ export const auth = betterAuth({
   },
   disabledPaths: ["/token"],
   database: drizzleAdapter(database, { provider: "sqlite" }),
-  socialProviders: {
-    ...(env.GOOGLE_CLIENT_ID && {
-      google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET },
-    }),
-    ...(env.APPLE_CLIENT_ID &&
-      appleKey && {
-        apple: {
-          clientId: env.APPLE_CLIENT_ID,
-          // WHY: Apple secrets expire, so every token request signs a new one.
-          get clientSecret() {
-            return appleClientSecret(appleKey);
-          },
-          // WHY: Apple sends the name only once, even when the allowlist rejects that first sign-in.
-          mapProfileToUser: ({ name, email }) => ({ name: name || email }),
-        },
-      }),
-  },
+  socialProviders,
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
       if (ctx.path !== "/oauth2/authorize" && ctx.path !== "/oauth2/consent" && ctx.path !== "/oauth2/public-client")
@@ -170,19 +134,7 @@ export const auth = betterAuth({
       },
     }),
     cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
-    genericOAuth({
-      config: env.OIDC_CLIENT_ID
-        ? [
-            {
-              providerId: "oidc",
-              discoveryUrl: env.OIDC_DISCOVERY_URL,
-              clientId: env.OIDC_CLIENT_ID,
-              clientSecret: env.OIDC_CLIENT_SECRET,
-              scopes: ["openid", "profile", "email"],
-            },
-          ]
-        : [],
-    }),
+    genericOAuth({ config: oidc ? [oidc] : [] }),
     ...(env.PASSKEYS_ENABLED
       ? [
           passkey({
@@ -195,6 +147,14 @@ export const auth = betterAuth({
       : []),
   ],
 });
+
+export async function getSignInProviders() {
+  const { socialProviders: registered } = await auth.$context;
+  const providers = registered.filter(({ id }) => id !== oidc?.providerId).map(({ id, name }) => ({ id, name }));
+  // WHY: Better Auth retries failed OIDC discovery when a user selects the provider.
+  if (oidc) providers.push({ id: oidc.providerId, name: "Single Sign-on" });
+  return providers;
+}
 
 export const authMacro = new Elysia({ name: "auth" }).macro({
   auth: {

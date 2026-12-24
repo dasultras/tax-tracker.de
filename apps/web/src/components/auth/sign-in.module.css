@@ -8,7 +8,6 @@
 .scene {
   --edge: 4%;
   --cut: 42px;
-  --rows: 1;
   --tray: calc(206px + (var(--rows) - 1) * 51px);
   --brand: calc(clamp(2rem, 10vw, 3rem) * 1.06 + 28px);
   max-width: 466px;
@@ -19,15 +18,6 @@
   align-items: center;
 }
 
-.scene[data-count="2"] {
-  --rows: 2;
-}
-.scene[data-count="3"] {
-  --rows: 3;
-}
-.scene[data-count="4"] {
-  --rows: 4;
-}
 .tray {
   width: 100%;
 }
@@ -147,19 +137,12 @@
   .scene {
     --edge: 7%;
     --cut: 52px;
-    --tray: calc(234px + (var(--rows) - 1) * 53px);
+    --tray: calc(234px + (var(--desktop-rows) - 1) * 53px);
     --brand: calc(clamp(2.625rem, 5vw, 4.5rem) * 1.06 + 38px);
     max-width: 804px;
   }
   .scene[data-count="1"] {
     max-width: 566px;
-  }
-  .scene[data-count="2"] {
-    --rows: 1;
-  }
-  .scene[data-count="3"],
-  .scene[data-count="4"] {
-    --rows: 2;
   }
   .sheet {
     padding: 45px 46px 52px;

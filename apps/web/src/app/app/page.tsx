@@ -1,4 +1,3 @@
-import { parseEnv } from "@tax-tracker/shared/env";
 import { SignInSuccess } from "@/components/auth/sign-in";
 import { LegalLinks } from "@/components/legal-links";
 import { ScreenHeader, Surface, SurfaceTitle } from "@/components/app/screen";
@@ -8,6 +7,7 @@ import { TransmittedNotice } from "@/components/app/tax-year";
 import { Amount, FreigrenzeMark } from "@/components/data-marks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { getSignInMethods } from "@/lib/api";
 import { filingTypeLabel, formatDate, plural } from "@/lib/format";
 import { getRequestTime } from "@/lib/request-time";
 import { JAHRESWERTE } from "@tax-tracker/shared/steuer/jahreswerte";
@@ -15,8 +15,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = { title: "Übersicht" };
-
-const { SIGN_IN_PROVIDERS, PASSKEYS_ENABLED } = parseEnv(process.env);
 
 const berlinDate = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Europe/Berlin",
@@ -52,7 +50,7 @@ export default async function UebersichtPage({
   return (
     <div className="flex flex-col gap-6">
       {params.signIn === "1" && (
-        <SignInSuccess providers={SIGN_IN_PROVIDERS} passkeys={PASSKEYS_ENABLED}>
+        <SignInSuccess {...await getSignInMethods()}>
           <LegalLinks />
         </SignInSuccess>
       )}

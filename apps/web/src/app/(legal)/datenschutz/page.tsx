@@ -1,7 +1,8 @@
-import { parseEnv } from "@tax-tracker/shared/env";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
 import { EricPrivacyInformation } from "@/components/eric-privacy-information";
+import { getSignInMethods } from "@/lib/api";
 import { loadLegalConfig } from "@/lib/legal";
 
 export const metadata: Metadata = {
@@ -9,8 +10,6 @@ export const metadata: Metadata = {
   description: "Informationen zur Verarbeitung personenbezogener Daten bei Tax-Tracker.",
   robots: { index: false, follow: true },
 };
-
-const { SIGN_IN_PROVIDERS, PASSKEYS_ENABLED } = parseEnv(process.env);
 
 export default async function DatenschutzPage() {
   const legal = await loadLegalConfig();
@@ -26,6 +25,22 @@ export default async function DatenschutzPage() {
   }
 
   const { config } = legal;
+  const { providers, passkeys } = await getSignInMethods();
+  const providerDetails: Record<string, ReactNode> = {
+    google: (
+      <>
+        Google Ireland Limited (Irland), siehe{" "}
+        <a href="https://policies.google.com/privacy?hl=de">Datenschutzerklärung von Google</a>
+      </>
+    ),
+    apple: (
+      <>
+        Apple Distribution International Limited (Irland), siehe{" "}
+        <a href="https://www.apple.com/legal/privacy/de-ww/">Datenschutzrichtlinie von Apple</a>
+      </>
+    ),
+    oidc: config.oidcProvider ?? "Identity Provider dieser Instanz",
+  };
 
   return (
     <>
@@ -98,31 +113,24 @@ export default async function DatenschutzPage() {
 
       <h3>Anmeldung</h3>
       <p>
-        Du meldest dich über einen dieser Anbieter an. Er erfährt dabei, dass du Tax-Tracker nutzt, und verarbeitet
-        deine Anmeldung in eigener Verantwortung:
+        Wenn du dich über einen externen Anbieter anmeldest, erfährt er, dass du Tax-Tracker nutzt. Er verarbeitet deine
+        Anmeldung in eigener Verantwortung.
       </p>
-      <ul>
-        {SIGN_IN_PROVIDERS.includes("google") && (
-          <li>
-            Google Ireland Limited (Irland), siehe{" "}
-            <a href="https://policies.google.com/privacy?hl=de">Datenschutzerklärung von Google</a>
-          </li>
-        )}
-        {SIGN_IN_PROVIDERS.includes("apple") && (
-          <li>
-            Apple Distribution International Limited (Irland), siehe{" "}
-            <a href="https://www.apple.com/legal/privacy/de-ww/">Datenschutzrichtlinie von Apple</a>
-          </li>
-        )}
-        {SIGN_IN_PROVIDERS.includes("oidc") && <li>{config.oidcProvider ?? "Identity Provider dieser Instanz"}</li>}
-      </ul>
+      {!providers && <p>Die Liste der Anmeldedienste ist gerade nicht abrufbar.</p>}
+      {providers && providers.length > 0 && (
+        <ul>
+          {providers.map(({ id, name }) => (
+            <li key={id}>{providerDetails[id] ?? name}</li>
+          ))}
+        </ul>
+      )}
       <p>
         Vom Anbieter erhält Tax-Tracker deinen Namen, deine bestätigte E-Mail-Adresse, ein Profilbild, falls hinterlegt,
         und die Tokens der Anmeldung (Art. 6 Abs. 1 lit. b DSGVO). Zu jeder Sitzung speichert Tax-Tracker ein
         Session-Token, den Ablaufzeitpunkt und die Browserkennung, aber keine IP-Adresse. Eine Sitzung endet mit der
         Abmeldung oder 7 Tage nach der letzten Nutzung.
       </p>
-      {PASSKEYS_ENABLED && (
+      {passkeys && (
         <p>
           Richtest du einen Passkey ein, speichert Tax-Tracker dessen öffentlichen Schlüssel, eine Kennung, die Art des
           Geräts oder Passwortmanagers und den Zeitpunkt (Art. 6 Abs. 1 lit. b DSGVO). Fingerabdruck, Gesicht und PIN

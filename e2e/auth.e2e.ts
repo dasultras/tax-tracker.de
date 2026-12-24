@@ -103,9 +103,10 @@ test("signs in an allowed account and signs out again", async ({ page }) => {
   await expect(page).toHaveURL("/login");
 });
 
-test("offers only configured providers and starts the Google sign-in", async ({ page }) => {
+test("offers only configured providers and starts the Google sign-in", async ({ page, baseURL }) => {
   await page.goto("/login");
   await expect(page.getByRole("main").getByRole("button")).toHaveText([
+    "Mit GitHub anmelden",
     "Mit Google anmelden",
     "Mit Single Sign-on anmelden",
     "Mit Passkey anmelden",
@@ -115,7 +116,15 @@ test("offers only configured providers and starts the Google sign-in", async ({ 
   await page.route("https://accounts.google.com/**", (route) => route.fulfill({ body: "Google" }));
   await page.getByRole("button", { name: "Mit Google anmelden" }).click();
   await page.waitForURL("https://accounts.google.com/**");
-  expect(new URL(page.url()).searchParams.get("redirect_uri")).toBe("http://localhost:3000/api/auth/callback/google");
+  expect(new URL(page.url()).searchParams.get("redirect_uri")).toBe(`${baseURL}/api/auth/callback/google`);
+});
+
+test("starts a provider configured only on the API", async ({ page, baseURL }) => {
+  await page.route("https://github.com/login/oauth/authorize**", (route) => route.fulfill({ body: "GitHub" }));
+  await page.goto("/login");
+  await page.getByRole("button", { name: "Mit GitHub anmelden" }).click();
+  await page.waitForURL("https://github.com/login/oauth/authorize**");
+  expect(new URL(page.url()).searchParams.get("redirect_uri")).toBe(`${baseURL}/api/auth/callback/github`);
 });
 
 test("sets up a passkey, signs in with it and deletes it", async ({ page }) => {

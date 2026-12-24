@@ -68,6 +68,8 @@ test("shows the privacy notice for the configured services", async ({ page }) =>
   await expect(content).toContainText(/Beim Speichern.*automatisch.*Photon.*Valhalla/);
   await expect(content).toContainText(/Kilometer.*verschlüsselt im Profil/);
   await expect(content).toContainText("Dev OIDC");
+  await expect(content).toContainText("GitHub");
+  await expect(content.getByRole("link", { name: "Datenschutzerklärung von Google" })).toBeVisible();
   await expect(content).toContainText(/Wohnort.*Kennung.*Zeitraum.*KI-Namen.*Beschäftigungszeitraum/);
   await expect(content).toContainText(/Krankheitstage im Arbeitskalender.*Art. 9/);
   await expect(content).toContainText(/Arbeitskalender.*Regeln.*Ausnahmen.*Urlaubs- und Krankheitstage.*Fahrtage/);
