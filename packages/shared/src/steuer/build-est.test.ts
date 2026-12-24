@@ -590,6 +590,40 @@ test.each([2022, 2023, 2024, 2025] as const)("maps SA, VOR, Lohnersatz, losses a
   expect(buildEst(jahr, withoutLoss, ticket, "validiere").xml).not.toMatch(/E0301514|E0305209/);
 });
 
+function vorsorge(kv_an_cent: number, payload: TaxEntry<"vor.kv_meldung">["payload"]) {
+  const { lstb } = fixture(2025);
+  const rows: TaxEntry[] = [
+    ...lstb.map((row) => ({ ...row, payload: { ...row.payload, kv_an_cent } })),
+    { ...meta, id: "kv", kind: "vor.kv_meldung", payload },
+  ];
+  const { xml, trace } = buildEst(
+    2025,
+    berechne(2025, profile, { angaben }, rows, [], keinKalender).eingaben,
+    ticket,
+    "validiere",
+  );
+  return { block: /<Beitr_g_KV_PV_Inl>.*<\/Beitr_g_KV_PV_Inl>/.exec(xml)?.[0], trace };
+}
+
+test("writes health insurance refunds next to the payroll contributions if there are any", () => {
+  const refund = { kv_basis_cent: 0, pv_cent: 0, erstattet_cent: 15_099 };
+
+  const payroll = vorsorge(200_000, { ...refund, erstattet_mit_krankengeld_cent: 10_050 });
+  expect(payroll.block).toBe(
+    "<Beitr_g_KV_PV_Inl><Person>PersonA</Person><AN><E2001203>2000</E2001203><E2001605>150</E2001605><E2001705>50</E2001705></AN></Beitr_g_KV_PV_Inl>",
+  );
+  expect(payroll.trace.E2001605?.ref).toEqual({ entryIds: ["kv"] });
+  expect(vorsorge(200_000, refund).block).toContain("<E2001605>150</E2001605><E2001705>150</E2001705></AN>");
+  expect(vorsorge(200_000, { ...refund, erstattet_mit_krankengeld_cent: 15_099 }).block).toContain(
+    "<E2001605>150</E2001605></AN>",
+  );
+  expect(
+    vorsorge(0, { ...refund, kv_basis_cent: 100_000, pv_cent: 20_000, erstattet_mit_krankengeld_cent: 10_050 }).block,
+  ).toBe(
+    "<Beitr_g_KV_PV_Inl><Person>PersonA</Person><And_Pers><E2001805>1000</E2001805><E2002005>1000</E2002005><E2002105>200</E2002105><E2002207>150</E2002207><E2002302>100</E2002302></And_Pers></Beitr_g_KV_PV_Inl>",
+  );
+});
+
 test("writes chronological Anlage N blocks for a move followed by a workplace change", () => {
   const office = profile.staetten[0]!;
   const staetten = [

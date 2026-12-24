@@ -1,4 +1,9 @@
-import { CERTIFICATE_MAX_BYTES, CertificateSchema, PIN_PATTERN } from "@tax-tracker/shared/contracts/certificate";
+import {
+  CERTIFICATE_MAX_BYTES,
+  CertificateSchema,
+  isCertificateExpired,
+  PIN_PATTERN,
+} from "@tax-tracker/shared/contracts/certificate";
 import { certificates } from "@tax-tracker/shared/db/schema";
 import { database } from "../db";
 import { sanitizeFilename } from "./documents";
@@ -28,11 +33,17 @@ export function listCertificates(userId: string) {
     .map(metadata);
 }
 
-export function ownedCertificate(userId: string, id: string): CertificateRow {
+function ownedCertificate(userId: string, id: string): CertificateRow {
   const row = database.query.certificates.findFirst({ where: (certificate, { eq }) => eq(certificate.id, id) }).sync();
   if (!row) throw new TaxYearError(404, "Zertifikat nicht gefunden.");
   if (row.userId !== userId) throw new TaxYearError(403, "Dieses Zertifikat gehört dir nicht.");
   return row;
+}
+
+export function usableCertificate(userId: string, id: string): CertificateRow {
+  const certificate = ownedCertificate(userId, id);
+  if (isCertificateExpired(certificate.validUntil)) throw new TaxYearError(422, "Das Zertifikat ist abgelaufen.");
+  return certificate;
 }
 
 export async function uploadCertificate(userId: string, file: File | undefined, pin: string, label?: string) {

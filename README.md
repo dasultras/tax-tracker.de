@@ -38,6 +38,8 @@
   KAP, SO, SA, VOR, Sonstiges and Mobilitätsprämie.
 - **ELSTER validation and submission:** official plausibility checks, PDF preview and submission with your ELSTER
   certificate through ERiC 44.3.6.0. Sending requires your own ELSTER manufacturer ID (`ERIC_HERSTELLER_ID`).
+- **ELSTER prefill:** use “Vorausgefüllte Steuererklärung (Abruf von Bescheinigungen)” to compare certificates from
+  employers, health insurers and authorities with your entries and import only the values you select.
 - **Data classes:** certificates and PINs never reach the model. Profile data and receipts are encrypted with
   AES-256-GCM.
 - **Self-hosted:** one Docker Compose stack with SQLite, encrypted receipt files and OpenID Connect sign-in. S3

@@ -133,6 +133,22 @@ export const FELDER = {
   rvAg: feld("VOR/AVor/E2000801", "Arbeitgeberanteil Rentenversicherung", "int"),
   kvAn: feld("VOR/Beitr_g_KV_PV_Inl/AN/E2001203", "Gesetzliche Krankenversicherung", "int"),
   pvAn: feld("VOR/Beitr_g_KV_PV_Inl/AN/E2001505", "Pflegeversicherung", "int"),
+  kvAnErstattet: feld(
+    "VOR/Beitr_g_KV_PV_Inl/AN/E2001605",
+    "Erstattete Kranken- und Pflegeversicherungsbeiträge",
+    "int",
+    "C",
+    undefined,
+    "down",
+  ),
+  kvAnErstattetOhneKrankengeld: feld(
+    "VOR/Beitr_g_KV_PV_Inl/AN/E2001705",
+    "Davon ohne Anspruch auf Krankengeld oder zur Pflegeversicherung",
+    "int",
+    "C",
+    undefined,
+    "down",
+  ),
   avAn: feld("VOR/Weit_Sons_VorAW/Pers/E2004403", "Arbeitslosenversicherung", "int"),
   kvZuschuss: feld(
     "VOR/Stfr_AG_Zusch/E2003705",
@@ -162,6 +178,14 @@ export const FELDER = {
   kvMeldungErstattet: feld(
     "VOR/Beitr_g_KV_PV_Inl/And_Pers/E2002207",
     "Erstattete Kranken- und Pflegeversicherungsbeiträge",
+    "int",
+    "C",
+    undefined,
+    "down",
+  ),
+  kvMeldungErstattetMitKrankengeld: feld(
+    "VOR/Beitr_g_KV_PV_Inl/And_Pers/E2002302",
+    "Davon mit Anspruch auf Krankengeld",
     "int",
     "C",
     undefined,

@@ -1,6 +1,8 @@
 import { ERIC, EricError, Flag, getEric, isEricInitialized, type Eric } from "@tax-tracker/eric";
 import { CERTIFICATE_MAX_BYTES, isCertificateExpired } from "@tax-tracker/shared/contracts/certificate";
 import {
+  BelegAbrufRequestSchema,
+  BelegFreischaltungRequestSchema,
   CheckRequestSchema,
   FinanzaemterQuerySchema,
   SealRequestSchema,
@@ -14,10 +16,12 @@ import {
   type SteuernummerResponse,
   type StorageError,
   type SubmissionReport,
+  type SubmitRequest,
   type ValidationReport,
 } from "@tax-tracker/shared/contracts/eric";
 import { open, seal } from "@tax-tracker/shared/crypto";
-import { Elysia } from "elysia";
+import { Elysia, status } from "elysia";
+import { rufeBelegeAb, schalteBelegeFrei } from "./belege";
 import { enqueue } from "./queue";
 
 type EricService = Pick<
@@ -31,6 +35,7 @@ type EricService = Pick<
   | "finanzamtLandNummern"
   | "finanzaemter"
   | "inspectCertificate"
+  | "dekodiereBelege"
   | "getErrormessagesFromXMLAnswer"
 >;
 
@@ -50,8 +55,26 @@ export function createApp({
   isInitialized = isEricInitialized,
   certKey,
 }: Partial<AppDeps> = {}) {
+  async function withCertificate<T>(
+    { pfxEncBase64, userId }: Pick<SubmitRequest, "pfxEncBase64" | "userId">,
+    task: (pfx: Uint8Array) => Promise<T>,
+  ) {
+    if (!certKey) return status(503, unconfigured);
+    let pfx: Uint8Array;
+    try {
+      pfx = open(Buffer.from(pfxEncBase64, "base64"), certKey, `certificates:${userId}`);
+    } catch {
+      return status(422, invalidCertificate);
+    }
+    try {
+      return await task(pfx);
+    } finally {
+      pfx.fill(0);
+    }
+  }
+
   return new Elysia()
-    .onError(({ code, error, status }) => {
+    .onError(({ code, error }) => {
       if (code === "VALIDATION") return status(422, invalidRequest);
       if (code === "PARSE") return status(400, invalidRequest);
       if (code === "NOT_FOUND") return status(404, { error: "Not found" });
@@ -128,7 +151,7 @@ export function createApp({
     )
     .post(
       "/certificates/seal",
-      async ({ body, status }) => {
+      async ({ body }) => {
         if (!certKey) return status(503, unconfigured);
         const pfx = Buffer.from(body.pfxBase64, "base64");
         try {
@@ -150,15 +173,8 @@ export function createApp({
     )
     .post(
       "/submit",
-      async ({ body, status }) => {
-        if (!certKey) return status(503, unconfigured);
-        let pfx: Uint8Array;
-        try {
-          pfx = open(Buffer.from(body.pfxEncBase64, "base64"), certKey, `certificates:${body.userId}`);
-        } catch {
-          return status(422, invalidCertificate);
-        }
-        try {
+      ({ body }) =>
+        withCertificate(body, async (pfx) => {
           const { vorgang, antwort } = await run((eric) => {
             const result = eric.bearbeiteVorgang(
               body.xml,
@@ -187,10 +203,18 @@ export function createApp({
             ...(antwort?.returncodeTH ? { returncodeTH: antwort.returncodeTH } : {}),
             ...(pdf ? { pdfBase64: Buffer.from(pdf).toString("base64") } : {}),
           } satisfies SubmissionReport;
-        } finally {
-          pfx.fill(0);
-        }
-      },
+        }),
       { body: SubmitRequestSchema },
+    )
+    .post(
+      "/belege/freischalten",
+      ({ body }) =>
+        withCertificate(body, (pfx) => run((eric) => schalteBelegeFrei(eric, body, { pfx, pin: body.pin }))),
+      { body: BelegFreischaltungRequestSchema },
+    )
+    .post(
+      "/belege/abrufen",
+      ({ body }) => withCertificate(body, (pfx) => run((eric) => rufeBelegeAb(eric, body, { pfx, pin: body.pin }))),
+      { body: BelegAbrufRequestSchema },
     );
 }

@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { DocumentList } from "@tax-tracker/shared/contracts/document";
-import { EntrySchema, HERKUNFT, type Entry } from "@tax-tracker/shared/contracts/entry";
+import { EntrySchema, HERKUNFT, HERKUNFT_EINGABE, type Entry } from "@tax-tracker/shared/contracts/entry";
 import type { CommuteDistance } from "@tax-tracker/shared/contracts/profile";
 import { arbeitsmittelGwg, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { cn } from "cn";
@@ -30,7 +30,12 @@ import { formatEuro, plural } from "@/lib/format";
 import { randomId } from "@/lib/utils";
 
 const resolveEntry: Resolver<Entry> = zodResolver(EntrySchema);
-const sources = { beleg: "Vom Beleg", nutzer: "Von dir", geschaetzt: "Geschätzt" } as const;
+const sources = {
+  beleg: "Vom Beleg",
+  nutzer: "Von dir",
+  geschaetzt: "Geschätzt",
+  edaten: "Von ELSTER",
+} satisfies Record<Entry["herkunft"], string>;
 const ENTRY_HEAD_FIELDS = ["kind", "titel", "datum", "herkunft", "documentId"] as const;
 
 export type EntryNav = { position: string; prev?: () => void; next?: () => void };
@@ -312,7 +317,10 @@ export function EntryForm({
                 name: "herkunft",
                 label: "Herkunft",
                 type: "select",
-                options: HERKUNFT.map((value) => [value, sources[value]]),
+                options: (entry?.herkunft === "edaten" ? HERKUNFT : HERKUNFT_EINGABE).map((value) => [
+                  value,
+                  sources[value],
+                ]),
               }}
             />
           </FormSection>

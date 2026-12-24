@@ -39,6 +39,9 @@ function mockApp(overrides: Partial<VorgangResult> = {}, key: Uint8Array | null 
       test: true,
       validUntil: "20990101000000Z",
     })),
+    dekodiereBelege: mock((datenpakete: string[], _crypto: { pfx: Uint8Array; pin: string }) =>
+      datenpakete.map((datenpaket) => `<Beleg>${datenpaket}</Beleg>`),
+    ),
     getErrormessagesFromXMLAnswer: mock((_serverantwort: string) => ({
       code: ERIC.ERIC_OK as number,
       transferticket: "et0123456789",
@@ -228,11 +231,29 @@ test("discards malformed JSON parser details", async () => {
   expect(run).not.toHaveBeenCalled();
 });
 
+const elster = (inhalt: string) => `<Elster><DatenTeil>${inhalt}</DatenTeil></Elster>`;
+const datenabholung = (inhalt: string) =>
+  `<Nutzdatenblock><Nutzdaten><Datenabholung>${inhalt}</Datenabholung></Nutzdaten></Nutzdatenblock>`;
+const liste = (ids: string[]) =>
+  elster(
+    datenabholung(
+      `<Anfrage>${ids.map((id) => `<Id id="${id}" belegart="VaSt_LStB" hashwert="1"/>`).join("")}</Anfrage>`,
+    ),
+  );
+const pakete = (ids: string[]) =>
+  elster(ids.map((id) => datenabholung(`<Abholung id="${id}"><Datenpaket>${id}</Datenpaket></Abholung>`)).join(""));
+const abgelehnt = (code: string) =>
+  elster(
+    `<Nutzdatenblock><NutzdatenHeader><RC><Rueckgabe><Code>${code}</Code><Text>86095742719</Text></Rueckgabe></RC></NutzdatenHeader></Nutzdatenblock>`,
+  );
+
 describe("certificates", () => {
   const pin = "Geheim 1!";
   const pfx = Buffer.from("plaintext-pfx-bytes");
   const userId = "user-1";
   const seal = { pfxBase64: pfx.toString("base64"), pin, userId };
+  const absender = { herstellerId: "12345", test: true };
+  const dateninhaber = { ...absender, idnr: "86095742719", jahr: 2025 };
 
   function expectNoSecrets(text: string) {
     expect(text).not.toContain(pin);
@@ -351,13 +372,18 @@ describe("certificates", () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  test.each(["/certificates/seal", "/submit"])("requires CERT_KEY for %s", async (path) => {
-    const { app, run } = mockApp({}, null);
-    const response = await app.handle(request(path, { ...seal, pfxEncBase64: seal.pfxBase64, xml, datenartVersion }));
-    expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({ error: "Certificate storage is not configured" });
-    expect(run).not.toHaveBeenCalled();
-  });
+  test.each(["/certificates/seal", "/submit", "/belege/freischalten", "/belege/abrufen"])(
+    "requires CERT_KEY for %s",
+    async (path) => {
+      const { app, run } = mockApp({}, null);
+      const response = await app.handle(
+        request(path, { ...seal, ...dateninhaber, pfxEncBase64: seal.pfxBase64, xml, datenartVersion }),
+      );
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({ error: "Certificate storage is not configured" });
+      expect(run).not.toHaveBeenCalled();
+    },
+  );
 
   test("submits with the sealed certificate and extracts the transfer header answer", async () => {
     const { app, eric } = mockApp({
@@ -470,4 +496,116 @@ describe("certificates", () => {
     const options = eric.bearbeiteVorgang.mock.calls[0]![3] as unknown as { crypto: { pfx: Uint8Array } };
     expect(options.crypto.pfx.every((byte) => byte === 0)).toBe(true);
   });
+
+  type Crypto = { pfx: Uint8Array; pin: string };
+  async function belegRequest(path: string, antworten: Partial<VorgangResult>[]) {
+    const { app, eric, run } = mockApp();
+    const { pfxEncBase64 } = await sealed(app);
+    run.mockClear();
+    for (const antwort of antworten)
+      eric.bearbeiteVorgang.mockImplementationOnce(() => ({
+        code: ERIC.ERIC_OK,
+        codeName: "",
+        ok: true,
+        fehler: [],
+        hinweise: [],
+        rueckgabe: "",
+        serverantwort: "",
+        ...antwort,
+      }));
+    const response = await app.handle(request(path, { ...dateninhaber, pin, userId, pfxEncBase64 }));
+    const text = await response.text();
+    expectNoSecrets(text);
+    expect(run).toHaveBeenCalledTimes(1);
+    for (const [, , flags, options] of eric.bearbeiteVorgang.mock.calls) {
+      expect(flags).toBe(Flag.VALIDIERE | Flag.SENDE);
+      const { crypto } = options as { crypto: Crypto };
+      expect(crypto.pin).toBe(pin);
+      expect(crypto.pfx.every((byte) => byte === 0)).toBe(true);
+    }
+    expect(response.status).toBe(200);
+    return { body: JSON.parse(text) as unknown, eric };
+  }
+
+  test("lists, fetches and decrypts receipts in one queued task", async () => {
+    const { body, eric } = await belegRequest("/belege/abrufen", [
+      { serverantwort: liste(["a", "b"]) },
+      { serverantwort: pakete(["b"]) },
+    ]);
+    expect(body).toEqual({
+      status: "ok",
+      belege: [
+        { id: "a", belegart: "VaSt_LStB", xml: null },
+        { id: "b", belegart: "VaSt_LStB", xml: "<Beleg>b</Beleg>" },
+      ],
+    });
+    const [anfrage, abholung] = eric.bearbeiteVorgang.mock.calls;
+    expect(anfrage![0]).toContain('<Anfrage idnr="86095742719" veranlagungsjahr="2025"/>');
+    expect(anfrage![0]).toContain("<Testmerker>700000004</Testmerker>");
+    expect(abholung![0]).toContain('<Abholung id="a" idnr="86095742719" veranlagungsjahr="2025"/>');
+    expect([anfrage![1], abholung![1]]).toEqual(["ElsterVaStDaten_32", "ElsterVaStDaten_32"]);
+  });
+
+  test("fetches at most 100 receipts per message", async () => {
+    const ids = Array.from({ length: 101 }, (_, index) => `beleg-${index}`);
+    const { body, eric } = await belegRequest("/belege/abrufen", [
+      { serverantwort: liste(ids) },
+      { serverantwort: pakete(ids.slice(0, 100)) },
+      { serverantwort: pakete(ids.slice(100)) },
+    ]);
+    expect((body as { belege: { xml: string | null }[] }).belege.map(({ xml: beleg }) => beleg)).toEqual(
+      ids.map((id) => `<Beleg>${id}</Beleg>`),
+    );
+    expect(eric.bearbeiteVorgang.mock.calls.map(([sent]) => sent.split("<Abholung ").length - 1)).toEqual([0, 100, 1]);
+  });
+
+  test.each([
+    { serverantwort: liste([]) },
+    { code: ERIC.ERIC_TRANSFER_ERR_XML_NHEADER, serverantwort: abgelehnt("190015302") },
+  ])("returns an empty list when ELSTER holds no receipts %#", async (antwort) => {
+    const { body, eric } = await belegRequest("/belege/abrufen", [antwort]);
+    expect(body).toEqual({ status: "ok", belege: [] });
+    expect(eric.bearbeiteVorgang).toHaveBeenCalledTimes(1);
+  });
+
+  const nichtFreigeschaltet = { code: ERIC.ERIC_TRANSFER_ERR_XML_NHEADER, serverantwort: abgelehnt("371015220") };
+  const fehler = { status: "fehler", code: ERIC.ERIC_TRANSFER_ERR_XML_NHEADER, returncodes: ["371015220"] };
+
+  test.each([
+    ["the list", [nichtFreigeschaltet]],
+    ["every receipt", [{ serverantwort: liste(["a"]) }, nichtFreigeschaltet]],
+  ])("reports only the return codes when ELSTER rejects %s", async (_name, antworten) => {
+    const { body, eric } = await belegRequest("/belege/abrufen", antworten);
+    expect(body).toEqual(fehler);
+    expect(eric.dekodiereBelege).not.toHaveBeenCalled();
+  });
+
+  test("reports a transfer failure without a server answer", async () => {
+    const { body } = await belegRequest("/belege/abrufen", [
+      { serverantwort: liste(["a"]) },
+      { code: ERIC.ERIC_TRANSFER_ERR_CONNECTSERVER },
+    ]);
+    expect(body).toEqual({ status: "fehler", code: ERIC.ERIC_TRANSFER_ERR_CONNECTSERVER, returncodes: [] });
+  });
+
+  test("registers the certificate owner for receipt retrieval", async () => {
+    const { body, eric } = await belegRequest("/belege/freischalten", [{}]);
+    expect(body).toEqual({ status: "ok" });
+    expect(eric.bearbeiteVorgang.mock.calls[0]![0]).toContain("<Recht>AbrufEBelege</Recht>");
+    expect(eric.bearbeiteVorgang.mock.calls[0]![1]).toBe("SpezRechtTeilnahme");
+    expect((await belegRequest("/belege/freischalten", [nichtFreigeschaltet])).body).toEqual(fehler);
+  });
+
+  test.each([{ idnr: "8609574271" }, { jahr: 2021 }, { herstellerId: "1234" }, { pin: "123\n456" }])(
+    "rejects invalid receipt requests %#",
+    async (invalid) => {
+      const { app, run } = mockApp();
+      const response = await app.handle(
+        request("/belege/abrufen", { ...dateninhaber, pin, userId, pfxEncBase64: "AAAA", ...invalid }),
+      );
+      expect(response.status).toBe(422);
+      expect(await response.json()).toEqual({ error: "Invalid request" });
+      expect(run).not.toHaveBeenCalled();
+    },
+  );
 });

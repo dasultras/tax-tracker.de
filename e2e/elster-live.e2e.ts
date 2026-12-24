@@ -93,3 +93,64 @@ test("übermittelt eine Neuaufnahme ohne Steuernummer mit Testmerker an den ELST
   expect(download.suggestedFilename()).toMatch(new RegExp(`^elster-protokoll-${jahr}-sende_test-.+\\.pdf$`));
   expect((await readFile(await download.path())).subarray(0, 5).toString()).toBe("%PDF-");
 });
+
+test("ruft Testbelege vom ELSTER-Testserver ab und übernimmt sie", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/login");
+  await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
+  await page.getByRole("button", { name: /^Kim/ }).click();
+  await expect(page).toHaveURL("/app");
+  await acknowledgeEricNotice(page);
+  const saveProfile = async (idnr: string) => {
+    const response = await page.request.put("/api/v1/profile", {
+      data: {
+        person: { idnr, name: "Muster", vorname: "Kim", geburtsdatum: "1985-01-01" },
+        adressen: [{ id: "home", strasse: "Musterstraße", hausnr: "1", plz: "46535", ort: "Dinslaken" }],
+        bufa: "1096",
+        bank: { keine: true },
+        religion: [],
+        staetten: [],
+      },
+    });
+    expect(response.ok()).toBe(true);
+  };
+  const certificate = await page.request.post("/api/v1/certificates", {
+    multipart: {
+      file: {
+        name: "test.pfx",
+        mimeType: "application/x-pkcs12",
+        buffer: await readFile(process.env.ELSTER_TEST_PFX!),
+      },
+      pin: testPin,
+      label: "ELSTER-Testzertifikat",
+    },
+  });
+  expect(certificate.ok()).toBe(true);
+  const zugang = { certificateId: (await certificate.json()).id, pin: testPin };
+  expect((await page.request.post("/api/v1/edaten/freischaltung", { data: zugang })).status()).toBe(204);
+
+  // UPSTREAM: the SDK test certificate may read only some of the test IdNrs in the ERiC handbook, chapter 15.6
+  await saveProfile("02253417687");
+  expect((await page.request.post("/api/v1/years/2024/edaten", { data: zugang })).status()).toBe(422);
+  await saveProfile("09952417688");
+
+  await page.goto("/app/belege?jahr=2024");
+  const dialog = page.getByRole("dialog");
+  async function load() {
+    await page.getByRole("button", { name: "Bescheinigungen abrufen" }).click();
+    await dialog.getByLabel("Passwort des Zertifikats").fill(testPin);
+    await dialog.getByRole("button", { name: "Abrufen" }).click();
+    await expect(dialog.getByRole("region", { name: "Bescheinigungen" })).toBeVisible({ timeout: 60_000 });
+  }
+
+  await load();
+  const count = await dialog.getByRole("checkbox").count();
+  expect(count).toBeGreaterThan(0);
+  await dialog.getByRole("button", { name: /übernehmen$/ }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("row").filter({ hasText: "ELSTER" })).toHaveCount(count);
+
+  await load();
+  await expect(dialog.getByRole("heading", { name: "Alles stimmt mit ELSTER überein" })).toBeVisible();
+  await expect(dialog.getByRole("checkbox")).toHaveCount(0);
+});

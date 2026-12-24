@@ -25,7 +25,7 @@ export const BLOCKED_HERSTELLER_IDS = new Set([TEST_HERSTELLER_ID, "74931"]);
 const CLIENT_VERSION = "1.0";
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" };
 
-function escapeXml(text: string | number): string {
+export function escapeXml(text: string | number): string {
   return String(text).replace(/[&<>"']/g, (character) => ESCAPES[character]!);
 }
 
@@ -649,19 +649,29 @@ export function mapEstFields(jahr: SupportedTaxYear, input: ReturnType<typeof be
       write(key, cent, refs(rows));
     }
     if (personKey === "kvPerson") {
-      const meldungFields = [
-        ["kvMeldungBasis", "kv_basis_cent"],
-        ["kvMeldungMitKrankengeld", "kv_basis_cent"],
-        ["kvMeldungPv", "pv_cent"],
-        ["kvMeldungErstattet", "erstattet_cent"],
-        ["kvMeldungZuschuss", "zuschuss_cent"],
-        ["kvMeldungWahl", "wahl_cent"],
-      ] as const;
+      // UPSTREAM: the official Vorberechnungen use the payroll refund lines as soon as E2001203 is present
+      const kvAmLohn = amounts.has(FELDER.kvAn.kennung);
+      const meldungFields: [FieldKey, (payload: (typeof kvMeldungen)[number]["payload"]) => number][] = [
+        ["kvMeldungBasis", ({ kv_basis_cent }) => kv_basis_cent],
+        ["kvMeldungMitKrankengeld", krankengeldCent],
+        ["kvMeldungPv", ({ pv_cent }) => pv_cent],
+        [kvAmLohn ? "kvAnErstattet" : "kvMeldungErstattet", ({ erstattet_cent }) => erstattet_cent ?? 0],
+        kvAmLohn
+          ? [
+              "kvAnErstattetOhneKrankengeld",
+              ({ erstattet_cent, erstattet_mit_krankengeld_cent }) =>
+                (erstattet_cent ?? 0) - (erstattet_mit_krankengeld_cent ?? 0),
+            ]
+          : [
+              "kvMeldungErstattetMitKrankengeld",
+              ({ erstattet_mit_krankengeld_cent }) => erstattet_mit_krankengeld_cent ?? 0,
+            ],
+        ["kvMeldungZuschuss", ({ zuschuss_cent }) => zuschuss_cent ?? 0],
+        ["kvMeldungWahl", ({ wahl_cent }) => wahl_cent ?? 0],
+      ];
       for (const [key, value] of meldungFields) {
-        const rows = kvMeldungen.filter(({ payload }) => payload[value]);
-        const cent = sumBy(rows, ({ payload }) =>
-          key === "kvMeldungMitKrankengeld" ? krankengeldCent(payload) : (payload[value] ?? 0),
-        );
+        const rows = kvMeldungen.filter(({ payload }) => value(payload));
+        const cent = sumBy(rows, ({ payload }) => value(payload));
         if (roundEuro(cent, FELDER[key].round) === 0) continue;
         write(personKey, "PersonA", refs(kvMeldungen));
         write(key, cent, refs(rows));
@@ -720,6 +730,44 @@ export function mapEstFields(jahr: SupportedTaxYear, input: ReturnType<typeof be
   return { xmlFields, trace, herleitung: [...amounts.values(), ...quantities] };
 }
 
+export function assertOwnHerstellerId(herstellerId: string): void {
+  if (BLOCKED_HERSTELLER_IDS.has(herstellerId))
+    throw new Error("Sending requires an own Hersteller-ID (ERIC_HERSTELLER_ID)");
+}
+
+export function elsterXml({
+  verfahren,
+  datenart,
+  testmerker,
+  herstellerId,
+  bloecke,
+}: {
+  verfahren: string;
+  datenart: string;
+  testmerker?: string;
+  herstellerId: string;
+  bloecke: { ticket: string; empfaenger: string; nutzdaten: string }[];
+}): string {
+  if (!/^\d{5}$/.test(herstellerId)) throw new Error("Hersteller-ID must have 5 digits");
+  const nutzdatenbloecke = bloecke.map(
+    ({ ticket, empfaenger, nutzdaten }) =>
+      `<Nutzdatenblock><NutzdatenHeader version="11"><NutzdatenTicket>${escapeXml(ticket)}</NutzdatenTicket>` +
+      `${empfaenger}<Hersteller><ProduktName>${APP_NAME}</ProduktName>` +
+      `<ProduktVersion>${CLIENT_VERSION}</ProduktVersion></Hersteller><DatenLieferant>${APP_NAME}</DatenLieferant></NutzdatenHeader>` +
+      `<Nutzdaten>${nutzdaten}</Nutzdaten></Nutzdatenblock>`,
+  );
+  return (
+    `<?xml version="1.0" encoding="UTF-8"?><Elster xmlns="http://www.elster.de/elsterxml/schema/v11">` +
+    `<TransferHeader version="11"><Verfahren>${verfahren}</Verfahren><DatenArt>${datenart}</DatenArt><Vorgang>send-Auth</Vorgang>` +
+    `${testmerker ? `<Testmerker>${testmerker}</Testmerker>` : ""}` +
+    `<SigUser><Sig/></SigUser><Empfaenger id="L"><Ziel>CS</Ziel></Empfaenger><HerstellerID>${herstellerId}</HerstellerID>` +
+    `<DatenLieferant>${APP_NAME}</DatenLieferant><Datei><Verschluesselung>CMSEncryptedData</Verschluesselung>` +
+    "<Kompression>GZIP</Kompression><Erstellung><Eric><Version></Version></Eric></Erstellung></Datei>" +
+    `<VersionClient>${CLIENT_VERSION}</VersionClient></TransferHeader>` +
+    `<DatenTeil>${nutzdatenbloecke.join("")}</DatenTeil></Elster>`
+  );
+}
+
 export function buildEst(
   jahr: SupportedTaxYear,
   input: EstEingaben,
@@ -727,23 +775,22 @@ export function buildEst(
   mode: EstMode,
   herstellerId: string = TEST_HERSTELLER_ID,
 ) {
-  if (!/^\d{5}$/.test(herstellerId)) throw new Error("Hersteller-ID must have 5 digits");
-  if (mode !== "validiere" && BLOCKED_HERSTELLER_IDS.has(herstellerId))
-    throw new Error("Sending requires an own Hersteller-ID (ERIC_HERSTELLER_ID)");
+  if (mode !== "validiere") assertOwnHerstellerId(herstellerId);
   const { xmlFields, trace } = mapEstFields(jahr, input);
-  const { profile } = input;
-  const testmerker = mode === "sende_test" ? "<Testmerker>700000004</Testmerker>" : "";
-  const xml =
-    `<?xml version="1.0" encoding="UTF-8"?><Elster xmlns="http://www.elster.de/elsterxml/schema/v11">` +
-    `<TransferHeader version="11"><Verfahren>ElsterErklaerung</Verfahren><DatenArt>ESt</DatenArt><Vorgang>send-Auth</Vorgang>${testmerker}` +
-    `<SigUser><Sig/></SigUser><Empfaenger id="L"><Ziel>CS</Ziel></Empfaenger><HerstellerID>${herstellerId}</HerstellerID>` +
-    `<DatenLieferant>${APP_NAME}</DatenLieferant><Datei><Verschluesselung>CMSEncryptedData</Verschluesselung>` +
-    "<Kompression>GZIP</Kompression><Erstellung><Eric><Version></Version></Eric></Erstellung></Datei>" +
-    `<VersionClient>${CLIENT_VERSION}</VersionClient></TransferHeader>` +
-    `<DatenTeil><Nutzdatenblock><NutzdatenHeader version="11"><NutzdatenTicket>${escapeXml(ticket)}</NutzdatenTicket>` +
-    `<Empfaenger id="F">${escapeXml(profile.bufa)}</Empfaenger><Hersteller><ProduktName>${APP_NAME}</ProduktName>` +
-    `<ProduktVersion>${CLIENT_VERSION}</ProduktVersion></Hersteller><DatenLieferant>${APP_NAME}</DatenLieferant></NutzdatenHeader>` +
-    `<Nutzdaten><E10 version="${jahr}" xmlns="http://finkonsens.de/elster/elstererklaerung/est/e10/v${jahr}">` +
-    `${render(xmlFields)}</E10></Nutzdaten></Nutzdatenblock></DatenTeil></Elster>`;
+  const xml = elsterXml({
+    verfahren: "ElsterErklaerung",
+    datenart: "ESt",
+    testmerker: mode === "sende_test" ? "700000004" : undefined,
+    herstellerId,
+    bloecke: [
+      {
+        ticket,
+        empfaenger: `<Empfaenger id="F">${escapeXml(input.profile.bufa)}</Empfaenger>`,
+        nutzdaten:
+          `<E10 version="${jahr}" xmlns="http://finkonsens.de/elster/elstererklaerung/est/e10/v${jahr}">` +
+          `${render(xmlFields)}</E10>`,
+      },
+    ],
+  });
   return { xml, trace };
 }

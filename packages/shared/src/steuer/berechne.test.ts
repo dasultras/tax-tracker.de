@@ -881,6 +881,13 @@ test("previews net contributions and flags double counting and a church-tax refu
   expect(
     calculate(2025, [{ ...health, payload: { ...health.payload, pv_cent: 200_000 } }, insurance]).vorschau.vor,
   ).toMatchObject({ basisKvPvCent: 243_600, hoechstbetragCent: 190_000, abziehbarSonstigeCent: 0 });
+  expect(
+    calculate(2025, [
+      salary,
+      { ...health, payload: { ...health.payload, erstattet_mit_krankengeld_cent: 5_000 } },
+      insurance,
+    ]).vorschau.vor.basisKvPvCent,
+  ).toBe(169_800);
 });
 
 test("flags existing complementary disclosures that lack the required text", () => {

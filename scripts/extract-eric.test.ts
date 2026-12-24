@@ -29,6 +29,8 @@ describe("extractEric", () => {
         ZipEntry.createSync(`${base}/lib/libericapi.so`, Buffer.from("api"), { mode: 0o755 }),
         ZipEntry.createSync(`${base}/lib/plugins/libcommonData.so`, Buffer.from("common")),
         ZipEntry.createSync(`${base}/lib/plugins/libcheckESt_2025.so`, Buffer.from("est25")),
+        ZipEntry.createSync(`${base}/lib/plugins/libcheckElsterDatenabholung.so`, Buffer.from("belege")),
+        ZipEntry.createSync(`${base}/lib/plugins/libcheckVaSt.so`, Buffer.from("freischaltung")),
         ZipEntry.createSync(`${base}/lib/plugins/libcheckUStVA_2025.so`, Buffer.from("skip")),
         ZipEntry.createSync(`${base}/lizenz.pdf`, Buffer.from("%PDF")),
         ZipEntry.createSync(`${base}/include/`, Buffer.alloc(0)),
@@ -40,11 +42,13 @@ describe("extractEric", () => {
 
     const counts = await extractEric({ jarPath, outDir, base, libExt: "so" });
     expect(statSync(outDir).mode & 0o777).toBe(0o777 & ~process.umask());
-    expect(counts).toEqual({ libs: 1, plugins: 2, files: 6 });
+    expect(counts).toEqual({ libs: 1, plugins: 4, files: 8 });
     expect(statSync(join(outDir, base, "lib/libericapi.so")).mode & 0o111).toBe(0o111);
     expect(await Bun.file(join(outDir, base, "lib/libericapi.so")).text()).toBe("api");
     expect(await Bun.file(join(outDir, base, "lizenz.pdf")).text()).toBe("%PDF");
     expect(await Bun.file(join(outDir, base, "lib/plugins/libcheckESt_2025.so")).text()).toBe("est25");
+    expect(await Bun.file(join(outDir, base, "lib/plugins/libcheckElsterDatenabholung.so")).text()).toBe("belege");
+    expect(await Bun.file(join(outDir, base, "lib/plugins/libcheckVaSt.so")).text()).toBe("freischaltung");
     expect(await Bun.file(join(outDir, base, "include/ericapi.h")).text()).toBe("/* h */");
     expect(await Bun.file(join(outDir, base, "Beispiel/ericdemo-python/ESt_2020.xml")).text()).toBe("<Elster/>");
     expect(existsSync(join(outDir, base, "lib/plugins/libcheckUStVA_2025.so"))).toBe(false);

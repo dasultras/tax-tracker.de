@@ -1,9 +1,14 @@
 import {
+  BelegAbrufRequestSchema,
+  BelegFreischaltungRequestSchema,
   CheckRequestSchema,
   FinanzaemterQuerySchema,
   SealRequestSchema,
   SubmitRequestSchema,
   ValidateRequestSchema,
+  type BelegAbrufRequest,
+  type BelegAbrufResponse,
+  type BelegFreischaltungResponse,
   type CertificateError,
   type CheckResponse,
   type EricCheckKind,
@@ -73,6 +78,55 @@ pdf += `xref\n0 4\n0000000000 65535 f \n${offsets.join("")}trailer\n<< /Size 4 /
 const pdfBase64 = Buffer.from(pdf).toString("base64");
 const PIN = "123456";
 
+const isSealedFixture = ({ pfxEncBase64, pin }: { pfxEncBase64: string; pin: string }) =>
+  pin === PIN && atob(pfxEncBase64).startsWith("sealed:fixture-");
+
+const freigeschaltet = new Set<string>();
+
+const beitrag = (art: string, betrag: string) =>
+  `<Beitragsdaten><BetragArt>${art}</BetragArt><MerkmalBeitragArt>1</MerkmalBeitragArt><MerkmalBeiTrag>3</MerkmalBeiTrag>` +
+  `<Waehrung>EUR</Waehrung><Betrag>${betrag}</Betrag></Beitragsdaten>`;
+
+const belege = ({ idnr, jahr }: BelegAbrufRequest) => [
+  {
+    id: `lstb-${jahr}`,
+    belegart: "VaSt_LStB",
+    xml:
+      `<VaSt_LStB><ArbGName>Beispielwerk GmbH</ArbGName><Allgemein><IdNr>${idnr}</IdNr></Allgemein>` +
+      "<Besteuerungsmerkmal><ELStAM><Steuerklasse><Klasse>1</Klasse></Steuerklasse></ELStAM></Besteuerungsmerkmal>" +
+      "<Besteuerungsgrund><BruttoArbLohn>48600.75</BruttoArbLohn><LSteuer>7214.00</LSteuer>" +
+      "<ArbgAnteilRenVers>4519.87</ArbgAnteilRenVers><ArbnAnteilRenVers>4519.87</ArbnAnteilRenVers>" +
+      "<ArbnAnteilKrankVers>4155.36</ArbnAnteilKrankVers><ArbnAnteilPflegVers>1166.42</ArbnAnteilPflegVers>" +
+      "<ArbnAnteilArblVers>631.81</ArbnAnteilArblVers><LeistungenProgVorbeh>812.50</LeistungenProgVorbeh></Besteuerungsgrund></VaSt_LStB>",
+  },
+  {
+    id: `side-${jahr}`,
+    belegart: "VaSt_LStB",
+    xml:
+      `<VaSt_LStB><ArbGName>Hafenkontor Services GmbH</ArbGName><Allgemein><IdNr>${idnr}</IdNr></Allgemein>` +
+      "<Besteuerungsmerkmal><ELStAM><Steuerklasse><Klasse>6</Klasse></Steuerklasse></ELStAM></Besteuerungsmerkmal>" +
+      "<Besteuerungsgrund><BruttoArbLohn>6240.00</BruttoArbLohn><LSteuer>690.00</LSteuer>" +
+      "<ArbgAnteilRenVers>580.32</ArbgAnteilRenVers><ArbnAnteilRenVers>580.32</ArbnAnteilRenVers>" +
+      "<ArbnAnteilKrankVers>530.40</ArbnAnteilKrankVers><ArbnAnteilPflegVers>149.76</ArbnAnteilPflegVers>" +
+      "<ArbnAnteilArblVers>81.12</ArbnAnteilArblVers></Besteuerungsgrund></VaSt_LStB>",
+  },
+  {
+    id: `krv-${jahr}`,
+    belegart: "VaSt_KRV",
+    xml:
+      `<VaSt_KRV><BetroffenerFall><BetroffenePerson><NatPerson><IdNr>${idnr}</IdNr></NatPerson>` +
+      `<WeiterePerson><NatPerson><IdNr>${idnr}</IdNr></NatPerson></WeiterePerson></BetroffenePerson></BetroffenerFall>` +
+      `<Vertragsdaten>${beitrag("02", "312.40")}${beitrag("05", "68.20")}</Vertragsdaten></VaSt_KRV>`,
+  },
+  {
+    id: `lersl-${jahr}`,
+    belegart: "VaSt_LErsL",
+    xml: `<VaSt_LErsL><LeistungsEmpfaenger><IdNr>${idnr}</IdNr></LeistungsEmpfaenger><Leistung><Betrag>1500.00</Betrag></Leistung></VaSt_LErsL>`,
+  },
+  { id: `rbm-${jahr}`, belegart: "VaSt_RBM", xml: "<VaSt_RBM/>" },
+  { id: `pers-${jahr}`, belegart: "VaSt_Pers1", xml: "<VaSt_Pers1/>" },
+];
+
 const invalidRequest = () => Response.json({ error: "Invalid request" } satisfies CertificateError, { status: 422 });
 const invalidCertificate = () =>
   Response.json({ error: "Invalid certificate or PIN" } satisfies CertificateError, { status: 422 });
@@ -141,9 +195,8 @@ const server = Bun.serve({
       POST: async (request) => {
         const body = SubmitRequestSchema.safeParse(await request.json().catch(() => null));
         if (!body.success) return invalidRequest();
-        const { pfxEncBase64, pin, xml } = body.data;
-        if (pin !== PIN || !atob(pfxEncBase64).startsWith("sealed:fixture-")) return invalidCertificate();
-        const ticket = xml.includes("<Testmerker>") ? "ettest" : "etsende";
+        if (!isSealedFixture(body.data)) return invalidCertificate();
+        const ticket = body.data.xml.includes("<Testmerker>") ? "ettest" : "etsende";
         return Response.json({
           code: 0,
           codeName: "ERIC_OK",
@@ -154,6 +207,27 @@ const server = Bun.serve({
           transferticket: `${ticket}${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`,
           pdfBase64: Buffer.from(pdf.replace("%%EOF", `% ${ticket}\n%%EOF`)).toString("base64"),
         } satisfies SubmissionReport);
+      },
+    },
+    "/belege/freischalten": {
+      POST: async (request) => {
+        const body = BelegFreischaltungRequestSchema.safeParse(await request.json().catch(() => null));
+        if (!body.success) return invalidRequest();
+        if (!isSealedFixture(body.data)) return invalidCertificate();
+        freigeschaltet.add(body.data.pfxEncBase64);
+        return Response.json({ status: "ok" } satisfies BelegFreischaltungResponse);
+      },
+    },
+    "/belege/abrufen": {
+      POST: async (request) => {
+        const body = BelegAbrufRequestSchema.safeParse(await request.json().catch(() => null));
+        if (!body.success) return invalidRequest();
+        if (!isSealedFixture(body.data)) return invalidCertificate();
+        return Response.json(
+          (freigeschaltet.has(body.data.pfxEncBase64)
+            ? { status: "ok", belege: belege(body.data) }
+            : { status: "fehler", code: 610101292, returncodes: ["080070316"] }) satisfies BelegAbrufResponse,
+        );
       },
     },
     "/checks": {

@@ -3,7 +3,14 @@ import { join } from "node:path";
 import { ZipFile } from "node:zlib";
 import { SDK_VERSION } from "../packages/eric/src/ffi";
 
-const PLUGINS = ["libcommonData", "libcheckESt_202*", "libcheckEUER_202*", "libcheckKapEStA_202*"];
+const PLUGINS = [
+  "libcommonData",
+  "libcheckESt_202*",
+  "libcheckEUER_202*",
+  "libcheckKapEStA_202*",
+  "libcheckElsterDatenabholung",
+  "libcheckVaSt",
+];
 
 type Target = { platform: "Darwin-universal" | "Linux-x86_64"; libExt: "dylib" | "so" };
 

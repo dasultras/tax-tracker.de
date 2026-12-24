@@ -151,9 +151,9 @@ test("keeps the validation hash stable across year and profile states with prior
   const existing = await currentHash();
   saveProfile(userId, { ...profile, person: {} });
   const incomplete = await currentHash();
-  expect(missing.eingabenSha256).toBe("e754d14b033bee10734d4f6655ceebc9807c3a530b04b058abce4cf8e328f86c");
-  expect(existing).toBe("54e17b6a1c1aa8be8316bf66a2505b5857c878d4db4680e9c9e5b86117837854");
-  expect(incomplete).toBe("129881610c288021c1614ce853994451b38a48db577312aeea35b8aca5638ecd");
+  expect(missing.eingabenSha256).toBe("569c1ef1f7f6128dbddf96d4dd197b9e8fbaa2f0d4e3eb3358d3b8d50de47b92");
+  expect(existing).toBe("aa1dd711af39a10048a525aea8cf4977d57be81546c1018d313baefb6d806dff");
+  expect(incomplete).toBe("fd1d95c537ee2ec5c7f4d50fd3f5d301bfbcb7d45cfdccdfe85d8bc10b99e08d");
 });
 
 test("records a successful ELSTER check with hints and invalidates it after an entry changes", async () => {

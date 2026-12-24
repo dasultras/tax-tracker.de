@@ -1,4 +1,6 @@
-export type Herkunft = "beleg" | "nutzer" | "geschaetzt";
+import type { Entry } from "@tax-tracker/shared/contracts/entry";
+
+export type Herkunft = Entry["herkunft"];
 
 export const STEUERJAHR = 2025;
 
@@ -6,6 +8,7 @@ export const HERKUNFT: Record<Herkunft, { titel: string; beschreibung: string }>
   beleg: { titel: "Beleg", beschreibung: "Aus einem hochgeladenen Beleg gelesen" },
   nutzer: { titel: "Angabe", beschreibung: "Von dir im Chat oder in der Web-App angegeben" },
   geschaetzt: { titel: "Geschätzt", beschreibung: "Unsicher gelesen, bitte prüfen" },
+  edaten: { titel: "ELSTER", beschreibung: "Aus deinen Daten beim Finanzamt übernommen" },
 };
 
 export interface Stammfeld {

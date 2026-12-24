@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { supportedTaxYearSchema } from "../steuer/jahreswerte";
 import { CERTIFICATE_MAX_BYTES, PIN_PATTERN } from "./certificate";
 
 const cString = z.string().refine((value) => !value.includes("\0"));
@@ -20,6 +21,8 @@ const base64 = (maxBytes: number) =>
     .max(Math.ceil(maxBytes / 3) * 4)
     .regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/);
 
+const sealedCredentials = { ...credentials, pfxEncBase64: base64(CERTIFICATE_MAX_BYTES + SEALED_HEADER_BYTES) };
+
 export const ValidateRequestSchema = z.object({
   ...xml,
   preview: z.boolean().optional(),
@@ -29,8 +32,7 @@ export type ValidateRequest = z.infer<typeof ValidateRequestSchema>;
 
 export const SubmitRequestSchema = z.object({
   ...xml,
-  ...credentials,
-  pfxEncBase64: base64(CERTIFICATE_MAX_BYTES + SEALED_HEADER_BYTES),
+  ...sealedCredentials,
   fussText: cString.optional(),
 });
 export type SubmitRequest = z.infer<typeof SubmitRequestSchema>;
@@ -86,6 +88,37 @@ export const CertificateErrorSchema = z.object({
 export type CertificateError = z.infer<typeof CertificateErrorSchema>;
 export const StorageErrorSchema = z.object({ error: z.literal("Certificate storage is not configured") });
 export type StorageError = z.infer<typeof StorageErrorSchema>;
+
+export const BelegFreischaltungRequestSchema = z.object({
+  ...sealedCredentials,
+  herstellerId: z.string().regex(/^\d{5}$/),
+  test: z.boolean(),
+});
+export type BelegFreischaltungRequest = z.infer<typeof BelegFreischaltungRequestSchema>;
+export const BelegAbrufRequestSchema = BelegFreischaltungRequestSchema.extend({
+  idnr: z.string().regex(/^\d{11}$/),
+  jahr: supportedTaxYearSchema,
+});
+export type BelegAbrufRequest = z.infer<typeof BelegAbrufRequestSchema>;
+const BelegFehlerSchema = z.object({
+  status: z.literal("fehler"),
+  code: z.int().nonnegative(),
+  returncodes: z.array(z.string().regex(/^\d{9}$/)),
+});
+export type BelegFehler = z.infer<typeof BelegFehlerSchema>;
+export const BelegFreischaltungResponseSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("ok") }),
+  BelegFehlerSchema,
+]);
+export type BelegFreischaltungResponse = z.infer<typeof BelegFreischaltungResponseSchema>;
+export const BelegAbrufResponseSchema = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("ok"),
+    belege: z.array(z.object({ id: z.string().min(1), belegart: z.string().min(1), xml: z.string().nullable() })),
+  }),
+  BelegFehlerSchema,
+]);
+export type BelegAbrufResponse = z.infer<typeof BelegAbrufResponseSchema>;
 
 const ValueCheckSchema = z.object({ kind: z.enum(["idnr", "iban", "bic", "bufa"]), value: cString });
 export type EricCheckKind = z.infer<typeof ValueCheckSchema>["kind"];

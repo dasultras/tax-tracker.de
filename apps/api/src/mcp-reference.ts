@@ -454,11 +454,12 @@ const entries: Record<Entry["kind"], EntryGuidance> = {
     referenceTopic: "sonderausgaben-vorsorge",
     regeln: [
       "Nur gesetzliche Kranken- und Pflegeversicherung außerhalb der Lohnsteuerbescheinigung erfassen. Die Kürzung um 4 % betrifft den KV-Anteil mit Anspruch auf Krankengeld oder vergleichbare Leistungen.",
-      "ohne_krankengeld_cent ist in kv_basis_cent enthalten. Erstattungen, Zuschüsse und Wahlleistungen separat erfassen.",
+      "ohne_krankengeld_cent ist in kv_basis_cent enthalten, erstattet_mit_krankengeld_cent in erstattet_cent. Erstattungen, Zuschüsse und Wahlleistungen separat erfassen.",
     ],
     rueckfragen: [
       "Welche Basisbeiträge, Erstattungen und Zuschüsse sind bescheinigt?",
       "Welcher Anteil entfällt auf Beiträge ohne Krankengeldanspruch?",
+      "Welcher Anteil der Erstattung entfällt auf Krankenversicherungsbeiträge mit Krankengeldanspruch?",
     ],
     nachweise: ["Jahresmeldung der Krankenkasse"],
     normen: [source("§ 10 Abs. 1 Nr. 3 und Abs. 4 EStG", estg("10"))],

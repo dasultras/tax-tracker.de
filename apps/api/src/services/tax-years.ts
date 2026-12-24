@@ -263,7 +263,7 @@ export function deleteTaxYear(userId: string, jahr: number): void {
 }
 
 export function serializeEntry(row: typeof entries.$inferSelect) {
-  const { id, taxYearId, createdAt, updatedAt, datum, documentId, idempotencyKey, ...content } = row;
+  const { id, taxYearId, createdAt, updatedAt, datum, documentId, idempotencyKey, edatenId: _, ...content } = row;
   const entry = EntrySchema.parse({
     ...content,
     datum: datum ?? undefined,
@@ -273,7 +273,7 @@ export function serializeEntry(row: typeof entries.$inferSelect) {
   return { ...entry, id, taxYearId, createdAt: createdAt.toISOString(), updatedAt: updatedAt.toISOString() };
 }
 
-function entryAmountCent(entry: Entry, rates: Jahreswerte, kalender: KalenderSumme): number | null {
+export function entryAmountCent(entry: Entry, rates: Jahreswerte, kalender: KalenderSumme): number | null {
   switch (entry.kind) {
     case "lstb":
       return entry.payload.brutto_cent;

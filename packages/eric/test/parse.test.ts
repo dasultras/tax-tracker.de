@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
+  decodeXmlBytes,
+  parseBelegAbholung,
+  parseBelegAnfrage,
+  parseReturncodes,
   parseFinanzamtLandNummern,
   parseFinanzaemter,
   parseVorgangXml,
@@ -173,5 +177,82 @@ describe("certificate properties parser", () => {
 
   test("handles empty responses", () => {
     expect(parseZertifikatEigenschaften("")).toEqual({ test: false });
+  });
+});
+
+const belegAnswer = (...bloecke: string[]) =>
+  `<?xml version="1.0" encoding="UTF-8"?><Elster xmlns="http://www.elster.de/elsterxml/schema/v11">` +
+  `<TransferHeader version="11"><DatenArt>ElsterVaStDaten</DatenArt></TransferHeader><DatenTeil>` +
+  bloecke
+    .map(
+      (inhalt, index) =>
+        `<Nutzdatenblock><NutzdatenHeader version="11"><NutzdatenTicket>${index + 1}</NutzdatenTicket></NutzdatenHeader>` +
+        `<Nutzdaten><Datenabholung xmlns="http://finkonsens.de/elster/elsterdatenabholung/v3" version="32">${inhalt}` +
+        "</Datenabholung></Nutzdaten></Nutzdatenblock>",
+    )
+    .join("") +
+  "</DatenTeil></Elster>";
+
+describe("Belegabruf responses", () => {
+  test("lists the available receipts", () => {
+    expect(
+      parseBelegAnfrage(
+        belegAnswer(
+          `<Anfrage idnr="86095742719" veranlagungsjahr="2025">` +
+            `<Id id="vb30" groesse="1500" belegart="VaSt_LStB" hashwert="680f" schemaversion="202501"/>` +
+            `<Id id="vb31" groesse="900" belegart="VaSt_Pers2" hashwert="771a" schemaversion="1"/></Anfrage>`,
+        ),
+      ),
+    ).toEqual([
+      { id: "vb30", belegart: "VaSt_LStB", hashwert: "680f" },
+      { id: "vb31", belegart: "VaSt_Pers2", hashwert: "771a" },
+    ]);
+    expect(parseBelegAnfrage(belegAnswer(`<Anfrage idnr="86095742719" veranlagungsjahr="2025"/>`))).toEqual([]);
+  });
+
+  test("returns the encrypted package per receipt and keeps receipts without one visible", () => {
+    expect(
+      parseBelegAbholung(
+        belegAnswer(
+          `<Abholung id="vb30" idnr="86095742719" veranlagungsjahr="2025"><Datenpaket>MIAG\n   CSqG </Datenpaket></Abholung>`,
+          `<Abholung id="vb31" idnr="86095742719" veranlagungsjahr="2025"/>`,
+        ),
+      ),
+    ).toEqual([{ id: "vb30", datenpaket: "MIAGCSqG" }, { id: "vb31" }]);
+  });
+});
+
+const rc = (code: string) => `<RC><Rueckgabe><Code>${code}</Code><Text>privat</Text></Rueckgabe></RC>`;
+
+describe("parseReturncodes", () => {
+  test("collects the failures of both header levels in the documented nine-digit form", () => {
+    expect(
+      parseReturncodes(
+        `<Elster><TransferHeader>${rc("81005223")}</TransferHeader><DatenTeil>` +
+          `<Nutzdatenblock><NutzdatenHeader>${rc("0")}</NutzdatenHeader></Nutzdatenblock>` +
+          `<Nutzdatenblock><NutzdatenHeader>${rc("371015220")}</NutzdatenHeader></Nutzdatenblock>` +
+          `<Nutzdatenblock><NutzdatenHeader>${rc("privat")}</NutzdatenHeader></Nutzdatenblock></DatenTeil></Elster>`,
+      ),
+    ).toEqual(["081005223", "371015220"]);
+  });
+
+  test("handles a missing server answer", () => {
+    expect(parseReturncodes("")).toEqual([]);
+  });
+});
+
+const umlautXml = (encoding: string) => `<?xml version="1.0" encoding="${encoding}"?><Name>Müller €</Name>`;
+
+describe("decodeXmlBytes", () => {
+  test("follows the encoding of the XML declaration", () => {
+    const latin9 = Uint8Array.from(umlautXml("ISO-8859-15"), (char) => (char === "€" ? 0xa4 : char.charCodeAt(0)));
+    expect(decodeXmlBytes(latin9)).toBe(umlautXml("ISO-8859-15"));
+    expect(decodeXmlBytes(new TextEncoder().encode(umlautXml("UTF-8")))).toBe(umlautXml("UTF-8"));
+  });
+
+  test("defaults to UTF-8 and returns null for unreadable bytes", () => {
+    expect(decodeXmlBytes(new TextEncoder().encode("<Name>ü</Name>"))).toBe("<Name>ü</Name>");
+    expect(decodeXmlBytes(Uint8Array.of(0x3c, 0xfc, 0x3e))).toBeNull();
+    expect(decodeXmlBytes(new TextEncoder().encode(umlautXml("UTF-16")))).toBeNull();
   });
 });

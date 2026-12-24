@@ -8,8 +8,10 @@
     "./crypto": "./src/crypto.ts",
     "./euro": "./src/euro.ts",
     "./german-date": "./src/german-date.ts",
+    "./xml": "./src/xml.ts",
     "./contracts/certificate": "./src/contracts/certificate.ts",
     "./contracts/document": "./src/contracts/document.ts",
+    "./contracts/edaten": "./src/contracts/edaten.ts",
     "./contracts/entry": "./src/contracts/entry.ts",
     "./contracts/eric": "./src/contracts/eric.ts",
     "./contracts/health": "./src/contracts/health.ts",
@@ -25,6 +27,7 @@
     "./steuer/berechne": "./src/steuer/berechne.ts",
     "./steuer/build-est": "./src/steuer/build-est.ts",
     "./steuer/bundesland": "./src/steuer/bundesland.ts",
+    "./steuer/edaten": "./src/steuer/edaten.ts",
     "./steuer/felder": "./src/steuer/felder.ts",
     "./steuer/jahreswerte": "./src/steuer/jahreswerte.ts",
     "./steuer/kalender": "./src/steuer/kalender.ts"

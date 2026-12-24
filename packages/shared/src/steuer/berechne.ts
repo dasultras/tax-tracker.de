@@ -11,7 +11,7 @@ import { aktuelleAdresse, wohnortHinweis, findFahrtStrecke, type KalenderSumme }
 
 export type TaxEntry<K extends Entry["kind"] = Entry["kind"]> = Extract<Entry, { kind: K }> & { id: string };
 // WHY: Revalidate saved PDFs when the ELSTER mapping changes, including effective religion months.
-const EST_MAPPING_VERSION = 4;
+const EST_MAPPING_VERSION = 5;
 
 type Arbeitsmittel = TaxEntry<"n.arbeitsmittel">;
 export type TaxRef = { entryIds: string[] } | { profile: string } | { angabe: string };
@@ -663,7 +663,14 @@ export function berechne<P extends Profile | null>(
   );
 
   const kvErstattetCent = sumBy(kvMeldungen, ({ payload }) => payload.erstattet_cent ?? 0);
-  const kvMitKrankengeldCent = lStbCent("kv_an_cent") + sumBy(kvMeldungen, ({ payload }) => krankengeldCent(payload));
+  const kvErstattetMitKrankengeldCent = sumBy(
+    kvMeldungen,
+    ({ payload }) => payload.erstattet_mit_krankengeld_cent ?? 0,
+  );
+  const kvMitKrankengeldCent =
+    lStbCent("kv_an_cent") +
+    sumBy(kvMeldungen, ({ payload }) => krankengeldCent(payload)) -
+    kvErstattetMitKrankengeldCent;
   const basisKvPvCent = Math.max(
     0,
     kvMitKrankengeldCent -
@@ -673,7 +680,7 @@ export function berechne<P extends Profile | null>(
         kvMeldungen,
         ({ payload }) => (payload.ohne_krankengeld_cent ?? 0) + payload.pv_cent - (payload.zuschuss_cent ?? 0),
       ) -
-      kvErstattetCent -
+      (kvErstattetCent - kvErstattetMitKrankengeldCent) -
       lStbCent("kv_zuschuss_24a_cent") -
       lStbCent("kv_zuschuss_24c_cent"),
   );
