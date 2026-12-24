@@ -30,6 +30,13 @@ test("shows success once and passes the first click through to the app", async (
   await page.getByRole("button", { name: "Konto von Alice Example" }).click();
   await expect(page.getByRole("menuitem", { name: "Abmelden" })).toBeVisible();
   await expect(success).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.getByRole("link", { name: "Kalender" }).first().click();
+  await expect(page).toHaveURL(/\/app\/kalender/);
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: /^Steuerjahr/ })).toBeVisible();
+  await expect(success).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "Angemeldet" })).toHaveCount(0);
   await page.reload();
   await expect(success).toHaveCount(0);
 });
@@ -173,6 +180,11 @@ test("rejects an account whose email is not allowed", async ({ page }) => {
   await page.mouse.wheel(0, 100);
   await expect(page.locator("[data-outcome]")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Mit Single Sign-on anmelden" })).toBeEnabled();
+  await page.getByRole("link", { name: "Impressum" }).click();
+  await expect(page.getByRole("heading", { name: "Impressum" })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("main").getByRole("alert")).toBeVisible();
+  await expect(page.locator("[data-outcome]")).toHaveCount(0);
   await page.reload();
   await expect(page.locator("[data-outcome]")).toHaveCount(0);
   await expect(page.getByRole("alert").filter({ hasText: "nicht freigegeben" })).toBeVisible();

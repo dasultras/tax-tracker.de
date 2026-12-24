@@ -197,12 +197,17 @@ function Outcome({ result, onFinish, ...methods }: Methods & { result: "success"
   );
 }
 
+// WHY: Next restores the original search params on back navigation, only the address bar shows that the marker is gone.
+function hasSignInMarker(): boolean {
+  return typeof window === "undefined" || new URLSearchParams(location.search).get("signIn") === "1";
+}
+
 export function SignInSuccess(methods: Methods) {
-  const [playing, setPlaying] = useState(true);
+  const [playing, setPlaying] = useState(hasSignInMarker);
   const status = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    if (status.current && !status.current.textContent) status.current.textContent = "Angemeldet";
-  }, []);
+    if (playing && status.current && !status.current.textContent) status.current.textContent = "Angemeldet";
+  }, [playing]);
   return (
     <>
       <span ref={status} className="sr-only" role="status" />
@@ -224,7 +229,7 @@ export function SignIn({
   animateError: boolean;
 }) {
   const [failure, setFailure] = useState(error);
-  const [playing, setPlaying] = useState(Boolean(error && animateError));
+  const [playing, setPlaying] = useState(() => Boolean(error && animateError) && hasSignInMarker());
   const [pending, startTransition] = useTransition();
   const successURL = oauthQuery
     ? callbackURL
