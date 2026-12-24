@@ -257,6 +257,20 @@ Ergebnis vom 06.12.2026 (ERiC 44.3.6.0, `test-softidnr-pse.pfx`, Testfinanzamt `
 | NDH-Routing (`Ziel=CS`, `Empfaenger id="F"`)                   | Annahme belegt; Weiterleitung an das Finanzamt ist vom Client aus nicht beobachtbar |
 | PIN nirgends persistiert, keine Mutationen nach echtem `sende` | simuliert (`apps/api/src/routes/tax-validation.test.ts`)                            |
 
+Der zweite Test im selben Spec ruft Belege ab (Datenart `ElsterVaStDaten`) und übernimmt sie über die Vorschau.
+Als Dateninhaber dienen die Test-IdNrn. aus dem Entwicklerhandbuch, Kap. 15.6. Sie gelten nur mit Testmerker.
+
+Ergebnis vom 23.12.2026 (ERiC 44.3.6.0, `test-softidnr-pse.pfx`):
+
+| Punkt                                 | Stand                                                                                                                    |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Anfrage, Abholung und Entschlüsselung | belegt für die VZ 2022–2025 mit 6 Test-IdNrn.; die übrigen 14 der ersten 20 sind für dieses Zertifikat nicht freigegeben |
+| Zeichensätze                          | belegt: Belege kommen gemischt in UTF-8 und ISO-8859-15                                                                  |
+| Freischaltung (`SpezRechtTeilnahme`)  | Annahme belegt, Antwort `371015224` (Berechtigung besteht bereits); eine erstmalige Freischaltung ist nicht getestet     |
+| Rückgabecodes                         | Der Abruf antwortet mit alten Nummern (`080070313`), die Freischaltung mit neuen (`371015224`)                           |
+| Erneuter Abruf                        | belegt: gleiche Beleg-IDs, die App erkennt übernommene Belege                                                            |
+
 ## Offen
 
+- Einen Belegabruf mit einem echten Konto testen, einschließlich der erstmaligen Freischaltung.
 - Die Softwarehersteller-Zulassung liegt vor. Der Produktivstart und eine verbindliche Übermittlung stehen noch aus.

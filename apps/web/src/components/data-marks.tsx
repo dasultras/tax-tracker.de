@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { Calculator, CircleDashed, FileText, UserRound } from "lucide-react";
+import { Calculator, CircleDashed, FileText, Landmark, UserRound } from "lucide-react";
 import { formatEuro } from "@/lib/format";
 import { HERKUNFT, type Herkunft } from "@/lib/mock/tax-year";
 
@@ -48,10 +48,11 @@ const HERKUNFT_ICON = {
   beleg: FileText,
   nutzer: UserRound,
   geschaetzt: CircleDashed,
+  edaten: Landmark,
   berechnet: Calculator,
 } as const;
 
-/** Woher ein Wert stammt: vom Beleg, von dir, geschätzt oder vom Server berechnet. */
+/** Woher ein Wert stammt: vom Beleg, von dir, geschätzt, von ELSTER oder vom Server berechnet. */
 export function HerkunftMark({ herkunft, className }: { herkunft: Herkunft | "berechnet"; className?: string }) {
   const Icon = HERKUNFT_ICON[herkunft];
   const titel = herkunft === "berechnet" ? "Berechnet" : HERKUNFT[herkunft].titel;

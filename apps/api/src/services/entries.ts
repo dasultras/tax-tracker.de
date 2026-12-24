@@ -3,7 +3,6 @@ import { EntrySchema, type Entry } from "@tax-tracker/shared/contracts/entry";
 import { aktuelleAdresse } from "@tax-tracker/shared/steuer/kalender";
 import { entries } from "@tax-tracker/shared/db/schema";
 import { database } from "../db";
-import { kalenderSummeFuer } from "./kalender";
 import { readProfile } from "./profile";
 import {
   assertArbeitsmittelYearsWritable,
@@ -29,7 +28,7 @@ function assertDocumentOwner(db: Pick<typeof database, "query">, userId: string,
   if (document.userId !== userId) throw new TaxYearError(403, "Dieser Beleg gehört zu einem anderen Konto.");
 }
 
-function requireEntry(db: Pick<typeof database, "query">, yearId: string, id: string) {
+export function requireEntry(db: Pick<typeof database, "query">, yearId: string, id: string) {
   const entry = db.query.entries
     .findFirst({
       where: (row, { and, eq }) => and(eq(row.taxYearId, yearId), eq(row.id, id)),
@@ -50,12 +49,11 @@ export function listEntries(userId: string, jahr: number, filter?: { kind?: stri
   if (kind !== undefined && !validated) throw new TaxYearError(422, "Unbekannte Eintragsart.");
   return database.transaction((tx) => {
     const year = requireTaxYear(tx, userId, jahr);
-    const kalender = kalenderSummeFuer(tx, userId, jahr, readProfile(tx, userId, year.id));
-    return readYearEntries(tx, year, kalender, validated);
+    return readYearEntries(tx, year, validated).entries;
   });
 }
 
-function parseEntry(input: unknown): Entry {
+export function parseEntry(input: unknown): Entry {
   const result = EntrySchema.safeParse(input);
   if (!result.success) throw new TaxYearError(422, "Ungültige Angaben für den Eintrag.");
   return result.data;
@@ -70,6 +68,7 @@ function bindResidence(entry: Entry, snapshot: ReturnType<typeof readProfile>, p
 
 export function createEntry(userId: string, jahr: number, input: unknown) {
   const entry = parseEntry(input);
+  if (entry.herkunft === "edaten") entry.herkunft = "nutzer";
   return database.transaction(
     (tx) => {
       const year = findTaxYear(tx, userId, jahr) ?? insertTaxYear(tx, userId, jahr);
@@ -110,6 +109,10 @@ export function createEntry(userId: string, jahr: number, input: unknown) {
   );
 }
 
+export function nextUpdatedAt(previous: Date): Date {
+  return new Date(Math.max(Date.now(), previous.getTime() + 1));
+}
+
 export const entryTextFields = new Set(["arbeitgeber_label", "institut_label", "quelle_label", "asset", "plattform"]);
 export const REDACTED = "[geschwärzt]";
 
@@ -142,6 +145,14 @@ export function updateEntry(
         throw new ConflictError("Der Idempotenzschlüssel eines Eintrags kann nicht geändert werden.");
       }
       const previous = serializeEntry(existing);
+      // INVARIANT: only values taken over from ELSTER unchanged keep the edaten origin.
+      if (entry.herkunft === "edaten") {
+        const unchanged =
+          previous.herkunft === "edaten" &&
+          previous.kind === entry.kind &&
+          isDeepStrictEqual(previous.payload, entry.payload);
+        if (!unchanged) entry.herkunft = "nutzer";
+      }
       const redact = options?.redactText;
       if (redact) {
         if (entry.titel === redact(previous.titel)) entry.titel = previous.titel;
@@ -160,10 +171,9 @@ export function updateEntry(
       if (entry.kind === "n.wege") bindResidence(entry, readProfile(tx, userId), previous);
       const content = entryContent({ ...entry, documentId: resolvedDocumentId });
       assertArbeitsmittelYearsWritable(tx, year, [previous], [entry]);
-      const now = Date.now();
-      const updatedAt = new Date(now > existing.updatedAt.getTime() ? now : existing.updatedAt.getTime() + 1);
+      const updatedAt = nextUpdatedAt(existing.updatedAt);
       database.$client.run(
-        "update entries set kind = ?, titel = ?, datum = ?, payload = ?, herkunft = ?, via = ?, document_id = ?, updated_at = ? where id = ?",
+        "update entries set kind = ?, titel = ?, datum = ?, payload = ?, herkunft = ?, via = ?, document_id = ?, edaten_id = ?, updated_at = ? where id = ?",
         [
           content.kind,
           content.titel,
@@ -172,6 +182,7 @@ export function updateEntry(
           content.herkunft,
           content.via,
           content.documentId,
+          content.kind === existing.kind ? existing.edatenId : null,
           updatedAt.getTime(),
           existing.id,
         ],

@@ -54,6 +54,7 @@ export default defineConfig({
             API_URL: apiUrl,
             CERT_KEY: randomBytes(32).toString("hex"),
             TMPDIR: liveTempDir,
+            ERIC_TEST_ID_ERLAUBT: "true",
           },
           // WHY: the default SIGKILL skips closeEric, which deletes the temporary eric.log
           gracefulShutdown: { signal: "SIGTERM", timeout: 5_000 },

@@ -1,36 +1,32 @@
 import { randomUUID } from "node:crypto";
-import { isCertificateExpired, type SubmitInput } from "@tax-tracker/shared/contracts/certificate";
+import type { SubmitInput } from "@tax-tracker/shared/contracts/certificate";
 import type { Profile, ProfileDraft } from "@tax-tracker/shared/contracts/profile";
 import { submissions } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
-import { berechne, eingabenSha256, type TaxRef } from "@tax-tracker/shared/steuer/berechne";
+import type { TaxRef } from "@tax-tracker/shared/steuer/berechne";
 import { BLOCKED_HERSTELLER_IDS, buildEst, mapEstFields, type EstTrace } from "@tax-tracker/shared/steuer/build-est";
 import { FELDER } from "@tax-tracker/shared/steuer/felder";
 import { DATENART, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { database } from "../db";
 import { logEvent } from "../logger";
-import { ownedCertificate } from "./certificates";
+import { usableCertificate } from "./certificates";
 import type { createDocumentService } from "./documents";
 import { requireEricNotice } from "./eric-notice";
 import { submitXml, validateXml, type EricMeldung } from "./eric";
-import { kalenderSummeFuer } from "./kalender";
-import { getCompleteProfile, readProfile, sealSubmissionProfile } from "./profile";
+import { sealSubmissionProfile } from "./profile";
 import {
-  allArbeitsmittel,
   assertTaxYearWritable,
   ConflictError,
-  defaultAngaben,
   ensureTaxYear,
   findTaxYear,
   isValidEricCode,
-  readYearEntries,
+  loadYear,
   submittingTaxYears,
   TaxYearError,
   UNCONFIRMED_ERIC_CODE,
   UNCONFIRMED_TRANSMISSION_MESSAGE,
-  validationSubmissions,
   wasSent,
-  yearStatus,
+  type YearReader,
 } from "./tax-years";
 
 type Meldung = Pick<EricMeldung, "art" | "fehlerId" | "feldkennung" | "vordruckZeilennummer" | "text"> & {
@@ -103,84 +99,60 @@ export function redactMeldungen(meldungen: readonly EricMeldung[], trace: EstTra
 }
 
 function readValidation(userId: string, jahr: SupportedTaxYear) {
-  return database.transaction((tx) => {
-    const year = findTaxYear(tx, userId, jahr);
-    const snapshot = readProfile(tx, userId, year?.id);
-    const profile = getCompleteProfile(snapshot);
-    const kalender = kalenderSummeFuer(tx, userId, jahr, snapshot);
-    const entries = year ? readYearEntries(tx, year, kalender) : [];
-    const equipment = allArbeitsmittel(tx, userId);
-    const angaben = year?.angaben ?? defaultAngaben;
-    const { eingaben, vorschau, fehler, hinweise } = berechne(jahr, profile, { angaben }, entries, equipment, kalender);
-    const { herleitung } = mapEstFields(jahr, eingaben);
-    const hash = eingabenSha256(jahr, profile, angaben, entries, equipment, kalender);
-    const validations = year ? validationSubmissions(tx, year.id) : [];
-    const transmissions = year
-      ? tx.query.submissions
-          .findMany({
-            where: (row, { and, eq, ne }) => and(eq(row.taxYearId, year.id), ne(row.mode, "validiere")),
-            orderBy: (row, { desc }) => [desc(row.createdAt), desc(row.id)],
-          })
-          .sync()
-      : [];
-    const transmission = transmissions.find(({ mode, ericCode }) => mode === "sende" && isValidEricCode(ericCode));
-    const testTransmission = transmissions.find(
-      ({ mode, ericCode }) => mode === "sende_test" && ericCode !== UNCONFIRMED_ERIC_CODE,
-    );
-    const unconfirmedTransmission = transmissions.some(
-      ({ mode, ericCode }) => mode === "sende" && ericCode === UNCONFIRMED_ERIC_CODE,
-    );
-    const latest = validations[0];
-    const status = year ? yearStatus(tx, year.id, validations, profile && !fehler.length ? hash : null) : "entwurf";
-    const submission = latest ? serializeSubmission(latest, hash) : null;
-    const refs = [...fehler, ...hinweise, ...(submission?.stale === false ? submission.meldungen : [])];
-    const referenced = new Set(refs.flatMap(({ ref }) => (ref && "entryIds" in ref ? ref.entryIds : [])));
-    const otherEntries = equipment.filter(({ id, taxYearId }) => referenced.has(id) && taxYearId !== year?.id);
-    const otherYears = otherEntries.length
-      ? tx.query.taxYears
-          .findMany({
-            where: (row, { eq }) => eq(row.userId, userId),
-            columns: { id: true, jahr: true },
-          })
-          .sync()
-      : [];
-    const entryLinks = Object.fromEntries([
-      ...entries.filter(({ id }) => referenced.has(id)).map(({ id, kind }) => [id, { kind, jahr }] as const),
-      ...otherEntries.map(
-        ({ id, kind, taxYearId }) =>
-          [id, { kind, jahr: otherYears.find((item) => item.id === taxYearId)?.jahr ?? jahr }] as const,
+  return database.transaction((tx) => readYearValidation(tx, userId, jahr));
+}
+
+export function readYearValidation(tx: YearReader, userId: string, jahr: SupportedTaxYear) {
+  const state = loadYear(tx, userId, jahr);
+  const { entries, equipment, result, status, history, latest, transmission } = state;
+  const hash = state.hash();
+  const { eingaben, vorschau, fehler, hinweise } = result;
+  const { herleitung } = mapEstFields(jahr, eingaben);
+  const testTransmission = history.find(
+    ({ mode, ericCode }) => mode === "sende_test" && ericCode !== UNCONFIRMED_ERIC_CODE,
+  );
+  const unconfirmedTransmission = history.some(
+    ({ mode, ericCode }) => mode === "sende" && ericCode === UNCONFIRMED_ERIC_CODE,
+  );
+  const submission = latest ? serializeSubmission(latest, hash) : null;
+  const refs = [...fehler, ...hinweise, ...(submission?.stale === false ? submission.meldungen : [])];
+  const referenced = new Set(refs.flatMap(({ ref }) => (ref && "entryIds" in ref ? ref.entryIds : [])));
+  const entryLinks = Object.fromEntries([
+    ...entries.filter(({ id }) => referenced.has(id)).map(({ id, kind }) => [id, { kind, jahr }] as const),
+    ...equipment
+      .filter(({ id, taxYearId }) => referenced.has(id) && taxYearId !== state.year?.id)
+      .map(({ id, kind, jahr: sourceYear }) => [id, { kind, jahr: sourceYear }] as const),
+  ]);
+  return {
+    eingaben,
+    entries,
+    hash,
+    view: {
+      status,
+      hasProfile: eingaben.profile !== null,
+      eingabenSha256: hash,
+      submission,
+      transmission: transmission ? serializeSubmission(transmission, hash) : null,
+      testTransmission: testTransmission ? serializeSubmission(testTransmission, hash) : null,
+      unconfirmedTransmission: unconfirmedTransmission ? UNCONFIRMED_TRANSMISSION_MESSAGE : null,
+      vorschau,
+      herleitung: herleitung.map((field) =>
+        field.feldkennung === FELDER.arbeitsmittelSum.kennung
+          ? {
+              ...field,
+              posten: eingaben.arbeitsmittel.map(({ id, titel, datum, cent }) => ({
+                id,
+                titel,
+                kaufdatum: datum,
+                afaCent: cent,
+              })),
+            }
+          : { ...field, posten: undefined },
       ),
-    ]);
-    return {
-      eingaben,
-      hash,
-      view: {
-        status,
-        hasProfile: profile !== null,
-        eingabenSha256: hash,
-        submission,
-        transmission: transmission ? serializeSubmission(transmission, hash) : null,
-        testTransmission: testTransmission ? serializeSubmission(testTransmission, hash) : null,
-        unconfirmedTransmission: unconfirmedTransmission ? UNCONFIRMED_TRANSMISSION_MESSAGE : null,
-        vorschau,
-        herleitung: herleitung.map((field) =>
-          field.feldkennung === FELDER.arbeitsmittelSum.kennung
-            ? {
-                ...field,
-                posten: eingaben.arbeitsmittel.map(({ id, titel, datum, cent }) => ({
-                  id,
-                  titel,
-                  kaufdatum: datum,
-                  afaCent: cent,
-                })),
-              }
-            : { ...field, posten: undefined },
-        ),
-        serverMeldungen: { fehler, hinweise },
-        entryLinks,
-      },
-    };
-  });
+      serverMeldungen: { fehler, hinweise },
+      entryLinks,
+    },
+  };
 }
 
 function serializeSubmission(row: typeof submissions.$inferSelect, currentHash: string) {
@@ -357,6 +329,12 @@ export function resolveHerstellerId(
   return id && !BLOCKED_HERSTELLER_IDS.has(id) ? id : undefined;
 }
 
+export function requireHerstellerId(): string {
+  const herstellerId = resolveHerstellerId();
+  if (!herstellerId) throw new TaxYearError(503, "Die Übermittlung ist auf diesem Server noch nicht eingerichtet.");
+  return herstellerId;
+}
+
 export async function submitTaxYear(
   userId: string,
   jahr: SupportedTaxYear,
@@ -370,10 +348,8 @@ export async function submitTaxYear(
     throw new ConflictError("Die Angaben wurden geändert. Prüfe die aktuelle Erklärung vor der Übermittlung.");
   }
   if (!profile) throw new TaxYearError(422, "Vervollständige zuerst dein Steuerprofil.");
-  const herstellerId = resolveHerstellerId();
-  if (!herstellerId) throw new TaxYearError(503, "Die Übermittlung ist auf diesem Server noch nicht eingerichtet.");
-  const certificate = ownedCertificate(userId, certificateId);
-  if (isCertificateExpired(certificate.validUntil)) throw new TaxYearError(422, "Das Zertifikat ist abgelaufen.");
+  const herstellerId = requireHerstellerId();
+  const certificate = usableCertificate(userId, certificateId);
   if (certificate.test && mode === "sende")
     throw new TaxYearError(422, "Mit einem Testzertifikat ist nur eine Testübermittlung möglich.");
 

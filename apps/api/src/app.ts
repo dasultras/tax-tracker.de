@@ -5,6 +5,7 @@ import { logEvent } from "./logger";
 import { mcp } from "./mcp";
 import { certificateRoutes } from "./routes/certificates";
 import { createDocumentRoutes } from "./routes/documents";
+import { edatenRoutes } from "./routes/edaten";
 import { entryRoutes } from "./routes/entries";
 import { healthRoutes } from "./routes/health";
 import { kalenderRoutes } from "./routes/kalender";
@@ -66,6 +67,7 @@ export const app = new Elysia()
   .use(taxYearRoutes)
   .use(createTaxValidationRoutes())
   .use(entryRoutes)
+  .use(edatenRoutes)
   .use(kalenderRoutes)
   .use(createDocumentRoutes())
   .use(certificateRoutes)

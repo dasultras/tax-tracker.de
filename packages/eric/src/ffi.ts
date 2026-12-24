@@ -35,7 +35,7 @@ function loadLibrary(dir: string) {
     EricEntladePlugins: { args: [], returns: i32 },
 
     EricRueckgabepufferErzeugen: { args: [], returns: ptr },
-    EricRueckgabepufferInhalt: { args: [ptr], returns: cstring },
+    EricRueckgabepufferInhalt: { args: [ptr], returns: ptr },
     EricRueckgabepufferLaenge: { args: [ptr], returns: u32 },
     EricRueckgabepufferFreigeben: { args: [ptr], returns: i32 },
 
@@ -49,6 +49,7 @@ function loadLibrary(dir: string) {
     EricZertifikatOeffnenAusBytes: { args: [ptr, ptr, u32, cstring], returns: i32 },
     EricHoleZertifikatEigenschaften: { args: [u32, cstring, ptr], returns: i32 },
     EricCloseHandleToCertificate: { args: [u32], returns: i32 },
+    EricDekodiereDaten: { args: [u32, cstring, cstring, ptr], returns: i32 },
 
     EricVersion: { args: [ptr], returns: i32 },
     EricSystemCheck: { args: [], returns: i32 },

@@ -22,7 +22,7 @@ export default async function ZertifikatePage() {
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <ScreenHeader
         title="Zertifikate"
-        subtitle="Das Zertifikat brauchst du erst für die Übermittlung an ELSTER. Gib Datei und Passwort nur hier in der Web-App ein."
+        subtitle="Mit dem Zertifikat rufst du Belege von ELSTER ab und übermittelst deine Erklärung. Gib Datei und Passwort nur hier in der Web-App ein."
       />
 
       {data.certificates.length ? (

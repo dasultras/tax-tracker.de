@@ -201,7 +201,7 @@ test("cleans ISO-8859-15, date regexes and safe-integer bounds from MCP JSON sch
   }
 });
 
-test("rejects a non-integral amount and a Krankengeld split above the contribution", () => {
+test("rejects a non-integral amount and Krankengeld splits above the contribution or refund", () => {
   expect(
     EntrySchema.safeParse({
       ...meta,
@@ -216,6 +216,13 @@ test("rejects a non-integral amount and a Krankengeld split above the contributi
       payload: { kv_basis_cent: 3000, pv_cent: 1000, ohne_krankengeld_cent: 3001 },
     }).error?.issues[0]?.path,
   ).toEqual(["payload", "ohne_krankengeld_cent"]);
+  expect(
+    EntrySchema.safeParse({
+      ...meta,
+      kind: "vor.kv_meldung",
+      payload: { kv_basis_cent: 3000, pv_cent: 1000, erstattet_mit_krankengeld_cent: 1 },
+    }).error?.issues[0]?.path,
+  ).toEqual(["payload", "erstattet_mit_krankengeld_cent"]);
 });
 
 test("accepts omitted and non-empty residence IDs", () => {

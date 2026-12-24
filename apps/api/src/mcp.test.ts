@@ -1463,6 +1463,49 @@ describe("MCP tools", () => {
     });
   });
 
+  test("includes prior depreciation without creating the missing year or listing the original purchase", async () => {
+    const { priorDeskId, id } = await prepareYear();
+    expect(await call("get_year_status", { jahr })).toMatchObject({
+      structuredContent: {
+        summary: { entryCount: 1, werbungskostenCent: 59_999 },
+        herleitung: expect.arrayContaining([
+          expect.objectContaining({
+            posten: [expect.objectContaining({ id: priorDeskId }), expect.objectContaining({ id })],
+          }),
+        ]),
+      },
+    });
+    const missing = { jahr: 2024 };
+    expect(await call("get_year_status", missing)).toMatchObject({
+      structuredContent: {
+        ...missing,
+        angaben: defaultAngaben,
+        status: "entwurf",
+        hasProfile: true,
+        summary: { entryCount: 0, werbungskostenCent: 40_000 },
+        vorschau: { werbungskostenCent: 40_000 },
+        herleitung: expect.arrayContaining([
+          expect.objectContaining({
+            entryIds: [priorDeskId],
+            posten: [
+              {
+                id: priorDeskId,
+                kaufdatum: "2022-01-10",
+                titel: "Schreibtisch [geschwärzt] [geschwärzt]",
+                afaCent: 40_000,
+              },
+            ],
+          }),
+        ]),
+        submission: null,
+      },
+    });
+    expect(await call("list_entries", { ...missing, kind: entry.kind })).toMatchObject({
+      structuredContent: { entries: [] },
+    });
+    expect(await call("get_year_status")).toMatchObject({ structuredContent: { years: [{ jahr }, { jahr: 2022 }] } });
+  });
+
   test("redacts prior-year depreciation and limits write-only year updates", async () => {
     const { id, priorDeskId } = await prepareYear();
     expect(await call("get_year_status", { jahr })).toMatchObject({
@@ -1485,6 +1528,7 @@ describe("MCP tools", () => {
         ]),
       },
     });
+    expect(await call("list_entries", { jahr })).toMatchObject({ structuredContent: { entries: [{ id }] } });
     const writeOnlyAngaben = await call("update_year_angaben", { jahr }, writeOnly);
     expect(writeOnlyAngaben).toHaveProperty("structuredContent", { jahr, updated: true });
     expect(await call("get_year_status")).toMatchObject({

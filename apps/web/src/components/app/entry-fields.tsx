@@ -278,6 +278,7 @@ export const ENTRY_FIELDS = {
     euro("payload.ohne_krankengeld_cent", "Davon ohne Anspruch auf Krankengeld", true),
     euro("payload.pv_cent", "Pflegeversicherungsbeitrag"),
     euro("payload.erstattet_cent", "Erstattete Basisbeiträge", true),
+    euro("payload.erstattet_mit_krankengeld_cent", "Davon mit Anspruch auf Krankengeld", true),
     euro("payload.zuschuss_cent", "Steuerfreie Zuschüsse", true),
     euro("payload.wahl_cent", "Wahlleistungen und Zusatzversicherungen nach Erstattungen", true),
   ],
@@ -302,6 +303,8 @@ export const ENTRY_FIELDS = {
 
 const CUSTOM_ERRORS: Partial<Record<FieldPath<Entry>, string>> = {
   "payload.ohne_krankengeld_cent": "Der Anteil ohne Krankengeld darf den Basis-KV-Beitrag nicht übersteigen.",
+  "payload.erstattet_mit_krankengeld_cent":
+    "Der Anteil mit Krankengeld darf die erstatteten Basisbeiträge nicht übersteigen.",
   "payload.km": "Die Teilstrecken müssen zusammen die einfache Entfernung ergeben.",
   "payload.nutzungsdauer_jahre": "Über 800 € netto braucht dieses Arbeitsmittel eine Nutzungsdauer in Jahren.",
   "payload.veraeussert_am": "Der Verkauf darf nicht vor der Anschaffung liegen.",

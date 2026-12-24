@@ -1,4 +1,6 @@
 import {
+  BelegAbrufResponseSchema,
+  BelegFreischaltungResponseSchema,
   CertificateErrorSchema,
   CheckResponseSchema,
   FinanzaemterResponseSchema,
@@ -8,6 +10,8 @@ import {
   StorageErrorSchema,
   SubmitResponseSchema,
   ValidateResponseSchema,
+  type BelegAbrufRequest,
+  type BelegFreischaltungRequest,
   type CertificateError,
   type CheckRequest,
   type EricCheckKind,
@@ -149,6 +153,18 @@ export async function sealCertificate(input: SealRequest) {
 
 export async function submitXml(input: SubmitRequest) {
   const result = SubmitResponseSchema.safeParse(await certificateRequest("/submit", input));
+  if (!result.success) throw unexpectedCertificateResponse();
+  return result.data;
+}
+
+export async function activateBelege(input: BelegFreischaltungRequest) {
+  const result = BelegFreischaltungResponseSchema.safeParse(await certificateRequest("/belege/freischalten", input));
+  if (!result.success) throw unexpectedCertificateResponse();
+  return result.data;
+}
+
+export async function fetchBelege(input: BelegAbrufRequest) {
+  const result = BelegAbrufResponseSchema.safeParse(await certificateRequest("/belege/abrufen", input));
   if (!result.success) throw unexpectedCertificateResponse();
   return result.data;
 }
