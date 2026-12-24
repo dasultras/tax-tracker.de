@@ -1,6 +1,8 @@
+import { sign, type KeyObject } from "node:crypto";
 import { cimd } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
+import { getAuthenticatorName, passkey } from "@better-auth/passkey";
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
 import { parseEnv } from "@tax-tracker/shared/env";
 import { betterAuth } from "better-auth";
@@ -11,6 +13,7 @@ import { Elysia } from "elysia";
 import { database } from "./db";
 
 const env = parseEnv(process.env);
+const { APPLE_PRIVATE_KEY } = env;
 const allowedEmails = new Set(env.AUTH_ALLOWED_EMAILS);
 const dynamicBaseURL = env.EXTRA_WEB_ORIGINS.length > 0;
 const defaultClientScopes = [mcpStatusScope, mcpTaxReadScope];
@@ -19,6 +22,24 @@ const additionalClientScopes = [mcpTaxWriteScope, offlineAccessScope];
 const mcpScopes = [...defaultClientScopes, ...additionalClientScopes];
 export const oauthIssuer = new URL(env.BETTER_AUTH_URL).origin;
 export const mcpResource = new URL("/mcp", oauthIssuer).href;
+
+function appleClientSecret(privateKey: KeyObject): string {
+  const issuedAt = Math.floor(Date.now() / 1000);
+  const content = [
+    { alg: "ES256", kid: env.APPLE_KEY_ID },
+    {
+      iss: env.APPLE_TEAM_ID,
+      iat: issuedAt,
+      exp: issuedAt + 3600,
+      aud: "https://appleid.apple.com",
+      sub: env.APPLE_CLIENT_ID,
+    },
+  ]
+    .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
+    .join(".");
+  const signature = sign("sha256", Buffer.from(content), { key: privateKey, dsaEncoding: "ieee-p1363" });
+  return `${content}.${signature.toString("base64url")}`;
+}
 
 function isAllowedEmail(email: string): boolean {
   return env.AUTH_ACCESS_MODE === "oidc" || allowedEmails.has(email.toLowerCase());
@@ -44,7 +65,8 @@ export const auth = betterAuth({
         fallback: env.BETTER_AUTH_URL,
       }
     : env.BETTER_AUTH_URL,
-  trustedOrigins: env.WEB_ORIGINS,
+  // WHY: Apple returns to the callback with a cross-site form POST.
+  trustedOrigins: env.APPLE_CLIENT_ID ? [...env.WEB_ORIGINS, "https://appleid.apple.com"] : env.WEB_ORIGINS,
   advanced: {
     // WHY: the Next.js proxy forwards the browser host only as X-Forwarded-Host
     trustedProxyHeaders: dynamicBaseURL,
@@ -57,6 +79,23 @@ export const auth = betterAuth({
   },
   disabledPaths: ["/token"],
   database: drizzleAdapter(database, { provider: "sqlite" }),
+  socialProviders: {
+    ...(env.GOOGLE_CLIENT_ID && {
+      google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET },
+    }),
+    ...(env.APPLE_CLIENT_ID &&
+      APPLE_PRIVATE_KEY && {
+        apple: {
+          clientId: env.APPLE_CLIENT_ID,
+          // WHY: Apple secrets expire, so every token request signs a new one.
+          get clientSecret() {
+            return appleClientSecret(APPLE_PRIVATE_KEY);
+          },
+          // WHY: Apple sends the name only once, even when the allowlist rejects that first sign-in.
+          mapProfileToUser: ({ name, email }) => ({ name: name || email }),
+        },
+      }),
+  },
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
       if (ctx.path !== "/oauth2/authorize" && ctx.path !== "/oauth2/consent" && ctx.path !== "/oauth2/public-client")
@@ -130,16 +169,33 @@ export const auth = betterAuth({
     }),
     cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
     genericOAuth({
-      config: [
-        {
-          providerId: "oidc",
-          discoveryUrl: env.OIDC_DISCOVERY_URL,
-          clientId: env.OIDC_CLIENT_ID,
-          clientSecret: env.OIDC_CLIENT_SECRET,
-          scopes: ["openid", "profile", "email"],
-        },
-      ],
+      config: env.OIDC_CLIENT_ID
+        ? [
+            {
+              providerId: "oidc",
+              discoveryUrl: env.OIDC_DISCOVERY_URL,
+              clientId: env.OIDC_CLIENT_ID,
+              clientSecret: env.OIDC_CLIENT_SECRET,
+              scopes: ["openid", "profile", "email"],
+            },
+          ]
+        : [],
     }),
+    ...(env.PASSKEYS_ENABLED
+      ? [
+          passkey({
+            rpID: new URL(env.BETTER_AUTH_URL).hostname,
+            rpName: "Tax-Tracker",
+            // WHY: a passkey replaces the whole sign-in: found without an email address, unlocked by PIN or biometrics.
+            authenticatorSelection: { residentKey: "required", userVerification: "required" },
+            registration: {
+              afterVerification: ({ verification }) => ({
+                name: getAuthenticatorName(verification.registrationInfo?.aaguid),
+              }),
+            },
+          }),
+        ]
+      : []),
   ],
 });
 

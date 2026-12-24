@@ -1,8 +1,11 @@
+import { parseEnv } from "@tax-tracker/shared/env";
 import type { Metadata } from "next";
 import { AuthScreen } from "@/components/auth/auth-screen";
 import { SignIn } from "@/components/auth/sign-in";
 
 export const metadata: Metadata = { title: "Anmelden", robots: { index: false }, referrer: "no-referrer" };
+
+const { SIGN_IN_PROVIDERS, PASSKEYS_ENABLED } = parseEnv(process.env);
 
 export default async function LoginPage({
   searchParams,
@@ -30,12 +33,17 @@ export default async function LoginPage({
   return (
     <AuthScreen title="Anmelden">
       <p className="mt-2 mb-8 text-muted-foreground">
-        Melde dich mit dem Konto an, das für deine Tax-Tracker-Instanz freigegeben ist.
+        {SIGN_IN_PROVIDERS.length
+          ? "Nutze ein Konto, das für diese Instanz freigegeben ist."
+          : "Für diese Instanz ist noch kein Anmeldedienst eingerichtet."}
       </p>
-      <SignIn error={typeof error === "string" ? error : undefined} callbackURL={callback} oauthQuery={oauthQuery} />
-      <p className="mt-6 text-sm text-muted-foreground">
-        Tax-Tracker speichert kein Passwort. Die Anmeldung läuft über den Identity Provider deiner Instanz.
-      </p>
+      <SignIn
+        providers={SIGN_IN_PROVIDERS}
+        passkeys={PASSKEYS_ENABLED}
+        error={typeof error === "string" ? error : undefined}
+        callbackURL={callback}
+        oauthQuery={oauthQuery}
+      />
     </AuthScreen>
   );
 }

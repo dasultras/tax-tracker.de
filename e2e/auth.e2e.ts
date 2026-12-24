@@ -32,6 +32,51 @@ test("signs in an allowed account and signs out again", async ({ page }) => {
   await expect(page).toHaveURL("/login");
 });
 
+test("offers only configured providers and starts the Google sign-in", async ({ page }) => {
+  await page.goto("/login");
+  await expect(page.getByRole("main").getByRole("button")).toHaveText([
+    "Mit Google anmelden",
+    "Mit Single Sign-on anmelden",
+    "Mit Passkey anmelden",
+  ]);
+  await capturePrMedia(page, "anmelden");
+
+  await page.route("https://accounts.google.com/**", (route) => route.fulfill({ body: "Google" }));
+  await page.getByRole("button", { name: "Mit Google anmelden" }).click();
+  await page.waitForURL("https://accounts.google.com/**");
+  expect(new URL(page.url()).searchParams.get("redirect_uri")).toBe("http://localhost:3000/api/auth/callback/google");
+});
+
+test("sets up a passkey, signs in with it and deletes it", async ({ page }) => {
+  const webAuthn = await page.context().newCDPSession(page);
+  await webAuthn.send("WebAuthn.enable");
+  await webAuthn.send("WebAuthn.addVirtualAuthenticator", {
+    options: {
+      protocol: "ctap2",
+      transport: "internal",
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+    },
+  });
+  await signInAs(page, "Alice");
+  await page.getByRole("button", { name: "Konto von Alice Example" }).click();
+  await page.getByRole("menuitem", { name: "Passkeys" }).click();
+  await page.getByRole("button", { name: "Passkey einrichten" }).click();
+  await expect(page.getByRole("list", { name: "Eingerichtete Passkeys" }).getByRole("listitem")).toHaveCount(1);
+  await capturePrMedia(page, "passkeys");
+
+  await page.getByRole("button", { name: "Konto von Alice Example" }).click();
+  await page.getByRole("menuitem", { name: "Abmelden" }).click();
+  await page.getByRole("button", { name: "Mit Passkey anmelden" }).click();
+  await expect(page).toHaveURL("/app");
+
+  await page.goto("/app/passkeys");
+  await page.getByRole("button", { name: "Passkey löschen" }).click();
+  await page.getByRole("button", { name: "Löschen", exact: true }).click();
+  await expect(page.getByRole("list", { name: "Eingerichtete Passkeys" })).toHaveCount(0);
+});
+
 test("bestätigt die ELSTER-Datenschutzhinweise vor der ersten ERiC-Nutzung", async ({ page }, { retry }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signInAs(page, retry === 0 ? "Robin" : "Kim");

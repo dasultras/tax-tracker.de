@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { generateKeyPairSync, verify } from "node:crypto";
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
 import { createSession as createTestSession, useTestDatabase } from "./test-support";
 import { user } from "@tax-tracker/shared/db/schema";
@@ -226,6 +227,75 @@ test("disables DCR discovery and registration without disabling CIMD", async () 
   expect(metadata.client_id_metadata_document_supported).toBe(true);
   expect(metadata).not.toHaveProperty("registration_endpoint");
   expect(registrationStatus).toBe(403);
+});
+
+test("signs in with Apple using a signed client secret", async () => {
+  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "--no-env-file",
+      "-e",
+      `
+        import { migrateDatabase } from "@tax-tracker/shared/db";
+        import { app } from "./app";
+        import { auth, oauthIssuer } from "./auth";
+        import { database } from "./db";
+
+        migrateDatabase(database);
+        const { socialProviders } = await auth.$context;
+        const post = (path, headers, body) =>
+          app.handle(new Request(new URL("/api/auth" + path, oauthIssuer), { method: "POST", headers, body }));
+        const signIn = await post(
+          "/sign-in/social",
+          { "content-type": "application/json", origin: oauthIssuer },
+          JSON.stringify({ provider: "apple", callbackURL: "/app" }),
+        );
+        const callback = await post(
+          "/callback/apple",
+          { "content-type": "application/x-www-form-urlencoded", origin: "https://appleid.apple.com" },
+          "code=code&state=state",
+        );
+        console.log(JSON.stringify({
+          providers: socialProviders.map(({ id }) => id),
+          secret: socialProviders[0].options.clientSecret,
+          url: (await signIn.json()).url,
+          callback: callback.headers.get("location"),
+        }));
+      `,
+    ],
+    {
+      cwd: import.meta.dir,
+      env: {
+        ...process.env,
+        DATABASE_PATH: ":memory:",
+        AUTH_ACCESS_MODE: "allowlist",
+        GOOGLE_CLIENT_ID: "",
+        OIDC_CLIENT_ID: "",
+        APPLE_CLIENT_ID: "de.example.web",
+        APPLE_TEAM_ID: "TEAM",
+        APPLE_KEY_ID: "KEY",
+        APPLE_PRIVATE_KEY: privateKey.export({ format: "pem", type: "pkcs8" }).toString(),
+      },
+      stdout: "pipe",
+    },
+  );
+  const output = await new Response(child.stdout).text();
+  expect(await child.exited).toBe(0);
+  const { providers, secret, url, callback } = JSON.parse(output);
+  expect(providers).toEqual(["apple"]);
+  expect(new URL(url).searchParams.get("client_id")).toBe("de.example.web");
+  expect(callback).toEndWith("/api/auth/callback/apple?code=code&state=state");
+
+  const [header, claims, signature] = secret.split(".");
+  const key = { key: publicKey, dsaEncoding: "ieee-p1363" } as const;
+  expect(verify("sha256", Buffer.from(`${header}.${claims}`), key, Buffer.from(signature, "base64url"))).toBe(true);
+  expect(JSON.parse(Buffer.from(header, "base64url").toString())).toEqual({ alg: "ES256", kid: "KEY" });
+  expect(JSON.parse(Buffer.from(claims, "base64url").toString())).toMatchObject({
+    iss: "TEAM",
+    sub: "de.example.web",
+    aud: "https://appleid.apple.com",
+  });
 });
 
 describe("email allowlist", () => {

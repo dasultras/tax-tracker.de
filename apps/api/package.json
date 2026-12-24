@@ -16,6 +16,7 @@
   "dependencies": {
     "@better-auth/cimd": "1.7.31",
     "@better-auth/mcp": "1.7.31",
+    "@better-auth/passkey": "1.7.31",
     "@modelcontextprotocol/server": "2.6.0",
     "@tax-tracker/shared": "workspace:*",
     "better-auth": "^1.7.31",

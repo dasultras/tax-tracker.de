@@ -57,6 +57,13 @@
       "when": 1798007234485,
       "tag": "0007_workable_firelord",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798071531352,
+      "tag": "0008_sour_tenebrous",
+      "breakpoints": true
     }
   ]
 }

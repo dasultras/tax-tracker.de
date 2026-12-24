@@ -40,12 +40,12 @@
   certificate through ERiC 44.3.6.0. Sending requires your own ELSTER manufacturer ID (`ERIC_HERSTELLER_ID`).
 - **Data classes:** certificates and PINs never reach the model. Profile data and receipts are encrypted with
   AES-256-GCM.
-- **Self-hosted:** one Docker Compose stack with SQLite, encrypted receipt files and OpenID Connect sign-in. S3
-  storage is optional.
+- **Self-hosted:** one Docker Compose stack with SQLite and encrypted receipt files. Sign in with Google, Apple, your
+  own OpenID Connect provider or a passkey. S3 storage is optional.
 
 ## Self-hosting
 
-Run the web app and MCP server with Docker Compose and your OpenID Connect provider. The release image contains
+Run the web app and MCP server with Docker Compose and the sign-in providers you configure. The release image contains
 the web app, API, ERiC service, and ELSTER runtime libraries.
 The [self-hosting guide](docs/Self-Hosting.md) covers setup, configuration, updates and backups (German).
 

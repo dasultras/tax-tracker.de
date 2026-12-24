@@ -11,7 +11,8 @@ Compose veröffentlicht nur den Port von `web`. Leite den HTTPS-Verkehr für die
 - Ein veröffentlichtes Release-Image mit ERiC unter `ghcr.io/dasultras/tax-tracker.de:latest`
 - Bun ≥ 1.5.0 auf dem Host für `init-env`
 - Eine Domain mit TLS
-- Ein OpenID-Connect-Provider, zum Beispiel Pocket ID, Authentik, Keycloak oder Zitadel
+- Mindestens ein Anmeldedienst: Google, Apple oder ein OpenID-Connect-Provider wie Pocket ID, Authentik, Keycloak oder
+  Zitadel
 
 ## 1. Repository klonen
 
@@ -23,14 +24,28 @@ cd tax-tracker.de
 Web, API und ERiC starten aus demselben [Release-Image](Elster/ERiC.md#gemeinsames-release-image).
 Die ERiC-Bibliotheken und ihre Lizenz sind enthalten.
 
-## 2. OIDC-Client anlegen
+## 2. Anmeldung einrichten
 
-Lege beim Identity Provider einen Confidential Client an:
+Lege bei mindestens einem Anbieter einen Client an. Die Anmeldeseite zeigt jeden Anbieter, dessen `*_CLIENT_ID` in `.env`
+steht. Fehlt dazu ein Pflichtwert, startet die API nicht.
 
-- Redirect URI: `https://<deine-domain>/api/auth/callback/oidc`
-- Scopes: `openid profile email`
-- Der Provider muss `email_verified: true` liefern. Sonst braucht es ein eigenes `mapProfileToUser` in
-  `apps/api/src/auth.ts`.
+| Anbieter                                                                | Redirect URI                                      | Variablen                                                               |
+| ----------------------------------------------------------------------- | ------------------------------------------------- | ----------------------------------------------------------------------- |
+| [Google](https://console.cloud.google.com/apis/credentials)             | `https://<deine-domain>/api/auth/callback/google` | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                              |
+| [Apple](https://developer.apple.com/account/resources/identifiers/list) | `https://<deine-domain>/api/auth/callback/apple`  | `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` |
+| OpenID Connect                                                          | `https://<deine-domain>/api/auth/callback/oidc`   | `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_ISSUER`                   |
+
+- **Apple** setzt das Apple Developer Program und eine öffentliche HTTPS-Domain voraus. `APPLE_CLIENT_ID` ist die Services
+  ID, `APPLE_PRIVATE_KEY` der Inhalt der `.p8`-Datei in einer Zeile. Wer „E-Mail-Adresse verbergen“ wählt, meldet sich mit
+  einer Apple-Relay-Adresse an und braucht diese in der Allowlist.
+- **OpenID Connect** braucht einen Confidential Client mit den Scopes `openid profile email`. Der Provider muss
+  `email_verified: true` liefern. Sonst braucht es ein eigenes `mapProfileToUser` in `apps/api/src/auth.ts`.
+
+Meldet sich jemand über verschiedene Anbieter mit derselben bestätigten E-Mail-Adresse an, landet er im selben Konto.
+
+**Passkeys** richten Nutzer nach der ersten Anmeldung im Kontomenü selbst ein. Dafür braucht es
+`AUTH_ACCESS_MODE=allowlist` und HTTPS. Passkeys gelten nur für die Domain in `BETTER_AUTH_URL`; nach einem Domainwechsel
+müssen sie neu eingerichtet werden.
 
 ## 3. `.env` erzeugen
 
@@ -38,16 +53,15 @@ Lege beim Identity Provider einen Confidential Client an:
 bun run init-env
 ```
 
-Das Skript erzeugt alle Secrets und Schlüssel, fragt nach `OIDC_CLIENT_SECRET` und den freigeschalteten Adressen
-(`AUTH_ALLOWED_EMAILS`, kommagetrennt) und schreibt `.env` mit Modus `600`. Ohne Terminal liest es beide Werte aus der
-Umgebung.
+Das Skript erzeugt alle Secrets und Schlüssel, fragt nach den freigeschalteten Adressen (`AUTH_ALLOWED_EMAILS`,
+kommagetrennt) und schreibt `.env` mit Modus `600`. Ohne Terminal liest es die Adressen aus der Umgebung.
 Danach in `.env` setzen:
 
-| Variable                        | Wert                                                                                                         |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `WEB_ORIGIN`, `BETTER_AUTH_URL` | `https://<deine-domain>`                                                                                     |
-| `OIDC_ISSUER`, `OIDC_CLIENT_ID` | Werte deines Providers; das Template enthält Dev-Werte                                                       |
-| `AUTH_ACCESS_MODE`              | `allowlist` beibehalten; `oidc` nur, wenn der Provider den Client selbst auf die richtigen Nutzer beschränkt |
+| Variable                        | Wert                                                                                                                                                    |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WEB_ORIGIN`, `BETTER_AUTH_URL` | `https://<deine-domain>`                                                                                                                                |
+| Variablen deiner Anbieter       | Werte aus [Schritt 2](#2-anmeldung-einrichten)                                                                                                          |
+| `AUTH_ACCESS_MODE`              | `allowlist` beibehalten; `oidc` nur, wenn dein OIDC-Provider den Client selbst auf die richtigen Nutzer beschränkt. Mit Google oder Apple nicht erlaubt |
 
 ## 4. Starten
 

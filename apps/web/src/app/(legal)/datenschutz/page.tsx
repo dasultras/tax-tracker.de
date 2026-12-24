@@ -1,3 +1,4 @@
+import { parseEnv } from "@tax-tracker/shared/env";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { EricPrivacyInformation } from "@/components/eric-privacy-information";
@@ -8,6 +9,8 @@ export const metadata: Metadata = {
   description: "Informationen zur Verarbeitung personenbezogener Daten bei Tax-Tracker.",
   robots: { index: false, follow: true },
 };
+
+const { SIGN_IN_PROVIDERS, PASSKEYS_ENABLED } = parseEnv(process.env);
 
 export default async function DatenschutzPage() {
   const legal = await loadLegalConfig();
@@ -95,12 +98,37 @@ export default async function DatenschutzPage() {
 
       <h3>Anmeldung</h3>
       <p>
-        Die Anmeldung läuft über OpenID Connect bei {config.oidcProvider ?? "dem Identity Provider dieser Instanz"}. Von
-        dort erhält Tax-Tracker deinen Namen, deine bestätigte E-Mail-Adresse, ein Profilbild, falls hinterlegt, und die
-        Tokens der Anmeldung (Art. 6 Abs. 1 lit. b DSGVO). Zu jeder Sitzung speichert Tax-Tracker ein Session-Token, den
-        Ablaufzeitpunkt und die Browserkennung, aber keine IP-Adresse. Eine Sitzung endet mit der Abmeldung oder 7 Tage
-        nach der letzten Nutzung.
+        Du meldest dich über einen dieser Anbieter an. Er erfährt dabei, dass du Tax-Tracker nutzt, und verarbeitet
+        deine Anmeldung in eigener Verantwortung:
       </p>
+      <ul>
+        {SIGN_IN_PROVIDERS.includes("google") && (
+          <li>
+            Google Ireland Limited (Irland), siehe{" "}
+            <a href="https://policies.google.com/privacy?hl=de">Datenschutzerklärung von Google</a>
+          </li>
+        )}
+        {SIGN_IN_PROVIDERS.includes("apple") && (
+          <li>
+            Apple Distribution International Limited (Irland), siehe{" "}
+            <a href="https://www.apple.com/legal/privacy/de-ww/">Datenschutzrichtlinie von Apple</a>
+          </li>
+        )}
+        {SIGN_IN_PROVIDERS.includes("oidc") && <li>{config.oidcProvider ?? "Identity Provider dieser Instanz"}</li>}
+      </ul>
+      <p>
+        Vom Anbieter erhält Tax-Tracker deinen Namen, deine bestätigte E-Mail-Adresse, ein Profilbild, falls hinterlegt,
+        und die Tokens der Anmeldung (Art. 6 Abs. 1 lit. b DSGVO). Zu jeder Sitzung speichert Tax-Tracker ein
+        Session-Token, den Ablaufzeitpunkt und die Browserkennung, aber keine IP-Adresse. Eine Sitzung endet mit der
+        Abmeldung oder 7 Tage nach der letzten Nutzung.
+      </p>
+      {PASSKEYS_ENABLED && (
+        <p>
+          Richtest du einen Passkey ein, speichert Tax-Tracker dessen öffentlichen Schlüssel, eine Kennung, die Art des
+          Geräts oder Passwortmanagers und den Zeitpunkt (Art. 6 Abs. 1 lit. b DSGVO). Fingerabdruck, Gesicht und PIN
+          verlassen dein Gerät nicht. Du kannst Passkeys jederzeit im Kontomenü löschen.
+        </p>
+      )}
 
       <h3>Deine Steuerdaten</h3>
       <p>Für deine Steuererklärung speichert Tax-Tracker, was du erfasst (Art. 6 Abs. 1 lit. b DSGVO):</p>

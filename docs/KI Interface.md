@@ -60,7 +60,7 @@ Nachfolger ungültig.
 Claude und Codex haben sich in früheren Live-Tests über CIMD verbunden. Der DCR-Test mit Playwright umfasst
 Registrierung, Anmeldung, Freigabe und Ablehnung. Ein vollständiger Live-Test mit Muse und ChatGPT Web steht aus.
 Für einen Test über einen Tunnel müssen `BETTER_AUTH_URL` und `WEB_ORIGIN` der öffentlichen Origin entsprechen.
-Beim OIDC-Provider muss die zugehörige Callback-URL eingetragen sein.
+Beim Anmeldedienst muss die zugehörige Callback-URL eingetragen sein.
 
 ## Einträge erfassen
 
