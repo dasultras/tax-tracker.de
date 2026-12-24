@@ -1,3 +1,6 @@
+import { parseEnv } from "@tax-tracker/shared/env";
+import { SignInSuccess } from "@/components/auth/sign-in";
+import { LegalLinks } from "@/components/legal-links";
 import { ScreenHeader, Surface, SurfaceTitle } from "@/components/app/screen";
 import { loadElsterErrors, loadTaxYear, requestTaxYear } from "@/components/app/tax-year-data";
 import { YearAngabenForm } from "@/components/app/year-angaben-form";
@@ -13,6 +16,8 @@ import Link from "next/link";
 
 export const metadata: Metadata = { title: "Übersicht" };
 
+const { SIGN_IN_PROVIDERS, PASSKEYS_ENABLED } = parseEnv(process.env);
+
 const berlinDate = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Europe/Berlin",
   year: "numeric",
@@ -27,7 +32,7 @@ function daysUntilTaxDeadline(frist: string, now: Date): number {
 export default async function UebersichtPage({
   searchParams,
 }: {
-  searchParams: Promise<{ jahr?: string | string[]; feld?: string | string[] }>;
+  searchParams: Promise<{ signIn?: string; jahr?: string | string[]; feld?: string | string[] }>;
 }) {
   const params = await searchParams;
   const jahr = await requestTaxYear(params.jahr);
@@ -46,6 +51,11 @@ export default async function UebersichtPage({
 
   return (
     <div className="flex flex-col gap-6">
+      {params.signIn === "1" && (
+        <SignInSuccess providers={SIGN_IN_PROVIDERS} passkeys={PASSKEYS_ENABLED}>
+          <LegalLinks />
+        </SignInSuccess>
+      )}
       <ScreenHeader
         title={`Steuerjahr ${jahr}`}
         subtitle={

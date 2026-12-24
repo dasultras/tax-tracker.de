@@ -7,6 +7,70 @@ async function signInAs(page: Page, account: "Alice" | "Mallory" | "Robin" | "Ki
   await page.getByRole("button", { name: new RegExp(`^${account}`) }).click();
 }
 
+async function holdOutcome(page: Page) {
+  await page.addInitScript(`
+    document.addEventListener("animationstart", ({ target }) => {
+      if (!target.matches("[data-outcome]")) return;
+      const middle = target.getAnimations()[0].effect.getComputedTiming().endTime / 2;
+      for (const animation of target.getAnimations({ subtree: true })) {
+        animation.pause();
+        animation.currentTime = middle;
+      }
+    });
+  `);
+}
+
+test("shows success once and passes the first click through to the app", async ({ page }) => {
+  await holdOutcome(page);
+  await signInAs(page, "Alice");
+  await expect(page).toHaveURL("/app");
+  const success = page.locator("[data-outcome=success]").getByText("Angemeldet");
+  await expect(success).toHaveCSS("opacity", "1");
+  await expect(page.getByRole("status").filter({ hasText: "Angemeldet" })).toHaveCount(1);
+  await page.getByRole("button", { name: "Konto von Alice Example" }).click();
+  await expect(page.getByRole("menuitem", { name: "Abmelden" })).toBeVisible();
+  await expect(success).toHaveCount(0);
+  await page.reload();
+  await expect(success).toHaveCount(0);
+});
+
+test("skips sign-in motion when reduced motion is requested", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await holdOutcome(page);
+  await signInAs(page, "Alice");
+  await expect(page).toHaveURL("/app");
+  await expect(page.locator("[data-outcome]")).toHaveCount(0);
+  await page.goto("/login?error=unreachable&signIn=1");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("nicht erreichbar");
+  await expect(page.locator("[data-outcome]")).toHaveCount(0);
+});
+
+test("returns a cancelled passkey to the focused button with an alert", async ({ page }) => {
+  await holdOutcome(page);
+  await page.addInitScript(
+    'navigator.credentials.get = async () => { throw new DOMException("Cancelled", "NotAllowedError"); }',
+  );
+  await page.goto("/login");
+  const passkey = page.getByRole("button", { name: "Mit Passkey anmelden" });
+  await passkey.click();
+  await expect(page.getByText("Nicht geklappt")).toHaveCSS("opacity", "1");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("[data-outcome]")).toHaveCount(0);
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("kein Passkey");
+  await expect(passkey).toBeEnabled();
+  await expect(passkey).toBeFocused();
+});
+
+test("shows a sign-in service outage and restores the options", async ({ page }) => {
+  await page.route("**/api/auth/sign-in/social", (route) => route.abort());
+  await page.goto("/login");
+  const google = page.getByRole("button", { name: "Mit Google anmelden" });
+  await google.click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("nicht erreichbar");
+  await expect(page.locator("[data-outcome]")).toHaveCount(0);
+  await expect(google).toBeEnabled();
+});
+
 test("locks the app and the API for visitors without a session", async ({ page, request }) => {
   await page.goto("/app");
 
@@ -101,9 +165,16 @@ test("bestätigt die ELSTER-Datenschutzhinweise vor der ersten ERiC-Nutzung", as
 });
 
 test("rejects an account whose email is not allowed", async ({ page }) => {
+  await holdOutcome(page);
   await signInAs(page, "Mallory");
 
   await expect(page).toHaveURL(/\/login\?error=/);
+  await expect(page.getByText("Nicht geklappt")).toHaveCSS("opacity", "1");
+  await page.mouse.wheel(0, 100);
+  await expect(page.locator("[data-outcome]")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Mit Single Sign-on anmelden" })).toBeEnabled();
+  await page.reload();
+  await expect(page.locator("[data-outcome]")).toHaveCount(0);
   await expect(page.getByRole("alert").filter({ hasText: "nicht freigegeben" })).toBeVisible();
   await page.goto("/app");
   await expect(page).toHaveURL("/login");
@@ -122,6 +193,9 @@ for (const [target, expected] of [
       page.waitForRequest((outgoing) => outgoing.url().endsWith("/api/auth/sign-in/social")),
       page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click(),
     ]);
-    expect(request.postDataJSON().callbackURL).toBe(expected);
+    const callback = new URL(request.postDataJSON().callbackURL, page.url());
+    expect(callback.searchParams.get("signIn")).toBe("1");
+    callback.searchParams.delete("signIn");
+    expect(callback.href).toBe(new URL(expected, page.url()).href);
   });
 }

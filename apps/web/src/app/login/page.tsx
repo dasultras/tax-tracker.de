@@ -1,6 +1,6 @@
 import { parseEnv } from "@tax-tracker/shared/env";
 import type { Metadata } from "next";
-import { AuthScreen } from "@/components/auth/auth-screen";
+import { LegalLinks } from "@/components/legal-links";
 import { SignIn } from "@/components/auth/sign-in";
 
 export const metadata: Metadata = { title: "Anmelden", robots: { index: false }, referrer: "no-referrer" };
@@ -31,19 +31,15 @@ export default async function LoginPage({
   const oauthQuery = query.toString();
 
   return (
-    <AuthScreen title="Anmelden">
-      <p className="mt-2 mb-8 text-muted-foreground">
-        {SIGN_IN_PROVIDERS.length
-          ? "Nutze ein Konto, das für diese Instanz freigegeben ist."
-          : "Für diese Instanz ist noch kein Anmeldedienst eingerichtet."}
-      </p>
-      <SignIn
-        providers={SIGN_IN_PROVIDERS}
-        passkeys={PASSKEYS_ENABLED}
-        error={typeof error === "string" ? error : undefined}
-        callbackURL={callback}
-        oauthQuery={oauthQuery}
-      />
-    </AuthScreen>
+    <SignIn
+      providers={SIGN_IN_PROVIDERS}
+      passkeys={PASSKEYS_ENABLED}
+      error={typeof error === "string" ? error : undefined}
+      callbackURL={callback}
+      oauthQuery={oauthQuery}
+      animateError={!oauthQuery && params.signIn === "1"}
+    >
+      <LegalLinks />
+    </SignIn>
   );
 }
