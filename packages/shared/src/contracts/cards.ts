@@ -26,7 +26,6 @@ export const savedEntry = z.object({
   payload: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
   herkunft: z.string(),
   documentId: optionalString,
-  idempotencyKey: optionalString,
 });
 export const entryMetaSchema = z.object({
   jahr: z.number(),

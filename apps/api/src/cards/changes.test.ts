@@ -15,7 +15,6 @@ test("replaces only edited fields, keeping the complete redacted entry and versi
     updatedAt: "2025-03-02T00:00:00.000Z",
     titel: "Kurs [geschwärzt]",
     documentId: "doc",
-    idempotencyKey: "import",
     herkunft: "beleg",
     datum: "2025-02-01",
   };
@@ -46,7 +45,6 @@ test("replaces only edited fields, keeping the complete redacted entry and versi
       payload: { ...payload, ...changes },
       herkunft: "beleg",
       document_id: "doc",
-      idempotency_key: "import",
     });
   }
 });

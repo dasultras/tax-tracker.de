@@ -145,12 +145,7 @@ export function updateEntry(
       assertVersion(existing.updatedAt, options?.expectedUpdatedAt);
       const resolvedDocumentId = options?.preserveDocumentId ? (existing.documentId ?? undefined) : entry.documentId;
       assertDocumentOwner(tx, userId, resolvedDocumentId);
-      const redact = options?.redactText;
-      if (
-        entry.idempotencyKey !== undefined &&
-        entry.idempotencyKey !== existing.idempotencyKey &&
-        (!existing.idempotencyKey || entry.idempotencyKey !== redact?.(existing.idempotencyKey))
-      ) {
+      if (entry.idempotencyKey !== undefined && entry.idempotencyKey !== existing.idempotencyKey) {
         throw new ConflictError("Der Idempotenzschlüssel eines Eintrags kann nicht geändert werden.");
       }
       const previous = serializeEntry(existing);
@@ -162,6 +157,7 @@ export function updateEntry(
           isDeepStrictEqual(previous.payload, entry.payload);
         if (!unchanged) entry.herkunft = "nutzer";
       }
+      const redact = options?.redactText;
       if (redact) {
         if (entry.titel === redact(previous.titel)) entry.titel = previous.titel;
         if (entry.kind === previous.kind) {

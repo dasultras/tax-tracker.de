@@ -1322,8 +1322,8 @@ describe("MCP tools", () => {
         ...profile,
         bufa,
         stnr13: undefined,
-        person: { ...profile.person, vorname: "Li" },
-        staetten: [{ ...profile.staetten[0]!, ki_name: `Linde Li ${profile.person.name}` }],
+        person: { ...profile.person, vorname: "Jan", name: "Berg" },
+        staetten: [{ ...profile.staetten[0]!, ki_name: "Büro Heidelberg" }],
       });
       return await call("get_kalender", { jahr: 2025, monat: 6 }, token);
     };
@@ -1334,7 +1334,7 @@ describe("MCP tools", () => {
         _meta: {
           monat: 6,
           canWrite: true,
-          staetten: [{ name: "Linde [geschwärzt] [geschwärzt]" }],
+          staetten: [{ name: "Büro Heidelberg" }],
           tage: expect.any(Array),
         },
       });
@@ -1382,17 +1382,19 @@ describe("MCP tools", () => {
       const input = {
         jahr: 2025,
         datum: "2025-02-02",
-        titel: `Kauf ${profile.person.name}`,
+        titel: `Kauf ${profile.staetten[0]!.label}`,
         kind,
         payload,
         herkunft: "beleg",
         document_id: classCDocId,
-        idempotency_key: `test-${kind}-${profile.person.name}`,
+        idempotency_key: `test-${kind}`,
       };
       const added = await call("add_entry", input);
       const card = savedEntry.parse(added.structuredContent);
       expect(card.titel).toBe("Kauf [geschwärzt]");
-      const updated = await call("update_entry", entryUpdate(2025, card, changes));
+      const args = entryUpdate(2025, card, changes);
+      expect(args).not.toHaveProperty("idempotency_key");
+      const updated = await call("update_entry", args);
       expect(updated).toHaveProperty("structuredContent.id", card.id);
       expect(listEntries(owner.user.id, 2025).find((row) => row.id === card.id)).toMatchObject({
         kind,
@@ -1412,11 +1414,11 @@ describe("MCP tools", () => {
       ...entry,
       jahr: 2025,
       datum: "2025-01-02",
-      titel: `Monitor ${profile.person.name} ${profile.staetten[0]!.label}`,
+      titel: `Monitor ${profile.staetten[0]!.label}`,
     });
     expect(created).toMatchObject({
       _meta: { jahr: 2025, amountCent: 19999 },
-      structuredContent: { titel: "Monitor [geschwärzt] [geschwärzt]" },
+      structuredContent: { titel: "Monitor [geschwärzt]" },
     });
     const id = resultField(created, "id");
     const updated = await call("update_entry", {
@@ -1425,13 +1427,13 @@ describe("MCP tools", () => {
       datum: "2025-01-02",
       id,
       expected_updated_at: resultField(created, "updatedAt"),
-      titel: "Monitor [geschwärzt] [geschwärzt]",
+      titel: "Monitor [geschwärzt]",
     });
     expect(
       await call("delete_entry", { jahr: 2025, id, expected_updated_at: resultField(created, "updatedAt") }),
     ).toMatchObject({ isError: true, structuredContent: { status: 409 } });
     expect(listEntries(owner.user.id, 2025).find((row) => row.id === id)?.titel).toBe(
-      `Monitor ${profile.person.name} ${profile.staetten[0]!.label}`,
+      `Monitor ${profile.staetten[0]!.label}`,
     );
     expect(
       await call("delete_entry", { jahr: 2025, id, expected_updated_at: resultField(updated, "updatedAt") }),
@@ -1946,6 +1948,17 @@ describe("MCP tools", () => {
     const responses = await Promise.all(webOnlyRequests.map(([path, init]) => request(path, init)));
     expect(responses.map((response) => response.status)).toEqual([401, 401, 401, 401, 401, 401, 401]);
   });
+});
+
+test("preserves profile name fragments in ordinary entry titles", () => {
+  const profile = {
+    person: { vorname: "Jan", name: "Berg" },
+    adressen: [],
+    bank: { keine: true },
+    religion: [],
+    staetten: [],
+  };
+  expect(redactPrivateLabels("Miete Januar / Fahrt Heidelberg", profile)).toBe("Miete Januar / Fahrt Heidelberg");
 });
 
 test("redacts all address text fields without stripping house numbers or suffixes from titles", () => {

@@ -22,6 +22,5 @@ export function entryUpdate(jahr: number, entry: SavedEntry, changes: Record<str
     payload: { ...entry.payload, ...changes },
     herkunft: entry.herkunft,
     document_id: entry.documentId,
-    idempotency_key: entry.idempotencyKey,
   };
 }

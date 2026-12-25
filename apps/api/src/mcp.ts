@@ -234,21 +234,12 @@ function saveInput(
 function toolContent(db: YearReader, userId: string, data: object): CallToolResult {
   let profiles: ProfileDraft[] | undefined;
   const { _meta, ...fields }: object & { _meta?: Record<string, unknown> } = data;
-  const redact = (key: string, value: unknown) => {
-    if (
-      typeof value !== "string" ||
-      (key !== "titel" && key !== "name" && key !== "idempotencyKey" && !entryTextFields.has(key))
-    )
-      return value;
+  const text = JSON.stringify(fields, (key, value: unknown) => {
+    if (typeof value !== "string" || (key !== "titel" && !entryTextFields.has(key))) return value;
     profiles ??= profilesForRedaction(userId, db);
     return redactPrivateLabels(value, ...profiles);
-  };
-  const text = JSON.stringify(fields, redact);
-  return {
-    content: [{ type: "text", text }],
-    structuredContent: JSON.parse(text),
-    ...(_meta && { _meta: JSON.parse(JSON.stringify(_meta, redact)) }),
-  };
+  });
+  return { content: [{ type: "text", text }], structuredContent: JSON.parse(text), _meta };
 }
 
 function toolError(error: unknown): CallToolResult {
@@ -367,13 +358,6 @@ export function redactPrivateLabels(text: string, ...profiles: ProfileDraft[]): 
   for (const { label } of profiles.flatMap((profile) => profile.staetten)) {
     const staetteName = label?.trim();
     if (staetteName) patterns.push(new RegExp(`(?<!\\p{L})${escapeRegExp(staetteName)}(?!\\p{L})`, "giu"));
-  }
-  for (const profile of profiles) {
-    const staetten = profile.staetten.map(({ label: _label, ...row }) => ({ ...row, label: "" }));
-    for (const value of profileRedactionValues({ ...profile, adressen: [], staetten })) {
-      const literal = escapeRegExp(value);
-      patterns.push(new RegExp(value.length >= 3 ? literal : `(?<![\\p{L}\\d])${literal}(?![\\p{L}\\d])`, "giu"));
-    }
   }
   const { broad, exact } = addressTextValues(addresses);
   for (const value of broad) patterns.push(new RegExp(escapeRegExp(value), "gi"));
