@@ -116,6 +116,7 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
           "type": "number",
         },
         "monat": {
+          "description": "Startmonat der Karte. Die Antwort umfasst immer das ganze Jahr.",
           "maximum": 12,
           "minimum": 1,
           "type": "integer",

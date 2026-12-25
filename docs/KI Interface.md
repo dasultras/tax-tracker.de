@@ -71,9 +71,13 @@ Nach `add_entry` oder `update_entry` kannst du den Eintrag bearbeiten oder nach 
 Die Karte übergibt bei beiden Aktionen `expected_updated_at`, damit du keine neuere Fassung überschreibst.
 Ohne Leserecht siehst du nur die Speicherbestätigung.
 
-Mit `get_kalender` kannst du über `monat` (1 bis 12) den Startmonat wählen. Markiere Tage für eine Ausnahme
-oder wiederhole die gewählten Wochentage bis Jahresende. Die Karte markiert nur bundesweite Feiertage.
-Regionale Feiertage zählen in der Jahressumme, würden aber in der Monatsansicht dein Bundesland verraten.
+`get_kalender` liefert immer das ganze Jahr. Mit `monat` (1 bis 12) wählst du den Startmonat der Karte.
+Markiere Tage für eine Ausnahme oder wiederhole die gewählten Wochentage bis Jahresende.
+Die Karte markiert nur bundesweite Feiertage. Ist dein Bundesland bekannt, zieht die Jahressumme regionale
+Feiertage von den Fahrt- und Homeoffice-Tagen aus Wochenregeln ab. Deine Ausnahmen haben Vorrang.
+
+Wenn du den Chat wieder öffnest, laden Eintrag und Kalender den aktuellen Stand. Schlägt das fehl,
+siehst du die gespeicherte Antwort und kannst sie nur lesen. Die Jahresübersicht bleibt auf dem Stand der Anfrage.
 
 Ohne Schreibrecht, bei gesperrtem Jahr oder ohne Tool-Aufrufe aus der Karte kannst du die Daten nur ansehen.
 Clients ohne MCP Apps erhalten die gewohnte Textantwort.
