@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { xmlText } from "./xml-text";
 
+// INVARIANT: new years start with this value, and it must never be sent to the Finanzamt.
+export const BERUF_PLACEHOLDER = "Nicht angegeben";
+
 export const YearAngabenSchema = z
   .strictObject({
     beruf: xmlText(25),

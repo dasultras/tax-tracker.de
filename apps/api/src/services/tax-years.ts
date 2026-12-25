@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { EntrySchema, type Entry } from "@tax-tracker/shared/contracts/entry";
 import { findFahrtStrecke, type KalenderSumme } from "@tax-tracker/shared/steuer/kalender";
-import { YearAngabenSchema, type YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
+import { BERUF_PLACEHOLDER, YearAngabenSchema, type YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
 import { entries, taxYears } from "@tax-tracker/shared/db/schema";
 import {
   arbeitsmittelEffect,
@@ -42,7 +42,7 @@ type TaxYear = Omit<typeof taxYears.$inferSelect, "jahr" | "createdAt"> & {
 type TaxYearStatus = "entwurf" | "geprueft" | "uebermittelt";
 
 export const defaultAngaben: YearAngaben = {
-  beruf: "Nicht angegeben",
+  beruf: BERUF_PLACEHOLDER,
   antraege: {},
   elstam_freibetrag: false,
   ergaenzend: "keine",

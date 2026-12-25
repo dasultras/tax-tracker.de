@@ -25,7 +25,7 @@ import { setEricFetcher } from "../services/eric";
 import { addAusnahme, getKalenderUebersicht } from "../services/kalender";
 import { saveProfile, sealSubmissionProfile } from "../services/profile";
 import { getValidation, resolveHerstellerId } from "../services/tax-validation";
-import { ensureTaxYear } from "../services/tax-years";
+import { defaultAngaben, ensureTaxYear, upsertTaxYear } from "../services/tax-years";
 import { createDocumentRoutes } from "./documents";
 import { createTaxValidationRoutes } from "./tax-validation";
 
@@ -94,6 +94,11 @@ function yearRequest(suffix: string, method = "GET", body?: object, headers?: Re
   });
 }
 
+const saveBeruf = () => upsertTaxYear(userId, 2022, { ...defaultAngaben, beruf: "Entwicklung" });
+// WHY: the regular way is closed for a transmitted year.
+const removeBeruf = () =>
+  database.$client.run("update tax_years set angaben = ? where user_id = ?", [JSON.stringify(defaultAngaben), userId]);
+
 async function entryId(response: Response): Promise<string> {
   return responseString(await response.json(), "id");
 }
@@ -158,6 +163,7 @@ test("keeps the validation hash stable across year and profile states with prior
 
 test("records a successful ELSTER check with hints and invalidates it after an entry changes", async () => {
   saveProfile(userId, { ...profile, bank: { keine: true } });
+  saveBeruf();
   setEricFetcher(async (incoming) => {
     expect(new URL(incoming.url).pathname).toBe("/validate");
     expect(await incoming.json()).toMatchObject({ datenartVersion: "ESt_2022", preview: false, pruefeHinweise: true });
@@ -236,6 +242,7 @@ test("keeps the active row index for a street path and an omitted postcode field
 
 test("never emits raw ERiC free text (including formatted Class B values on Class C rules) before storage", async () => {
   saveProfile(userId, profile);
+  saveBeruf();
   const entry = await yearRequest("/entries", "POST", equipment);
   const id = await entryId(entry);
   const spacedIban = invalidIban.replace(/(.{4})/g, "$1 ").trim();
@@ -334,6 +341,7 @@ test("never emits raw ERiC free text (including formatted Class B values on Clas
 
 test("streams an inline RAM PDF only to a web session, including when a caller holds a valid MCP token", async () => {
   saveProfile(userId, { ...profile, bank: { keine: true } });
+  saveBeruf();
   setEricFetcher(async (incoming) => {
     expect(await incoming.json()).toMatchObject({ datenartVersion: "ESt_2022", preview: true, pruefeHinweise: false });
     return Response.json({
@@ -419,6 +427,7 @@ function mockSubmit(reply: SubmitReply | ((body: Record<string, unknown>) => Pro
 
 async function readyYear() {
   saveProfile(userId, { ...profile, bank: { keine: true } });
+  saveBeruf();
   expect((await yearRequest("/entries", "POST", equipment)).status).toBe(200);
 }
 
@@ -610,6 +619,28 @@ test("attributes amounts and quantities to the ELSTER fields that receive them",
   }
 });
 
+test("blocks preview and submission without an occupation but never flags a transmitted year", async () => {
+  process.env.ERIC_HERSTELLER_ID = "12345";
+  await readyYear();
+  const input = { mode: "sende", certificateId: insertCertificate().id, pin, confirmed: true };
+  removeBeruf();
+  const requests = mockSubmit({ code: 0 });
+  expect((await yearRequest("/preview.pdf")).status).toBe(422);
+  expect((await submit(input)).status).toBe(422);
+  expect(requests).toEqual([]);
+  expect(await (await yearRequest("/validation")).json()).toMatchObject({
+    serverMeldungen: { fehler: [{ code: "beruf-fehlt", ref: { angabe: "beruf" } }] },
+  });
+
+  saveBeruf();
+  expect((await submit(input)).status).toBe(200);
+  removeBeruf();
+  expect(await (await yearRequest("/validation")).json()).toMatchObject({
+    status: "uebermittelt",
+    serverMeldungen: { fehler: [] },
+  });
+});
+
 test("rejects a changed declaration before submitting to ELSTER", async () => {
   process.env.ERIC_HERSTELLER_ID = "12345";
   await readyYear();
@@ -637,6 +668,7 @@ test("maps a wrong PIN to a safe error without storing a submission", async () =
 test("keeps the submitted commute and private labels after a workplace is removed", async () => {
   process.env.ERIC_HERSTELLER_ID = "12345";
   saveProfile(userId, profile);
+  saveBeruf();
   const { id: staette_id, label } = profile.staetten[0]!;
   const { id } = addAusnahme(userId, { art: "fahrt", staette_id, ab: "2022-01-03", bis: "2022-01-03" });
   try {

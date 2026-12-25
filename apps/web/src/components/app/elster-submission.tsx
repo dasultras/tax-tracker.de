@@ -5,7 +5,7 @@ import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { Download, Send } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { type ReactNode, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { CertificateSelect } from "@/components/app/certificate-select";
 import { documentContentHref } from "@/components/app/document-upload";
@@ -83,12 +83,14 @@ export function ElsterSubmission({
   certificates,
   eingabenSha256,
   testTransmission,
+  summary,
   blocked,
 }: {
   jahr: SupportedTaxYear;
   certificates: Certificate[];
   eingabenSha256: string;
   testTransmission: Validation["testTransmission"];
+  summary: ReactNode;
   blocked: string | null;
 }) {
   const router = useRouter();
@@ -210,15 +212,20 @@ export function ElsterSubmission({
                     : "Testübermittlung starten …"}
               </Button>
             </AlertDialogTrigger>
-            <AlertDialogContent className="w-[calc(100%-2rem)]">
+            <AlertDialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto">
               <AlertDialogHeader>
                 <AlertDialogTitle>
                   {mode === "sende" ? `Erklärung ${jahr} verbindlich senden?` : `Testübermittlung ${jahr} starten?`}
                 </AlertDialogTitle>
-                <AlertDialogDescription>
-                  {mode === "sende"
-                    ? "Deine Erklärung geht an das Finanzamt. Danach kannst du die Angaben für dieses Jahr nicht mehr ändern."
-                    : "ELSTER verarbeitet die Erklärung nur als Test. Das Finanzamt erhält nichts."}
+                <AlertDialogDescription asChild>
+                  <div className="w-full">
+                    <p>
+                      {mode === "sende"
+                        ? "Deine Erklärung geht an das Finanzamt. Danach kannst du die Angaben für dieses Jahr nicht mehr ändern."
+                        : "ELSTER verarbeitet die Erklärung nur als Test. Das Finanzamt erhält nichts."}
+                    </p>
+                    {summary}
+                  </div>
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <div className="flex flex-col gap-2">

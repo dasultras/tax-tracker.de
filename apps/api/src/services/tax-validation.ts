@@ -106,7 +106,9 @@ export function readYearValidation(tx: YearReader, userId: string, jahr: Support
   const state = loadYear(tx, userId, jahr);
   const { entries, equipment, result, status, history, latest, transmission } = state;
   const hash = state.hash();
-  const { eingaben, vorschau, fehler, hinweise } = result;
+  const { eingaben, vorschau, hinweise } = result;
+  // WHY: a transmitted year can no longer be corrected, so checks added later must not report errors for it.
+  const fehler = transmission ? [] : result.fehler;
   const { herleitung } = mapEstFields(jahr, eingaben);
   const testTransmission = history.find(
     ({ mode, ericCode }) => mode === "sende_test" && ericCode !== UNCONFIRMED_ERIC_CODE,

@@ -3,10 +3,10 @@ import { readFile } from "node:fs/promises";
 import { acknowledgeEricNotice } from "./eric-notice";
 import { capturePrMedia } from "./pr-media";
 
-async function loginWithProfile(page: Page) {
+async function loginWithProfile(page: Page, user = /^Alice/) {
   await page.goto("/login");
   await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
-  await page.getByRole("button", { name: /^Alice/ }).click();
+  await page.getByRole("button", { name: user }).click();
   await expect(page).toHaveURL("/app");
   await acknowledgeEricNotice(page);
 
@@ -27,6 +27,26 @@ async function loginWithProfile(page: Page) {
   }
 }
 
+async function saveBeruf(page: Page, jahr: number, beruf = "Entwicklung") {
+  const response = await page.request.put(`/api/v1/years/${jahr}`, {
+    data: {
+      beruf,
+      antraege: {},
+      elstam_freibetrag: false,
+      ergaenzend: "keine",
+      belege_nachgereicht: false,
+      kap: { guenstiger: false, ueberpruefung: false },
+      verlust: {
+        vortrag_festgestellt: false,
+        verzicht_ruecktrag_gesamt: false,
+        verzicht_ruecktrag_so22: false,
+        verzicht_ruecktrag_so23: false,
+      },
+    },
+  });
+  expect(response.ok()).toBe(true);
+}
+
 const entry = {
   kind: "n.sonstige",
   titel: "Bewerbungskosten (Vorschau)",
@@ -41,6 +61,7 @@ test("prüft Anlage N, öffnet die PDF-Vorschau und zeigt Änderungen am Entwurf
   const created = await page.request.post(`${path}/entries`, { data: entry });
   expect(created.ok()).toBe(true);
   const { id, updatedAt } = await created.json();
+  await saveBeruf(page, 2022);
   try {
     await page.goto("/app/erklaerung");
     await page.getByRole("combobox", { name: "Steuerjahr" }).click();
@@ -209,6 +230,14 @@ async function uploadCertificate(page: Page, fixture: string, label: string) {
   await expect(page.getByRole("row").filter({ hasText: label })).toBeVisible();
 }
 
+async function saveCertificate(page: Page) {
+  const file = { name: "personal.pfx", mimeType: "application/x-pkcs12", buffer: Buffer.from("fixture-personal") };
+  const response = await page.request.post("/api/v1/certificates", {
+    multipart: { file, pin: fixturePin, label: "Mein Zertifikat" },
+  });
+  expect(response.status()).toBe(201);
+}
+
 async function downloadProtocol(page: Page, filename: RegExp) {
   const [download] = await Promise.all([
     page.waitForEvent("download"),
@@ -234,6 +263,7 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   await expect(page.getByRole("row").filter({ hasText: "ELSTER-Test" })).toContainText("Testzertifikat");
   await capturePrMedia(page, "zertifikate");
 
+  await saveBeruf(page, 2023);
   await page.goto("/app/erklaerung?jahr=2023");
   await page.getByLabel("Zertifikat", { exact: true }).selectOption({ label: "ELSTER-Test (Test)" });
   await expect(page.getByRole("radio", { name: /Verbindlich an ELSTER senden/ })).toBeDisabled();
@@ -314,6 +344,7 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
       })
     ).ok(),
   ).toBe(true);
+  await saveBeruf(page, 2024);
   await page.goto("/app/erklaerung?jahr=2024");
   await page.getByRole("radio", { name: /Verbindlich an ELSTER senden/ }).check();
   async function send() {
@@ -391,4 +422,118 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   await page.goto("/app/kalender?jahr=2025");
   await expect(page.getByRole("button", { name: "Hinzufügen", exact: true })).toBeEnabled();
   await expect(page.getByRole("listitem").filter({ hasText: "08.01.2024" })).toHaveCount(0);
+});
+
+test("zeigt vor dem Senden die Zusammenfassung und verlangt einen Beruf", async ({ page }) => {
+  await loginWithProfile(page, /^Robin/);
+  const examples = [
+    entry,
+    { ...entry, kind: "offen", titel: "Unklare Rechnung", payload: { betrag_cent: 4999 } },
+    {
+      ...entry,
+      kind: "lstb",
+      titel: "Lohnsteuerbescheinigung",
+      payload: {
+        arbeitgeber_label: "Beispielwerk GmbH",
+        steuerklasse: 1,
+        brutto_cent: 4_860_075,
+        lohnsteuer_cent: 721_400,
+        soli_cent: 0,
+        kist_cent: 0,
+        rv_an_cent: 0,
+        rv_ag_cent: 0,
+        kv_an_cent: 0,
+        pv_an_cent: 0,
+        av_an_cent: 0,
+      },
+    },
+    {
+      ...entry,
+      kind: "kap.ohne_abzug",
+      titel: "Zinsen",
+      payload: { quelle_label: "Broker", inland: false, ertraege_cent: 12_300 },
+    },
+    {
+      ...entry,
+      kind: "so.veraeusserung",
+      titel: "BTC Verkauf",
+      payload: {
+        asset: "BTC",
+        plattform: "Börse",
+        angeschafft_am: "2025-01-10",
+        veraeussert_am: "2025-06-10",
+        erloes_cent: 250_000,
+        anschaffung_cent: 100_000,
+        wk_cent: 0,
+      },
+    },
+  ];
+  const created = await Promise.all(examples.map((data) => page.request.post("/api/v1/years/2025/entries", { data })));
+  expect(created.map((response) => response.status())).toEqual(examples.map(() => 200));
+  await saveCertificate(page);
+
+  await page.goto("/app/erklaerung?jahr=2025");
+  const start = page.getByRole("button", { name: "Verbindlich senden …" });
+  await page.getByRole("radio", { name: /Verbindlich an ELSTER senden/ }).check();
+  await expect(start).toBeDisabled();
+  const missing = page.getByRole("listitem").filter({ hasText: "Dein Beruf fehlt. Ergänze ihn in den Jahresangaben." });
+  await capturePrMedia(page, "beruf-fehlt");
+  await missing.getByRole("link", { name: "Zu den Jahresangaben" }).click();
+  const job = page.getByLabel("Beruf", { exact: true });
+  await expect(job).toBeFocused();
+  await job.fill("Entwicklung");
+  await page.getByRole("button", { name: "Jahresangaben speichern" }).click();
+  await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
+
+  await page.goto("/app/erklaerung?jahr=2025");
+  await page.getByRole("radio", { name: /Verbindlich an ELSTER senden/ }).check();
+  const dialog = page.getByRole("alertdialog");
+  const cancel = dialog.getByRole("button", { name: "Abbrechen" });
+  async function openWithKeyboard() {
+    await start.focus();
+    await page.keyboard.press("Enter");
+    await expect(cancel).toBeFocused();
+  }
+  await openWithKeyboard();
+  await expect(dialog.getByRole("term")).toHaveText([
+    "Finanzamt",
+    "Name",
+    "Bruttoarbeitslohn",
+    "Werbungskosten",
+    "Kapitalerträge",
+    "Krypto-Verkäufe",
+  ]);
+  await expect(dialog.getByRole("definition")).toHaveText([
+    "Finanzamt der Vorschau-Fixture",
+    "Alex Muster",
+    "48.600,75 €",
+    "80,50 €",
+    "123,00 €",
+    "1.500,00 €",
+  ]);
+  await expect(dialog.getByText("1 Eintrag ohne Zuordnung geht nicht mit")).toBeVisible();
+  await capturePrMedia(page, "abgabe-dialog-desktop");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  await page.setViewportSize({ width: 320, height: 568 });
+  await openWithKeyboard();
+  await expect(dialog.getByRole("heading")).toBeInViewport({ ratio: 1 });
+  const box = await dialog.boundingBox();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.y).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(568);
+  expect(await dialog.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  await capturePrMedia(page, "abgabe-dialog-320");
+  await page.keyboard.press("Shift+Tab");
+  await expect(dialog.getByLabel("Passwort des Zertifikats")).toBeFocused();
+  await page.keyboard.type(fixturePin);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  const confirm = dialog.getByRole("button", { name: "Verbindlich senden", exact: true });
+  await expect(confirm).toBeFocused();
+  await expect(confirm).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
 });

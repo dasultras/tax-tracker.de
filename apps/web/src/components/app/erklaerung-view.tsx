@@ -15,7 +15,7 @@ import { FreigrenzeMark } from "@/components/data-marks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getBrowserApi } from "@/lib/api-client";
-import { filingTypeLabel, formatDate, formatEuro } from "@/lib/format";
+import { filingTypeLabel, formatDate, formatEuro, plural } from "@/lib/format";
 
 type YearApi = ReturnType<ReturnType<typeof getBrowserApi>["api"]["v1"]["years"]>;
 export type Validation = NonNullable<Awaited<ReturnType<YearApi["validation"]["get"]>>["data"]>;
@@ -171,11 +171,15 @@ export function ErklaerungView({
   jahr,
   data,
   certificates,
+  name,
+  finanzamt,
   ericNotice,
 }: {
   jahr: SupportedTaxYear;
   data: Validation;
   certificates: Certificate[];
+  name: string;
+  finanzamt?: string;
   ericNotice: ReactNode;
 }) {
   const router = useRouter();
@@ -206,6 +210,8 @@ export function ErklaerungView({
     ).entries(),
   ];
   const hasErrors = messages.some(({ art }) => art === "fehler");
+  const offenCount = serverMeldungen.hinweise.filter(({ code }) => code === "offen").length;
+  const hinweisCount = meldungen.filter(([, { art }]) => art === "hinweis").length - offenCount;
 
   function validate() {
     startTransition(async () => {
@@ -455,6 +461,44 @@ export function ErklaerungView({
           eingabenSha256={eingabenSha256}
           certificates={certificates}
           testTransmission={testTransmission}
+          summary={
+            <>
+              <dl className="mt-3 divide-y border-y text-left text-foreground">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4 py-2">
+                  <dt>Finanzamt</dt>
+                  <dd className="wrap-anywhere">{finanzamt}</dd>
+                </div>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4 py-2">
+                  <dt>Name</dt>
+                  <dd className="wrap-anywhere">{name}</dd>
+                </div>
+                {vorschau.lohn.bruttoCent ? (
+                  <AmountRow label="Bruttoarbeitslohn" cent={vorschau.lohn.bruttoCent} />
+                ) : null}
+                {vorschau.werbungskostenCent ? (
+                  <AmountRow label="Werbungskosten" cent={vorschau.werbungskostenCent} />
+                ) : null}
+                {vorschau.kap.eintraege ? <AmountRow label="Kapitalerträge" cent={vorschau.kap.ertraegeCent} /> : null}
+                {vorschau.so.veraeusserungen.gewinnCent ||
+                (vorschau.so.eintraege && !vorschau.so.leistungen.einkuenfteCent) ? (
+                  <AmountRow label="Krypto-Verkäufe" cent={vorschau.so.veraeusserungen.gewinnCent} />
+                ) : null}
+                {vorschau.so.leistungen.einkuenfteCent ? (
+                  <AmountRow label="Staking, Lending, Airdrops" cent={vorschau.so.leistungen.einkuenfteCent} />
+                ) : null}
+              </dl>
+              {offenCount || hinweisCount ? (
+                <ul className="mt-3 space-y-1 text-left text-foreground">
+                  {offenCount ? (
+                    <li className="font-semibold">
+                      {plural(offenCount, "Eintrag ohne Zuordnung geht", "Einträge ohne Zuordnung gehen")} nicht mit
+                    </li>
+                  ) : null}
+                  {hinweisCount ? <li>{plural(hinweisCount, "offener Hinweis", "offene Hinweise")}</li> : null}
+                </ul>
+              ) : null}
+            </>
+          }
           blocked={
             unconfirmedTransmission ??
             noticeRequired ??
