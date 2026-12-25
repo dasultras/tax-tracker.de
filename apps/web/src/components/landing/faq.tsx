@@ -1,10 +1,16 @@
+import { NICHT_UNTERSTUETZT } from "@tax-tracker/shared/steuer/nicht-unterstuetzt";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 
-const FRAGEN = [
+const FRAGEN: { frage: string; antwort: string; liste?: readonly string[] }[] = [
   {
     frage: "Welche Formulare kann ich mit ELSTER übermitteln?",
     antwort:
       "Tax-Tracker unterstützt den Hauptvordruck ESt 1 A und die Anlagen N, KAP, SO, Sonderausgaben und Vorsorgeaufwand. In der Web-App kannst du die Erklärung mit ERiC prüfen, die PDF-Vorschau öffnen und den Versand an ELSTER bestätigen. Erprobt ist bisher die Testübermittlung. Für den Versand an ELSTER brauchst du eine eigene Hersteller-ID.",
+  },
+  {
+    frage: "Was kann Tax-Tracker noch nicht?",
+    antwort: "Brauchst du einen dieser Punkte, wäre deine Erklärung mit Tax-Tracker unvollständig:",
+    liste: NICHT_UNTERSTUETZT,
   },
   {
     frage: "Wie binde ich mein Depot an?",
@@ -36,7 +42,7 @@ const FRAGEN = [
     antwort:
       "Ja, für die Übermittlung. Du bekommst es kostenlos mit deinem Konto bei Mein ELSTER und lädst die Datei einmal in der Web-App hoch.",
   },
-] as const;
+];
 
 export function Faq() {
   return (
@@ -58,6 +64,13 @@ export function Faq() {
               </AccordionTrigger>
               <AccordionContent className="pb-6 text-base leading-relaxed text-muted-foreground">
                 <p className="max-w-[65ch]">{eintrag.antwort}</p>
+                {eintrag.liste ? (
+                  <ul className="mt-2 max-w-[65ch] list-disc space-y-1 pl-5">
+                    {eintrag.liste.map((punkt) => (
+                      <li key={punkt}>{punkt}</li>
+                    ))}
+                  </ul>
+                ) : null}
               </AccordionContent>
             </AccordionItem>
           ))}

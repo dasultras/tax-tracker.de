@@ -43,10 +43,10 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   await entry.getByLabel("Titel", { exact: true }).fill("Pendeln zum Büro");
   await expect(entry.getByLabel("Tätigkeitsstätte (ID oder Bezeichnung)")).toHaveValue("hauptstaette");
   await entry.getByLabel("Einfache Entfernung (km)").fill("25");
-  await entry.getByLabel("Davon mit dem Pkw (km)").fill("24");
+  await entry.getByLabel("Davon mit eigenem oder überlassenem Auto (km)").fill("24");
   await entry.getByRole("button", { name: "Eintrag speichern" }).click();
   await expect(entry.getByText("Die Teilstrecken müssen zusammen die einfache Entfernung ergeben.")).toBeVisible();
-  await entry.getByLabel("Davon mit dem Pkw (km)").fill("25");
+  await entry.getByLabel("Davon mit eigenem oder überlassenem Auto (km)").fill("25");
   await saveEntry("Pendeln zum Büro");
 
   await openEditor();
@@ -134,7 +134,7 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   expect((await page.request.put("/api/v1/profile", { data: { ...draft, staetten: [] } })).ok()).toBe(true);
 });
 
-test("zeigt nach der Erfassung von Lohnersatz die Pflichtveranlagung mit Frist", async ({ page }) => {
+test("zeigt wegen Lohnersatz erst mit Arbeitslohn die Pflichtveranlagung mit Frist", async ({ page }) => {
   await page.goto("/login");
   await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
   await page.getByRole("button", { name: /^Alice/ }).click();
@@ -153,11 +153,41 @@ test("zeigt nach der Erfassung von Lohnersatz die Pflichtveranlagung mit Frist",
 
   await page.goto("/app?jahr=2022");
   const status = page.getByRole("region", { name: "Veranlagung" });
+  await expect(status.getByText("Antragsveranlagung")).toBeVisible();
+  const lohn = await page.request.post("/api/v1/years/2022/entries", {
+    data: {
+      kind: "lstb",
+      titel: "Lohn 2022",
+      herkunft: "nutzer",
+      via: "web",
+      payload: {
+        arbeitgeber_label: "Beispielwerk",
+        steuerklasse: 2,
+        brutto_cent: 4_500_000,
+        lohnsteuer_cent: 600_000,
+        soli_cent: 0,
+        kist_cent: 0,
+        rv_an_cent: 418_500,
+        rv_ag_cent: 418_500,
+        kv_an_cent: 360_000,
+        pv_an_cent: 76_500,
+        av_an_cent: 54_000,
+      },
+    },
+  });
+  expect(lohn.ok()).toBe(true);
+  const regel = await page.request.post("/api/v1/kalender/regeln", {
+    data: { art: "homeoffice", wochentage: [1, 2], alle_n_wochen: 1, ab: "2022-01-01", bis: "2022-12-31" },
+  });
+  expect(regel.ok()).toBe(true);
+  await page.reload();
   await expect(status.getByText("Pflichtveranlagung")).toBeVisible();
+  await expect(status.getByText("Für eine verspätete Abgabe kann ein Verspätungszuschlag anfallen.")).toBeVisible();
   await expect(status.getByText("02.10.2023")).toBeVisible();
   await expect(status.getByText("Abgabe nachholen", { exact: false })).toBeVisible();
   await expect(status.getByText("31.12.2029")).toBeVisible();
   await expect(status.getByText("Lohnersatzleistungen über 410 €", { exact: false })).toBeVisible();
+  await capturePrMedia(page, "uebersicht-abgelaufene-pflichtfrist");
   await page.getByLabel("Ergänzende Angaben").selectOption("vertieft");
   await page.getByLabel("Erläuterung", { exact: true }).fill("Bitte prüfen.");
   await page.getByLabel("Arbeitnehmer-Sparzulage beantragen").check();
@@ -179,4 +209,14 @@ test("zeigt nach der Erfassung von Lohnersatz die Pflichtveranlagung mit Frist",
   await expect(main.getByText("411,00 €")).toBeVisible();
   await expect(main.getByText("02.10.2023")).toBeVisible();
   await expect(main.getByText("31.12.2029")).toBeVisible();
+  const vorsorge = page.getByRole("region", { name: "Vorsorgeaufwand" });
+  await expect(vorsorge.getByText("3.682,80 €")).toBeVisible();
+  await expect(page.getByText(/Zur Steuerklasse 2 gehört der Entlastungsbetrag/)).toBeVisible();
+  await capturePrMedia(page, "erklaerung-vorsorge-und-hinweise");
+  await page.getByRole("link", { name: "Zum Kalender" }).click();
+  await expect(page).toHaveURL("/app/kalender?jahr=2022");
+  const { id: lohnId } = (await lohn.json()) as { id: string };
+  const { id: regelId } = (await regel.json()) as { id: string };
+  expect((await page.request.delete(`/api/v1/years/2022/entries/${lohnId}`)).ok()).toBe(true);
+  expect((await page.request.delete(`/api/v1/kalender/regeln/${regelId}`)).ok()).toBe(true);
 });

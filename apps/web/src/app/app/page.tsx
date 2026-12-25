@@ -89,6 +89,11 @@ export default async function UebersichtPage({
               </span>
             )}
           </p>
+          {!locked && daysLeft < 0 && veranlagung.art === "pflicht" ? (
+            <p className="mt-1 text-sm text-muted-foreground">
+              Für eine verspätete Abgabe kann ein Verspätungszuschlag anfallen.
+            </p>
+          ) : null}
           {veranlagung.gruende.length ? (
             <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
               {veranlagung.gruende.map(({ code, text, norm }) => (

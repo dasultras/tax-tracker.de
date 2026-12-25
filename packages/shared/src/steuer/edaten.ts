@@ -193,7 +193,7 @@ function mapLstb(beleg: XmlNode): Zuordnung {
   const nichtUebernommen: NichtUebernommen[] = [];
   for (const text of weitereKlassen) if (text !== "0") nichtUebernommen.push({ label: "Weitere Steuerklasse", text });
   for (const [label, path] of [
-    ["Eingetragener Steuerfreibetrag", "Steuerfreibetrag"],
+    ["Eingetragener Steuerfreibetrag, siehe Jahresangaben", "Steuerfreibetrag"],
     ["Eingetragener Hinzurechnungsbetrag", "Hinzurechnungsbetrag"],
   ] as const)
     for (const wert of elstamWerte(path)) if (wert !== "0") nichtUebernommen.push({ label, cent: parseEuro(wert) });

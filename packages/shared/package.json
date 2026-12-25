@@ -30,7 +30,8 @@
     "./steuer/edaten": "./src/steuer/edaten.ts",
     "./steuer/felder": "./src/steuer/felder.ts",
     "./steuer/jahreswerte": "./src/steuer/jahreswerte.ts",
-    "./steuer/kalender": "./src/steuer/kalender.ts"
+    "./steuer/kalender": "./src/steuer/kalender.ts",
+    "./steuer/nicht-unterstuetzt": "./src/steuer/nicht-unterstuetzt.ts"
   },
   "scripts": {
     "typecheck": "bun check",
