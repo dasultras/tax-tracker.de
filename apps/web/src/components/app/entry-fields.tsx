@@ -134,7 +134,7 @@ export const ENTRY_FIELDS = {
     number("payload.km", "Einfache Entfernung (km)"),
     number("payload.km_pkw", "Davon mit eigenem oder überlassenem Auto (km)", 0),
     number("payload.km_sammel", "Davon mit Sammelbeförderung (km)", 0),
-    number("payload.km_oepnv", "Davon mit ÖPNV, Fahrrad, zu Fuß oder als Mitfahrer (km)", 0),
+    number("payload.km_oepnv", "Davon mit ÖPNV, Motorrad, Fahrrad, zu Fuß oder als Mitfahrer (km)", 0),
     euro("payload.oepnv_kosten_cent", "Kosten für öffentliche Verkehrsmittel", true),
     {
       name: "payload.ziel",

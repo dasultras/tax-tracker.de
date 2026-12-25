@@ -180,7 +180,7 @@ const entries: Record<Entry["kind"], EntryGuidance> = {
       (rates) =>
         `Einfache Entfernung zur ersten Tätigkeitsstätte in vollen km. Bis km 20 gelten ${rates.entfernung_bis_20_km_cent} Cent/km, ab km 21 ${rates.entfernung_ab_21_km_cent} Cent/km. Höchstens ${euro(rates.entfernung_hoechstbetrag_cent)} jährlich, außer für eigene oder überlassene Kraftwagen.`,
       "Steuerfreie Sammelbeförderung ausnehmen. Tatsächliche ÖPNV-Kosten im Jahresvergleich berücksichtigen.",
-      "km_pkw gilt nur für das eigene oder überlassene Auto. Mitfahrer, Fahrrad und Fußweg gehören zu km_oepnv. Tageweise wechselnde Verkehrsmittel auf derselben Strecke unterstützt Tax-Tracker noch nicht.",
+      "km_pkw gilt nur für das eigene oder überlassene Auto. Mitfahrer, Motorrad, Fahrrad und Fußweg gehören zu km_oepnv. Tageweise wechselnde Verkehrsmittel auf derselben Strecke unterstützt Tax-Tracker noch nicht.",
       "Je Strecke ein Eintrag mit staette_id und wohnort_id aus get_kalender.strecken. Fehlt bei älteren Clients die wohnort_id, gilt bei Neuanlage die aktuelle Adresse. Bei Änderungen und Wiederholungen bleibt die Zuordnung erhalten. Fahrtage kommen aus dem Kalender. km_pkw + km_sammel + km_oepnv muss km ergeben.",
     ],
     rueckfragen: [
