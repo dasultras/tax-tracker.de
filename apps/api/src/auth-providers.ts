@@ -4,6 +4,43 @@ import type { GenericOAuthConfig } from "better-auth/plugins";
 import { socialProviderList, type SocialProviders } from "better-auth/social-providers";
 import { logEvent } from "./logger";
 
+type Settings = Record<string, string | undefined>;
+
+function skip(code: string, reason: string, field?: string): undefined {
+  logEvent("warn", "sign_in_provider_skipped", { code, reason, field });
+}
+
+function readOidc(source: Settings): GenericOAuthConfig | undefined {
+  const clientId = source.OIDC_CLIENT_ID?.trim();
+  const clientSecret = source.OIDC_CLIENT_SECRET?.trim();
+  const discovery = source.OIDC_DISCOVERY_URL?.trim();
+  const endpoint = discovery || source.OIDC_ISSUER?.trim();
+  if (!clientId && !clientSecret && !endpoint) return;
+  if (!clientId) return skip("oidc", "missing", "OIDC_CLIENT_ID");
+  if (!endpoint) return skip("oidc", "missing", "OIDC_ISSUER");
+
+  const url = URL.parse(endpoint);
+  if (
+    !url ||
+    !["http:", "https:"].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    endpoint.includes("#") ||
+    (!discovery && endpoint.includes("?"))
+  ) {
+    return skip("oidc", "invalid", discovery ? "OIDC_DISCOVERY_URL" : "OIDC_ISSUER");
+  }
+  if (!discovery) url.pathname = url.pathname.replace(/\/+$/, "") + "/.well-known/openid-configuration";
+  return {
+    providerId: "oidc",
+    name: "Single Sign-on",
+    discoveryUrl: url.href,
+    clientId,
+    clientSecret: clientSecret || undefined,
+    scopes: ["openid", "profile", "email"],
+  };
+}
+
 function appleClientSecret(privateKey: KeyObject, clientId: string, teamId: string, keyId: string): string {
   const issuedAt = Math.floor(Date.now() / 1000);
   const content = [
@@ -22,11 +59,39 @@ function appleClientSecret(privateKey: KeyObject, clientId: string, teamId: stri
   return `${content}.${signature.toString("base64url")}`;
 }
 
-// UPSTREAM: These Better Auth providers never set emailVerified by default.
+function readApple(source: Settings, clientId: string): SocialProviders["apple"] {
+  const teamId = source.APPLE_TEAM_ID?.trim();
+  const keyId = source.APPLE_KEY_ID?.trim();
+  const key = source.APPLE_PRIVATE_KEY?.replace(/-----[^-]+-----|\\n|\s/g, "");
+  if (!teamId) return skip("apple", "missing", "APPLE_TEAM_ID");
+  if (!keyId) return skip("apple", "missing", "APPLE_KEY_ID");
+  if (!key) return skip("apple", "missing", "APPLE_PRIVATE_KEY");
+  let privateKey: KeyObject;
+  try {
+    privateKey = createPrivateKey({ key, encoding: "base64", format: "der", type: "pkcs8" });
+  } catch {
+    return skip("apple", "invalid", "APPLE_PRIVATE_KEY");
+  }
+  if (privateKey.asymmetricKeyDetails?.namedCurve !== "prime256v1")
+    return skip("apple", "invalid", "APPLE_PRIVATE_KEY");
+  return {
+    clientId,
+    // WHY: Apple secrets expire, so every token request signs a new one.
+    get clientSecret() {
+      return appleClientSecret(privateKey, clientId, teamId, keyId);
+    },
+    // WHY: Apple sends the name only once, even when the allowlist rejects that first sign-in.
+    mapProfileToUser: ({ name, email }) => ({ name: name || email }),
+  };
+}
+
+// UPSTREAM: These adapters do not get a verified email from the provider's standard profile.
 const unverified = [
   "atlassian",
   "cloudflare",
+  "facebook",
   "figma",
+  "gitlab",
   "kick",
   "line",
   "linear",
@@ -41,108 +106,52 @@ const unverified = [
   "wechat",
 ] as const satisfies readonly (keyof SocialProviders)[];
 
-type SpecialProvider = "apple" | "cognito" | "paypal";
-type StandardProvider = Exclude<keyof SocialProviders, (typeof unverified)[number] | SpecialProvider>;
-type ProviderConfig = Partial<Record<StandardProvider, { clientId: string; clientSecret: string }>> &
-  Pick<SocialProviders, SpecialProvider>;
-
 function isUnverified(id: string): id is (typeof unverified)[number] {
   return unverified.some((provider) => provider === id);
 }
 
-export function readSignInProviders(source: Record<string, string | undefined>, mode: Environment["AUTH_ACCESS_MODE"]) {
-  const socialProviders: ProviderConfig = {};
-  let oidc: GenericOAuthConfig | undefined;
+const extraFields: Partial<Record<keyof SocialProviders, string[]>> = {
+  apple: ["TEAM_ID", "KEY_ID", "PRIVATE_KEY"],
+  cognito: ["DOMAIN", "REGION", "USERPOOL_ID"],
+  tiktok: ["CLIENT_KEY"],
+};
 
-  for (const id of [...socialProviderList, "oidc"] as const) {
+export function readSignInProviders(source: Settings, mode: Environment["AUTH_ACCESS_MODE"]) {
+  const socialProviders: SocialProviders = {};
+  socialProviderList.forEach((id) => {
     const prefix = id.toUpperCase();
-    const read = (key: string) => source[`${prefix}_${key}`]?.trim() || "";
-    const skip = (reason: string, field?: string) =>
-      logEvent("warn", "sign_in_provider_skipped", { code: id, reason, field });
+    const read = (field: string) => source[`${prefix}_${field}`]?.trim();
     const clientId = read("CLIENT_ID");
     const clientSecret = read("CLIENT_SECRET");
-    const required = ["CLIENT_ID"];
-    if (id === "apple") required.push("TEAM_ID", "KEY_ID", "PRIVATE_KEY");
-    else if (id !== "oidc") required.push("CLIENT_SECRET");
-    if (id === "cognito") required.push("DOMAIN", "REGION", "USERPOOL_ID");
-    const optional: string[] = [];
-    if (id === "oidc") optional.push("ISSUER", "DISCOVERY_URL");
-    if (id === "tiktok") optional.push("CLIENT_KEY");
-    if (!clientSecret && !required.some(read) && !optional.some(read)) continue;
+    if (!clientId && !clientSecret && !extraFields[id]?.some(read)) return;
 
-    if (id !== "oidc" && mode === "oidc") {
-      skip("requires allowlist", "AUTH_ACCESS_MODE");
-      continue;
-    }
-    if (isUnverified(id)) {
-      skip("provider does not supply a verified email");
-      continue;
-    }
-    const missing = required.find((field) => !read(field));
-    if (missing) {
-      skip("missing", `${prefix}_${missing}`);
-      continue;
-    }
-
-    if (id === "oidc") {
-      const discovery = read("DISCOVERY_URL");
-      const issuer = read("ISSUER");
-      const url = URL.parse(discovery || issuer);
-      if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password) {
-        skip(issuer || discovery ? "invalid" : "missing", discovery ? "OIDC_DISCOVERY_URL" : "OIDC_ISSUER");
-        continue;
-      }
-      oidc = {
-        providerId: id,
-        discoveryUrl: discovery || `${issuer.replace(/\/+$/, "")}/.well-known/openid-configuration`,
-        clientId,
-        clientSecret: clientSecret || undefined,
-        scopes: ["openid", "profile", "email"],
-      };
-      continue;
-    }
+    if (mode === "oidc") return skip(id, "requires allowlist", "AUTH_ACCESS_MODE");
+    if (isUnverified(id)) return skip(id, "provider does not supply a verified email");
+    if (!clientId) return skip(id, "missing", `${prefix}_CLIENT_ID`);
 
     if (id === "apple") {
-      const teamId = read("TEAM_ID");
-      const keyId = read("KEY_ID");
-      const key = read("PRIVATE_KEY").replace(/-----[^-]+-----|\\n|\s/g, "");
-      let privateKey: KeyObject;
-      try {
-        privateKey = createPrivateKey({ key, encoding: "base64", format: "der", type: "pkcs8" });
-        if (privateKey.asymmetricKeyDetails?.namedCurve !== "prime256v1") throw new Error();
-      } catch {
-        skip("invalid", "APPLE_PRIVATE_KEY");
-        continue;
-      }
-      socialProviders.apple = {
-        clientId,
-        // WHY: Apple secrets expire, so every token request signs a new one.
-        get clientSecret() {
-          return appleClientSecret(privateKey, clientId, teamId, keyId);
-        },
-        // WHY: Apple sends the name only once, even when the allowlist rejects that first sign-in.
-        mapProfileToUser: ({ name, email }) => ({ name: name || email }),
-      };
-      continue;
+      const apple = readApple(source, clientId);
+      if (apple) socialProviders.apple = apple;
+      return;
     }
-
-    if (id === "paypal") {
-      // UPSTREAM: Better Auth defaults to sandbox accounts.
-      socialProviders.paypal = { clientId, clientSecret, environment: "live" };
-      continue;
-    }
+    if (!clientSecret) return skip(id, "missing", `${prefix}_CLIENT_SECRET`);
+    const credentials = { clientId, clientSecret };
     if (id === "cognito") {
       const domain = read("DOMAIN");
       const region = read("REGION");
       const userPoolId = read("USERPOOL_ID");
-      if (URL.parse(`https://${domain}`)?.hostname !== domain.toLowerCase()) {
-        skip("invalid", "COGNITO_DOMAIN");
-        continue;
-      }
-      socialProviders.cognito = { clientId, clientSecret, domain, region, userPoolId };
-      continue;
+      if (!domain) return skip(id, "missing", "COGNITO_DOMAIN");
+      if (!region) return skip(id, "missing", "COGNITO_REGION");
+      if (!userPoolId) return skip(id, "missing", "COGNITO_USERPOOL_ID");
+      if (URL.parse(`https://${domain}`)?.hostname !== domain.toLowerCase())
+        return skip(id, "invalid", "COGNITO_DOMAIN");
+      socialProviders.cognito = { ...credentials, domain, region, userPoolId };
+    } else if (id === "paypal") {
+      // UPSTREAM: Better Auth defaults to sandbox accounts.
+      socialProviders.paypal = { ...credentials, environment: "live" };
+    } else {
+      socialProviders[id] = credentials;
     }
-    socialProviders[id] = { clientId, clientSecret };
-  }
-  return { socialProviders, oidc };
+  });
+  return { socialProviders, oidc: readOidc(source) };
 }

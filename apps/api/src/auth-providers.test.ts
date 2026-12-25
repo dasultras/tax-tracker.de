@@ -1,5 +1,8 @@
-import { expect, spyOn, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
+import { betterAuth } from "better-auth";
+import { signJWT } from "better-auth/crypto";
+import { socialProviderList } from "better-auth/social-providers";
 import { readSignInProviders } from "./auth-providers";
 
 const appleKey = generateKeyPairSync("ec", { namedCurve: "P-256" })
@@ -14,6 +17,57 @@ const cognito = {
   COGNITO_USERPOOL_ID: "eu-west-1_example",
   COGNITO_REGION: "eu-west-1",
 };
+
+describe("verified email support", () => {
+  const email = "alice@example.com";
+  const profile = { sub: "123", name: "Alice", email, email_verified: true };
+  const responses = {
+    apple: [],
+    cognito: [{ ...profile, email_verified: "true" }],
+    discord: [{ id: "123", username: "Alice", email, verified: true, avatar: null, discriminator: "0" }],
+    dropbox: [{ ...profile, name: { display_name: "Alice" } }],
+    github: [{ id: 123, name: "Alice", email }, [{ email, primary: true, verified: true }]],
+    google: [],
+    huggingface: [profile],
+    kakao: [{ id: 123, kakao_account: { email, is_email_valid: true, is_email_verified: true, name: "Alice" } }],
+    linkedin: [profile],
+    microsoft: [],
+    paybin: [],
+    paypal: [profile],
+    polar: [{ ...profile, username: "Alice" }],
+    salesforce: [profile],
+    slack: [profile],
+    twitch: [],
+    twitter: [{ data: { id: "123", name: "Alice" } }, { data: { confirmed_email: email } }],
+    vercel: [profile],
+    zoom: [{ id: "123", display_name: "Alice", email, verified: 1 }],
+  };
+  const settings: Record<string, string> = { ...apple, ...cognito, APPLE_PRIVATE_KEY: appleKey };
+  for (const id of socialProviderList) {
+    settings[`${id.toUpperCase()}_CLIENT_ID`] = "fixture";
+    settings[`${id.toUpperCase()}_CLIENT_SECRET`] = "fixture";
+  }
+  using log = spyOn(console, "log").mockImplementation(() => {});
+  const { socialProviders } = readSignInProviders(settings, "allowlist");
+  const skipped = log.mock.calls.length;
+  const auth = betterAuth({ baseURL: "https://tax.example.com", socialProviders });
+
+  test("covers every advertised adapter", () => {
+    expect(skipped).toBe(socialProviderList.length - Object.keys(responses).length);
+    expect(Object.keys(socialProviders).toSorted()).toEqual(Object.keys(responses).toSorted());
+  });
+
+  test.each(Object.entries(responses))("%s maps a confirmed address", async (id, replies) => {
+    const provider = (await auth.$context).socialProviders.find((item) => item.id === id);
+    using fetch = spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected profile request"));
+    for (const reply of replies) fetch.mockResolvedValueOnce(Response.json(reply));
+    const tokens = replies.length
+      ? { accessToken: "fixture" }
+      : { idToken: await signJWT({ ...profile, oid: "123", preferred_username: "Alice" }, "fixture") };
+    const result = await provider?.getUserInfo(tokens);
+    expect(result?.user).toMatchObject({ email, emailVerified: true });
+  });
+});
 
 test.each([appleKey, appleKey.replaceAll("\n", "\\n"), appleKey.replace(/-----.+-----|\n/g, "")])(
   "accepts Apple keys with and without PEM formatting",
@@ -56,6 +110,30 @@ test("only registers the identity provider in oidc mode, including for public cl
   expect(socialProviders).toEqual({});
   expect(config?.discoveryUrl).toBe("https://id.example.com/.well-known/openid-configuration");
   expect(JSON.stringify(log.mock.calls)).toContain("AUTH_ACCESS_MODE");
+});
+
+test.each(["https://id.example.com/?tenant=abc", "https://id.example.com/#fragment"])(
+  "rejects an OIDC issuer with query or fragment (%s)",
+  (OIDC_ISSUER) => {
+    using log = spyOn(console, "log").mockImplementation(() => {});
+    expect(readSignInProviders({ ...oidc, OIDC_ISSUER }, "oidc").oidc).toBeUndefined();
+    expect(JSON.stringify(log.mock.calls)).toContain("OIDC_ISSUER");
+  },
+);
+
+test("reports incomplete settings for special providers without activating them", () => {
+  using log = spyOn(console, "log").mockImplementation(() => {});
+  const { socialProviders, oidc: config } = readSignInProviders(
+    { APPLE_KEY_ID: "hidden", COGNITO_REGION: "hidden", OIDC_CLIENT_SECRET: "hidden", TIKTOK_CLIENT_KEY: "hidden" },
+    "allowlist",
+  );
+  expect(socialProviders).toEqual({});
+  expect(config).toBeUndefined();
+  const warnings = JSON.stringify(log.mock.calls);
+  for (const field of ["APPLE_CLIENT_ID", "COGNITO_CLIENT_ID", "OIDC_CLIENT_ID", "tiktok"]) {
+    expect(warnings).toContain(field);
+  }
+  expect(warnings).not.toContain("hidden");
 });
 
 test("passes Cognito options and an explicit OIDC discovery URL to Better Auth", () => {

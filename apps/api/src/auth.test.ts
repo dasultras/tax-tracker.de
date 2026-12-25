@@ -1,14 +1,57 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { generateKeyPairSync, verify } from "node:crypto";
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
 import { createSession as createTestSession, useTestDatabase } from "./test-support";
 import { user } from "@tax-tracker/shared/db/schema";
 import { createAuthEndpoint } from "better-auth/api";
+import { socialProviders } from "better-auth/social-providers";
 import { app } from "./app";
 import { auth, mcpResource, oauthIssuer } from "./auth";
+import { readSignInProviders } from "./auth-providers";
 import { database } from "./db";
 
 useTestDatabase();
+
+test.each(["facebook", "gitlab", "discord"] as const)(
+  "only offers %s if its standard profile can create a user",
+  async (id) => {
+    const email = "alice@tax-tracker.local";
+    using log = spyOn(console, "log").mockImplementation(() => {});
+    const profiles = {
+      facebook: { id: "12345", name: "Alice", email, picture: { data: { url: null } } },
+      gitlab: {
+        id: 42,
+        state: "active",
+        locked: false,
+        username: "alice",
+        name: "Alice",
+        email,
+        confirmed_at: "2026-01-01T00:00:00Z",
+      },
+      discord: { id: "12345", username: "alice", avatar: null, discriminator: "0", email, verified: true },
+    };
+    using fetch = spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected profile request"));
+    if (id === "facebook")
+      fetch.mockResolvedValueOnce(Response.json({ data: { is_valid: true, app_id: "fixture", user_id: "12345" } }));
+    fetch.mockResolvedValueOnce(Response.json(profiles[id]));
+    const provider = socialProviders[id]({ clientId: "fixture", clientSecret: "secret" });
+    const profile = await provider.getUserInfo({ accessToken: "fixture" });
+    expect(profile?.user.email).toBe(email);
+    const { internalAdapter } = await auth.$context;
+    const created = await internalAdapter.createUser(
+      { email, name: "Alice", emailVerified: profile?.user.emailVerified === true },
+      { method: "oauth" },
+    );
+    expect(Boolean(created)).toBe(id === "discord");
+    const prefix = id.toUpperCase();
+    const config = readSignInProviders(
+      { [`${prefix}_CLIENT_ID`]: "fixture", [`${prefix}_CLIENT_SECRET`]: "secret" },
+      "allowlist",
+    );
+    expect(id in config.socialProviders).toBe(Boolean(created));
+    expect(log.mock.calls).toHaveLength(created ? 0 : 1);
+  },
+);
 
 test("publishes only the names and IDs of enabled providers and logs skipped settings without values", async () => {
   const child = Bun.spawn(

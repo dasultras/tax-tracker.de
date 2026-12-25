@@ -44,15 +44,22 @@ Der Name vor `_CLIENT_ID` und `_CLIENT_SECRET` ist die ID in Großbuchstaben.
   [Relay-Adresse](https://support.apple.com/de-de/105078) in der Allowlist.
 - [Amazon Cognito](https://better-auth.com/docs/authentication/cognito) braucht für `cognito` zusätzlich
   `COGNITO_DOMAIN` (ohne `https://`), `COGNITO_REGION` und `COGNITO_USERPOOL_ID`.
+- Für [Microsoft Entra ID](https://github.com/better-auth/better-auth/blob/v1.7.31/packages/core/src/social-providers/microsoft-entra-id.ts#L320-L338)
+  muss das ID Token die E-Mail-Adresse bestätigen. Der Adapter prüft `email_verified`. Fehlt dieser Claim, muss
+  die Adresse in `verified_primary_email` oder `verified_secondary_email` stehen.
 - Verwende für [PayPal](https://better-auth.com/docs/authentication/paypal) einen Live-Client.
 - Für eigenes [OpenID Connect](https://better-auth.com/docs/plugins/generic-oauth) ist die ID `oidc`. Setze
   `OIDC_CLIENT_ID` und entweder `OIDC_ISSUER` oder `OIDC_DISCOVERY_URL`. Bei einem Confidential Client kommt
-  `OIDC_CLIENT_SECRET` dazu. Gib die Scopes `openid profile email` frei.
+  `OIDC_CLIENT_SECRET` dazu. Gib die Scopes `openid profile email` frei. Verwende für den
+  [Issuer](https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderConfig) eine URL ohne Query und Fragment.
+  Die API hängt `/.well-known/openid-configuration` an. Eine explizite `OIDC_DISCOVERY_URL` hat Vorrang.
 
 Die API prüft beim Start die lokalen Einstellungen. Fehlt ein Pflichtwert oder kann der Anbieter keine bestätigte
 E-Mail-Adresse liefern, überspringt die API ihn und protokolliert den Grund in `docker compose logs api`.
-Die übrigen Anbieter bleiben aktiv. Ob der Anbieter die Zugangsdaten akzeptiert und die E-Mail-Adresse des Kontos
-bestätigt, zeigt sich erst bei der Anmeldung.
+Das betrifft zum Beispiel [Facebook](https://github.com/better-auth/better-auth/blob/v1.7.31/packages/core/src/social-providers/facebook.ts#L228-L259)
+und [GitLab](https://github.com/better-auth/better-auth/blob/v1.7.31/packages/core/src/social-providers/gitlab.ts#L131-L151).
+Bei beiden fehlt im Standardprofil die Bestätigung, die der Adapter erwartet. Ob ein aktivierter Anbieter deine
+Zugangsdaten akzeptiert und die E-Mail-Adresse des Kontos bestätigt, zeigt sich erst bei der Anmeldung.
 
 Meldet sich jemand über verschiedene Anbieter mit derselben bestätigten E-Mail-Adresse an, landet er im selben Konto.
 
