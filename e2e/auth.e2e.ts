@@ -168,23 +168,30 @@ test("hides passkey actions when WebAuthn JSON support is missing", async ({ pag
   await expect(page.getByRole("button", { name: "Mit Passkey anmelden" })).toHaveCount(0);
 });
 
-test("sets up a passkey, signs in with it and deletes it", async ({ page }) => {
+test("signs in with a named passkey and distinguishes two passkeys created on the same day", async ({ page }) => {
   const webAuthn = await page.context().newCDPSession(page);
   await webAuthn.send("WebAuthn.enable");
-  await webAuthn.send("WebAuthn.addVirtualAuthenticator", {
-    options: {
-      protocol: "ctap2",
-      transport: "internal",
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-    },
-  });
+  const addAuthenticator = () =>
+    webAuthn.send("WebAuthn.addVirtualAuthenticator", {
+      options: {
+        protocol: "ctap2",
+        transport: "internal",
+        hasResidentKey: true,
+        hasUserVerification: true,
+        isUserVerified: true,
+      },
+    });
+  const { authenticatorId } = await addAuthenticator();
   await signInAs(page, "Alice");
   await page.getByRole("button", { name: "Konto von Alice Example" }).click();
   await page.getByRole("menuitem", { name: "Passkeys" }).click();
+  const name = page.getByRole("textbox", { name: /Name des Passkeys/ });
+  await name.fill("Laptop");
   await page.getByRole("button", { name: "Passkey einrichten" }).click();
-  await expect(page.getByRole("list", { name: "Eingerichtete Passkeys" }).getByRole("listitem")).toHaveCount(1);
+  const passkeys = page.getByRole("list", { name: "Eingerichtete Passkeys" }).getByRole("listitem");
+  await expect(passkeys).toHaveCount(1);
+  await expect(passkeys).toContainText("Laptop");
+  await expect(name).toHaveValue("");
   await capturePrMedia(page, "passkeys");
 
   await page.getByRole("button", { name: "Konto von Alice Example" }).click();
@@ -193,7 +200,16 @@ test("sets up a passkey, signs in with it and deletes it", async ({ page }) => {
   await expect(page).toHaveURL("/app");
 
   await page.goto("/app/passkeys");
-  await page.getByRole("button", { name: /^Passkey vom .+ löschen$/ }).click();
+  await webAuthn.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId });
+  await addAuthenticator();
+  await page.getByRole("button", { name: "Passkey einrichten" }).click();
+  await expect(passkeys).toHaveCount(2);
+  await page.getByRole("button", { name: /^Laptop .+ löschen$/ }).click();
+  await expect(page.getByRole("alertdialog")).toContainText("Laptop");
+  await page.getByRole("button", { name: "Löschen", exact: true }).click();
+  await expect(passkeys).toHaveCount(1);
+  await expect(passkeys).not.toContainText("Laptop");
+  await page.getByRole("button", { name: /^Passkey .+ löschen$/ }).click();
   await page.getByRole("button", { name: "Löschen", exact: true }).click();
   await expect(page.getByRole("list", { name: "Eingerichtete Passkeys" })).toHaveCount(0);
 });

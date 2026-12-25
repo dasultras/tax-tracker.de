@@ -133,9 +133,9 @@ export default async function DatenschutzPage() {
       </p>
       {passkeyRpId && (
         <p>
-          Richtest du einen Passkey ein, speichert Tax-Tracker dessen öffentlichen Schlüssel, eine Kennung, die Art des
-          Geräts oder Passwortmanagers und den Zeitpunkt (Art. 6 Abs. 1 lit. b DSGVO). Fingerabdruck, Gesicht und PIN
-          verlassen dein Gerät nicht. Du kannst Passkeys jederzeit im Kontomenü löschen.
+          Richtest du einen Passkey ein, speichert Tax-Tracker den optionalen Namen, den öffentlichen Schlüssel, eine
+          Kennung, die Art des Geräts oder Passwortmanagers und den Zeitpunkt (Art. 6 Abs. 1 lit. b DSGVO).
+          Fingerabdruck, Gesicht und PIN verlassen dein Gerät nicht. Du kannst Passkeys jederzeit im Kontomenü löschen.
         </p>
       )}
 

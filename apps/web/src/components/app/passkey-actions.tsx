@@ -16,6 +16,8 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { usePasskeys } from "@/lib/use-passkeys";
 
 async function post(path: string, body: object) {
@@ -27,9 +29,10 @@ async function post(path: string, body: object) {
   if (!response.ok) throw new Error();
 }
 
-export function PasskeyAddButton({ rpId }: { rpId: string }) {
+export function PasskeyForm({ rpId }: { rpId: string }) {
   const router = useRouter();
   const supported = usePasskeys(rpId);
+  const [name, setName] = useState("");
   const [failure, setFailure] = useState<string>();
   const [pending, startTransition] = useTransition();
 
@@ -54,14 +57,14 @@ export function PasskeyAddButton({ rpId }: { rpId: string }) {
         const response = await navigator.credentials.create({
           publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(await options.json()),
         });
-        await post("verify-registration", { response });
+        await post("verify-registration", { response, name: name.trim() || undefined });
+        setName("");
         toast.success("Passkey eingerichtet.");
         router.refresh();
       } catch (cause) {
-        const name = cause instanceof DOMException ? cause.name : undefined;
-        if (name === "NotAllowedError") return;
+        if (cause instanceof DOMException && cause.name === "NotAllowedError") return;
         setFailure(
-          name === "InvalidStateError"
+          cause instanceof DOMException && cause.name === "InvalidStateError"
             ? "Auf diesem Gerät ist bereits ein Passkey für dein Konto eingerichtet."
             : "Der Passkey konnte nicht eingerichtet werden. Versuch es erneut.",
         );
@@ -70,8 +73,25 @@ export function PasskeyAddButton({ rpId }: { rpId: string }) {
   }
 
   return (
-    <div className="flex flex-col items-start gap-3">
-      <Button variant="accent" size="xl" disabled={pending} onClick={add}>
+    <form
+      className="flex flex-col items-start gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        add();
+      }}
+    >
+      <Label htmlFor="passkey-name">Name des Passkeys (optional)</Label>
+      <Input
+        id="passkey-name"
+        className="h-11 max-w-sm"
+        autoComplete="off"
+        placeholder="z. B. Laptop"
+        maxLength={80}
+        value={name}
+        onChange={(event) => setName(event.target.value)}
+        disabled={pending}
+      />
+      <Button variant="accent" size="xl" type="submit" disabled={pending}>
         Passkey einrichten
       </Button>
       {failure ? (
@@ -79,7 +99,7 @@ export function PasskeyAddButton({ rpId }: { rpId: string }) {
           {failure}
         </p>
       ) : null}
-    </div>
+    </form>
   );
 }
 
@@ -109,8 +129,8 @@ export function PasskeyDeleteButton({ id, label }: { id: string; label: string }
       <AlertDialogContent className="w-[calc(100%-2rem)]">
         <AlertDialogHeader>
           <AlertDialogTitle>Passkey löschen?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Mit dem {label} kannst du dich danach nicht mehr anmelden. Entferne ihn auch auf deinem Gerät.
+          <AlertDialogDescription className="wrap-anywhere">
+            Mit „{label}“ kannst du dich danach nicht mehr anmelden. Entferne den Passkey auch auf deinem Gerät.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
