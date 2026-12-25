@@ -1,14 +1,20 @@
 import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { type McpServer, ResourceTemplate } from "@modelcontextprotocol/server";
 import type { Entry } from "@tax-tracker/shared/contracts/entry";
-import type { ProfileStatus } from "@tax-tracker/shared/contracts/profile";
+import { staetteKiName } from "@tax-tracker/shared/contracts/profile";
 import { JAHRESWERTE, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { kalenderTage } from "@tax-tracker/shared/steuer/kalender";
 import Holidays from "date-holidays";
 import { database } from "../db";
-import { kalenderSummeFuer, type getKalenderUebersicht } from "../services/kalender";
+import { kalenderSummeFuer, getKalenderUebersicht } from "../services/kalender";
 import { readProfile } from "../services/profile";
-import { assertTaxYearWritable, ConflictError, entryAmountCent, findTaxYear } from "../services/tax-years";
+import {
+  assertTaxYearWritable,
+  ConflictError,
+  entryAmountCent,
+  findTaxYear,
+  type YearReader,
+} from "../services/tax-years";
 import { buildCards } from "./bundle";
 
 declare const BAKED_CARDS: string | undefined;
@@ -35,32 +41,39 @@ export function registerCards(server: McpServer) {
   );
 }
 
-export function calendarMeta(
-  userId: string,
-  calendar: ReturnType<typeof getKalenderUebersicht>,
-  staetten: ProfileStatus["staetten"],
-  monat = 1,
-  canWrite: boolean,
-) {
-  const { jahr, regeln, ausnahmen } = calendar;
-  const year = findTaxYear(database, userId, jahr);
-  if (year && canWrite) {
-    try {
-      assertTaxYearWritable(database, year.id);
-    } catch (error) {
-      if (!(error instanceof ConflictError)) throw error;
-      canWrite = false;
-    }
+export function cardWritable(db: YearReader, yearId: string | undefined, canWrite: boolean) {
+  if (!yearId || !canWrite) return canWrite;
+  try {
+    assertTaxYearWritable(db, yearId);
+    return true;
+  } catch (error) {
+    if (!(error instanceof ConflictError)) throw error;
+    return false;
   }
+}
+
+export function readCalendarCard(db: YearReader, userId: string, jahr: number, monat = 1, canWrite: boolean) {
+  const year = findTaxYear(db, userId, jahr);
+  const snapshot = readProfile(db, userId, year?.id);
+  const calendar = getKalenderUebersicht(db, userId, jahr, snapshot);
+  const staetten = snapshot.profile?.staetten ?? [];
   // INVARIANT: regional holidays would reveal the private Bundesland.
   const holidays = new Holidays("DE").getHolidays(jahr).filter((day) => day.type === "public");
   const tage = kalenderTage(jahr, {
-    regeln,
-    ausnahmen,
+    regeln: calendar.regeln,
+    ausnahmen: calendar.ausnahmen,
     staetten,
     feiertage: new Set(holidays.map((day) => day.date.slice(0, 10))),
   }).map(({ datum, art, ausnahme_id }) => ({ datum, art, ausnahme_id }));
-  return { monat, canWrite, staetten: staetten.map(({ id, name }) => ({ id, name })), tage };
+  return {
+    ...calendar,
+    _meta: {
+      monat,
+      canWrite: cardWritable(db, year?.id, canWrite),
+      staetten: staetten.map((item, index) => ({ id: item.id, name: staetteKiName(item, index) })),
+      tage,
+    },
+  };
 }
 
 export function entryMeta(userId: string, jahr: SupportedTaxYear, entry: Entry, canRead: boolean) {

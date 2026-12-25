@@ -40,7 +40,7 @@ import { createInsufficientScopeError } from "better-auth/oauth2";
 import { Elysia } from "elysia";
 import { version } from "../package.json";
 import { auth, authMacro, isAllowedUser, mcpResource, oauthIssuer } from "./auth";
-import { cardUi, registerCards, calendarMeta, entryMeta } from "./cards/server";
+import { cardUi, registerCards, readCalendarCard, entryMeta } from "./cards/server";
 import { database } from "./db";
 import { isLogLevelEnabled, logEvent } from "./logger";
 import {
@@ -63,7 +63,7 @@ import {
   updateEntry,
 } from "./services/entries";
 import { getHealth } from "./services/health";
-import { addAusnahme, addRegel, deleteAusnahme, deleteRegel, getKalenderUebersicht } from "./services/kalender";
+import { addAusnahme, addRegel, deleteAusnahme, deleteRegel } from "./services/kalender";
 import { getProfileStatus, profilesForRedaction } from "./services/profile";
 import { getValidation, profileRedactionValues, readYearValidation, validateTaxYear } from "./services/tax-validation";
 import {
@@ -432,12 +432,7 @@ function registerTaxReadTools(server: McpServer, userId: string, canWrite: boole
       inputSchema: mcpInput(mcpCalendarInput),
       annotations: readOnly,
     },
-    ({ jahr, monat }) =>
-      toolResult(userId, async () => {
-        const calendar = getKalenderUebersicht(userId, jahr);
-        const { staetten } = await getProfileStatus(userId);
-        return { ...calendar, _meta: calendarMeta(userId, calendar, staetten, monat, canWrite) };
-      }),
+    ({ jahr, monat }) => readToolResult(userId, (tx) => readCalendarCard(tx, userId, jahr, monat, canWrite)),
   );
   server.registerTool(
     "get_profile_status",
