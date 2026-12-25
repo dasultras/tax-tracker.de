@@ -28,7 +28,12 @@ interface Errors {
 }
 
 export function errorMessage(value: unknown, fallback: string): string {
-  return value && typeof value === "object" && "message" in value && typeof value.message === "string"
+  // UPSTREAM: Eden returns a failed fetch as the original Error, whose message is not meant for users.
+  return value &&
+    typeof value === "object" &&
+    !(value instanceof Error) &&
+    "message" in value &&
+    typeof value.message === "string"
     ? value.message
     : fallback;
 }
