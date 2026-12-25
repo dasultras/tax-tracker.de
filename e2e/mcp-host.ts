@@ -29,38 +29,42 @@ async function show(name: string, args: Record<string, unknown>, theme: "light" 
   const resource = ReadResourceResultSchema.parse(await rpc("resources/read", { uri })).contents[0];
   if (!resource || !("text" in resource)) throw new Error("Missing HTML");
   const result = CallToolResultSchema.parse(await rpc("tools/call", { name, arguments: args }));
-  const frame = document.createElement("iframe");
-  frame.sandbox.add("allow-scripts", "allow-forms");
-  document.body.replaceChildren(frame);
-  document.body.style.backgroundColor = theme === "dark" ? "#19171a" : "white";
-  const bridge = new AppBridge(
-    null,
-    { name: "Test", version: "1" },
-    {
-      ...(tools ? { serverTools: {} } : {}),
-      updateModelContext: { text: {} },
-    },
-    { hostContext: { theme, toolInfo: { tool } } },
-  );
-  bridge.oncalltool = async (params) => CallToolResultSchema.parse(await rpc("tools/call", params));
-  bridge.onupdatemodelcontext = async ({ content }) => {
-    const change = content?.[0];
-    if (change?.type === "text") document.body.dataset.change = change.text;
-    return {};
+  window.remountCard = async () => {
+    const frame = document.createElement("iframe");
+    frame.sandbox.add("allow-scripts", "allow-forms");
+    document.body.replaceChildren(frame);
+    document.body.style.backgroundColor = theme === "dark" ? "#19171a" : "white";
+    const bridge = new AppBridge(
+      null,
+      { name: "Test", version: "1" },
+      {
+        ...(tools ? { serverTools: {} } : {}),
+        updateModelContext: { text: {} },
+      },
+      { hostContext: { theme, toolInfo: { tool } } },
+    );
+    bridge.oncalltool = async (params) => CallToolResultSchema.parse(await rpc("tools/call", params));
+    bridge.onupdatemodelcontext = async ({ content }) => {
+      const change = content?.[0];
+      if (change?.type === "text") document.body.dataset.change = change.text;
+      return {};
+    };
+    bridge.onsizechange = ({ height }) => {
+      if (height) frame.height = String(Math.ceil(height));
+    };
+    bridge.oninitialized = () => {
+      void bridge.sendToolResult(result);
+    };
+    await bridge.connect(new PostMessageTransport(frame.contentWindow!, frame.contentWindow!));
+    frame.srcdoc = resource.text;
   };
-  bridge.onsizechange = ({ height }) => {
-    if (height) frame.height = String(Math.ceil(height));
-  };
-  bridge.oninitialized = () => {
-    void bridge.sendToolResult(result);
-  };
-  await bridge.connect(new PostMessageTransport(frame.contentWindow!, frame.contentWindow!));
-  frame.srcdoc = resource.text;
+  await window.remountCard();
 }
 
 declare global {
   interface Window {
     showCard: typeof show;
+    remountCard: () => Promise<void>;
   }
 }
 window.showCard = show;

@@ -1,20 +1,43 @@
 import "./cards.css";
-import { calendarCard, entryMetaSchema, savedEntry, yearCard, yearsCard } from "@tax-tracker/shared/contracts/cards";
+import {
+  calendarCard,
+  entryMetaSchema,
+  listedEntries,
+  savedEntry,
+  yearCard,
+  yearsCard,
+} from "@tax-tracker/shared/contracts/cards";
 import { renderCalendar } from "./calendar";
 import { renderEntry } from "./entry";
 import { app, el, main, message, row, success } from "./ui";
 
 const statusLabels = { entwurf: "Entwurf", geprueft: "Geprüft", uebermittelt: "Übermittelt" };
 
-app.ontoolresult = (result) => {
+app.ontoolresult = async (result) => {
   const { structuredContent: data, _meta } = result;
   if (result.isError) return message("Der Aufruf ist fehlgeschlagen. Prüfe die Angaben im Chat.");
-  const write = Boolean(app.getHostCapabilities()?.serverTools);
+  const tools = app.getHostCapabilities()?.serverTools;
   const calendar = calendarCard.safeParse(result);
-  if (calendar.success) return renderCalendar(calendar.data, write);
+  if (calendar.success) {
+    const { jahr } = calendar.data.structuredContent;
+    const { monat } = calendar.data["_meta"];
+    const current =
+      tools && (await app.callServerTool({ name: "get_kalender", arguments: { jahr, monat } }).catch(() => null));
+    const fresh = calendarCard.safeParse(current);
+    return fresh.success ? renderCalendar(fresh.data, true) : renderCalendar(calendar.data, false);
+  }
   const entry = savedEntry.safeParse(data);
   const meta = entryMetaSchema.safeParse(_meta);
-  if (entry.success && meta.success) return renderEntry(entry.data, meta.data, write);
+  if (entry.success && meta.success) {
+    const { jahr } = meta.data;
+    const current =
+      tools && (await app.callServerTool({ name: "list_entries", arguments: { jahr } }).catch(() => null));
+    const fresh = listedEntries.safeParse(current);
+    if (!fresh.success) return renderEntry(entry.data, meta.data, false);
+    const found = fresh.data.structuredContent.entries.find(({ id }) => id === entry.data.id);
+    if (!found) return message("Eintrag gelöscht.");
+    return renderEntry(found, { jahr, amountCent: found.amountCent, canWrite: fresh.data["_meta"].canWrite }, true);
+  }
   if (data && typeof data === "object" && "id" in data && "updatedAt" in data) return message("Eintrag gespeichert.");
   const card = el("article");
   main.replaceChildren(card);

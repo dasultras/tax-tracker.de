@@ -45,6 +45,10 @@ export async function testCards(
     );
     await expect(frame.locator("article")).toBeVisible();
   }
+  async function remount() {
+    await page.evaluate(() => window.remountCard());
+    await expect(frame.locator("article")).toBeVisible();
+  }
   async function fit(width: number) {
     await page.mouse.move(0, 0);
     await page.setViewportSize({ width, height: 800 });
@@ -150,7 +154,9 @@ export async function testCards(
   await frame.getByLabel("Kaufpreis").fill("199,99");
   await control("Speichern").click();
   await expect(frame.getByText("199,99 €")).toBeVisible();
-  await expect(page.locator("body")).toHaveAttribute("data-change", "Ein Eintrag wurde geändert.");
+  await remount();
+  await expect(frame.getByText("199,99 €")).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute("data-change", /Eintrag [\da-f-]+ .*2025.*geändert.*list_entries/);
   await fit(552);
   await capturePrMedia(page, "entry-desktop");
   await control("Löschen").click();
@@ -161,6 +167,11 @@ export async function testCards(
   await control("Löschen").click();
   await control("Ja, löschen").click();
   await expect(frame.getByText("Eintrag gelöscht.")).toBeVisible();
+  await remount();
+  await expect(frame.getByText("Eintrag gelöscht.")).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute("data-change", /Eintrag [\da-f-]+ .*2025.*gelöscht.*list_entries/);
+  await show("add_entry", { jahr, kind: "n.homeoffice", titel: "Homeoffice", herkunft: "nutzer", payload: {} });
+  await expect(frame.getByText("0,00 €")).toBeVisible();
   await callTool("add_tagesregel", {
     art: "fahrt",
     staette_id: "office",
@@ -176,6 +187,8 @@ export async function testCards(
     ab: "2025-02-01",
     bis: "2025-02-14",
   });
+  await remount();
+  await expect(frame.getByText("24,00 €")).toBeVisible();
   await show("get_kalender", { jahr, monat: 1 });
   await control("Nächster Monat").click();
   await control(/^19\. Februar/).click();
@@ -189,12 +202,20 @@ export async function testCards(
   await control("Speichern").click();
   await expect(control("19. Februar, Homeoffice")).toBeVisible();
   await expect(control("21. Februar, Homeoffice")).toBeVisible();
-  await expect(page.locator("body")).toHaveAttribute("data-change", "Die Kalendertage wurden gespeichert.");
+  await remount();
+  await control("Nächster Monat").click();
+  await expect(control("19. Februar, Homeoffice")).toBeVisible();
+  await expect(control("21. Februar, Homeoffice")).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute("data-change", /19.02.2025.*21.02.2025.*get_kalender/);
   async function remove(day: number) {
     await control(`${day}. Februar, Homeoffice`).click();
     await control("Ausnahme entfernen").click();
     await control("Ja, entfernen").click();
     await expect(frame.getByText("Die Ausnahme wurde entfernt.")).toBeVisible();
+    await expect(page.locator("body")).toHaveAttribute(
+      "data-change",
+      new RegExp(`Ausnahme für ${day}.02.2025 entfernt.*get_kalender`),
+    );
   }
   await remove(19);
   await remove(21);
@@ -203,12 +224,14 @@ export async function testCards(
   await frame.getByLabel("Tagesart").selectOption({ label: "Fahrt · Büro 1" });
   await control("Speichern").click();
   await expect(frame.getByText("Gespeichert: 22.02.2025. Nicht gespeichert: 26.02.2025.")).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute("data-change", /22.02.2025.*26.02.2025.*get_kalender/);
   await expect(control("22. Februar, Fahrt")).toBeVisible();
   await expect(control("26. Februar, Frei")).toBeVisible();
   await control(/^20\. Februar/).click();
   await frame.getByLabel(/Wöchentlich/).check();
   await control("Speichern").click();
   await expect(control("27. Februar, Homeoffice")).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute("data-change", /Wochenregel.*Do.*20.02.2025.*get_kalender/);
   await show("get_kalender", { jahr, monat: 2 }, false, false);
   await expect(control(/^19\. Februar/)).toBeDisabled();
 }

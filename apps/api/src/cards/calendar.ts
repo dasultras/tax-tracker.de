@@ -5,8 +5,15 @@ import { dayRanges } from "./changes";
 import { app, button, el, icon, main, message, reportChange } from "./ui";
 
 type Calendar = ReturnType<typeof calendarCard.parse>;
-const describe = (list: string[]) => list.map((date) => formatGermanDate(date)).join(", ");
+const period = ({ ab, bis }: { ab: string; bis: string }) =>
+  ab === bis ? formatGermanDate(ab) : `${formatGermanDate(ab)} – ${formatGermanDate(bis)}`;
+const describe = (list: string[]) => dayRanges(list).map(period).join(", ");
 const weekday = (date: string) => new Date(date).getUTCDay() || 7;
+const weekdays = (dates: string[]) => [...new Set(dates.map(weekday))].toSorted();
+const weekdayNames = (dates: string[]) =>
+  weekdays(dates)
+    .map((index) => WOCHENTAGE[index - 1])
+    .join(", ");
 const mark = (art: Tagesart) =>
   art === "fahrt" ? "drive" : art === "homeoffice" ? "home" : art === "frei" ? "" : "other";
 const symbol = (art: Tagesart) => icon(art === "fahrt" || art === "homeoffice" ? art : "other");
@@ -125,21 +132,18 @@ export function renderCalendar(data: Calendar, write: boolean, feedback = "") {
     );
     selection.append(controls);
     if (type.value === "homeoffice" || type.value.startsWith("fahrt:")) {
-      const days = [...new Set(dates.map(weekday))]
-        .toSorted()
-        .map((index) => WOCHENTAGE[index - 1])
-        .join(", ");
       controls.append(
-        el("label", "weekly", weekly, `Wöchentlich (${days}) ab ${formatGermanDate(first)} bis Jahresende`),
+        el(
+          "label",
+          "weekly",
+          weekly,
+          `Wöchentlich (${weekdayNames(dates)}) ab ${formatGermanDate(first)} bis Jahresende`,
+        ),
       );
     }
     const id = tage.find((day) => day.datum === first)?.ausnahme_id;
     const exception = ausnahmen.find((item) => item.id === id);
     if (dates.length !== 1 || !exception || weekly.checked) return;
-    const period =
-      exception.ab === exception.bis
-        ? formatGermanDate(exception.ab)
-        : `${formatGermanDate(exception.ab)} – ${formatGermanDate(exception.bis)}`;
     controls.append(
       button("Ausnahme entfernen", "remove", () => {
         const cancel = button("Abbrechen", "", () => {
@@ -147,12 +151,12 @@ export function renderCalendar(data: Calendar, write: boolean, feedback = "") {
           type.focus();
         });
         controls.replaceChildren(
-          el("h3", "", `Ausnahme für ${period} entfernen?`),
+          el("h3", "", `Ausnahme für ${period(exception)} entfernen?`),
           el(
             "div",
             "actions",
             cancel,
-            button("Ja, entfernen", "confirm", () => save(dates, exception.id)),
+            button("Ja, entfernen", "confirm", () => save(dates, exception)),
           ),
         );
         cancel.focus();
@@ -160,15 +164,15 @@ export function renderCalendar(data: Calendar, write: boolean, feedback = "") {
     );
   }
 
-  async function save(dates: string[], removeId?: string) {
+  async function save(dates: string[], remove?: Calendar["structuredContent"]["ausnahmen"][number]) {
     const first = dates[0]!;
     const choice = type.value.startsWith("fahrt:")
       ? { art: "fahrt", staette_id: type.value.slice(6) }
       : { art: type.value };
     const recurring = weekly.checked;
     const ranges = dayRanges(dates);
-    const requests = removeId
-      ? [{ name: "delete_ausnahme", arguments: { id: removeId } }]
+    const requests = remove
+      ? [{ name: "delete_ausnahme", arguments: { id: remove.id } }]
       : recurring
         ? [
             {
@@ -177,7 +181,7 @@ export function renderCalendar(data: Calendar, write: boolean, feedback = "") {
                 ...choice,
                 ab: first,
                 bis: `${jahr}-12-31`,
-                wochentage: [...new Set(dates.map(weekday))],
+                wochentage: weekdays(dates),
                 alle_n_wochen: 1,
               },
             },
@@ -199,7 +203,7 @@ export function renderCalendar(data: Calendar, write: boolean, feedback = "") {
           !failed &&
           value &&
           typeof value === "object" &&
-          (removeId ? "deleted" in value && value.deleted === true : "id" in value && typeof value.id === "string")
+          (remove ? "deleted" in value && value.deleted === true : "id" in value && typeof value.id === "string")
         ) {
           confirmed++;
           return saveNext();
@@ -208,7 +212,7 @@ export function renderCalendar(data: Calendar, write: boolean, feedback = "") {
         // WHY: a missing response does not imply the server rolled back the change.
       }
 
-      const pending = recurring || removeId ? dates : dates.filter((date) => date >= ranges[confirmed]!.ab);
+      const pending = recurring || remove ? dates : dates.filter((date) => date >= ranges[confirmed]!.ab);
       const saved = dates.filter((date) => !pending.includes(date));
       summary =
         (saved.length ? `Gespeichert: ${describe(saved)}. ` : "") +
@@ -219,15 +223,17 @@ export function renderCalendar(data: Calendar, write: boolean, feedback = "") {
     }
     await saveNext();
     if (confirmed) {
-      const change = removeId
+      const change = remove
+        ? `Ausnahme für ${period(remove)} entfernt.`
+        : recurring
+          ? `Wochenregel (${weekdayNames(dates)}) ab ${formatGermanDate(first)} bis Jahresende gespeichert.`
+          : summary || `Ausnahmen für ${describe(dates)} gespeichert.`;
+      reportChange(`${change} Lies vor weiteren Änderungen get_kalender für ${jahr} neu.`);
+      summary ||= remove
         ? "Die Ausnahme wurde entfernt."
         : recurring
           ? "Die Wochenregel wurde gespeichert."
-          : confirmed === requests.length
-            ? "Die Kalendertage wurden gespeichert."
-            : "Ein Teil der Kalendertage wurde gespeichert.";
-      reportChange(change);
-      summary ||= change;
+          : "Die Kalendertage wurden gespeichert.";
     }
     try {
       const result = await app.callServerTool({ name: "get_kalender", arguments: { jahr, monat: month } });

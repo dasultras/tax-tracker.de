@@ -40,7 +40,7 @@ import { createInsufficientScopeError } from "better-auth/oauth2";
 import { Elysia } from "elysia";
 import { version } from "../package.json";
 import { auth, authMacro, isAllowedUser, mcpResource, oauthIssuer } from "./auth";
-import { cardUi, registerCards, readCalendarCard, entryMeta } from "./cards/server";
+import { cardUi, registerCards, readCalendarCard, entryMeta, cardWritable } from "./cards/server";
 import { database } from "./db";
 import { isLogLevelEnabled, logEvent } from "./logger";
 import {
@@ -535,7 +535,10 @@ function registerTaxReadTools(server: McpServer, userId: string, canWrite: boole
     ({ jahr, kind }) =>
       readToolResult(userId, (tx) => {
         const year = findTaxYear(tx, userId, jahr);
-        return { entries: year ? readYearEntries(tx, year, kind).entries : [] };
+        return {
+          entries: year ? readYearEntries(tx, year, kind).entries : [],
+          _meta: { canWrite: cardWritable(tx, year?.id, canWrite) },
+        };
       }),
   );
 }

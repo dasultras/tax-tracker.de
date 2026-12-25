@@ -27,9 +27,14 @@ export const savedEntry = z.object({
   herkunft: z.string(),
   documentId: optionalString,
 });
+const amountCent = z.nullable(z.number());
+export const listedEntries = z.object({
+  structuredContent: z.object({ entries: z.array(z.extend(savedEntry, { amountCent })) }),
+  _meta: z.object({ canWrite: z.boolean() }),
+});
 export const entryMetaSchema = z.object({
   jahr: z.number(),
-  amountCent: z.nullable(z.number()),
+  amountCent,
   canWrite: z.boolean(),
 });
 export const calendarCard = z.object({

@@ -1353,6 +1353,7 @@ describe("MCP tools", () => {
       expect(second).toHaveProperty("structuredContent.homeofficeTage", 20);
       submittingTaxYears.add(year.id);
       expect(await calendar("5101")).toHaveProperty("_meta.canWrite", false);
+      expect(await call("list_entries", { jahr: 2025 }, token)).toHaveProperty("_meta.canWrite", false);
     } finally {
       submittingTaxYears.delete(year.id);
       await call("delete_tagesregel", { id: resultField(rule, "id") }, token);

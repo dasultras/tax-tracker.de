@@ -20,7 +20,12 @@ export function renderEntry(entry: SavedEntry, meta: ReturnType<typeof entryMeta
     .slice(0, entry.datum ? 2 : 3);
   const amount = entry.payload.betrag_cent;
   const card = el("article");
-  const header = el("div", "row", el("span", "sub", ENTRY_LABELS[entry.kind]), success("Gespeichert"));
+  const header = el(
+    "div",
+    "row",
+    el("span", "sub", ENTRY_LABELS[entry.kind]),
+    write ? success("Gespeichert") : el("span", "sub", "Stand im Chat"),
+  );
   const title = el("div", "row entry-head", el("h2", "", entry.titel));
   const displayedAmount = typeof amount === "number" ? amount : amountCent;
   if (displayedAmount !== null) title.append(el("span", "money", formatEuro(displayedAmount / 100)));
@@ -126,14 +131,15 @@ export function renderEntry(entry: SavedEntry, meta: ReturnType<typeof entryMeta
       if (remove) {
         if (!("deleted" in data) || data.deleted !== true) throw new Error();
         message("Eintrag gelöscht.");
-        reportChange("Ein Eintrag wurde gelöscht.");
       } else {
         if (!("id" in data) || data.id !== entry.id || !("updatedAt" in data)) throw new Error();
         const updated = savedEntry.safeParse(data);
         if (updated.success) renderEntry(updated.data, entryMetaSchema.parse(result["_meta"]), write);
         else message("Eintrag gespeichert.");
-        reportChange("Ein Eintrag wurde geändert.");
       }
+      reportChange(
+        `Eintrag ${id} für ${jahr} wurde ${remove ? "gelöscht" : "geändert"}, lies vor weiteren Änderungen list_entries neu.`,
+      );
     } catch {
       message("Keine Bestätigung erhalten. Prüfe den Eintrag im Chat.");
     } finally {
