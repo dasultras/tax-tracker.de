@@ -158,7 +158,7 @@ export const ENTRY_FIELDS = {
   "n.arbeitsmittel": [
     {
       ...euro("payload.betrag_cent", "Kaufpreis (brutto)"),
-      hint: "Gilt für Geräte, die du höchstens zu etwa 10 % privat nutzt. Einen beruflichen Anteil kann Tax-Tracker noch nicht herausrechnen.",
+      hint: "Gilt für Geräte, die du höchstens zu etwa 10\u00a0% privat nutzt. Einen beruflichen Anteil kann Tax-Tracker noch nicht herausrechnen.",
     },
     {
       name: "payload.ust_pct",

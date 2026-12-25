@@ -411,7 +411,7 @@ export function berechne<P extends Profile | null>(
   if (singleParentClasses.length)
     hinweise.push({
       code: "steuerklasse-2",
-      text: "Zur Steuerklasse 2 gehört der Entlastungsbetrag für Alleinerziehende. Er steht in der Anlage Kind, die Tax-Tracker nicht unterstützt, und fehlt deshalb in der Erklärung.",
+      text: "Zur Steuerklasse 2 gehört der Entlastungsbetrag für Alleinerziehende. Er wird in der Anlage Kind beantragt. Die unterstützt Tax-Tracker noch nicht, deshalb fehlt er in der Erklärung.",
       ref: { entryIds: singleParentClasses.map(({ id }) => id) },
     });
   if (profile) {
