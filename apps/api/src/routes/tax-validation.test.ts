@@ -789,7 +789,21 @@ test("locks the year only after an accepted real transmission and never from a t
   expect((await submit(input)).status).toBe(409);
 });
 
-test.each(["connection reset", "unexpected HTTP 422"])(
+test("keeps an accepted transmission when archiving its protocol fails", async () => {
+  process.env.ERIC_HERSTELLER_ID = "12345";
+  await readyYear();
+  mockSubmit({ code: 0, transferticket: "etaccepted01", pdf: true });
+  spyOn(storage, "write").mockRejectedValue(new Error("Disk full"));
+  const sent = await submit({ mode: "sende", certificateId: insertCertificate().id, pin, confirmed: true });
+  expect(sent.status).toBe(200);
+  expect(await sent.json()).toMatchObject({
+    status: "uebermittelt",
+    valid: true,
+    submission: { transferticket: "etaccepted01", protokollDocumentId: null },
+  });
+});
+
+test.each(["connection reset", "unexpected HTTP 422", "ERIC_TRANSFER_COM_ERROR"])(
   "prevents retrying a real transmission after %s",
   async (failure) => {
     process.env.ERIC_HERSTELLER_ID = "12345";
@@ -797,6 +811,7 @@ test.each(["connection reset", "unexpected HTTP 422"])(
     const certificate = insertCertificate();
     const requests = mockSubmit(async () => {
       if (failure === "unexpected HTTP 422") return new Response("<html>Unexpected response</html>", { status: 422 });
+      if (failure === "ERIC_TRANSFER_COM_ERROR") return Response.json({ code: 610101200, fehler: [], hinweise: [] });
       throw new Error("Connection reset");
     });
     const input = { mode: "sende", certificateId: certificate.id, pin, confirmed: true };
