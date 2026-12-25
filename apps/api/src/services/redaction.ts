@@ -25,24 +25,27 @@ function fold(text: string) {
   return { folded, origin };
 }
 
-const literal = (value: string) => Array.from(value.replaceAll(HUMP, ""), RegExp.escape).join(`${HUMP}?`);
+const spelled = (word: string) => [...word].join(`${HUMP}?`);
 
 function valuePattern(folded: string, wholeWord = false): string | undefined {
-  const compact = folded.replace(/[^\p{L}\p{N}]/gu, "");
+  const value = folded.replaceAll(HUMP, "");
+  const words = value.match(/[\p{L}\p{N}]+/gu) ?? [];
+  const compact = words.join("");
   // WHY: single characters, short numbers and years are not identifying on their own but common in titles.
   if (!compact || (!wholeWord && /^(?:.|\d{1,3}|(?:19|20)\d\d)$/u.test(compact))) return undefined;
-  const value = literal(folded.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""));
   // WHY: a postcode or tax office number can equal an amount, which has to stay readable.
   if (/^\d{4,5}$/.test(compact))
-    return `(?<!\\d|€\\s?|(?<!\\p{L})euro?\\s?)${value}(?!\\d|[.,]\\d\\d(?!\\d)|\\s?(?:€|euro?(?!\\p{L})))`;
+    return `(?<!\\d|€\\s?|(?<!\\p{L})euro?\\s?)${words.join(GAP)}(?!\\d|[.,]\\d\\d(?!\\d)|\\s?(?:€|euro?(?!\\p{L})))`;
   const before = /^\d/.test(compact) ? "\\d" : "\\p{L}";
   const after = /\d$/.test(compact) ? "\\d" : "\\p{L}";
   const ending = !wholeWord && /\p{L}{3}$/u.test(compact) ? "(?:er|s)?" : "";
   const bounded = (pattern: string) => `(?<!${before})${pattern}${ending}(?!${after})`;
+  // WHY: "1&1" must not hit a date such as 1.1.2024.
+  if (/^\d{1,3}$/.test(compact)) return bounded(RegExp.escape(/\d(?:.*\d)?/.exec(value)![0]));
   // WHY: short values such as "Jan" or "C&A" would otherwise hit "Januar" or "ca.".
-  if (compact.length < 6) return bounded(value);
+  if (compact.length < 6) return bounded(words.map(spelled).join("[^\\p{L}\\p{N}]+"));
   const spaced = bounded([...compact].join(GAP));
-  return wholeWord ? spaced : `(?:${spaced}|${literal(compact)})`;
+  return wholeWord ? spaced : `(?:${spaced}|${spelled(compact)})`;
 }
 
 function streetSpellings(value: string) {
