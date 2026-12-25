@@ -10,7 +10,7 @@ describe("environment", () => {
     expect(env.ERIC_URL).toBe(`http://localhost:${env.ERIC_PORT}`);
     expect(env.DATABASE_PATH).toBeUndefined();
     expect(env.BETTER_AUTH_URL).toBe(env.WEB_ORIGIN);
-    expect(env.PASSKEYS_ENABLED).toBe(true);
+    expect(env.PASSKEY_RP_ID).toBe("localhost");
     expect(env.AUTH_ALLOWED_EMAILS).toEqual([]);
     expect(env.DOCUMENT_STORAGE).toBe("filesystem");
     expect(env.DOCUMENTS_PATH).toBeUndefined();
@@ -43,9 +43,9 @@ describe("environment", () => {
   });
 
   test("offers passkeys only with an allowlist on HTTPS or localhost", () => {
-    expect(parseEnv({ WEB_ORIGIN: "https://tax.example.com" }).PASSKEYS_ENABLED).toBe(true);
-    expect(parseEnv({ WEB_ORIGIN: "http://10.0.0.5:3000" }).PASSKEYS_ENABLED).toBe(false);
-    expect(parseEnv({ AUTH_ACCESS_MODE: "oidc" }).PASSKEYS_ENABLED).toBe(false);
+    expect(parseEnv({ WEB_ORIGIN: "https://tax.example.com" }).PASSKEY_RP_ID).toBe("tax.example.com");
+    expect(parseEnv({ WEB_ORIGIN: "http://10.0.0.5:3000" }).PASSKEY_RP_ID).toBeNull();
+    expect(parseEnv({ AUTH_ACCESS_MODE: "oidc" }).PASSKEY_RP_ID).toBeNull();
   });
 
   test("normalizes the email allowlist", () => {

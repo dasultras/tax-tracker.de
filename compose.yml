@@ -16,7 +16,6 @@ services:
       WEB_ORIGIN:
       EXTRA_WEB_ORIGINS:
       BETTER_AUTH_URL:
-      AUTH_ACCESS_MODE:
       PUBLIC_HOMEPAGE:
       LEGAL_NAME:
       LEGAL_STREET:

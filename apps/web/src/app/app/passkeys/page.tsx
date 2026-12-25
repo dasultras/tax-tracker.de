@@ -9,11 +9,11 @@ import { formatDate } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Passkeys" };
 
-const { API_URL, PASSKEYS_ENABLED } = parseEnv(process.env);
+const { API_URL } = parseEnv(process.env);
 
 export default async function PasskeysPage() {
-  if (!PASSKEYS_ENABLED) notFound();
-  await getMe();
+  const { passkeyRpId } = await getMe();
+  if (!passkeyRpId) notFound();
   const response = await fetch(new URL("/api/auth/passkey/list-user-passkeys", API_URL), {
     headers: { cookie: (await cookies()).toString() },
     cache: "no-store",
@@ -40,7 +40,7 @@ export default async function PasskeysPage() {
           })}
         </ul>
       ) : null}
-      <PasskeyAddButton />
+      <PasskeyAddButton rpId={passkeyRpId} />
     </div>
   );
 }

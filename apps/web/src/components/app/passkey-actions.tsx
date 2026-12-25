@@ -16,6 +16,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { usePasskeys } from "@/lib/use-passkeys";
 
 async function post(path: string, body: object) {
   const response = await fetch(`/api/auth/passkey/${path}`, {
@@ -26,10 +27,17 @@ async function post(path: string, body: object) {
   if (!response.ok) throw new Error();
 }
 
-export function PasskeyAddButton() {
+export function PasskeyAddButton({ rpId }: { rpId: string }) {
   const router = useRouter();
+  const supported = usePasskeys(rpId);
   const [failure, setFailure] = useState<string>();
   const [pending, startTransition] = useTransition();
+
+  if (supported === null) return null;
+  if (!supported)
+    return (
+      <p className="text-muted-foreground">Passkeys sind in diesem Browser unter dieser Adresse nicht verfügbar.</p>
+    );
 
   function add() {
     setFailure(undefined);

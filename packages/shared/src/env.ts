@@ -89,8 +89,10 @@ const envSchema = z
       WEB_ORIGINS: [env.WEB_ORIGIN, ...env.EXTRA_WEB_ORIGINS],
       BETTER_AUTH_URL: env.BETTER_AUTH_URL ?? env.WEB_ORIGIN,
       // WHY: a passkey bypasses the provider that controls access in oidc mode; browsers need HTTPS or localhost.
-      PASSKEYS_ENABLED:
-        env.AUTH_ACCESS_MODE === "allowlist" && (authUrl.protocol === "https:" || authUrl.hostname === "localhost"),
+      PASSKEY_RP_ID:
+        env.AUTH_ACCESS_MODE === "allowlist" && (authUrl.protocol === "https:" || authUrl.hostname === "localhost")
+          ? authUrl.hostname
+          : null,
     };
   });
 

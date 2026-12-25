@@ -105,6 +105,23 @@ test("signs in an allowed account and signs out again", async ({ page }) => {
   await expect(page).toHaveURL("/login");
 });
 
+test("keeps the SSO button in place while checking passkey support", async ({ page }) => {
+  const scripts = Promise.withResolvers<void>();
+  await page.route("**/_next/static/**/*.js*", async (route) => {
+    await scripts.promise;
+    await route.continue();
+  });
+  await page.goto("/login", { waitUntil: "commit" });
+  const sso = page.getByRole("button", { name: "Mit Single Sign-on anmelden" });
+  const before = await sso.boundingBox();
+  const disabled = await sso.isDisabled();
+  scripts.resolve();
+  await expect(page.getByRole("button", { name: "Mit Passkey anmelden" })).toBeVisible();
+  await expect(sso).toBeEnabled();
+  expect(await sso.boundingBox()).toEqual(before);
+  expect(disabled).toBe(true);
+});
+
 test("offers only configured providers and starts the Google sign-in", async ({ page, baseURL }) => {
   await page.goto("/login");
   await expect(page.getByRole("main").getByRole("button")).toHaveText([
@@ -127,6 +144,28 @@ test("starts a provider configured only on the API", async ({ page, baseURL }) =
   await page.getByRole("button", { name: "Mit GitHub anmelden" }).click();
   await page.waitForURL("https://github.com/login/oauth/authorize**");
   expect(new URL(page.url()).searchParams.get("redirect_uri")).toBe(`${baseURL}/api/auth/callback/github`);
+});
+
+test("hides passkeys when the browser host does not match the RP ID", async ({ page, baseURL }) => {
+  const url = new URL("/login", baseURL);
+  url.hostname = "127.0.0.1";
+  await page.goto(url.href);
+  await expect(page.getByRole("button", { name: "Mit Google anmelden" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Mit Passkey anmelden" })).toHaveCount(0);
+});
+
+test("hides passkey actions when WebAuthn JSON support is missing", async ({ page }) => {
+  await page.addInitScript("delete PublicKeyCredential.parseRequestOptionsFromJSON");
+  await signInAs(page, "Alice");
+  await page.getByRole("button", { name: "Konto von Alice Example" }).click();
+  await expect(page.getByRole("menuitem", { name: "Abmelden" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Passkeys" })).toHaveCount(0);
+  await page.goto("/app/passkeys");
+  await expect(page.getByText(/Passkeys sind in diesem Browser/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Passkey einrichten" })).toHaveCount(0);
+  await page.goto("/login");
+  await expect(page.getByRole("button", { name: "Mit Google anmelden" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Mit Passkey anmelden" })).toHaveCount(0);
 });
 
 test("sets up a passkey, signs in with it and deletes it", async ({ page }) => {

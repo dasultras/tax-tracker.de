@@ -61,11 +61,17 @@ und [GitLab](https://github.com/better-auth/better-auth/blob/v1.7.31/packages/co
 Bei beiden fehlt im Standardprofil die Bestätigung, die der Adapter erwartet. Ob ein aktivierter Anbieter deine
 Zugangsdaten akzeptiert und die E-Mail-Adresse des Kontos bestätigt, zeigt sich erst bei der Anmeldung.
 
+Die OIDC-Discovery läuft im Hintergrund. Solange sie aussteht oder wenn sie fehlschlägt, bleiben die anderen
+Anmeldearten verfügbar. Mit „Erneut versuchen“ auf der Anmeldeseite startet
+[Better Auth](https://github.com/better-auth/better-auth/blob/v1.7.31/packages/better-auth/src/plugins/generic-oauth/index.ts#L601-L668)
+die Discovery erneut. Die API muss dafür nicht neu starten.
+
 Meldet sich jemand über verschiedene Anbieter mit derselben bestätigten E-Mail-Adresse an, landet er im selben Konto.
 
-**Passkeys** richten Nutzer nach der ersten Anmeldung im Kontomenü selbst ein. Dafür braucht es
-`AUTH_ACCESS_MODE=allowlist` und HTTPS oder `localhost`. Passkeys gelten für die Domain in `BETTER_AUTH_URL`.
-Nach einem Domainwechsel müssen sie neu eingerichtet werden.
+**Passkeys** richtest du nach der ersten Anmeldung im Kontomenü ein. Passkeys setzen `AUTH_ACCESS_MODE=allowlist` und
+[WebAuthn](https://developer.mozilla.org/en-US/docs/Web/API/PublicKeyCredential) über HTTPS oder auf `localhost` voraus.
+Die Domain in `BETTER_AUTH_URL` ist die RP ID. Beim Zugriff über eine LAN-IP erscheint daher kein Passkey-Button
+für `localhost`. Nach einem Wechsel der RP ID musst du die Passkeys neu einrichten.
 
 ## 3. `.env` erzeugen
 

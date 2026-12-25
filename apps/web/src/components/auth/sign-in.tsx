@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState, useTransition, type ReactNode } from "react";
 import { hasSignInMarker, SignInOutcome, SignInSheet } from "./sign-in-sheet";
 import type { getSignInMethods } from "@/lib/api";
+import { usePasskeys } from "@/lib/use-passkeys";
 import styles from "./sign-in.module.css";
 import { Button } from "@/components/ui/button";
 
@@ -78,7 +79,8 @@ export function SignIn({
   oauthQuery,
   animateError,
   providers,
-  passkeys,
+  passkeyRpId,
+  oidcUnavailable,
   children,
 }: Methods & {
   error: string | undefined;
@@ -86,8 +88,11 @@ export function SignIn({
   oauthQuery: string;
   animateError: boolean;
 }) {
+  const passkeys = usePasskeys(passkeyRpId);
   const options = providers?.slice() ?? [];
-  if (providers && passkeys) options.push({ id: "passkey", name: "Passkey" });
+  if (passkeys) options.push({ id: "passkey", name: "Passkey" });
+  const reservePasskey = passkeys === null && passkeyRpId !== null;
+  const count = options.length + Number(reservePasskey);
   const [failure, setFailure] = useState(providers ? error : "unreachable");
   const [playing, setPlaying] = useState(() => Boolean(error && animateError) && hasSignInMarker());
   const [pending, startTransition] = useTransition();
@@ -149,7 +154,7 @@ export function SignIn({
       <h1 className="sr-only">Anmelden</h1>
       {playing && <SignInOutcome result="failure" onFinish={() => setPlaying(false)} />}
       <SignInSheet
-        count={options.length}
+        count={count}
         footer={
           <footer className="mt-[18px] flex flex-wrap items-center justify-center gap-x-3 text-sm font-medium text-muted-foreground md:mt-6 md:gap-x-6 [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center max-md:[&_a]:text-[13px] max-md:[&_ul]:gap-x-3">
             <Link href="/" className="gap-1.5 rounded-sm hover:text-foreground">
@@ -160,7 +165,7 @@ export function SignIn({
           </footer>
         }
       >
-        {providers?.length === 0 && (
+        {providers?.length === 0 && !oidcUnavailable && (
           <p className="text-center text-muted-foreground">
             Für diese Instanz ist noch kein Anmeldedienst eingerichtet.
           </p>
@@ -178,11 +183,12 @@ export function SignIn({
           {options.map(({ id, name }) => (
             <Button
               key={id}
-              variant={id === "passkey" || (id === "oidc" && options.length === 1) ? "accent" : "outline"}
+              variant={id === "passkey" || (id === "oidc" && count === 1) ? "accent" : "outline"}
               size="lg"
               data-provider={id}
               className="relative h-auto min-h-9 w-full gap-2 rounded-[7px] px-1 font-semibold whitespace-normal before:absolute before:inset-x-0 before:-inset-y-[5px] md:gap-2.5 md:last:odd:col-span-2"
-              aria-disabled={pending}
+              disabled={passkeys === null}
+              aria-disabled={pending || undefined}
               onClick={() => {
                 if (pending) return;
                 if (id === "passkey") signInWithPasskey();
@@ -193,7 +199,21 @@ export function SignIn({
               Mit {name} anmelden
             </Button>
           ))}
+          {reservePasskey && <span aria-hidden="true" className="min-h-9" />}
         </div>
+        {oidcUnavailable && (
+          <p className="mt-3 text-center text-sm text-muted-foreground">
+            Single Sign-on ist gerade nicht erreichbar.{" "}
+            <button
+              type="button"
+              className="cursor-pointer font-semibold text-foreground underline underline-offset-4"
+              disabled={passkeys === null || pending}
+              onClick={() => signIn("oidc")}
+            >
+              Erneut versuchen
+            </button>
+          </p>
+        )}
       </SignInSheet>
     </main>
   );

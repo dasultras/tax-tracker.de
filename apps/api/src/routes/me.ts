@@ -1,6 +1,6 @@
 import { ERIC_NOTICE_VERSION, meSchema } from "@tax-tracker/shared/contracts/me";
 import { Elysia, t } from "elysia";
-import { authMacro } from "../auth";
+import { authMacro, passkeyRpId } from "../auth";
 import { acknowledgeEricNotice, hasAcknowledgedEricNotice } from "../services/eric-notice";
 
 export const meRoutes = new Elysia({ prefix: "/api/v1" })
@@ -9,7 +9,7 @@ export const meRoutes = new Elysia({ prefix: "/api/v1" })
     "/me",
     ({ user: { id, name, email }, set }) => {
       set.headers["cache-control"] = "no-store";
-      return { id, name, email, ericNoticeAcknowledged: hasAcknowledgedEricNotice(id) };
+      return { id, name, email, passkeyRpId, ericNoticeAcknowledged: hasAcknowledgedEricNotice(id) };
     },
     { auth: true, response: meSchema },
   )

@@ -25,7 +25,7 @@ export default async function DatenschutzPage() {
   }
 
   const { config } = legal;
-  const { providers, passkeys } = await getSignInMethods();
+  const { providers, passkeyRpId, oidcUnavailable } = await getSignInMethods();
   const providerDetails: Record<string, ReactNode> = {
     google: (
       <>
@@ -117,11 +117,12 @@ export default async function DatenschutzPage() {
         Anmeldung in eigener Verantwortung.
       </p>
       {!providers && <p>Die Liste der Anmeldedienste ist gerade nicht abrufbar.</p>}
-      {providers && providers.length > 0 && (
+      {providers && (providers.length > 0 || oidcUnavailable) && (
         <ul>
           {providers.map(({ id, name }) => (
             <li key={id}>{providerDetails[id] ?? name}</li>
           ))}
+          {oidcUnavailable && <li>{providerDetails.oidc}</li>}
         </ul>
       )}
       <p>
@@ -130,7 +131,7 @@ export default async function DatenschutzPage() {
         Session-Token, den Ablaufzeitpunkt und die Browserkennung, aber keine IP-Adresse. Eine Sitzung endet mit der
         Abmeldung oder 7 Tage nach der letzten Nutzung.
       </p>
-      {passkeys && (
+      {passkeyRpId && (
         <p>
           Richtest du einen Passkey ein, speichert Tax-Tracker dessen öffentlichen Schlüssel, eine Kennung, die Art des
           Geräts oder Passwortmanagers und den Zeitpunkt (Art. 6 Abs. 1 lit. b DSGVO). Fingerabdruck, Gesicht und PIN

@@ -53,7 +53,7 @@ test.each(["facebook", "gitlab", "discord"] as const)(
   },
 );
 
-test("publishes only the names and IDs of enabled providers and logs skipped settings without values", async () => {
+test("publishes sign-in methods and logs skipped settings without credentials", async () => {
   const child = Bun.spawn(
     [
       process.execPath,
@@ -61,7 +61,7 @@ test("publishes only the names and IDs of enabled providers and logs skipped set
       "-e",
       `
         import { app } from "./app";
-        const response = await app.handle(new Request("http://localhost/api/v1/sign-in-providers"));
+        const response = await app.handle(new Request("http://localhost/api/v1/sign-in-methods"));
         console.log(await response.text());
       `,
     ],
@@ -86,14 +86,97 @@ test("publishes only the names and IDs of enabled providers and logs skipped set
   expect(await child.exited).toBe(0);
   expect(output).not.toContain("hidden-");
   const lines = output.trim().split("\n");
-  expect(JSON.parse(lines.pop()!)).toEqual([
-    { id: "discord", name: "Discord" },
-    { id: "github", name: "GitHub" },
-  ]);
+  expect(JSON.parse(lines.pop()!)).toEqual({
+    providers: [
+      { id: "discord", name: "Discord" },
+      { id: "github", name: "GitHub" },
+    ],
+    passkeyRpId: "localhost",
+    oidcUnavailable: false,
+  });
   expect(lines).toHaveLength(3);
   expect(output).toContain("GOOGLE_CLIENT_SECRET");
   expect(output).toContain("MICROSOFT_CLIENT_ID");
   expect(output).toContain("spotify");
+});
+
+test("serves Google and passkeys during slow OIDC discovery and retries only the unavailable provider", async () => {
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "--no-env-file",
+      "-e",
+      `
+        import { migrateDatabase } from "@tax-tracker/shared/db";
+        const discovery = Promise.withResolvers();
+        let requests = 0;
+        let bounded = false;
+        globalThis.fetch = async (input, options) => {
+          if (++requests === 1) {
+            bounded = (options?.signal ?? input.signal) instanceof AbortSignal;
+            return discovery.promise;
+          }
+          return Response.json({
+            issuer: "https://id.example.com",
+            jwks_uri: "https://id.example.com/jwks",
+            authorization_endpoint: "https://id.example.com/authorize",
+            token_endpoint: "https://id.example.com/token",
+          });
+        };
+        const { app } = await import("./app");
+        const { database } = await import("./db");
+        migrateDatabase(database);
+        const request = (path, init) => app.handle(new Request("http://localhost:3000/api/" + path, init));
+        const methods = async () => (await request("v1/sign-in-methods")).json();
+        const signIn = async (provider) => (await request("auth/sign-in/social", {
+          method: "POST",
+          headers: { origin: "http://localhost:3000", "content-type": "application/json" },
+          body: JSON.stringify({ provider }),
+        })).status;
+        const timeout = setTimeout(() => process.exit(1), 2000);
+        const google = await signIn("google");
+        const passkey = await request("auth/passkey/generate-authenticate-options");
+        const before = await methods();
+        clearTimeout(timeout);
+        discovery.resolve(new Response(null, { status: 503 }));
+        await Bun.sleep(0);
+        const failed = await methods();
+        const retry = await signIn("oidc");
+        console.log(JSON.stringify({ google, rpId: (await passkey.json()).rpId, before, failed, retry, after: await methods(), bounded, requests }));
+      `,
+    ],
+    {
+      cwd: import.meta.dir,
+      env: {
+        DATABASE_PATH: ":memory:",
+        GOOGLE_CLIENT_ID: "fixture",
+        GOOGLE_CLIENT_SECRET: "fixture",
+        OIDC_CLIENT_ID: "fixture",
+        OIDC_ISSUER: "https://id.example.com",
+      },
+      stdout: "pipe",
+    },
+  );
+  const output = await new Response(child.stdout).text();
+  expect(await child.exited).toBe(0);
+  const google = { id: "google", name: "Google" };
+  const unavailable = { providers: [google], passkeyRpId: "localhost", oidcUnavailable: true };
+  expect(JSON.parse(output.trim().split("\n").pop()!)).toEqual({
+    google: 200,
+    rpId: "localhost",
+    before: unavailable,
+    failed: unavailable,
+    retry: 200,
+    bounded: true,
+    requests: 2,
+    after: { ...unavailable, providers: [google, { id: "oidc", name: "Single Sign-on" }], oidcUnavailable: false },
+  });
+});
+
+test("advertises the configured passkey RP ID to signed-in users", async () => {
+  const { cookie } = await createTestSession("alice@tax-tracker.local", "Alice");
+  const response = await app.handle(new Request(new URL("/api/v1/me", oauthIssuer).href, { headers: { cookie } }));
+  expect(await response.json()).toHaveProperty("passkeyRpId", "localhost");
 });
 
 test("enabling DCR does not throttle local OIDC sign-ins", async () => {

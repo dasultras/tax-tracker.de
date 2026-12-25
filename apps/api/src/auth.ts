@@ -11,9 +11,12 @@ import { genericOAuth, jwt } from "better-auth/plugins";
 import { Elysia } from "elysia";
 import { readSignInProviders } from "./auth-providers";
 import { database } from "./db";
+import { logEvent } from "./logger";
 
 const env = parseEnv(process.env);
 const { socialProviders, oidc } = readSignInProviders(process.env, env.AUTH_ACCESS_MODE);
+const oauth = genericOAuth({ config: [] });
+export const passkeyRpId = env.PASSKEY_RP_ID;
 const allowedEmails = new Set(env.AUTH_ALLOWED_EMAILS);
 const dynamicBaseURL = env.EXTRA_WEB_ORIGINS.length > 0;
 const defaultClientScopes = [mcpStatusScope, mcpTaxReadScope];
@@ -134,11 +137,11 @@ export const auth = betterAuth({
       },
     }),
     cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
-    genericOAuth({ config: oidc ? [oidc] : [] }),
-    ...(env.PASSKEYS_ENABLED
+    oauth,
+    ...(passkeyRpId
       ? [
           passkey({
-            rpID: new URL(env.BETTER_AUTH_URL).hostname,
+            rpID: passkeyRpId,
             rpName: "Tax-Tracker",
             // WHY: a passkey replaces the whole sign-in: found without an email address, unlocked by PIN or biometrics.
             authenticatorSelection: { residentKey: "required", userVerification: "required" },
@@ -148,12 +151,22 @@ export const auth = betterAuth({
   ],
 });
 
-export async function getSignInProviders() {
+// UPSTREAM: Only Better Auth's retry hook bounds discovery with an AbortSignal.
+if (oidc)
+  void auth.$context
+    .then(async (context) => {
+      context.genericOAuthPendingDiscovery.set(oidc.providerId, oidc);
+      const request = { context, params: { id: oidc.providerId }, headers: new Headers() };
+      const [discovery] = oauth.hooks.before;
+      await discovery?.handler(request);
+    })
+    .catch(() => logEvent("warn", "oidc_discovery_failed"));
+
+export async function getSignInMethods() {
   const { socialProviders: registered } = await auth.$context;
-  const providers = registered.filter(({ id }) => id !== oidc?.providerId).map(({ id, name }) => ({ id, name }));
-  // WHY: Better Auth retries failed OIDC discovery when a user selects the provider.
-  if (oidc) providers.push({ id: oidc.providerId, name: "Single Sign-on" });
-  return providers;
+  const providers = registered.map(({ id, name }) => ({ id, name })).toSorted((a, b) => a.name.localeCompare(b.name));
+  const oidcUnavailable = !!oidc && !providers.some(({ id }) => id === oidc.providerId);
+  return { providers, oidcUnavailable, passkeyRpId };
 }
 
 export const authMacro = new Elysia({ name: "auth" }).macro({

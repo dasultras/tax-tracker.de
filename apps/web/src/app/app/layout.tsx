@@ -1,4 +1,3 @@
-import { parseEnv } from "@tax-tracker/shared/env";
 import type { Metadata } from "next";
 import { Suspense, type ReactNode } from "react";
 import { AccountMenu } from "@/components/app/account-menu";
@@ -13,15 +12,13 @@ export const metadata: Metadata = {
   robots: { index: false },
 };
 
-const { PASSKEYS_ENABLED } = parseEnv(process.env);
-
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const [me, taxYear] = await Promise.all([getMe(), requestTaxYear()]);
 
   return (
     <div className="flex min-h-svh flex-col">
       <PageHeader>
-        <AccountMenu name={me.name} email={me.email} passkeys={PASSKEYS_ENABLED} />
+        <AccountMenu name={me.name} email={me.email} passkeyRpId={me.passkeyRpId} />
       </PageHeader>
 
       <AppNav cookieYear={taxYear} />
