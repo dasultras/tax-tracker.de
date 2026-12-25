@@ -50,13 +50,7 @@ import {
   referenceText,
 } from "./mcp-reference";
 import { listDocuments } from "./services/documents";
-import {
-  assertNotRedacted,
-  createEntry,
-  deleteEntry,
-  entryTextFields,
-  updateEntry,
-} from "./services/entries";
+import { assertNotRedacted, createEntry, deleteEntry, entryTextFields, updateEntry } from "./services/entries";
 import { getHealth } from "./services/health";
 import { addAusnahme, addRegel, deleteAusnahme, deleteRegel, getKalenderUebersicht } from "./services/kalender";
 import { getProfileStatus, profilesForRedaction } from "./services/profile";

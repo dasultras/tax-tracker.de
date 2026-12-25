@@ -23,7 +23,8 @@ Die Projekt-README listet den [Funktionsumfang](../README.md#features).
 **Defense-in-Depth gegen B-Leaks:**
 
 - Jeder ERiC-Meldungstext wird vor Speicherung und Rückgabe über `trace` (B-Ziel oder `null` → Standardtext je `fehlerId`) **und** per `replaceAll` gegen alle String-Werte des Profils bereinigt.
-- MCP schwärzt private Bezeichnungen in Titeln und Freitextfeldern der Einträge anhand des aktuellen Profils und aller gespeicherten Profilstände des Kontos.
+- MCP schwärzt alle privaten Profilwerte in Titeln, Freitextfeldern und Dateinamen, auch in üblichen anderen Schreibweisen (`apps/api/src/services/redaction.ts`). Grundlage sind das aktuelle Profil und alle gespeicherten Profilstände des Kontos. Hausnummern bis drei Stellen verschwinden nur zusammen mit der Straße, der zweistellige Religionsschlüssel bleibt stehen, sonst wären normale Zahlen unlesbar.
+- Unerwartete Fehler in MCP-Tools landen nur mit ihrem Fehlernamen im Log.
 - Pflicht-Test: Fixture-Profil anlegen, jedes MCP-Tool aufrufen und prüfen, dass kein Profil-Wert in der Antwort vorkommt.
 - B-Routen und Zertifikats-Upload akzeptieren ausschließlich Web-App-Sessions, keine MCP-OAuth-Tokens.
 - Dateiinhalte werden nur über eine Web-App-Session unter `/api/v1/documents/:id/content` entschlüsselt und ausgeliefert.

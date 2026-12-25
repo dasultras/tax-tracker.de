@@ -5,7 +5,7 @@ import { profileRedactionValues } from "./tax-validation";
 const GAP = "[^\\p{L}\\p{N}]*";
 const HUMP = "\0";
 
-// WHY: "Müller", "Mueller" and a decomposed "Müller" must compare equal; origin maps each folded character back to its source range.
+// WHY: "Müller", "Mueller" and decomposed umlauts must compare equal; origin maps each folded character back to its source range.
 function fold(text: string) {
   const origin: Array<[start: number, end: number]> = [];
   let folded = "";
@@ -25,6 +25,8 @@ function fold(text: string) {
   return { folded, origin };
 }
 
+const joined = (word: string) => [...word].join(`${HUMP}?`);
+
 function valuePattern(folded: string, wholeWord = false): string | undefined {
   const words = folded.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const compact = words.join("");
@@ -33,16 +35,27 @@ function valuePattern(folded: string, wholeWord = false): string | undefined {
   // WHY: a postcode or tax office number can equal an amount, which has to stay readable.
   if (/^\d{4,5}$/.test(compact))
     return `(?<!\\d|€\\s?|(?<!\\p{L})euro?\\s?)${compact}(?!\\d|[.,]\\d\\d(?!\\d)|\\s?(?:€|euro?(?!\\p{L})))`;
-  const edge = (char: string) => (/\d/.test(char) ? "\\d" : "\\p{L}");
-  const bounded = (pattern: string) => `(?<!${edge(compact[0]!)})${pattern}(?!${edge(compact.at(-1)!)})`;
-  const exact = words.map((word) => [...word].join(`${HUMP}?`)).join(GAP);
+  const before = /^\d/.test(compact) ? "\\d" : "\\p{L}";
+  const after = /\d$/.test(compact) ? "\\d" : "\\p{L}";
+  const ending = !wholeWord && /\p{L}{3}$/u.test(compact) ? "(?:er|s)?" : "";
+  const bounded = (pattern: string) => `(?<!${before})${pattern}${ending}(?!${after})`;
   // WHY: short values such as "Jan" or "Ulm" would otherwise hit "Januar" or "Schulmappe".
-  if (compact.length < 6) return bounded(compact.length > 2 && /\p{L}$/u.test(compact) ? `${exact}(?:er|s)?` : exact);
+  if (compact.length < 6) return bounded(words.map(joined).join(GAP));
   const spaced = bounded([...compact].join(GAP));
-  return wholeWord ? spaced : `(?:${exact}|${spaced})`;
+  return wholeWord ? spaced : `(?:${spaced}|${joined(compact)})`;
+}
+
+function streetSpellings(value: string) {
+  const short = fold(value).folded.replace(/str(?:asse)?(?!\p{L})/gu, "str");
+  const long = short.replace(/str(?!\p{L})/gu, "strasse");
+  return [valuePattern(short, short !== long), valuePattern(long)];
 }
 
 function alternativeSpellings({ person, telefon, stnr13, bank, staetten }: ProfileDraft): string[] {
+  const { name = "", vorname = "" } = person;
+  const firstNames = vorname.split(/[\s-]+/);
+  // WHY: particles such as "von" or "der" would blank ordinary titles.
+  const lastNames = [name, ...name.split(/[\s-]+/).filter((part) => part.length >= 4)];
   const [year, month, day] = person.geburtsdatum?.split("-") ?? [];
   const account = bank.iban?.startsWith("DE") ? bank.iban.slice(-10) : "";
   const phone = telefon
@@ -50,9 +63,9 @@ function alternativeSpellings({ person, telefon, stnr13, bank, staetten }: Profi
     .replace(/\D/g, "")
     .replace(/^0+/, "");
   return [
-    ...[person.name, person.vorname].flatMap(
-      (name) => name?.split(/[\s-]+/).filter((part) => part.length >= 4) ?? [],
-    ),
+    ...firstNames,
+    ...lastNames,
+    ...firstNames.flatMap((first) => lastNames.flatMap((last) => [`${first} ${last}`, `${last} ${first}`])),
     ...staetten.map(({ strasse }) => strasse.replace(/\s*\d+\s*\p{L}?$/u, "")),
     ...(year ? [`${Number(day)}.${Number(month)}.${year}`] : []),
     account,
@@ -70,17 +83,15 @@ function profilePatterns(profile: ProfileDraft): string[] {
   // WHY: workplace names can be everyday words, so they only match as whole words.
   for (const { label } of profile.staetten) patterns.push(valuePattern(fold(label).folded, true));
   const withoutLabels = { ...profile, staetten: profile.staetten.map((staette) => ({ ...staette, label: "" })) };
-  const abbreviate = (folded: string) => folded.replace(/strasse(?!\p{L})/gu, "str");
   for (const value of [...profileRedactionValues(withoutLabels), ...alternativeSpellings(profile)]) {
-    const { folded } = fold(value);
-    patterns.push(valuePattern(folded), valuePattern(abbreviate(folded)));
+    patterns.push(...streetSpellings(value));
   }
   for (const { strasse = "", hausnr, hausnr_zusatz = "" } of profile.adressen) {
     if (!hausnr) continue;
-    const suffix = [...fold(hausnr_zusatz).folded.replace(/[^\p{L}\p{N}]/gu, "")].join(GAP);
-    const { folded } = fold(strasse);
-    for (const street of [valuePattern(folded), valuePattern(abbreviate(folded))]) {
-      if (street) patterns.push(`${street}${GAP}${hausnr}(?:${GAP}${suffix}(?![\\p{L}\\d]))?(?!\\d)`);
+    const letters = [...fold(hausnr_zusatz).folded.replace(/[^\p{L}\p{N}]/gu, "")].join(GAP);
+    const suffix = letters && `(?:${GAP}${letters}(?![\\p{L}\\d]))?`;
+    for (const street of streetSpellings(strasse)) {
+      if (street) patterns.push(`${street}${GAP}${hausnr}${suffix}(?!\\d)`);
     }
   }
   return patterns.filter((pattern) => pattern !== undefined);

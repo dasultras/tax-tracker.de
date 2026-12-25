@@ -1446,7 +1446,8 @@ describe("MCP tools", () => {
       "Lohn_Mu\u0308ller.pdf": "Lohn_[geschwärzt].pdf",
       "Lohn_Mueller.pdf": "Lohn_[geschwärzt].pdf",
       "Lohn_Joerg.pdf": "Lohn_[geschwärzt].pdf",
-      "LohnJörgMüller.pdf": "Lohn[geschwärzt][geschwärzt].pdf",
+      "joergmueller.pdf": "[geschwärzt].pdf",
+      "LohnJörgMüller.pdf": "Lohn[geschwärzt].pdf",
       "Lohn_Ng.pdf": "Lohn_[geschwärzt].pdf",
       "Mietvertrag_Gaenseweg_64.pdf": "Mietvertrag_[geschwärzt].pdf",
       "geb_12031991.pdf": "geb_[geschwärzt].pdf",
@@ -1496,12 +1497,14 @@ describe("MCP tools", () => {
   });
 
   test("logs only the error name when a tool fails unexpectedly", async () => {
-    const failures = () => logOutput(logs).split("\n").filter((line) => line.includes("mcp_tool_failed"));
     expect(await call("delete_entry", { jahr, id: "missing" })).toMatchObject({ structuredContent: { status: 404 } });
-    expect(failures()).toEqual([]);
+    expect(logOutput(logs)).not.toContain('"level":"error"');
     database.$client.run("update profiles set data_enc = x'00' where user_id = ?", [owner.user.id]);
     expect(await call("get_profile_status")).toMatchObject({ isError: true, structuredContent: { status: 500 } });
-    expect(failures().map((line) => JSON.parse(line))).toEqual([
+    const errors = logOutput(logs)
+      .split("\n")
+      .filter((line) => line.includes('"level":"error"'));
+    expect(errors.map((line) => JSON.parse(line))).toEqual([
       { time: expect.any(String), level: "error", event: "mcp_tool_failed", code: "Error" },
     ]);
   });
@@ -1887,9 +1890,9 @@ describe("MCP tools", () => {
   });
 });
 
-test("redacts all address text fields without stripping house numbers or suffixes from titles", () => {
+test("redacts names, addresses and workplaces without hitting ordinary words, numbers or suffixes", () => {
   const draft = {
-    person: {},
+    person: { vorname: "Jan Peter", name: "von Berg" },
     adressen: [
       { id: "home", strasse: "Marktstraße", hausnr: "5", plz: "47051", ort: "Duisburg" },
       { id: "undated", strasse: "Rue de Test", hausnr: "8", ort: "Duisburg", plz_ausland: "BE-1000", staat: "Belgien" },
@@ -1908,6 +1911,7 @@ test("redacts all address text fields without stripping house numbers or suffixe
     religion: [],
     staetten: [
       { id: "work", label: "Nordbau Altweg", strasse: "Werkweg 1", plz: "46535", ort: "Dinslaken", von: "2023-01-01" },
+      { id: "plain", label: "Arbeit", strasse: "Ringallee 3", plz: "46535", ort: "Dinslaken", von: "2023-01-01" },
     ],
   } satisfies ProfileDraft;
   const redact = createRedactor([draft]);
@@ -1917,4 +1921,8 @@ test("redacts all address text fields without stripping house numbers or suffixe
   expect(redact("USB-A Kabel 12 Altweg")).toBe("USB-A Kabel 12 [geschwärzt]");
   expect(redact("Fahrt nach Au (Ausgaben 2025)")).toBe("Fahrt nach [geschwärzt] (Ausgaben 2025)");
   expect(redact("Fahrt 46535 Dinslaken")).toBe("Fahrt [geschwärzt] [geschwärzt]");
+  expect(redact("Marktstr. 5, Ringallee")).toBe("[geschwärzt], [geschwärzt]");
+  expect(redact("Bergs Bücher von Jan")).toBe("[geschwärzt] Bücher von [geschwärzt]");
+  for (const text of ["Arbeitsmittel, Bergwerk", "Heidelberg Januar 2024", "Marktstrategie"])
+    expect(redact(text)).toBe(text);
 });
