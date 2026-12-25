@@ -26,6 +26,7 @@ test("shows success once and passes the first click through to the app", async (
   await expect(page).toHaveURL("/app");
   const success = page.locator("[data-outcome=success]").getByText("Angemeldet");
   await expect(success).toHaveCSS("opacity", "1");
+  await expect(page.locator("[data-outcome] :is(button, a)")).toHaveCount(0);
   await expect(page.getByRole("status").filter({ hasText: "Angemeldet" })).toHaveCount(1);
   await page.getByRole("button", { name: "Konto von Alice Example" }).click();
   await expect(page.getByRole("menuitem", { name: "Abmelden" })).toBeVisible();
@@ -61,6 +62,7 @@ test("returns a cancelled passkey to the focused button with an alert", async ({
   const passkey = page.getByRole("button", { name: "Mit Passkey anmelden" });
   await passkey.click();
   await expect(page.getByText("Nicht geklappt")).toHaveCSS("opacity", "1");
+  await expect(page.locator("[data-outcome] :is(button, a)")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.locator("[data-outcome]")).toHaveCount(0);
   await expect(page.getByRole("main").getByRole("alert")).toContainText("kein Passkey");

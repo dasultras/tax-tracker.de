@@ -1,9 +1,9 @@
 "use client";
 
-import { ArrowLeft, CircleAlert, CircleCheck, CircleX, Fingerprint, LogIn } from "lucide-react";
+import { ArrowLeft, CircleAlert, Fingerprint, LogIn } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState, useTransition, type CSSProperties, type ReactNode } from "react";
-import { TaxTrackerLogo } from "@/components/tax-tracker-logo";
+import { useState, useTransition, type ReactNode } from "react";
+import { hasSignInMarker, SignInOutcome, SignInSheet } from "./sign-in-sheet";
 import type { getSignInMethods } from "@/lib/api";
 import styles from "./sign-in.module.css";
 import { Button } from "@/components/ui/button";
@@ -72,164 +72,23 @@ async function post(path: string, body: object): Promise<{ url?: string }> {
 
 type Methods = Awaited<ReturnType<typeof getSignInMethods>> & { children: ReactNode };
 
-function SignInSheet({
-  providers,
-  passkeys,
-  children,
-  failure,
-  pending,
-  onSelect,
-  outcome,
-}: Methods & {
-  failure?: string;
-  pending?: boolean;
-  onSelect?: (method: string) => void;
-  outcome?: "success" | "failure";
-}) {
-  const options = providers?.slice() ?? [];
-  if (providers && passkeys) options.push({ id: "passkey", name: "Passkey" });
-  const rows = Math.max(1, options.length);
-  return (
-    <div
-      className={styles.scene}
-      data-count={options.length}
-      style={{ "--rows": rows, "--desktop-rows": Math.ceil(rows / 2) } as CSSProperties}
-    >
-      <TaxTrackerLogo size="xl" className="mb-7 md:mb-[38px]" />
-      <div className={styles.tray}>
-        <div className={styles.slot}>
-          <div className={styles.paper}>
-            <div className={styles.sheet}>
-              <div className={styles.corners} aria-hidden="true">
-                <i />
-              </div>
-              {providers?.length === 0 && (
-                <p className="text-center text-muted-foreground">
-                  Für diese Instanz ist noch kein Anmeldedienst eingerichtet.
-                </p>
-              )}
-              {failure && (
-                <p
-                  role="alert"
-                  className="mb-3 flex items-start gap-2.5 rounded-lg bg-destructive-subtle px-3.5 py-3 text-sm font-medium text-destructive-strong"
-                >
-                  <CircleAlert aria-hidden="true" className="mt-0.5 size-[17px] shrink-0" />
-                  {ERRORS.get(failure) ?? "Die Anmeldung hat nicht geklappt. Versuch es noch einmal."}
-                </p>
-              )}
-              <div className="grid gap-x-[18px] gap-y-[15px] py-[5px] md:grid-cols-2 md:gap-y-[17px]">
-                {options.map(({ id, name }) => (
-                  <Button
-                    key={id}
-                    variant={id === "passkey" || (id === "oidc" && options.length === 1) ? "accent" : "outline"}
-                    size="lg"
-                    data-provider={id}
-                    className="relative h-auto min-h-9 w-full gap-2 rounded-[7px] px-1 font-semibold whitespace-normal before:absolute before:inset-x-0 before:-inset-y-[5px] md:gap-2.5 md:last:odd:col-span-2"
-                    aria-disabled={pending}
-                    onClick={() => {
-                      if (!pending) onSelect?.(id);
-                    }}
-                  >
-                    {icons[id] ?? <LogIn aria-hidden="true" className="size-[18px]" />}
-                    Mit {name} anmelden
-                  </Button>
-                ))}
-              </div>
-            </div>
-          </div>
-          {outcome && (
-            <div className={styles.label}>
-              {outcome === "success" ? (
-                <>
-                  <CircleCheck className="text-accent" />
-                  Angemeldet
-                </>
-              ) : (
-                <>
-                  <CircleX className="text-destructive" />
-                  Nicht geklappt
-                </>
-              )}
-            </div>
-          )}
-        </div>
-        <div className={styles.feeder} />
-        <footer className="mt-[18px] flex flex-wrap items-center justify-center gap-x-3 text-sm font-medium text-muted-foreground md:mt-6 md:gap-x-6 [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center max-md:[&_a]:text-[13px] max-md:[&_ul]:gap-x-3">
-          <Link href="/" className="gap-1.5 rounded-sm hover:text-foreground">
-            <ArrowLeft aria-hidden="true" className="size-4" />
-            Zur Startseite
-          </Link>
-          {children}
-        </footer>
-      </div>
-    </div>
-  );
-}
-
-function Outcome({ result, onFinish, ...methods }: Methods & { result: "success" | "failure"; onFinish: () => void }) {
-  const layer = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const url = new URL(location.href);
-    if (url.searchParams.get("signIn") === "1" && (result === "success" || !url.searchParams.has("sig"))) {
-      url.searchParams.delete("signIn");
-      // WHY: Next installs its history hooks in the parent effect. A synchronous replace is lost on router.refresh().
-      queueMicrotask(() => history.replaceState(null, "", url));
-    }
-    const controller = new AbortController();
-    for (const event of ["pointerdown", "click", "keydown", "wheel", "touchmove", "scroll", "pagehide"]) {
-      window.addEventListener(event, onFinish, { capture: true, passive: true, signal: controller.signal });
-    }
-    if (!layer.current?.getAnimations().some((animation) => animation.playState !== "finished")) onFinish();
-    return () => controller.abort();
-  }, [onFinish, result]);
-  return (
-    <div
-      ref={layer}
-      data-outcome={result}
-      className={styles.overlay}
-      inert
-      aria-hidden="true"
-      onAnimationEnd={(event) => {
-        if (event.target === event.currentTarget) onFinish();
-      }}
-    >
-      <SignInSheet {...methods} outcome={result} />
-    </div>
-  );
-}
-
-// WHY: Next restores the original search params on back navigation, only the address bar shows that the marker is gone.
-function hasSignInMarker(): boolean {
-  return typeof window === "undefined" || new URLSearchParams(location.search).get("signIn") === "1";
-}
-
-export function SignInSuccess(methods: Methods) {
-  const [playing, setPlaying] = useState(hasSignInMarker);
-  const status = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    if (playing && status.current && !status.current.textContent) status.current.textContent = "Angemeldet";
-  }, [playing]);
-  return (
-    <>
-      <span ref={status} className="sr-only" role="status" />
-      {playing && <Outcome {...methods} result="success" onFinish={() => setPlaying(false)} />}
-    </>
-  );
-}
-
 export function SignIn({
   error,
   callbackURL,
   oauthQuery,
   animateError,
-  ...methods
+  providers,
+  passkeys,
+  children,
 }: Methods & {
   error: string | undefined;
   callbackURL: string;
   oauthQuery: string;
   animateError: boolean;
 }) {
-  const [failure, setFailure] = useState(error);
+  const options = providers?.slice() ?? [];
+  if (providers && passkeys) options.push({ id: "passkey", name: "Passkey" });
+  const [failure, setFailure] = useState(providers ? error : "unreachable");
   const [playing, setPlaying] = useState(() => Boolean(error && animateError) && hasSignInMarker());
   const [pending, startTransition] = useTransition();
   const successURL = oauthQuery
@@ -267,10 +126,10 @@ export function SignIn({
   function signInWithPasskey() {
     startTransition(async () => {
       try {
-        const options = await fetch("/api/auth/passkey/generate-authenticate-options");
-        if (!options.ok) throw new Error();
+        const request = await fetch("/api/auth/passkey/generate-authenticate-options");
+        if (!request.ok) throw new Error();
         const response = await navigator.credentials.get({
-          publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(await options.json()),
+          publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(await request.json()),
         });
         // WHY: an MCP client's OAuth request continues at the returned URL.
         const { url } = await post("/passkey/verify-authentication", {
@@ -288,13 +147,54 @@ export function SignIn({
   return (
     <main className={styles.login}>
       <h1 className="sr-only">Anmelden</h1>
-      {playing && <Outcome {...methods} result="failure" onFinish={() => setPlaying(false)} />}
+      {playing && <SignInOutcome result="failure" onFinish={() => setPlaying(false)} />}
       <SignInSheet
-        {...methods}
-        failure={methods.providers ? failure : "unreachable"}
-        pending={pending}
-        onSelect={(option) => (option === "passkey" ? signInWithPasskey() : signIn(option))}
-      />
+        count={options.length}
+        footer={
+          <footer className="mt-[18px] flex flex-wrap items-center justify-center gap-x-3 text-sm font-medium text-muted-foreground md:mt-6 md:gap-x-6 [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center max-md:[&_a]:text-[13px] max-md:[&_ul]:gap-x-3">
+            <Link href="/" className="gap-1.5 rounded-sm hover:text-foreground">
+              <ArrowLeft aria-hidden="true" className="size-4" />
+              Zur Startseite
+            </Link>
+            {children}
+          </footer>
+        }
+      >
+        {providers?.length === 0 && (
+          <p className="text-center text-muted-foreground">
+            Für diese Instanz ist noch kein Anmeldedienst eingerichtet.
+          </p>
+        )}
+        {failure && (
+          <p
+            role="alert"
+            className="mb-3 flex items-start gap-2.5 rounded-lg bg-destructive-subtle px-3.5 py-3 text-sm font-medium text-destructive-strong"
+          >
+            <CircleAlert aria-hidden="true" className="mt-0.5 size-[17px] shrink-0" />
+            {ERRORS.get(failure) ?? "Die Anmeldung hat nicht geklappt. Versuch es noch einmal."}
+          </p>
+        )}
+        <div className="grid gap-x-[18px] gap-y-[15px] py-[5px] md:grid-cols-2 md:gap-y-[17px]">
+          {options.map(({ id, name }) => (
+            <Button
+              key={id}
+              variant={id === "passkey" || (id === "oidc" && options.length === 1) ? "accent" : "outline"}
+              size="lg"
+              data-provider={id}
+              className="relative h-auto min-h-9 w-full gap-2 rounded-[7px] px-1 font-semibold whitespace-normal before:absolute before:inset-x-0 before:-inset-y-[5px] md:gap-2.5 md:last:odd:col-span-2"
+              aria-disabled={pending}
+              onClick={() => {
+                if (pending) return;
+                if (id === "passkey") signInWithPasskey();
+                else signIn(id);
+              }}
+            >
+              {icons[id] ?? <LogIn aria-hidden="true" className="size-[18px]" />}
+              Mit {name} anmelden
+            </Button>
+          ))}
+        </div>
+      </SignInSheet>
     </main>
   );
 }

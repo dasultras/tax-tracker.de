@@ -161,6 +161,15 @@
   display: none;
 }
 
+.overlay .sheet::after {
+  content: "";
+  display: block;
+  width: 75%;
+  height: 97px;
+  margin-inline: auto;
+  background: repeating-linear-gradient(to bottom, transparent 0 16px, var(--muted) 16px 21px);
+}
+
 .label {
   position: absolute;
   inset: 0 0 18%;
@@ -192,7 +201,7 @@
   .overlay .slot::after {
     animation: fade 50ms 180ms both;
   }
-  .overlay[data-outcome="success"] :is(.feeder, footer),
+  .overlay[data-outcome="success"] .feeder,
   .overlay[data-outcome="success"] .slot::before {
     animation: fade 100ms 260ms both;
   }
