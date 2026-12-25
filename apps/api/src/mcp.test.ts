@@ -1896,6 +1896,7 @@ test("redacts names, addresses and workplaces without hitting ordinary words, nu
     adressen: [
       { id: "home", strasse: "Marktstraße", hausnr: "5", plz: "47051", ort: "Duisburg" },
       { id: "undated", strasse: "Rue de Test", hausnr: "8", ort: "Duisburg", plz_ausland: "BE-1000", staat: "Belgien" },
+      { id: "abroad", strasse: "Lange Gasse", hausnr: "7", ort: "Praha", plz_ausland: "110 00", staat: "Tschechien" },
       { id: "short", bis: "2022-12-31", strasse: "Dorfweg", hausnr: "2", plz: "79280", ort: "Au" },
       {
         id: "old",
@@ -1918,6 +1919,7 @@ test("redacts names, addresses and workplaces without hitting ordinary words, nu
   expect(redact("Altweg 12a / Marktstraße 5")).toBe("[geschwärzt] / [geschwärzt]");
   expect(redact("Nordbau Altweg 12a")).toBe("[geschwärzt]");
   expect(redact("Rue de Test 8 BE-1000 Belgien")).toBe("[geschwärzt] [geschwärzt] [geschwärzt]");
+  expect(redact("110 00 Praha")).toBe("[geschwärzt] [geschwärzt]");
   expect(redact("USB-A Kabel 12 Altweg")).toBe("USB-A Kabel 12 [geschwärzt]");
   expect(redact("Fahrt nach Au (Ausgaben 2025)")).toBe("Fahrt nach [geschwärzt] (Ausgaben 2025)");
   expect(redact("Fahrt 46535 Dinslaken")).toBe("Fahrt [geschwärzt] [geschwärzt]");

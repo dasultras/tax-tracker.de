@@ -34,7 +34,7 @@ function valuePattern(folded: string, wholeWord = false): string | undefined {
   if (/^(?:.?|\d{1,3}|(?:19|20)\d\d)$/u.test(compact)) return undefined;
   // WHY: a postcode or tax office number can equal an amount, which has to stay readable.
   if (/^\d{4,5}$/.test(compact))
-    return `(?<!\\d|€\\s?|(?<!\\p{L})euro?\\s?)${compact}(?!\\d|[.,]\\d\\d(?!\\d)|\\s?(?:€|euro?(?!\\p{L})))`;
+    return `(?<!\\d|€\\s?|(?<!\\p{L})euro?\\s?)${words.join(GAP)}(?!\\d|[.,]\\d\\d(?!\\d)|\\s?(?:€|euro?(?!\\p{L})))`;
   const before = /^\d/.test(compact) ? "\\d" : "\\p{L}";
   const after = /\d$/.test(compact) ? "\\d" : "\\p{L}";
   const ending = !wholeWord && /\p{L}{3}$/u.test(compact) ? "(?:er|s)?" : "";
