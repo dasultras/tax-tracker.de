@@ -1,5 +1,5 @@
-import { registerAppResource, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
-import type { McpServer } from "@modelcontextprotocol/server";
+import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
+import { type McpServer, ResourceTemplate } from "@modelcontextprotocol/server";
 import type { Entry } from "@tax-tracker/shared/contracts/entry";
 import type { ProfileStatus } from "@tax-tracker/shared/contracts/profile";
 import { JAHRESWERTE, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
@@ -13,16 +13,26 @@ import { buildCards } from "./bundle";
 
 declare const BAKED_CARDS: string | undefined;
 const html = typeof BAKED_CARDS === "string" ? BAKED_CARDS : await buildCards();
-export const cardUi = { resourceUri: `ui://tax-tracker/${Bun.hash(html).toString(16)}.html` };
+const template = "ui://tax-tracker/{hash}.html";
+export const cardUi = { resourceUri: template.replace("{hash}", Bun.hash(html).toString(16)) };
 
 export function registerCards(server: McpServer) {
   const ui = {
     csp: { connectDomains: [], resourceDomains: [], frameDomains: [], baseUriDomains: [] },
     prefersBorder: false,
   };
-  registerAppResource(server, "tax-cards", cardUi.resourceUri, { _meta: { ui } }, (uri) => ({
-    contents: [{ uri: uri.href, mimeType: RESOURCE_MIME_TYPE, text: html, _meta: { ui } }],
-  }));
+  const metadata = { mimeType: RESOURCE_MIME_TYPE, _meta: { ui } };
+  const name = "tax-cards";
+  server.registerResource(
+    name,
+    new ResourceTemplate(template, {
+      list: () => ({ resources: [{ name, uri: cardUi.resourceUri, ...metadata }] }),
+    }),
+    metadata,
+    (uri) => ({
+      contents: [{ uri: uri.href, text: html, ...metadata }],
+    }),
+  );
 }
 
 export function calendarMeta(

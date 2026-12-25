@@ -633,7 +633,10 @@ describe("MCP OAuth", () => {
     });
     expect(await rpcResult(await postMcp("resources/templates/list", {}, tokens.access_token))).toMatchObject({
       result: {
-        resourceTemplates: [expect.objectContaining({ uriTemplate: "tax-tracker://reference/{topic}" })],
+        resourceTemplates: expect.arrayContaining([
+          expect.objectContaining({ uriTemplate: "tax-tracker://reference/{topic}" }),
+          expect.objectContaining({ uriTemplate: "ui://tax-tracker/{hash}.html" }),
+        ]),
       },
     });
     expect(
@@ -906,6 +909,9 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
       ],
     },
   });
+  const oldUri = "ui://tax-tracker/deadbeef.html";
+  const old = await rpcResult(await postMcp("resources/read", { uri: oldUri }, tokens.access_token));
+  expect(old).toEqual(JSON.parse(JSON.stringify(resource).replace(uri, oldUri)));
   const catalogWithoutHash = JSON.parse(JSON.stringify(tools).replaceAll(uri, "ui://tax-tracker/HASH.html"));
   expect(catalogWithoutHash).toMatchSnapshot("full-scope MCP tool catalog");
 
