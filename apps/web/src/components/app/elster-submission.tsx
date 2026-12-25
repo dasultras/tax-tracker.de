@@ -30,7 +30,7 @@ import { getBrowserApi } from "@/lib/api-client";
 type Transmission = NonNullable<Validation["transmission"]>;
 type Mode = "sende_test" | "sende";
 
-const timestampFormat = new Intl.DateTimeFormat("de-DE", {
+export const timestampFormat = new Intl.DateTimeFormat("de-DE", {
   dateStyle: "medium",
   timeStyle: "short",
   timeZone: "Europe/Berlin",
@@ -59,6 +59,9 @@ export function TransmissionReceipt({ transmission, title }: { transmission: Tra
           </>
         ) : null}
       </dl>
+      {valid && !transferticket && !protokollDocumentId ? (
+        <p>Zu dieser Übermittlung gibt es kein Transferticket und kein Übertragungsprotokoll.</p>
+      ) : null}
       {!valid ? (
         <ul className="space-y-1">
           {[...new Set(meldungen.map(({ text }) => text))].map((text) => (

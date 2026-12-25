@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { ElsterSubmission, TransmissionReceipt } from "@/components/app/elster-submission";
 import { ScreenHeader, Surface, SurfaceTitle } from "@/components/app/screen";
 import { TransmittedNotice } from "@/components/app/tax-year";
+import { UnconfirmedTransmission } from "@/components/app/unconfirmed-transmission";
 import { FreigrenzeMark } from "@/components/data-marks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -454,6 +455,8 @@ export function ErklaerungView({
           <SurfaceTitle id="receipt-heading">Übermittlungsbeleg</SurfaceTitle>
           <TransmissionReceipt transmission={transmission} title={`Erklärung ${jahr} an ELSTER übermittelt`} />
         </Surface>
+      ) : unconfirmedTransmission ? (
+        <UnconfirmedTransmission jahr={jahr} transmission={unconfirmedTransmission} />
       ) : (
         <ElsterSubmission
           key={eingabenSha256}
@@ -500,7 +503,6 @@ export function ErklaerungView({
             </>
           }
           blocked={
-            unconfirmedTransmission ??
             noticeRequired ??
             (!hasProfile
               ? "Für die Übermittlung brauchst du ein vollständiges Steuerprofil."

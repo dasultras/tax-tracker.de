@@ -113,7 +113,7 @@ export function readYearValidation(tx: YearReader, userId: string, jahr: Support
   const testTransmission = history.find(
     ({ mode, ericCode }) => mode === "sende_test" && ericCode !== UNCONFIRMED_ERIC_CODE,
   );
-  const unconfirmedTransmission = history.some(
+  const unconfirmedTransmission = history.find(
     ({ mode, ericCode }) => mode === "sende" && ericCode === UNCONFIRMED_ERIC_CODE,
   );
   const submission = latest ? serializeSubmission(latest, hash) : null;
@@ -136,7 +136,9 @@ export function readYearValidation(tx: YearReader, userId: string, jahr: Support
       submission,
       transmission: transmission ? serializeSubmission(transmission, hash) : null,
       testTransmission: testTransmission ? serializeSubmission(testTransmission, hash) : null,
-      unconfirmedTransmission: unconfirmedTransmission ? UNCONFIRMED_TRANSMISSION_MESSAGE : null,
+      unconfirmedTransmission: unconfirmedTransmission
+        ? { id: unconfirmedTransmission.id, createdAt: unconfirmedTransmission.createdAt.toISOString() }
+        : null,
       vorschau,
       herleitung: herleitung.map((field) =>
         field.feldkennung === FELDER.arbeitsmittelSum.kennung

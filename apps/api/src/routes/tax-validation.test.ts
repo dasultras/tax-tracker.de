@@ -25,7 +25,13 @@ import { setEricFetcher } from "../services/eric";
 import { addAusnahme, getKalenderUebersicht } from "../services/kalender";
 import { saveProfile, sealSubmissionProfile } from "../services/profile";
 import { getValidation, resolveHerstellerId } from "../services/tax-validation";
-import { defaultAngaben, ensureTaxYear, upsertTaxYear } from "../services/tax-years";
+import {
+  defaultAngaben,
+  ensureTaxYear,
+  submittingTaxYears,
+  UNCONFIRMED_ERIC_CODE,
+  upsertTaxYear,
+} from "../services/tax-years";
 import { createDocumentRoutes } from "./documents";
 import { createTaxValidationRoutes } from "./tax-validation";
 
@@ -822,13 +828,93 @@ test.each(["connection reset", "unexpected HTTP 422", "ERIC_TRANSFER_COM_ERROR"]
     expect(await (await yearRequest("/validation")).json()).toMatchObject({
       status: "entwurf",
       transmission: null,
-      unconfirmedTransmission: expect.stringContaining("unklar"),
+      unconfirmedTransmission: { id: expect.any(String) },
     });
     expect((await submit(input)).status).toBe(409);
     expect((await yearRequest("", "DELETE")).status).toBe(409);
     expect(requests).toHaveLength(1);
   },
 );
+
+const storedSubmissions = () => database.query.submissions.findMany().sync();
+
+async function unconfirmedId(): Promise<string> {
+  const view = (await (await yearRequest("/validation")).json()) as { unconfirmedTransmission: { id: string } };
+  return view.unconfirmedTransmission.id;
+}
+
+async function loseConnection() {
+  process.env.ERIC_HERSTELLER_ID = "12345";
+  await readyYear();
+  const input = { mode: "sende", certificateId: insertCertificate().id, pin, confirmed: true };
+  mockSubmit({ code: 610101200 });
+  expect((await submit(input)).status).toBe(409);
+  return input;
+}
+
+test("locks the year with the submitted profile once the user confirms the arrival", async () => {
+  await loseConnection();
+  const hash = await currentHash();
+  const answer = { submissionId: await unconfirmedId(), received: true };
+  const clicks = await Promise.all([1, 2].map(() => yearRequest("/outcome", "POST", answer)));
+  expect(clicks.map(({ status }) => status).toSorted()).toEqual([204, 409]);
+  saveProfile(userId, { ...profile, staetten: [] });
+  expect(await (await yearRequest("/validation")).json()).toMatchObject({
+    status: "uebermittelt",
+    eingabenSha256: hash,
+    unconfirmedTransmission: null,
+    transmission: { valid: true, transferticket: null, telenummer: null, protokollDocumentId: null },
+  });
+  expect((await yearRequest("/entries", "POST", equipment)).status).toBe(409);
+  expect((await yearRequest("/outcome", "POST", { ...answer, received: false })).status).toBe(409);
+  expect(await (await yearRequest("")).json()).toMatchObject({ status: "uebermittelt" });
+});
+
+test("releases the year only for the attempt that did not arrive", async () => {
+  const input = await loseConnection();
+  const first = { submissionId: await unconfirmedId(), received: false };
+  expect((await yearRequest("/outcome", "POST", first)).status).toBe(204);
+  expect(storedSubmissions()).toEqual([]);
+  expect((await yearRequest("/entries", "POST", equipment)).status).toBe(200);
+
+  expect((await submit(input)).status).toBe(409);
+  expect((await yearRequest("/outcome", "POST", first)).status).toBe(409);
+  expect(await unconfirmedId()).not.toBe(first.submissionId);
+});
+
+test("rejects an outcome while sending, from another account and from MCP", async () => {
+  await loseConnection();
+  const answer = { submissionId: await unconfirmedId(), received: false };
+  const before = storedSubmissions();
+  const { id: yearId } = ensureTaxYear(userId, 2022);
+  submittingTaxYears.add(yearId);
+  try {
+    expect((await yearRequest("/outcome", "POST", answer)).status).toBe(409);
+  } finally {
+    submittingTaxYears.delete(yearId);
+  }
+  const other = await createSession("alice@tax-tracker.local", "Other");
+  ensureTaxYear(other.user.id, 2022);
+  expect((await yearRequest("/outcome", "POST", answer, { cookie: other.cookie })).status).toBe(409);
+  const authorization = `Bearer ${await mcpAccessToken(cookie, clientId, redirectUri)}`;
+  expect((await yearRequest("/outcome", "POST", answer, { cookie: "", authorization })).status).toBe(401);
+  expect(storedSubmissions()).toEqual(before);
+});
+
+test.each([
+  ["sende", 0],
+  ["sende", 610101210],
+  ["sende_test", UNCONFIRMED_ERIC_CODE],
+] as const)("rejects an outcome for a %s submission with ERiC code %d", async (mode, ericCode) => {
+  await loseConnection();
+  const submissionId = await unconfirmedId();
+  database.$client.run("update submissions set mode = ?, eric_code = ? where id = ?", [mode, ericCode, submissionId]);
+  const answers = await Promise.all(
+    [true, false].map((received) => yearRequest("/outcome", "POST", { submissionId, received })),
+  );
+  expect(answers.map(({ status }) => status)).toEqual([409, 409]);
+  expect(storedSubmissions()).toMatchObject([{ mode, ericCode }]);
+});
 
 test("discards a preview that finishes after the year was transmitted", async () => {
   process.env.ERIC_HERSTELLER_ID = "12345";

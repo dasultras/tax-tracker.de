@@ -537,3 +537,61 @@ test("zeigt vor dem Senden die Zusammenfassung und verlangt einen Beruf", async 
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 });
+
+test("klärt eine abgebrochene Übermittlung mit beiden Auswegen", async ({ page }) => {
+  await loginWithProfile(page, /^Robin/);
+  await saveCertificate(page);
+  const entries = "/api/v1/years/2023/entries";
+  const created = await page.request.post(entries, { data: entry });
+  expect(created.ok()).toBe(true);
+  await saveBeruf(page, 2023, "Mockabbruch");
+
+  async function send() {
+    await page.goto("/app/erklaerung?jahr=2023");
+    await page.getByRole("radio", { name: /Verbindlich an ELSTER senden/ }).check();
+    await page.getByRole("button", { name: "Verbindlich senden …" }).click();
+    await page.getByLabel("Passwort des Zertifikats").fill(fixturePin);
+    await page.getByRole("alertdialog").getByRole("button", { name: "Verbindlich senden", exact: true }).click();
+  }
+  const question = page.getByRole("region", { name: "Ist deine Erklärung angekommen?" });
+  const dialog = page.getByRole("alertdialog");
+
+  await send();
+  await expect(question).toBeVisible();
+  await expect(page.getByRole("region", { name: "An ELSTER übermitteln" })).toHaveCount(0);
+  await capturePrMedia(page, "uebermittlung-unklar");
+
+  await page.goto("/app/belege?jahr=2023");
+  page.once("dialog", (confirmation) => confirmation.accept());
+  await page.getByRole("button", { name: `${entry.titel} löschen` }).click();
+  await expect(page.getByText(/^Der Ausgang der Übermittlung ist unklar\./)).toBeVisible();
+  await expect(page.getByText("inzwischen übermittelt")).toHaveCount(0);
+
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto("/app/erklaerung?jahr=2023");
+  await question.getByRole("button", { name: "Nicht angekommen" }).click();
+  await expect(dialog).toContainText("gibst du sie damit doppelt ab");
+  await expect(dialog.getByRole("button", { name: "Ja, Jahr freigeben" })).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate("document.documentElement.scrollWidth")).toBeLessThanOrEqual(320);
+  await capturePrMedia(page, "nicht-angekommen-320");
+  await dialog.getByRole("button", { name: "Abbrechen" }).click();
+  await expect(question).toBeVisible();
+  await question.getByRole("button", { name: "Nicht angekommen" }).click();
+  await dialog.getByRole("button", { name: "Ja, Jahr freigeben" }).click();
+  await expect(page.getByRole("region", { name: "An ELSTER übermitteln" })).toBeVisible();
+  await expect(question).toHaveCount(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  expect((await page.request.post(entries, { data: entry })).ok()).toBe(true);
+
+  await send();
+  await question.getByRole("button", { name: "Angekommen", exact: true }).click();
+  await capturePrMedia(page, "angekommen");
+  await dialog.getByRole("button", { name: "Ja, ist angekommen" }).click();
+  const receipt = page.getByRole("region", { name: "Übermittlungsbeleg" });
+  await expect(receipt).toContainText("kein Transferticket und kein Übertragungsprotokoll");
+  await expect(receipt.getByRole("link")).toHaveCount(0);
+  await expect(page.getByText("Übermittelt", { exact: true })).toBeVisible();
+  await expect(page.getByText("Dieses Steuerjahr wurde übermittelt und ist schreibgeschützt.")).toBeVisible();
+  await capturePrMedia(page, "angekommen-beleg");
+  expect((await page.request.post(entries, { data: entry })).status()).toBe(409);
+});

@@ -28,3 +28,9 @@ export const SubmitInputSchema = z.object({
   eingabenSha256: z.hash("sha256"),
 });
 export type SubmitInput = z.infer<typeof SubmitInputSchema>;
+
+export const ResolveTransmissionInputSchema = z.object({
+  submissionId: z.string().min(1).max(64),
+  received: z.boolean(),
+});
+export type ResolveTransmissionInput = z.infer<typeof ResolveTransmissionInputSchema>;

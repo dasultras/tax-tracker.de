@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import type { ResolveTransmissionInput } from "@tax-tracker/shared/contracts/certificate";
 import { EntrySchema, type Entry } from "@tax-tracker/shared/contracts/entry";
 import { findFahrtStrecke, type KalenderSumme } from "@tax-tracker/shared/steuer/kalender";
 import { BERUF_PLACEHOLDER, YearAngabenSchema, type YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
@@ -89,7 +90,7 @@ const validEricCodes = [0, 610001003];
 // INVARIANT: native ERiC codes are non-negative.
 export const UNCONFIRMED_ERIC_CODE = -1;
 export const UNCONFIRMED_TRANSMISSION_MESSAGE =
-  "Der Ausgang der Übermittlung ist unklar. Kläre mit deinem Finanzamt, ob die Erklärung eingegangen ist.";
+  "Der Ausgang der Übermittlung ist unklar. Kläre mit deinem Finanzamt, ob die Erklärung eingegangen ist, und trage das Ergebnis in der Web-App unter „Erklärung“ ein.";
 
 export function isValidEricCode(code: number): boolean {
   return validEricCodes.includes(code);
@@ -128,10 +129,14 @@ function readArbeitsmittel(db: YearReader, owner: { userId: string } | { yearId:
 // INVARIANT: one API process owns the SQLite database and its in-flight transmissions.
 export const submittingTaxYears = new Set<string>();
 
-export function assertTaxYearWritable(db: YearReader, yearId: string): void {
+function assertNotSubmitting(yearId: string): void {
   if (submittingTaxYears.has(yearId)) {
     throw new ConflictError("Für dieses Steuerjahr läuft bereits eine Übermittlung.");
   }
+}
+
+export function assertTaxYearWritable(db: YearReader, yearId: string): void {
+  assertNotSubmitting(yearId);
   if (wasSent(db, yearId)) {
     throw new ConflictError("Dieses Steuerjahr wurde übermittelt und ist schreibgeschützt.");
   }
@@ -257,6 +262,27 @@ export function deleteTaxYear(userId: string, jahr: number): void {
       assertArbeitsmittelYearsWritable(tx, year, readArbeitsmittel(tx, { yearId: year.id }));
       database.$client.run("delete from submissions where tax_year_id = ? and mode != 'sende'", [year.id]);
       database.$client.run("delete from tax_years where id = ?", [year.id]);
+    },
+    { behavior: "immediate" },
+  );
+}
+
+export function resolveUnconfirmedTransmission(
+  userId: string,
+  jahr: SupportedTaxYear,
+  { submissionId, received }: ResolveTransmissionInput,
+): void {
+  database.transaction(
+    (tx) => {
+      const year = requireTaxYear(tx, userId, jahr);
+      assertNotSubmitting(year.id);
+      // INVARIANT: match the exact attempt, so an outdated tab cannot release a later one and cause a second filing.
+      const unconfirmed = "where id = ? and tax_year_id = ? and mode = 'sende' and eric_code = ?";
+      const { changes } = database.$client.run(
+        received ? `update submissions set eric_code = 0 ${unconfirmed}` : `delete from submissions ${unconfirmed}`,
+        [submissionId, year.id, UNCONFIRMED_ERIC_CODE],
+      );
+      if (!changes) throw new ConflictError("Diese Übermittlung ist bereits geklärt. Lade die Seite neu.");
     },
     { behavior: "immediate" },
   );
