@@ -371,7 +371,8 @@ export function redactPrivateLabels(text: string, ...profiles: ProfileDraft[]): 
   for (const profile of profiles) {
     const staetten = profile.staetten.map(({ label: _label, ...row }) => ({ ...row, label: "" }));
     for (const value of profileRedactionValues({ ...profile, adressen: [], staetten })) {
-      if (value.length >= 3) patterns.push(new RegExp(escapeRegExp(value), "giu"));
+      const literal = escapeRegExp(value);
+      patterns.push(new RegExp(value.length >= 3 ? literal : `(?<![\\p{L}\\d])${literal}(?![\\p{L}\\d])`, "giu"));
     }
   }
   const { broad, exact } = addressTextValues(addresses);

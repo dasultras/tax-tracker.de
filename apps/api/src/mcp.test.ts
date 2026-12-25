@@ -1322,7 +1322,8 @@ describe("MCP tools", () => {
         ...profile,
         bufa,
         stnr13: undefined,
-        staetten: [{ ...profile.staetten[0]!, ki_name: `Büro ${profile.person.name}` }],
+        person: { ...profile.person, vorname: "Li" },
+        staetten: [{ ...profile.staetten[0]!, ki_name: `Linde Li ${profile.person.name}` }],
       });
       return await call("get_kalender", { jahr: 2025, monat: 6 }, token);
     };
@@ -1330,7 +1331,12 @@ describe("MCP tools", () => {
       const first = await calendar("5101");
       const second = await calendar("1101");
       expect(first).toMatchObject({
-        _meta: { monat: 6, canWrite: true, staetten: [{ name: "Büro [geschwärzt]" }], tage: expect.any(Array) },
+        _meta: {
+          monat: 6,
+          canWrite: true,
+          staetten: [{ name: "Linde [geschwärzt] [geschwärzt]" }],
+          tage: expect.any(Array),
+        },
       });
       expect(first).toHaveProperty("_meta.tage.0.art", "feiertag");
       expect(first).toHaveProperty("_meta.tage.169.art", "homeoffice");
