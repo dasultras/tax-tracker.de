@@ -1,20 +1,11 @@
-const euroFormat = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export { formatAmount, formatEuro } from "@tax-tracker/shared/euro";
+
 const dateFormat = new Intl.DateTimeFormat("de-DE", {
   day: "2-digit",
   month: "2-digit",
   year: "numeric",
   timeZone: "UTC",
 });
-
-/** `1482.5` wird zu `1.482,50` (ohne Währungszeichen, für Spalten mit eigener Einheit). */
-export function formatAmount(value: number): string {
-  return euroFormat.format(value);
-}
-
-/** `1482.5` wird zu `1.482,50 €` mit geschütztem Leerzeichen. */
-export function formatEuro(value: number): string {
-  return `${euroFormat.format(value)} €`;
-}
 
 /** ISO-Datum `2025-03-03` wird zu `03.03.2025`. */
 export function formatDate(iso: string): string {

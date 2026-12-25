@@ -1,10 +1,12 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { createCimdClientDiscovery } from "@better-auth/cimd";
+import { CallToolResultSchema } from "@modelcontextprotocol/core";
 import {
   CLIENT_CAPABILITIES_META_KEY,
   LATEST_PROTOCOL_VERSION,
   PROTOCOL_VERSION_META_KEY,
 } from "@modelcontextprotocol/server";
+import { savedEntry } from "@tax-tracker/shared/contracts/cards";
 import { EntrySchema } from "@tax-tracker/shared/contracts/entry";
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
 import type { Profile, ProfileDraft } from "@tax-tracker/shared/contracts/profile";
@@ -26,6 +28,7 @@ import {
 } from "./test-support";
 import { auth, mcpResource, oauthIssuer } from "./auth";
 import { database } from "./db";
+import { entryUpdate } from "./cards/changes";
 import { setLogLevel } from "./logger";
 import { redactPrivateLabels, redactServerMeldungen } from "./mcp";
 import { REFERENCE_TOPICS } from "./mcp-reference";
@@ -35,7 +38,7 @@ import { setEricFetcher } from "./services/eric";
 import { createEntry, listEntries } from "./services/entries";
 import { saveProfile } from "./services/profile";
 import { getValidation, profileRedactionValues } from "./services/tax-validation";
-import { defaultAngaben, getTaxYear, upsertTaxYear } from "./services/tax-years";
+import { defaultAngaben, getTaxYear, submittingTaxYears, upsertTaxYear } from "./services/tax-years";
 
 useTestDatabase();
 
@@ -880,7 +883,31 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
 
   const tools: unknown[] = result.tools;
   catalogNames = new Set(tools.map((tool) => responseString(tool, "name")));
-  expect(tools).toMatchSnapshot("full-scope MCP tool catalog");
+  const cardTools = result.tools.filter((tool) => tool["_meta"]?.ui?.resourceUri);
+  expect(cardTools.map((tool) => tool.name).toSorted()).toEqual([
+    "add_entry",
+    "get_kalender",
+    "get_year_status",
+    "update_entry",
+  ]);
+  const uri = cardTools[0]["_meta"].ui.resourceUri;
+  expect(uri).toMatch(/^ui:\/\/tax-tracker\/[a-f0-9]+\.html$/);
+  for (const tool of cardTools) expect(tool["_meta"].ui.resourceUri).toBe(uri);
+  const resource = await rpcResult(await postMcp("resources/read", { uri }, tokens.access_token));
+  expect(resource).toMatchObject({
+    result: {
+      contents: [
+        {
+          uri,
+          mimeType: "text/html;profile=mcp-app",
+          text: expect.stringContaining("Content-Security-Policy"),
+          _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] } } },
+        },
+      ],
+    },
+  });
+  const catalogWithoutHash = JSON.parse(JSON.stringify(tools).replaceAll(uri, "ui://tax-tracker/HASH.html"));
+  expect(catalogWithoutHash).toMatchSnapshot("full-scope MCP tool catalog");
 
   const catalogJson = JSON.stringify(tools);
   expect(catalogJson).not.toContain("9007199254740991");
@@ -1102,7 +1129,7 @@ describe("MCP tools", () => {
     const rpc = await rpcResult(response);
     if (!rpc || typeof rpc !== "object" || !("result" in rpc)) throw new Error(`Missing result for ${name}`);
     if (token === owner.tokens.access_token) called!.add(name);
-    return rpc.result;
+    return CallToolResultSchema.parse(rpc.result);
   }
 
   function createWorkplaceEntry() {
@@ -1263,7 +1290,7 @@ describe("MCP tools", () => {
         homeofficeTage: 0,
       },
     });
-    expect(JSON.stringify(kalender)).not.toContain("feiertag");
+    expect(JSON.stringify([kalender.content, kalender.structuredContent])).not.toContain("feiertag");
     expect(await call("delete_ausnahme", { id: urlaubId }, other.tokens.access_token)).toMatchObject({
       isError: true,
       structuredContent: { status: 404 },
@@ -1274,6 +1301,135 @@ describe("MCP tools", () => {
     expect(await call("delete_tagesregel", { id: regelId })).toMatchObject({
       structuredContent: { deleted: true },
     });
+  });
+
+  test("keeps the calendar card independent of the Bundesland and honors year locks", async () => {
+    const year = upsertTaxYear(other.user.id, 2025, defaultAngaben);
+    const token = other.tokens.access_token;
+    const rule = await call(
+      "add_tagesregel",
+      {
+        art: "homeoffice",
+        wochentage: [1, 2, 3, 4, 5],
+        alle_n_wochen: 1,
+        ab: "2025-06-01",
+        bis: "2025-06-30",
+      },
+      token,
+    );
+    const calendar = async (bufa: string) => {
+      saveProfile(other.user.id, {
+        ...profile,
+        bufa,
+        stnr13: undefined,
+        staetten: [{ ...profile.staetten[0]!, ki_name: `Büro ${profile.person.name}` }],
+      });
+      return await call("get_kalender", { jahr: 2025, monat: 6 }, token);
+    };
+    try {
+      const first = await calendar("5101");
+      const second = await calendar("1101");
+      expect(first).toMatchObject({
+        _meta: { monat: 6, canWrite: true, staetten: [{ name: "Büro [geschwärzt]" }], tage: expect.any(Array) },
+      });
+      expect(first).toHaveProperty("_meta.tage.0.art", "feiertag");
+      expect(first).toHaveProperty("_meta.tage.169.art", "homeoffice");
+      expect(first).not.toHaveProperty("structuredContent.tage");
+      expect(first).not.toHaveProperty("structuredContent.monat");
+      expect(first["_meta"]).toEqual(second["_meta"]);
+      expect(first).toHaveProperty("structuredContent.homeofficeTage", 19);
+      expect(second).toHaveProperty("structuredContent.homeofficeTage", 20);
+      submittingTaxYears.add(year.id);
+      expect(await calendar("5101")).toHaveProperty("_meta.canWrite", false);
+    } finally {
+      submittingTaxYears.delete(year.id);
+      await call("delete_tagesregel", { id: resultField(rule, "id") }, token);
+      database.$client.run("delete from profiles where user_id = ?", [other.user.id]);
+      database.$client.run("delete from tax_years where id = ?", [year.id]);
+    }
+  });
+
+  test.each([
+    {
+      kind: "n.arbeitsmittel",
+      payload: { ...entry.payload, nutzungsdauer_jahre: 4, ist_computer: false },
+      changes: { betrag_cent: 38900 },
+    },
+    {
+      kind: "n.reise",
+      payload: { tage: 3, km_gefahren: 110, fahrzeug: "pkw", erstattung_cent: 1050 },
+      changes: { tage: 4 },
+    },
+    {
+      kind: "kap.ohne_abzug",
+      payload: {
+        quelle_label: profile.staetten[0]!.label,
+        inland: true,
+        ertraege_cent: 50000,
+        verlust_sonst_cent: 300,
+      },
+      changes: { ertraege_cent: 52500 },
+    },
+  ])(
+    "round-trips the card through MCP without replacing hidden fields for $kind",
+    async ({ kind, payload, changes }) => {
+      const input = {
+        jahr: 2025,
+        datum: "2025-02-02",
+        titel: `Kauf ${profile.person.name}`,
+        kind,
+        payload,
+        herkunft: "beleg",
+        document_id: classCDocId,
+        idempotency_key: `test-${kind}-${profile.person.name}`,
+      };
+      const added = await call("add_entry", input);
+      const card = savedEntry.parse(added.structuredContent);
+      expect(card.titel).toBe("Kauf [geschwärzt]");
+      const updated = await call("update_entry", entryUpdate(2025, card, changes));
+      expect(updated).toHaveProperty("structuredContent.id", card.id);
+      expect(listEntries(owner.user.id, 2025).find((row) => row.id === card.id)).toMatchObject({
+        kind,
+        titel: input.titel,
+        herkunft: input.herkunft,
+        datum: input.datum,
+        documentId: classCDocId,
+        idempotencyKey: input.idempotency_key,
+        payload: { ...payload, ...changes },
+      });
+      await call("delete_entry", { jahr: 2025, id: card.id });
+    },
+  );
+
+  test("masks private values in the card and refuses stale deletions", async () => {
+    const created = await call("add_entry", {
+      ...entry,
+      jahr: 2025,
+      datum: "2025-01-02",
+      titel: `Monitor ${profile.person.name} ${profile.staetten[0]!.label}`,
+    });
+    expect(created).toMatchObject({
+      _meta: { jahr: 2025, amountCent: 19999 },
+      structuredContent: { titel: "Monitor [geschwärzt] [geschwärzt]" },
+    });
+    const id = resultField(created, "id");
+    const updated = await call("update_entry", {
+      ...entry,
+      jahr: 2025,
+      datum: "2025-01-02",
+      id,
+      expected_updated_at: resultField(created, "updatedAt"),
+      titel: "Monitor [geschwärzt] [geschwärzt]",
+    });
+    expect(
+      await call("delete_entry", { jahr: 2025, id, expected_updated_at: resultField(created, "updatedAt") }),
+    ).toMatchObject({ isError: true, structuredContent: { status: 409 } });
+    expect(listEntries(owner.user.id, 2025).find((row) => row.id === id)?.titel).toBe(
+      `Monitor ${profile.person.name} ${profile.staetten[0]!.label}`,
+    );
+    expect(
+      await call("delete_entry", { jahr: 2025, id, expected_updated_at: resultField(updated, "updatedAt") }),
+    ).toHaveProperty("structuredContent.deleted", true);
   });
 
   test("returns statutory amounts and the preview for an empty year", async () => {

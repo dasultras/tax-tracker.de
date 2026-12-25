@@ -28,6 +28,9 @@
     "init-env": "bun dev/init-env.ts"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
+    "@modelcontextprotocol/core": "2.6.0",
+    "@modelcontextprotocol/ext-apps": "2.2.0",
     "@playwright/test": "^1.66.1",
     "@types/bun": "^1.5.0",
     "typescript": "^7.1.2"

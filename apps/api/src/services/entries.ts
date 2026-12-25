@@ -123,6 +123,12 @@ export function assertNotRedacted({ titel, payload }: Entry): void {
   }
 }
 
+function assertVersion(updatedAt: Date, expected?: string) {
+  if (expected !== undefined && updatedAt.toISOString() !== expected) {
+    throw new ConflictError("Der Eintrag wurde zwischenzeitlich geändert. Lies ihn mit list_entries erneut ein.");
+  }
+}
+
 export function updateEntry(
   userId: string,
   jahr: number,
@@ -136,12 +142,15 @@ export function updateEntry(
       const year = requireTaxYear(tx, userId, jahr);
       const existing = requireEntry(tx, year.id, id);
       assertTaxYearWritable(tx, year.id);
-      if (options?.expectedUpdatedAt !== undefined && existing.updatedAt.toISOString() !== options.expectedUpdatedAt) {
-        throw new ConflictError("Der Eintrag wurde zwischenzeitlich geändert. Lies ihn mit list_entries erneut ein.");
-      }
+      assertVersion(existing.updatedAt, options?.expectedUpdatedAt);
       const resolvedDocumentId = options?.preserveDocumentId ? (existing.documentId ?? undefined) : entry.documentId;
       assertDocumentOwner(tx, userId, resolvedDocumentId);
-      if (entry.idempotencyKey !== undefined && entry.idempotencyKey !== existing.idempotencyKey) {
+      const redact = options?.redactText;
+      if (
+        entry.idempotencyKey !== undefined &&
+        entry.idempotencyKey !== existing.idempotencyKey &&
+        (!existing.idempotencyKey || entry.idempotencyKey !== redact?.(existing.idempotencyKey))
+      ) {
         throw new ConflictError("Der Idempotenzschlüssel eines Eintrags kann nicht geändert werden.");
       }
       const previous = serializeEntry(existing);
@@ -153,7 +162,6 @@ export function updateEntry(
           isDeepStrictEqual(previous.payload, entry.payload);
         if (!unchanged) entry.herkunft = "nutzer";
       }
-      const redact = options?.redactText;
       if (redact) {
         if (entry.titel === redact(previous.titel)) entry.titel = previous.titel;
         if (entry.kind === previous.kind) {
@@ -193,12 +201,13 @@ export function updateEntry(
   );
 }
 
-export function deleteEntry(userId: string, jahr: number, id: string): void {
+export function deleteEntry(userId: string, jahr: number, id: string, expectedUpdatedAt?: string): void {
   database.transaction(
     (tx) => {
       const year = requireTaxYear(tx, userId, jahr);
       const entry = requireEntry(tx, year.id, id);
       assertTaxYearWritable(tx, year.id);
+      assertVersion(entry.updatedAt, expectedUpdatedAt);
       assertArbeitsmittelYearsWritable(tx, year, [serializeEntry(entry)]);
       database.$client.run("delete from entries where id = ?", [entry.id]);
     },
