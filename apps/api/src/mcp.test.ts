@@ -1912,7 +1912,9 @@ test("redacts names, addresses and workplaces without hitting ordinary words, nu
     religion: [],
     staetten: [
       { id: "work", label: "Nordbau Altweg", strasse: "Werkweg 1", plz: "46535", ort: "Dinslaken", von: "2023-01-01" },
-      { id: "plain", label: "Arbeit", strasse: "Ringallee 3", plz: "46535", ort: "Dinslaken", von: "2023-01-01" },
+      { id: "short", label: "C&A", strasse: "Ringallee 10-12", plz: "46535", ort: "Dinslaken", von: "2023-01-01" },
+      { id: "digits", label: "1&1", strasse: "Hafen 1", plz: "46535", ort: "Dinslaken", von: "2023-01-01" },
+      { id: "plain", label: "Arbeit", strasse: "Kai 3", plz: "46535", ort: "Dinslaken", von: "2023-01-01" },
     ],
   } satisfies ProfileDraft;
   const redact = createRedactor([draft]);
@@ -1924,7 +1926,8 @@ test("redacts names, addresses and workplaces without hitting ordinary words, nu
   expect(redact("Fahrt nach Au (Ausgaben 2025)")).toBe("Fahrt nach [geschwärzt] (Ausgaben 2025)");
   expect(redact("Fahrt 46535 Dinslaken")).toBe("Fahrt [geschwärzt] [geschwärzt]");
   expect(redact("Marktstr. 5, Ringallee")).toBe("[geschwärzt], [geschwärzt]");
+  expect(redact("Lohn 1&1 und C&A 2024")).toBe("Lohn [geschwärzt] und [geschwärzt] 2024");
   expect(redact("Bergs Bücher von Jan")).toBe("[geschwärzt] Bücher von [geschwärzt]");
-  for (const text of ["Arbeitsmittel, Bergwerk", "Heidelberg Januar 2024", "Marktstrategie"])
+  for (const text of ["Arbeitsmittel, Bergwerk", "Heidelberg Januar 2024", "Marktstrategie", "ca. 100 € am 1.1.2024"])
     expect(redact(text)).toBe(text);
 });

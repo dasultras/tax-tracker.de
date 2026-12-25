@@ -25,24 +25,24 @@ function fold(text: string) {
   return { folded, origin };
 }
 
-const joined = (word: string) => [...word].join(`${HUMP}?`);
+const literal = (value: string) => Array.from(value.replaceAll(HUMP, ""), RegExp.escape).join(`${HUMP}?`);
 
 function valuePattern(folded: string, wholeWord = false): string | undefined {
-  const words = folded.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  const compact = words.join("");
+  const compact = folded.replace(/[^\p{L}\p{N}]/gu, "");
   // WHY: single characters, short numbers and years are not identifying on their own but common in titles.
-  if (/^(?:.?|\d{1,3}|(?:19|20)\d\d)$/u.test(compact)) return undefined;
+  if (!compact || (!wholeWord && /^(?:.|\d{1,3}|(?:19|20)\d\d)$/u.test(compact))) return undefined;
+  const value = literal(folded.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""));
   // WHY: a postcode or tax office number can equal an amount, which has to stay readable.
   if (/^\d{4,5}$/.test(compact))
-    return `(?<!\\d|€\\s?|(?<!\\p{L})euro?\\s?)${words.join(GAP)}(?!\\d|[.,]\\d\\d(?!\\d)|\\s?(?:€|euro?(?!\\p{L})))`;
+    return `(?<!\\d|€\\s?|(?<!\\p{L})euro?\\s?)${value}(?!\\d|[.,]\\d\\d(?!\\d)|\\s?(?:€|euro?(?!\\p{L})))`;
   const before = /^\d/.test(compact) ? "\\d" : "\\p{L}";
   const after = /\d$/.test(compact) ? "\\d" : "\\p{L}";
   const ending = !wholeWord && /\p{L}{3}$/u.test(compact) ? "(?:er|s)?" : "";
   const bounded = (pattern: string) => `(?<!${before})${pattern}${ending}(?!${after})`;
-  // WHY: short values such as "Jan" or "Ulm" would otherwise hit "Januar" or "Schulmappe".
-  if (compact.length < 6) return bounded(words.map(joined).join(GAP));
+  // WHY: short values such as "Jan" or "C&A" would otherwise hit "Januar" or "ca.".
+  if (compact.length < 6) return bounded(value);
   const spaced = bounded([...compact].join(GAP));
-  return wholeWord ? spaced : `(?:${spaced}|${joined(compact)})`;
+  return wholeWord ? spaced : `(?:${spaced}|${literal(compact)})`;
 }
 
 function streetSpellings(value: string) {
@@ -66,11 +66,11 @@ function alternativeSpellings({ person, telefon, stnr13, bank, staetten }: Profi
     ...firstNames,
     ...lastNames,
     ...firstNames.flatMap((first) => lastNames.flatMap((last) => [`${first} ${last}`, `${last} ${first}`])),
-    ...staetten.map(({ strasse }) => strasse.replace(/\s*\d+\s*\p{L}?$/u, "")),
+    ...staetten.map(({ strasse }) => strasse.replace(/\s*\d+\s*\p{L}?(?:\s*[-/+]\s*(?:\d+\s*\p{L}?|\p{L}))*$/u, "")),
     ...(year ? [`${Number(day)}.${Number(month)}.${year}`] : []),
     account,
     account.replace(/^0+/, ""),
-    ...(phone ? ["", "0", "49", "490", "0049"].map((prefix) => prefix + phone) : []),
+    ...(phone ? ["", "0", "00", "49", "490", "0049"].map((prefix) => prefix + phone) : []),
     // UPSTREAM: tax assessments print two or three digits of the tax office (Hesse pads two with a zero) before the last eight.
     ...(stnr13
       ? ["", stnr13.slice(2, 4), stnr13.slice(1, 4), `0${stnr13.slice(2, 4)}`].map((office) => office + stnr13.slice(5))
