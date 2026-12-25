@@ -1309,6 +1309,25 @@ describe("MCP tools", () => {
     });
   });
 
+  test("preserves profile name fragments in ordinary entry titles", async () => {
+    const titel = "Miete Januar / Fahrt Heidelberg";
+    const year = upsertTaxYear(other.user.id, 2025, defaultAngaben);
+    const token = other.tokens.access_token;
+    try {
+      saveProfile(other.user.id, { ...profile, person: { ...profile.person, vorname: "Jan", name: "Berg" } });
+      const added = await call(
+        "add_entry",
+        { jahr: year.jahr, kind: "offen", titel, herkunft: "nutzer", payload: {} },
+        token,
+      );
+      expect(added).toHaveProperty("structuredContent.titel", titel);
+      await call("delete_entry", { jahr: year.jahr, id: resultField(added, "id") }, token);
+    } finally {
+      database.$client.run("delete from profiles where user_id = ?", [other.user.id]);
+      database.$client.run("delete from tax_years where id = ?", [year.id]);
+    }
+  });
+
   test("keeps the calendar card independent of the Bundesland and honors year locks", async () => {
     const year = upsertTaxYear(other.user.id, 2025, defaultAngaben);
     const token = other.tokens.access_token;
@@ -1955,17 +1974,6 @@ describe("MCP tools", () => {
     const responses = await Promise.all(webOnlyRequests.map(([path, init]) => request(path, init)));
     expect(responses.map((response) => response.status)).toEqual([401, 401, 401, 401, 401, 401, 401]);
   });
-});
-
-test("preserves profile name fragments in ordinary entry titles", () => {
-  const profile = {
-    person: { vorname: "Jan", name: "Berg" },
-    adressen: [],
-    bank: { keine: true },
-    religion: [],
-    staetten: [],
-  };
-  expect(redactPrivateLabels("Miete Januar / Fahrt Heidelberg", profile)).toBe("Miete Januar / Fahrt Heidelberg");
 });
 
 test("redacts all address text fields without stripping house numbers or suffixes from titles", () => {
