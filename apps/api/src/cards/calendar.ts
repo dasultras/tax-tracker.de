@@ -55,11 +55,7 @@ export function renderCalendar(data: Calendar, write: boolean, feedback = "") {
     el("div", "row", heading, el("div", "nav", previous, next)),
     grid,
     legend,
-    el(
-      "p",
-      "sub hint",
-      "Regionale Feiertage sind hier nicht markiert. Bei Wochenregeln sind bekannte Feiertage in der Jahressumme abgezogen.",
-    ),
+    el("p", "sub hint", "Regionale Feiertage sind hier nicht markiert, in der Jahressumme aber berücksichtigt."),
     selection,
     notice,
   );
