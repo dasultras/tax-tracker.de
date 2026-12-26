@@ -5,12 +5,12 @@ document the SDK format, runtime constraints and measurements.
 
 ## Setup
 
-Download the SDK for the extraction host from the ELSTER developer portal and place its JAR in `docs/Elster/`.
-Use `ERiC-44.3.6.0-Linux-x86_64.jar` on Linux, including for Docker deployments, or
-`ERiC-44.3.6.0-Darwin-universal.jar` for local tests on macOS. Run this from the repository root.
+Download the SDK for the extraction host from the ELSTER developer portal and place its JAR in the Git-ignored `docs/Elster/Downloads/` directory.
+Use `ERiC-45.2.6.0-Linux-x86_64.jar` on Linux, including for Docker deployments, or
+`ERiC-45.2.6.0-Darwin-universal.jar` for local tests on macOS. Run this from the repository root.
 
 ```bash
-bun run eric:extract
+JAR_DIR=docs/Elster/Downloads bun run eric:extract
 ```
 
 The script extracts the native libraries and selected plugins to `vendor/eric/`. On macOS it also clears the
@@ -64,7 +64,7 @@ PDF previews for ESt 2022–2025 and the certificate and server answer bindings.
 | Variable               | Default                                     | Purpose                                                                                                    |
 | ---------------------- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `ERIC_LIB_DIR`         | `vendor/eric/ERiC-<version>/<platform>/lib` | Native library directory                                                                                   |
-| `ERIC_VERSION`         | `44.3.6.0`                                  | SDK version used for extraction and default library lookup                                                 |
+| `ERIC_VERSION`         | `45.2.6.0`                                  | SDK version used for extraction and default library lookup                                                 |
 | `ERIC_LOG_DIR`         | Private temporary directory                 | Choose a log directory in native tests                                                                     |
 | `ERIC_HERSTELLER_ID`   | `99999`                                     | Own [manufacturer ID](../../docs/Elster/ERiC.md#hersteller-id), required for sending                       |
 | `ERIC_TEST_PFX`        | –                                           | Test certificate path for `test:native` and `send-test`                                                    |

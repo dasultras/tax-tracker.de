@@ -63,8 +63,9 @@ Konventionen: IDs als `TEXT` (zufällige UUID), Geldbeträge als `INTEGER` in Ce
 
 ## 3. Vollständige Daten- & Feldlandkarte
 
-Die Feldzuordnungen für VZ 2022–2025 wurden live mit `libericapi.so` aus ERiC 44.3.6.0
-(`ERIC_OK`, keine Fehler oder Hinweise) und gegen die Schema-Dokumentation des SDK geprüft.
+Für die VZ 2022–2025 prüft [der native Test](../packages/eric/test/build-est.ts) die Feldzuordnungen
+mit `libericapi.so`. Beim [Versionsvergleich](Elster/ERiC.md#schemaprüfung-bei-hinweisen) akzeptierte
+ERiC 45.2.6.0 alle Mustererklärungen.
 Formate im XML: `INT` = ganze Euro (`INT±` mit Vorzeichen, `INT≥0`, `INT>0` verbietet `0`), `CENT` = `\d{1,12},\d{2}` mit **Komma**, `DATUM` = `TT.MM.JJJJ`, `ZR` = `TT.MM-TT.MM`, `X` = `"X"` (`JaX`), `1` = `"1"` (`Ja1`), `JN` = `"1"|"2"` (`JaNein12`), `TXT(n)` = ISO-8859-15 bis `n` Zeichen.
 
 **Geld-, Summen- & Rundungsregel:** Fast alle ELSTER-Felder erwarten **ganze Euro** (`INT`); Cent (`CENT`) verlangen nur LStB-Einzelzeilen, LSt/Soli/KiSt-Summen, KAP-Steuern und SA-KiSt-Einzelzeilen. **Jeder `Einz`-Block erfordert seine `Sum` und umgekehrt.** Ganzzahl-Summen müssen exakt zur Summe der gerundeten Einzelzeilen passen (`±1 €` nur bei Cent→Euro-Summen `E0107601` und `E0200201`); bei Wert `0` Element weglassen.
@@ -142,7 +143,7 @@ Liegen typisiert in `packages/shared/src/steuer/`:
 
 - **`JAHRESWERTE[jahr]`** (in [jahreswerte.ts](../packages/shared/src/steuer/jahreswerte.ts)): Grundfreibetrag, AN-Pauschbetrag, Entfernungspauschale-Staffel, Homeoffice-Satz/Deckel, Sparer-Pauschbetrag, Freigrenzen § 23 / § 22 Nr. 3, GWG-Netto-Grenze, Vorsorge-Prozentsätze, Fristen.
 - **`FELDER`**: semantischer Schlüssel → `{ klasse, anlage, label, xmlPfad (mit ab/bis Jahr), kennung (mit ab/bis Jahr), format: 'int'|'cent'|'datum'|'zr'|'enum'|'flagX'|'flag1'|'jn12'|'text' }`. Root `<E10 version="{VZ}">` mit Namespace `http://finkonsens.de/elster/elstererklaerung/est/e10/v{VZ}`, Pflichtkind `Person = PersonA` in personenbezogenen Anlagen, `Vorsatz` als letztes Kind.
-- **`DATENART[jahr]`**: `ESt_${jahr}` für 2021–2025 (`Datenartversionmatrix.ods` & Plugins `libcheckESt_2015`–`_2025` bestätigt; `ESt_2026` → `ERIC_GLOBAL_DATENARTVERSION_UNBEKANNT`, und Vorsatz-Regel `109000009` sperrt ohnehin vor dem 01.01. des Folgejahrs → Validieren/Senden für 2026 sperren).
+- **`DATENART[jahr]`** ordnet den unterstützten Jahren 2022–2025 jeweils `ESt_${jahr}` zu. ERiC 45.2.6.0 enthält auch `ESt_2026`. Für 2026 fehlen noch Jahreswerte und Feldzuordnungen.
 
 ---
 

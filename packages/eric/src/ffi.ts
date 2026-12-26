@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 const { cstring, i32, u32, ptr } = FFIType;
 
-export const SDK_VERSION = "44.3.6.0";
+export const SDK_VERSION = "45.2.6.0";
 
 export function resolveLibDir(): string {
   const fromEnv = process.env.ERIC_LIB_DIR;
