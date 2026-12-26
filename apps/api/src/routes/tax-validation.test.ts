@@ -22,7 +22,7 @@ import { auth } from "../auth";
 import { database } from "../db";
 import { acknowledgeEricNotice } from "../services/eric-notice";
 import { setEricFetcher } from "../services/eric";
-import { addAusnahme, getKalenderUebersicht } from "../services/kalender";
+import { addAusnahme } from "../services/kalender";
 import { saveProfile, sealSubmissionProfile } from "../services/profile";
 import { getValidation, resolveHerstellerId } from "../services/tax-validation";
 import { ensureTaxYear } from "../services/tax-years";
@@ -656,7 +656,18 @@ test("keeps the submitted commute and private labels after a workplace is remove
     expect(await sent.json()).toMatchObject({ valid: true });
     saveProfile(userId, { ...profile, staetten: [] });
     expect(await currentHash()).toBe(hash);
-    expect(getKalenderUebersicht(userId, 2022).strecken).toMatchObject([{ tage: 1 }]);
+    const calendar = await mcpYear("get_kalender");
+    const event = calendar.split("\n").find((line) => line.startsWith("data: "));
+    expect(JSON.parse(event?.slice(6) ?? calendar)).toMatchObject({
+      result: {
+        structuredContent: { strecken: [{ tage: 1 }] },
+        _meta: {
+          staetten: [{ id: staette_id, name: "Stätte 1" }],
+          tage: expect.arrayContaining([expect.objectContaining({ datum: "2022-01-03", art: "fahrt" })]),
+        },
+      },
+    });
+    expect(calendar).not.toContain(label);
     expect(await (await yearRequest("/entries")).json()).toMatchObject([{ amountCent: 300 }]);
     const summary = { werbungskostenCent: 300 };
     expect(await (await yearRequest("")).json()).toMatchObject({ summary });

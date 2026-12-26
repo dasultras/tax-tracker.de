@@ -1,0 +1,430 @@
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-weight: 400 800;
+  src: url(./plusjakartasans.woff2) format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-weight: 400 700;
+  src: url(./jetbrainsmono.woff2) format("woff2");
+}
+* {
+  box-sizing: border-box;
+}
+:root {
+  --surface: #fff;
+  --ink: #220b1e;
+  --sub: #70536a;
+  --line: #ebdbe5;
+  --berry: #6b143c;
+  --soft: #f7e8ef;
+  --ok: #1e6b4e;
+  --danger: #a82c2c;
+  --btn: #fff;
+  --field: #91768b;
+  --pad: 24px;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface: #281123;
+  --ink: #fff8fc;
+  --sub: #d7c0d0;
+  --line: #56334d;
+  --berry: #f8adcf;
+  --soft: #4e203b;
+  --ok: #95dfbc;
+  --danger: #ffadad;
+  --btn: #260e21;
+  --field: #b393ab;
+}
+body,
+main,
+p,
+h2,
+h3,
+dl,
+dd {
+  margin: 0;
+}
+main {
+  max-width: 552px;
+  margin: auto;
+  font:
+    500 15px/1.5 "Plus Jakarta Sans",
+    system-ui,
+    sans-serif;
+  color: var(--ink);
+}
+article {
+  overflow-wrap: anywhere;
+  padding: var(--pad);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+h2 {
+  font-size: 23px;
+  line-height: 1.28;
+  letter-spacing: -0.03em;
+}
+h3 {
+  font-size: 16px;
+  letter-spacing: -0.015em;
+}
+.row,
+dl > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.inline,
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.money,
+.digits {
+  font:
+    500 15px/1.5 "JetBrains Mono",
+    monospace;
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+}
+.sub,
+dt {
+  color: var(--sub);
+}
+.line {
+  border-top: 1px solid var(--line);
+  margin-top: 19px;
+  padding-top: 18px;
+}
+.progress {
+  margin: 21px 0 0;
+}
+.track {
+  display: flex;
+  gap: 3px;
+  margin: 10px 0 11px;
+}
+.track .open {
+  background: var(--line);
+}
+.track i {
+  height: 8px;
+  border-radius: 2px;
+  background: var(--berry);
+  flex: 1;
+}
+.progress p {
+  font-size: 14px;
+  color: var(--sub);
+}
+dl {
+  display: grid;
+  gap: 10px;
+}
+dd {
+  font-weight: 600;
+}
+.ok {
+  color: var(--ok);
+  font-size: 14px;
+  font-weight: 650;
+  gap: 6px;
+}
+button {
+  cursor: pointer;
+  color: var(--ink);
+  background: none;
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  padding: 0 15px;
+  font:
+    650 14px/1.25 "Plus Jakarta Sans",
+    system-ui,
+    sans-serif;
+  border-radius: 10px;
+}
+.primary,
+.drive {
+  background: var(--berry);
+  color: var(--btn);
+}
+.remove {
+  color: var(--danger);
+}
+.confirm {
+  background: var(--danger);
+  color: var(--btn);
+}
+.actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  margin-top: 22px;
+}
+.entry-head {
+  margin: 17px 0 3px;
+}
+.entry-head .money {
+  font-weight: 600;
+  font-size: 21px;
+  letter-spacing: -0.03em;
+}
+.nav {
+  display: flex;
+  gap: 2px;
+}
+.nav button {
+  padding: 0;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(44px, 1fr));
+  row-gap: 2px;
+  margin: 15px -3px 0;
+}
+.grid b {
+  text-align: center;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--sub);
+  padding-bottom: 6px;
+}
+.day {
+  padding: 0;
+  min-height: 50px;
+  font-weight: 550;
+  font-size: 15px;
+}
+.day span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: calc(100% - 6px);
+  height: calc(100% - 4px);
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.day svg {
+  width: 15px;
+  height: 15px;
+}
+.home {
+  background: var(--soft);
+  color: var(--berry);
+}
+.chosen {
+  box-shadow: inset 0 0 0 2px var(--berry);
+  color: var(--berry);
+  font-weight: 750;
+}
+.legend {
+  display: flex;
+  gap: 6px 18px;
+  flex-wrap: wrap;
+  margin: 15px 0 0;
+  font-size: 14px;
+}
+.key {
+  padding: 4px;
+  border-radius: 6px;
+  display: inline-flex;
+}
+.key svg {
+  width: 15px;
+  height: 15px;
+}
+.selection {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.selection .actions {
+  max-width: 100%;
+  margin: 0;
+}
+@media (max-width: 540px) {
+  :root {
+    --pad: 16px;
+  }
+  main {
+    font-size: 14px;
+  }
+  h2 {
+    font-size: 20px;
+  }
+  h3 {
+    font-size: 15px;
+  }
+  .line {
+    margin-top: 16px;
+    padding-top: 16px;
+  }
+  .entry-head .money {
+    font-size: 19px;
+  }
+  .money,
+  .digits {
+    font-size: 14px;
+  }
+  .actions button {
+    flex: 1;
+    padding: 0 8px;
+  }
+  .grid {
+    margin: 10px -8px 0;
+    row-gap: 1px;
+  }
+  .day {
+    min-height: 48px;
+    font-size: 14px;
+  }
+  .day span {
+    flex-direction: column;
+    gap: 2px;
+    width: calc(100% - 4px);
+  }
+  .day span:after {
+    content: "";
+    height: 14px;
+  }
+  .day span:has(svg):after {
+    display: none;
+  }
+  .day svg {
+    height: 14px;
+    width: 14px;
+  }
+  .selection .actions {
+    width: 100%;
+  }
+  .legend {
+    font-size: 13px;
+  }
+  .ok {
+    font-size: 13px;
+  }
+}
+@media (max-width: 345px) {
+  :root {
+    --pad: 12px;
+  }
+  .grid {
+    margin-inline: -11px;
+  }
+  main,
+  button,
+  .money,
+  .digits {
+    font-size: 13px;
+  }
+  .ok {
+    gap: 4px;
+  }
+  h3 {
+    font-size: 14px;
+  }
+}
+svg {
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.row > *,
+dl > div > *,
+.selection > * {
+  min-width: 0;
+}
+dd,
+.row > span:last-child {
+  text-align: right;
+}
+.row .ok {
+  flex-shrink: 0;
+}
+label {
+  display: grid;
+  gap: 4px;
+  color: var(--sub);
+}
+label + label {
+  margin-top: 12px;
+}
+input,
+select {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--field);
+  border-radius: 8px;
+  font: inherit;
+  padding: 8px;
+}
+:focus-visible {
+  outline: 2px solid var(--berry);
+  outline-offset: 1px;
+}
+button:disabled {
+  cursor: default;
+}
+.nav button:disabled {
+  opacity: 0.4;
+}
+button:enabled:hover {
+  background-color: var(--soft);
+  color: var(--berry);
+}
+button:enabled:active {
+  opacity: 0.8;
+}
+.notice:not(:empty) {
+  margin-top: 12px;
+}
+.calendar {
+  padding-top: calc(var(--pad) - 6px);
+}
+.day:disabled {
+  opacity: 1;
+}
+.day .other,
+.key.other {
+  background: var(--line);
+}
+.hint {
+  margin-top: 10px;
+  font-size: 13px;
+}
+.selection select {
+  flex: 1;
+}
+.weekly {
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+  gap: 8px;
+  cursor: pointer;
+}
+.weekly input {
+  margin: 0;
+  width: 20px;
+  flex-shrink: 0;
+  accent-color: var(--berry);
+}

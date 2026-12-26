@@ -6,6 +6,8 @@
   "exports": {
     "./env": "./src/env.ts",
     "./crypto": "./src/crypto.ts",
+    "./entry-fields": "./src/entry-fields.ts",
+    "./contracts/cards": "./src/contracts/cards.ts",
     "./euro": "./src/euro.ts",
     "./german-date": "./src/german-date.ts",
     "./xml": "./src/xml.ts",

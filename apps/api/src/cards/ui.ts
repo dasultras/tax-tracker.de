@@ -1,0 +1,64 @@
+import { App } from "@modelcontextprotocol/ext-apps";
+import { formatEuro } from "@tax-tracker/shared/euro";
+
+export const app = new App({ name: "Tax-Tracker", version: "1" });
+export const main = document.querySelector("main")!;
+export function el<T extends keyof HTMLElementTagNameMap>(tag: T, className = "", ...children: (Node | string)[]) {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.append(...children);
+  return node;
+}
+
+const paths = {
+  ok: "M22 11.1V12a10 10 0 1 1-5.93-9.14 M22 4 12 14.01l-3-3",
+  remove: "M3 6h18 M9 6V3h6v3 M5 6l1 14q0 1 1 1h10q1 0 1-1l1-14 M10 10v7 M14 10v7",
+  edit: "M15 5l4 4 M3 21l5-1L21 7a2.83 2.83 0 0 0-4-4L4 16z",
+  homeoffice: "M3 10l9-8 9 8v10q0 1-1 1h-5V13H9v8H4q-1 0-1-1z",
+  fahrt: "M3 16v-4l2-2 2-5h10l2 5 2 2v5H3z M5 10h14 M5 17v2 M19 17v2 M7 14h.1 M17 14h.1",
+  selected: "M5 12l4 4L19 6",
+  previous: "m15 6-6 6 6 6",
+  next: "m9 6 6 6-6 6",
+  other: "M5 12h14",
+};
+
+export function icon(name: keyof typeof paths) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", paths[name]);
+  svg.append(path);
+  return svg;
+}
+
+export function button(text: string, className: string, action: () => void, symbol?: keyof typeof paths) {
+  const node = el("button", className, text);
+  if (symbol) node.prepend(icon(symbol));
+  node.type = "button";
+  node.addEventListener("click", action);
+  return node;
+}
+
+export function row(label: string, value: string | number) {
+  return el(
+    "div",
+    "",
+    el("dt", "", label),
+    typeof value === "number" ? el("dd", "money", formatEuro(value / 100)) : el("dd", "", value),
+  );
+}
+
+export function success(text: string) {
+  return el("span", "inline ok", icon("ok"), text);
+}
+
+export function message(text: string) {
+  main.replaceChildren(el("article", "", text));
+}
+
+export function reportChange(text: string) {
+  if (app.getHostCapabilities()?.updateModelContext?.text)
+    void app.updateModelContext({ content: [{ type: "text", text }] }).catch(() => {});
+}
