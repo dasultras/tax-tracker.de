@@ -32,6 +32,7 @@ Antwort immer `false` ([ADR 0016](decisions/0016-einrichtung-und-abruf-im-chat.m
 - Unerwartete Fehler in MCP-Tools landen nur mit ihrem Fehlernamen im Log.
 - Pflicht-Test: Fixture-Profil anlegen, jedes MCP-Tool aufrufen und prüfen, dass kein Profil-Wert in der Antwort vorkommt.
 - B-Routen und Zertifikats-Upload akzeptieren ausschließlich Web-App-Sessions, keine MCP-OAuth-Tokens.
+- Die Belegkarte darf mit `mcp:tax:write` eine [Einmal-Adresse](decisions/0017-einmal-adresse-fuer-belege.md) für einen Upload der Klasse C ohne Web-Session anfordern. Pro Konto sind höchstens zehn Adressen gleichzeitig gültig. Jede verfällt nach fünf Minuten oder beim ersten Upload-Versuch. Nur diese Route erlaubt CORS aus der Sandbox ohne Cookies.
 - Dateiinhalte werden nur über eine Web-App-Session unter `/api/v1/documents/:id/content` entschlüsselt und ausgeliefert.
   Belegdateien verwenden `documents:<user_id>` als Additional Authenticated Data.
 
