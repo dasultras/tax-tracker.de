@@ -79,7 +79,17 @@ for (const flow of ["cards", "consent", "denial", "read-only default", "read-onl
       visible: !useDefaults,
     });
     await expect(page.getByText(/willigst du.*Wohnort.*KI-Namen.*Büro 1.*Krankheitstage/)).toBeVisible();
-    if (flow === "consent") await capturePrMedia(page, "mcp-consent-dcr-unverified");
+    if (flow === "consent") {
+      const beforeHydration = await page.context().newPage();
+      await beforeHydration.route("**/*", (route) =>
+        route.request().resourceType() === "script" ? route.abort() : route.continue(),
+      );
+      await beforeHydration.goto(page.url());
+      await expect(beforeHydration.getByRole("button", { name: "Zugriff erlauben" })).toBeDisabled();
+      await expect(beforeHydration.getByRole("button", { name: "Ablehnen" })).toBeDisabled();
+      await beforeHydration.close();
+      await capturePrMedia(page, "mcp-consent-dcr-unverified");
+    }
     await page.getByRole("button", { name: accept ? "Zugriff erlauben" : "Ablehnen" }).click();
 
     await expect(page).toHaveURL(new RegExp(`^${redirectUri}\\?`));
