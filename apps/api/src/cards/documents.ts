@@ -1,4 +1,5 @@
 import { documentsCard, listedEntries, savedEntry } from "@tax-tracker/shared/contracts/cards";
+import { DOCUMENT_MAX_BYTES, DOCUMENT_MIME_TYPES } from "@tax-tracker/shared/contracts/document";
 import { entryUpdate } from "./changes";
 import { app, button, el, icon, main, reportChange, success } from "./ui";
 
@@ -17,6 +18,7 @@ export async function showDocuments(initial: Documents, signal: AbortSignal) {
   const actions = el("div", "actions");
   const input = el("input");
   input.type = "file";
+  input.accept = DOCUMENT_MIME_TYPES.join(",");
   input.multiple = true;
   input.hidden = true;
   const choose = button(
@@ -26,6 +28,7 @@ export async function showDocuments(initial: Documents, signal: AbortSignal) {
       try {
         input.showPicker();
       } catch {
+        if (reachedServer) return void refresh([], "Die Dateiauswahl konnte nicht geöffnet werden.");
         blocked = true;
         void refresh();
       }
@@ -34,12 +37,14 @@ export async function showDocuments(initial: Documents, signal: AbortSignal) {
   );
   const assign = button("Beleg zuordnen", "primary", link);
   let current = initial;
+  let reachedServer = false;
   let blocked = !host?.serverTools;
   input.addEventListener("change", () => {
     const files = Array.from(input.files ?? []);
     input.value = "";
     if (files.length) void upload(files);
   });
+  renderList();
   await refresh();
 
   function fallback() {
@@ -68,13 +73,7 @@ export async function showDocuments(initial: Documents, signal: AbortSignal) {
       .toSorted((a, b) => a.linkedEntries.length - b.linkedEntries.length);
   }
 
-  async function refresh(failures: Failure[] = [], feedback = "") {
-    const result =
-      host?.serverTools &&
-      (await app.callServerTool({ name: "list_documents", arguments: { jahr } }).catch(() => null));
-    if (signal.aborted) return;
-    const fresh = documentsCard.safeParse(result);
-    if (fresh.success) current = fresh.data;
+  function renderList(failures: Failure[] = [], feedback = "") {
     const docs = visibleDocuments();
     const list = el("dl", "steps");
     for (const { name, reason } of failures.slice(0, 5)) list.append(fileRow(name, el("span", "remove", reason)));
@@ -83,7 +82,7 @@ export async function showDocuments(initial: Documents, signal: AbortSignal) {
       list.append(
         fileRow(
           doc.filename ?? "Beleg",
-          linked ? success(`Dem ${linked.titel} zugeordnet`) : el("span", "inline sub", icon("open"), "Offen"),
+          linked ? success(`Zugeordnet: ${linked.titel}`) : el("span", "inline sub", icon("open"), "Offen"),
         ),
       );
     }
@@ -94,11 +93,26 @@ export async function showDocuments(initial: Documents, signal: AbortSignal) {
     const more = docs.length + failures.length - list.childElementCount;
     if (more) card.append(el("p", "hint sub", `Und ${more} weitere`));
     if (feedback) card.append(el("p", "notice", feedback));
+    return docs;
+  }
+
+  async function refresh(failures: Failure[] = [], feedback = "") {
+    const result =
+      host?.serverTools &&
+      (await app.callServerTool({ name: "list_documents", arguments: { jahr } }).catch(() => null));
+    if (signal.aborted) return;
+    const fresh = documentsCard.safeParse(result);
+    if (fresh.success) current = fresh.data;
+    const docs = renderList(failures, feedback);
+    if (host?.serverTools && !fresh.success) {
+      card.append(el("p", "hint sub", "Aktualisierung fehlgeschlagen. Du siehst den letzten Stand."));
+      return;
+    }
     if (!current["_meta"].canWrite) return;
     if (failures.length >= 5) {
       actions.replaceChildren(button("Weiter", "primary", () => refresh(failures.slice(5))));
     } else {
-      if (blocked || !fresh.success) return fallback();
+      if (blocked && !reachedServer) return fallback();
       actions.replaceChildren(choose);
       if (docs.some((doc) => !doc.linkedEntries.length)) actions.append(assign);
       card.append(
@@ -119,6 +133,12 @@ export async function showDocuments(initial: Documents, signal: AbortSignal) {
       const state = el("span", "sub", "Wird hochgeladen …");
       if (list.childElementCount === 5) list.firstElementChild?.remove();
       list.append(fileRow(file.name, state));
+      if (!file.size || file.size > DOCUMENT_MAX_BYTES) {
+        const reason = "Wähle eine Datei mit Inhalt und höchstens 25 MiB.";
+        failures.push({ name: file.name, reason });
+        state.replaceChildren(reason);
+        return next(index + 1);
+      }
       let reason = "";
       try {
         const result = await app.callServerTool({ name: "create_document_upload", arguments: {} });
@@ -143,6 +163,7 @@ export async function showDocuments(initial: Documents, signal: AbortSignal) {
             redirect: "error",
             signal,
           });
+          reachedServer = true;
           if (!response.ok) {
             const data: unknown = await response.json().catch(() => null);
             reason =

@@ -22,4 +22,4 @@ Wir wählen die Einmal-Adresse, damit die Datei im Chat ausgewählt werden kann.
 
 - Der Host sieht die Adresse und könnte sie selbst verwenden. Sie erlaubt nur einen Upload der [Klasse C](../Datenmodell.md#1-datenklassen--sicherheitsgrenzen) für das Konto, das sie angefordert hat.
 - Der [API-Prozess](../../apps/api/src/services/document-uploads.ts) verbraucht das Token vor dem Lesen der Datei. Bei einem Neustart verfallen alle offenen Adressen. Mehrere Prozesse bräuchten einen gemeinsamen Speicher mit atomarer Entnahme.
-- Blockiert der Host den Upload, verweist die Karte auf die Belegseite.
+- Blockiert der Host oder der Browser den Upload aus dem Chat, verweist die Karte auf die Belegseite der Web-App. Bei einer privaten IP kann der Browser den Zugriff sperren, deshalb braucht der E2E-Test die Berechtigung `local-network-access`.
