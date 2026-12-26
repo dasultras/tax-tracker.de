@@ -107,6 +107,7 @@ test("rejects rules for an unknown Tätigkeitsstätte", () => {
 test("keeps the calendar of a year in transmission read-only", () => {
   const year = insertTaxYear(database, owner, 2024);
   const offen = addRegel(owner, { art: "homeoffice", wochentage: [4], alle_n_wochen: 1, ab: "2024-01-04" });
+  const krank = addAusnahme(owner, { art: "krank", ab: "2024-02-05", bis: "2024-02-05" });
   submittingTaxYears.add(year.id);
   try {
     const locked = "Für dieses Steuerjahr läuft bereits eine Übermittlung.";
@@ -117,6 +118,8 @@ test("keeps the calendar of a year in transmission read-only", () => {
     expect(addRegel(owner, { art: "homeoffice", wochentage: [5], alle_n_wochen: 1, ab: "2025-01-01" }).art).toBe(
       "homeoffice",
     );
+    expect(() => deleteRegel(owner, offen.id)).toThrow(locked);
+    expect(() => deleteAusnahme(owner, krank.id)).toThrow(locked);
     expect(() => endRegel(owner, offen.id, { bis: "2024-06-30" })).toThrow(locked);
     expect(endRegel(owner, offen.id, { bis: "2024-12-31" })).toMatchObject({ bis: "2024-12-31" });
     expect(() => endRegel(owner, offen.id, { bis: "2025-01-31" })).toThrow(

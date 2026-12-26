@@ -1,5 +1,10 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/server";
+import {
+  UNCONFIRMED_ERIC_CODE,
+  USER_CONFIRMED_ERIC_CODE,
+  USER_NOT_RECEIVED_ERIC_CODE,
+} from "@tax-tracker/shared/contracts/certificate";
 import type { Profile } from "@tax-tracker/shared/contracts/profile";
 import { mcpStatusScope, mcpTaxReadScope } from "@tax-tracker/shared/contracts/health";
 import { certificates, entries } from "@tax-tracker/shared/db/schema";
@@ -25,7 +30,7 @@ import { setEricFetcher } from "../services/eric";
 import { addAusnahme } from "../services/kalender";
 import { saveProfile, sealSubmissionProfile } from "../services/profile";
 import { getValidation, resolveHerstellerId } from "../services/tax-validation";
-import { ensureTaxYear } from "../services/tax-years";
+import { defaultAngaben, ensureTaxYear, submittingTaxYears, upsertTaxYear } from "../services/tax-years";
 import { createDocumentRoutes } from "./documents";
 import { createTaxValidationRoutes } from "./tax-validation";
 
@@ -94,6 +99,11 @@ function yearRequest(suffix: string, method = "GET", body?: object, headers?: Re
   });
 }
 
+const saveBeruf = () => upsertTaxYear(userId, 2022, { ...defaultAngaben, beruf: "Entwicklung" });
+// WHY: the regular way is closed for a transmitted year.
+const removeBeruf = () =>
+  database.$client.run("update tax_years set angaben = ? where user_id = ?", [JSON.stringify(defaultAngaben), userId]);
+
 async function entryId(response: Response): Promise<string> {
   return responseString(await response.json(), "id");
 }
@@ -158,6 +168,7 @@ test("keeps the validation hash stable across year and profile states with prior
 
 test("records a successful ELSTER check with hints and invalidates it after an entry changes", async () => {
   saveProfile(userId, { ...profile, bank: { keine: true } });
+  saveBeruf();
   setEricFetcher(async (incoming) => {
     expect(new URL(incoming.url).pathname).toBe("/validate");
     expect(await incoming.json()).toMatchObject({ datenartVersion: "ESt_2022", preview: false, pruefeHinweise: true });
@@ -236,6 +247,7 @@ test("keeps the active row index for a street path and an omitted postcode field
 
 test("never emits raw ERiC free text (including formatted Class B values on Class C rules) before storage", async () => {
   saveProfile(userId, profile);
+  saveBeruf();
   const entry = await yearRequest("/entries", "POST", equipment);
   const id = await entryId(entry);
   const spacedIban = invalidIban.replace(/(.{4})/g, "$1 ").trim();
@@ -334,6 +346,7 @@ test("never emits raw ERiC free text (including formatted Class B values on Clas
 
 test("streams an inline RAM PDF only to a web session, including when a caller holds a valid MCP token", async () => {
   saveProfile(userId, { ...profile, bank: { keine: true } });
+  saveBeruf();
   setEricFetcher(async (incoming) => {
     expect(await incoming.json()).toMatchObject({ datenartVersion: "ESt_2022", preview: true, pruefeHinweise: false });
     return Response.json({
@@ -419,6 +432,7 @@ function mockSubmit(reply: SubmitReply | ((body: Record<string, unknown>) => Pro
 
 async function readyYear() {
   saveProfile(userId, { ...profile, bank: { keine: true } });
+  saveBeruf();
   expect((await yearRequest("/entries", "POST", equipment)).status).toBe(200);
 }
 
@@ -610,6 +624,28 @@ test("attributes amounts and quantities to the ELSTER fields that receive them",
   }
 });
 
+test("blocks preview and submission without an occupation but never flags a transmitted year", async () => {
+  process.env.ERIC_HERSTELLER_ID = "12345";
+  await readyYear();
+  const input = { mode: "sende", certificateId: insertCertificate().id, pin, confirmed: true };
+  removeBeruf();
+  const requests = mockSubmit({ code: 0 });
+  expect((await yearRequest("/preview.pdf")).status).toBe(422);
+  expect((await submit(input)).status).toBe(422);
+  expect(requests).toEqual([]);
+  expect(await (await yearRequest("/validation")).json()).toMatchObject({
+    serverMeldungen: { fehler: [{ code: "beruf-fehlt", ref: { angabe: "beruf" } }] },
+  });
+
+  saveBeruf();
+  expect((await submit(input)).status).toBe(200);
+  removeBeruf();
+  expect(await (await yearRequest("/validation")).json()).toMatchObject({
+    status: "uebermittelt",
+    serverMeldungen: { fehler: [] },
+  });
+});
+
 test("rejects a changed declaration before submitting to ELSTER", async () => {
   process.env.ERIC_HERSTELLER_ID = "12345";
   await readyYear();
@@ -637,6 +673,7 @@ test("maps a wrong PIN to a safe error without storing a submission", async () =
 test("keeps the submitted commute and private labels after a workplace is removed", async () => {
   process.env.ERIC_HERSTELLER_ID = "12345";
   saveProfile(userId, profile);
+  saveBeruf();
   const { id: staette_id, label } = profile.staetten[0]!;
   const { id } = addAusnahme(userId, { art: "fahrt", staette_id, ab: "2022-01-03", bis: "2022-01-03" });
   try {
@@ -768,7 +805,21 @@ test("locks the year only after an accepted real transmission and never from a t
   expect((await submit(input)).status).toBe(409);
 });
 
-test.each(["connection reset", "unexpected HTTP 422"])(
+test("keeps an accepted transmission when archiving its protocol fails", async () => {
+  process.env.ERIC_HERSTELLER_ID = "12345";
+  await readyYear();
+  mockSubmit({ code: 0, transferticket: "etaccepted01", pdf: true });
+  spyOn(storage, "write").mockRejectedValue(new Error("Disk full"));
+  const sent = await submit({ mode: "sende", certificateId: insertCertificate().id, pin, confirmed: true });
+  expect(sent.status).toBe(200);
+  expect(await sent.json()).toMatchObject({
+    status: "uebermittelt",
+    valid: true,
+    submission: { transferticket: "etaccepted01", protokollDocumentId: null },
+  });
+});
+
+test.each(["connection reset", "unexpected HTTP 422", "ERIC_TRANSFER_COM_ERROR"])(
   "prevents retrying a real transmission after %s",
   async (failure) => {
     process.env.ERIC_HERSTELLER_ID = "12345";
@@ -776,6 +827,7 @@ test.each(["connection reset", "unexpected HTTP 422"])(
     const certificate = insertCertificate();
     const requests = mockSubmit(async () => {
       if (failure === "unexpected HTTP 422") return new Response("<html>Unexpected response</html>", { status: 422 });
+      if (failure === "ERIC_TRANSFER_COM_ERROR") return Response.json({ code: 610101200, fehler: [], hinweise: [] });
       throw new Error("Connection reset");
     });
     const input = { mode: "sende", certificateId: certificate.id, pin, confirmed: true };
@@ -786,13 +838,144 @@ test.each(["connection reset", "unexpected HTTP 422"])(
     expect(await (await yearRequest("/validation")).json()).toMatchObject({
       status: "entwurf",
       transmission: null,
-      unconfirmedTransmission: expect.stringContaining("unklar"),
+      unconfirmedTransmission: { id: expect.any(String) },
     });
     expect((await submit(input)).status).toBe(409);
     expect((await yearRequest("", "DELETE")).status).toBe(409);
     expect(requests).toHaveLength(1);
   },
 );
+
+const storedSubmissions = () => database.query.submissions.findMany().sync();
+
+async function unconfirmedId(): Promise<string> {
+  const view = (await (await yearRequest("/validation")).json()) as { unconfirmedTransmission: { id: string } };
+  return view.unconfirmedTransmission.id;
+}
+
+async function loseConnection() {
+  process.env.ERIC_HERSTELLER_ID = "12345";
+  await readyYear();
+  const input = { mode: "sende", certificateId: insertCertificate().id, pin, confirmed: true };
+  mockSubmit({ code: 610101200 });
+  expect((await submit(input)).status).toBe(409);
+  return input;
+}
+
+test("locks the year with the submitted profile once the user confirms the arrival", async () => {
+  await loseConnection();
+  const hash = await currentHash();
+  const answer = { submissionId: await unconfirmedId(), received: true };
+  const clicks = await Promise.all([1, 2].map(() => yearRequest("/outcome", "POST", answer)));
+  expect(clicks.map(({ status }) => status).toSorted()).toEqual([204, 409]);
+  expect(storedSubmissions()).toMatchObject([{ ericCode: USER_CONFIRMED_ERIC_CODE }]);
+  saveProfile(userId, { ...profile, staetten: [] });
+  expect(await (await yearRequest("/validation")).json()).toMatchObject({
+    status: "uebermittelt",
+    eingabenSha256: hash,
+    unconfirmedTransmission: null,
+    transmission: { valid: true, transferticket: null, telenummer: null, protokollDocumentId: null },
+  });
+  expect((await yearRequest("/entries", "POST", equipment)).status).toBe(409);
+  expect((await yearRequest("/outcome", "POST", { ...answer, received: false })).status).toBe(409);
+  expect(await (await yearRequest("")).json()).toMatchObject({ status: "uebermittelt" });
+});
+
+test("releases the year only for the attempt that did not arrive", async () => {
+  const input = await loseConnection();
+  const attempt = storedSubmissions()[0]!;
+  const first = { submissionId: await unconfirmedId(), received: false };
+  expect((await yearRequest("/outcome", "POST", first)).status).toBe(204);
+  expect(storedSubmissions()).toEqual([{ ...attempt, ericCode: USER_NOT_RECEIVED_ERIC_CODE }]);
+  expect((await yearRequest("", "DELETE")).status).toBe(409);
+  expect((await yearRequest("/entries", "POST", equipment)).status).toBe(200);
+
+  expect((await submit(input)).status).toBe(409);
+  const second = await unconfirmedId();
+  expect(second).not.toBe(first.submissionId);
+  const stale = await Promise.all(
+    [true, false].map((received) => yearRequest("/outcome", "POST", { ...first, received })),
+  );
+  expect(stale.map(({ status }) => status)).toEqual([409, 409]);
+  expect(await unconfirmedId()).toBe(second);
+  expect((await yearRequest("/outcome", "POST", { submissionId: second, received: false })).status).toBe(204);
+  const view = await getValidation(userId, 2022);
+  expect(view).toMatchObject({ status: "entwurf", unconfirmedTransmission: null, transmission: null });
+  expect(view.releasedTransmissions).toHaveLength(2);
+  for (const { ticket, createdAt } of storedSubmissions()) {
+    expect(view.releasedTransmissions).toContainEqual({ ticket, createdAt: createdAt.toISOString() });
+  }
+});
+
+test("uses the edited profile after release and freezes the next transmission's copy", async () => {
+  const input = await loseConnection();
+  const original = await currentHash();
+  saveProfile(userId, { ...profile, bank: { keine: true }, person: { ...profile.person, name: "Zweitname" } });
+  expect(await currentHash()).toBe(original);
+  const answer = { submissionId: await unconfirmedId(), received: false };
+  expect((await yearRequest("/outcome", "POST", answer)).status).toBe(204);
+  const edited = await currentHash();
+  expect(edited).not.toBe(original);
+  setEricFetcher(async () => Response.json({ code: 0, fehler: [], hinweise: [] }));
+  expect(await (await yearRequest("/validate", "POST")).json()).toMatchObject({ status: "geprueft" });
+  mockSubmit({ code: 0 });
+  expect(await (await submit(input)).json()).toMatchObject({ status: "uebermittelt" });
+  saveProfile(userId, { ...profile, staetten: [] });
+  expect(await currentHash()).toBe(edited);
+  expect((await getValidation(userId, 2022)).releasedTransmissions).toHaveLength(1);
+  expect(await (await request("/api/v1/profile?jahr=2022", { headers: { cookie } })).json()).toMatchObject({
+    profile: { person: { name: "Zweitname" } },
+  });
+});
+
+test("masks a name known only from a released attempt in MCP and keeps its ticket private", async () => {
+  await loseConnection();
+  const { id, ticket } = storedSubmissions()[0]!;
+  expect((await yearRequest("/outcome", "POST", { submissionId: id, received: false })).status).toBe(204);
+  saveProfile(userId, { ...profile, person: { ...profile.person, name: "Zweitname" } });
+  expect((await yearRequest("/entries", "POST", { ...equipment, titel: profile.person.name })).status).toBe(200);
+  const mcp = await mcpYear("list_entries");
+  expect(mcp).toContain("[geschwärzt]");
+  expect(mcp).not.toContain(profile.person.name);
+  const status = await mcpYear("get_year_status");
+  expect(status).toContain("hasProfile");
+  expect(status).not.toContain(ticket);
+  expect(status).not.toContain("releasedTransmissions");
+});
+
+test("rejects an outcome while sending, from another account and from MCP", async () => {
+  await loseConnection();
+  const answer = { submissionId: await unconfirmedId(), received: false };
+  const before = storedSubmissions();
+  const { id: yearId } = ensureTaxYear(userId, 2022);
+  submittingTaxYears.add(yearId);
+  try {
+    expect((await yearRequest("/outcome", "POST", answer)).status).toBe(409);
+  } finally {
+    submittingTaxYears.delete(yearId);
+  }
+  const other = await createSession("alice@tax-tracker.local", "Other");
+  ensureTaxYear(other.user.id, 2022);
+  expect((await yearRequest("/outcome", "POST", answer, { cookie: other.cookie })).status).toBe(409);
+  const authorization = `Bearer ${await mcpAccessToken(cookie, clientId, redirectUri)}`;
+  expect((await yearRequest("/outcome", "POST", answer, { cookie: "", authorization })).status).toBe(401);
+  expect(storedSubmissions()).toEqual(before);
+});
+
+test.each([
+  ["sende", 0],
+  ["sende", 610101210],
+  ["sende_test", UNCONFIRMED_ERIC_CODE],
+] as const)("rejects an outcome for a %s submission with ERiC code %d", async (mode, ericCode) => {
+  await loseConnection();
+  const submissionId = await unconfirmedId();
+  database.$client.run("update submissions set mode = ?, eric_code = ? where id = ?", [mode, ericCode, submissionId]);
+  const answers = await Promise.all(
+    [true, false].map((received) => yearRequest("/outcome", "POST", { submissionId, received })),
+  );
+  expect(answers.map(({ status }) => status)).toEqual([409, 409]);
+  expect(storedSubmissions()).toMatchObject([{ mode, ericCode }]);
+});
 
 test("discards a preview that finishes after the year was transmitted", async () => {
   process.env.ERIC_HERSTELLER_ID = "12345";

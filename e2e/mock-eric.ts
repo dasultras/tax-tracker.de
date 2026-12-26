@@ -196,6 +196,16 @@ const server = Bun.serve({
         const body = SubmitRequestSchema.safeParse(await request.json().catch(() => null));
         if (!body.success) return invalidRequest();
         if (!isSealedFixture(body.data)) return invalidCertificate();
+        // WHY: ERIC_TRANSFER_COM_ERROR, the connection broke and nobody knows whether ELSTER has the declaration
+        if (body.data.xml.includes("<E0100403>Mockabbruch</E0100403>")) {
+          return Response.json({
+            code: 610101200,
+            codeName: "ERIC_TRANSFER_COM_ERROR",
+            valid: false,
+            fehler: [],
+            hinweise: [],
+          } satisfies SubmissionReport);
+        }
         const ticket = body.data.xml.includes("<Testmerker>") ? "ettest" : "etsende";
         return Response.json({
           code: 0,
