@@ -6,6 +6,7 @@ import { JAHRESWERTE, type SupportedTaxYear } from "@tax-tracker/shared/steuer/j
 import { kalenderTage } from "@tax-tracker/shared/steuer/kalender";
 import Holidays from "date-holidays";
 import { database } from "../db";
+import { publicOrigin } from "../services/document-uploads";
 import { kalenderSummeFuer, getKalenderUebersicht } from "../services/kalender";
 import { readProfile } from "../services/profile";
 import {
@@ -18,13 +19,16 @@ import {
 import { buildCards } from "./bundle";
 
 declare const BAKED_CARDS: string | undefined;
-const html = typeof BAKED_CARDS === "string" ? BAKED_CARDS : await buildCards();
+const html = (typeof BAKED_CARDS === "string" ? BAKED_CARDS : await buildCards()).replace(
+  "__PUBLIC_ORIGIN__",
+  publicOrigin,
+);
 const template = "ui://tax-tracker/{hash}.html";
 export const cardUi = { resourceUri: template.replace("{hash}", Bun.hash(html).toString(16)) };
 
 export function registerCards(server: McpServer) {
   const ui = {
-    csp: { connectDomains: [], resourceDomains: [], frameDomains: [], baseUriDomains: [] },
+    csp: { connectDomains: [publicOrigin], resourceDomains: [], frameDomains: [], baseUriDomains: [] },
     prefersBorder: false,
   };
   const metadata = { mimeType: RESOURCE_MIME_TYPE, _meta: { ui } };

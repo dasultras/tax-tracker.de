@@ -10,5 +10,5 @@ export async function buildCards(): Promise<string> {
   const css = await outputs.find((item) => item.type.startsWith("text/css"))!.text();
   const source = script.replaceAll(/<\/script/gi, "<\\/script");
   const hash = Bun.CryptoHasher.hash("sha256", source, "base64");
-  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'"><style>${css}</style></head><body><main aria-live="polite">Wird geladen …</main><script>${source}</script></body></html>`;
+  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src __PUBLIC_ORIGIN__; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'"><style>${css}</style></head><body><main aria-live="polite">Wird geladen …</main><script>${source}</script></body></html>`;
 }

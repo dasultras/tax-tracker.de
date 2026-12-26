@@ -1,14 +1,41 @@
 import { DocumentKlasseSchema, DocumentListSchema } from "@tax-tracker/shared/contracts/document";
 import { Elysia, status, t } from "elysia";
-import { authMacro } from "../auth";
+import { authMacro, isAllowedUser } from "../auth";
+import { documentsPath, takeUpload, uploadPath } from "../services/document-uploads";
 import { createDocumentService, type DocumentStorage } from "../services/documents";
 import { TaxYearError } from "../services/tax-years";
 import { yearResponse } from "./tax-years";
 
 export function createDocumentRoutes(storage?: DocumentStorage) {
   const documents = createDocumentService(storage);
-  return new Elysia({ prefix: "/api/v1/documents" })
+  return new Elysia({ prefix: documentsPath })
     .use(authMacro)
+    .options(uploadPath, ({ set }) => {
+      set.headers["access-control-allow-origin"] = "*";
+      set.headers["access-control-allow-methods"] = "POST";
+      set.headers["access-control-allow-headers"] = "Authorization";
+      return status(204);
+    })
+    .post(
+      uploadPath,
+      async ({ request, set }) => {
+        set.headers["access-control-allow-origin"] = "*";
+        set.headers["cache-control"] = "no-store";
+        const grant = takeUpload(request.headers.get("authorization"));
+        if (!grant || !(await isAllowedUser(grant.userId)))
+          return status(403, { message: "Ungültige Upload-Adresse." });
+        const body = await request.formData().catch(() => null);
+        const file = body?.get("file");
+        if (!(file instanceof File) || !body || [...body.keys()].length !== 1)
+          return status(422, { message: "Wähle genau eine Datei." });
+        return yearResponse(async () => {
+          const { document } = await documents.uploadDocument(grant.userId, file, "C", grant.via);
+          if (document.klasse === "B") return status(409, { message: "Diese Datei liegt bereits in der Web-App." });
+          return status(204);
+        });
+      },
+      { parse: "none" },
+    )
     .post(
       "/",
       ({ user, body, set }) =>
