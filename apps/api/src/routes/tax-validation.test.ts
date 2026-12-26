@@ -7,7 +7,7 @@ import {
 } from "@tax-tracker/shared/contracts/certificate";
 import type { Profile } from "@tax-tracker/shared/contracts/profile";
 import { mcpStatusScope, mcpTaxReadScope } from "@tax-tracker/shared/contracts/health";
-import { certificates, entries } from "@tax-tracker/shared/db/schema";
+import { certificates, entries, submissions } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
 import {
   captureLogs,
@@ -161,9 +161,9 @@ test("keeps the validation hash stable across year and profile states with prior
   const existing = await currentHash();
   saveProfile(userId, { ...profile, person: {} });
   const incomplete = await currentHash();
-  expect(missing.eingabenSha256).toBe("569c1ef1f7f6128dbddf96d4dd197b9e8fbaa2f0d4e3eb3358d3b8d50de47b92");
-  expect(existing).toBe("aa1dd711af39a10048a525aea8cf4977d57be81546c1018d313baefb6d806dff");
-  expect(incomplete).toBe("fd1d95c537ee2ec5c7f4d50fd3f5d301bfbcb7d45cfdccdfe85d8bc10b99e08d");
+  expect(missing.eingabenSha256).toBe("1f09a3ce6d3a8b5bea473066bebc6a57aadd472e5af87716d23ba10308a412ac");
+  expect(existing).toBe("1f7a0a2b9d597552399531a95f7b03db551fcd172e8011b1211ecf0e31017984");
+  expect(incomplete).toBe("400574ced68c8d0bf51b56abd193db6cde8f8d5b5f417f28093c999051f30150");
 });
 
 test("records a successful ELSTER check with hints and invalidates it after an entry changes", async () => {
@@ -644,6 +644,40 @@ test("blocks preview and submission without an occupation but never flags a tran
     status: "uebermittelt",
     serverMeldungen: { fehler: [] },
   });
+});
+
+test.each(["validiere", "sende_test"] as const)("requires a fresh check after an outdated %s", async (mode) => {
+  process.env.ERIC_HERSTELLER_ID = "12345";
+  await readyYear();
+  database
+    .insert(submissions)
+    .values({
+      taxYearId: ensureTaxYear(userId, 2022).id,
+      mode,
+      datenart: "ESt_2022",
+      eingabenSha256: "0".repeat(64),
+      ticket: "1".repeat(32),
+      ericCode: 0,
+      meldungen: [],
+    })
+    .run();
+  const input = { mode: "sende", certificateId: insertCertificate().id, pin, confirmed: true };
+  const requests = mockSubmit({ code: 0 });
+  const blocked = await submit(input);
+  expect(blocked.status).toBe(409);
+  expect(await blocked.json()).toMatchObject({ message: expect.stringContaining("erneut mit ELSTER") });
+  expect(requests).toEqual([]);
+
+  setEricFetcher(async () => Response.json({ code: 0, fehler: [], hinweise: [] }));
+  expect((await yearRequest("/validate", "POST")).status).toBe(200);
+  mockSubmit({ code: 0, transferticket: "et0123456789" });
+  expect((await submit(input)).status).toBe(200);
+  database.$client.run("update submissions set eingaben_sha256 = ?", ["0".repeat(64)]);
+  expect(await getValidation(userId, 2022)).toMatchObject({
+    status: "uebermittelt",
+    transmission: { transferticket: "et0123456789" },
+  });
+  expect((await yearRequest("/entries", "POST", equipment)).status).toBe(409);
 });
 
 test("rejects a changed declaration before submitting to ELSTER", async () => {

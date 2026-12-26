@@ -5,7 +5,7 @@ import type { YearAngaben } from "../contracts/tax-year";
 import { berechne, type TaxEntry } from "./berechne";
 import { buildEst } from "./build-est";
 import { kalenderTage, kalenderSumme } from "./kalender";
-import type { SupportedTaxYear } from "./jahreswerte";
+import { supportedTaxYearSchema, type SupportedTaxYear } from "./jahreswerte";
 
 const profile: Profile = {
   person: { idnr: "86095742719", name: "Muster & Sohn", vorname: "Alex", geburtsdatum: "1990-01-21" },
@@ -95,13 +95,20 @@ const pendelKalender = (jahr: number) => ({
 });
 
 const hashes: Record<SupportedTaxYear, string> = {
-  2022: "cc6b49c91d3b5d7fb492135ef0fa3bb9f7fa33deba13c9e4975359acd17005c4",
-  2023: "2ba3907ededc630179b9d64ff531932b53c8df296f40ec7b94cb90f6fb73d6c8",
-  2024: "37693f0e1e849d9ee9f7944edbe5325e3c412894cd4d97f83dab11333e12e383",
-  2025: "8c1f380ca4976a17069505640aa0658463b057ab6157407b6ad6573a9555b8a8",
+  2022: "cdd9ba6a216b0f9c910ae8a3276c1c124bc5b66258ed617f01b0283d6d4d987d",
+  2023: "f64273251ea78c621924e172ff67a3880b2943ba3612116215ab1b9e6bc37519",
+  2024: "0adbc62782a5092ca009b1fe3210c03c4121ef012f3c8ba483312b4412428c72",
+  2025: "b8b1cbe081a78396bb5e791ec84bb7ef9f051123324c22e034f5f7604f15798a",
 };
 
-for (const jahr of [2022, 2023, 2024, 2025] as const) {
+for (const jahr of supportedTaxYearSchema.values) {
+  test(`requests assessment data with the sending certificate for ESt ${jahr}`, () => {
+    const { xml } = buildEst(jahr, fixture(jahr), ticket, "sende", "12345");
+    expect(xml.match(/<Rueckuebermittlung>.*?<\/Rueckuebermittlung>/g)).toEqual([
+      "<Rueckuebermittlung><Bescheid>1</Bescheid><ArtRueckuebermittlung>INTERNET</ArtRueckuebermittlung></Rueckuebermittlung>",
+    ]);
+  });
+
   test(`builds the ESt ${jahr} XML snapshot and resolves full and fallback paths`, () => {
     const eingaben = fixture(jahr);
     const { xml, trace } = buildEst(jahr, eingaben, ticket, "validiere");

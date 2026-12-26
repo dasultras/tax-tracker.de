@@ -461,5 +461,6 @@ export const FELDER = {
   absOrt: feld("Vorsatz/AbsOrt", "Absenderort", "text", "B"),
   copyright: feld("Vorsatz/Copyright", "Programm"),
   ordNrArt: feld("Vorsatz/OrdNrArt", "Art des Ordnungsbegriffs", "text", "B"),
-  bescheid: feld("Vorsatz/Rueckuebermittlung/Bescheid", "Rückübermittlung des Bescheids", "jn12"),
+  bescheid: feld("Vorsatz/Rueckuebermittlung/Bescheid", "Rückübermittlung der Bescheiddaten", "jn12"),
+  artRueckuebermittlung: feld("Vorsatz/Rueckuebermittlung/ArtRueckuebermittlung", "Art der Rückübermittlung", "enum"),
 } as const;

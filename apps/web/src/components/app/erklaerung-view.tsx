@@ -289,8 +289,8 @@ export function ErklaerungView({
               .
             </p>
           ) : null}
-          {submission?.stale ? (
-            <p className="mt-3 text-sm text-muted-foreground">Seit der letzten Prüfung haben sich Angaben geändert.</p>
+          {!locked && submission?.stale ? (
+            <p className="mt-3 text-sm text-muted-foreground">Die letzte ELSTER-Prüfung ist nicht mehr aktuell.</p>
           ) : null}
           <Button
             className="mt-4"
@@ -442,7 +442,7 @@ export function ErklaerungView({
                 : !submission
                   ? "Prüfe die Erklärung zuerst mit ELSTER, bevor du die PDF-Vorschau öffnest."
                   : submission.stale
-                    ? "Du hast Angaben geändert. Prüfe die Erklärung erneut mit ELSTER, um die aktuelle PDF-Vorschau zu sehen."
+                    ? "Prüfe die Erklärung erneut mit ELSTER, um die aktuelle PDF-Vorschau zu sehen."
                     : !submission.valid
                       ? "Die letzte ELSTER-Prüfung war nicht erfolgreich. Prüfe die Erklärung erneut."
                       : null)
@@ -464,6 +464,7 @@ export function ErklaerungView({
           eingabenSha256={eingabenSha256}
           certificates={certificates}
           testTransmission={testTransmission}
+          recheckBeforeSend={data.recheckBeforeSend}
           summary={
             <>
               <dl className="mt-3 divide-y border-y text-left text-foreground">
