@@ -586,6 +586,8 @@ test("klärt eine abgebrochene Übermittlung mit beiden Auswegen", async ({ page
     /Versuch vom \d{2}\.\d{2}\.\d{4}, \d{2}:\d{2} Uhr.+laut Finanzamt nicht angekommen.+[a-f0-9]{32}/,
   );
   expect(await page.evaluate("document.documentElement.scrollWidth")).toBeLessThanOrEqual(320);
+  await attempt.evaluate((line) => line.scrollIntoView({ block: "center", behavior: "instant" }));
+  await expect(attempt).toBeInViewport({ ratio: 1 });
   await capturePrMedia(page, "freigegeben-320");
   await page.setViewportSize({ width: 1280, height: 720 });
   await expect(attempt).toBeVisible();
