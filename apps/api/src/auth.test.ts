@@ -425,8 +425,13 @@ test("accepts Apple's form POST callback and signs its client secret", async () 
           },
           body: "code=code&state=state",
         }));
+        const apple = socialProviders.find(({ id }) => id === "apple");
+        const first = apple.options.clientSecret;
+        const later = Date.now() + 2 * 60 * 60 * 1000;
+        Date.now = () => later;
+        const secret = apple.options.clientSecret;
         console.log(JSON.stringify({
-          secret: socialProviders[0].options.clientSecret,
+          secret, renewed: secret !== first && JSON.parse(Buffer.from(secret.split(".")[1], "base64url")).exp > later / 1000,
           location: callback.headers.get("location"),
         }));
       `,
@@ -444,7 +449,8 @@ test("accepts Apple's form POST callback and signs its client secret", async () 
       stdout: "pipe",
     },
   );
-  const { secret, location } = JSON.parse(await new Response(child.stdout).text());
+  const { secret, renewed, location } = JSON.parse(await new Response(child.stdout).text());
+  expect(renewed).toBe(true);
   expect(location).toEndWith("/api/auth/callback/apple?code=code&state=state");
 
   const [header, claims, signature] = secret.split(".");

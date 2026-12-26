@@ -1,6 +1,24 @@
-import { createPrivateKey } from "node:crypto";
+import { createPrivateKey, sign, type KeyObject } from "node:crypto";
 import { z } from "zod";
-import { httpUrlSchema, parseSettings, type EnvResult } from "./env";
+import { httpUrlSchema, isHttpsDomain, parseSettings, type EnvResult } from "./env";
+
+function appleClientSecret(privateKey: KeyObject, clientId: string, teamId: string, keyId: string): string {
+  const issuedAt = Math.floor(Date.now() / 1000);
+  const content = [
+    { alg: "ES256", kid: keyId },
+    {
+      iss: teamId,
+      iat: issuedAt,
+      exp: issuedAt + 3600,
+      aud: "https://appleid.apple.com",
+      sub: clientId,
+    },
+  ]
+    .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
+    .join(".");
+  const signature = sign("sha256", Buffer.from(content), { key: privateKey, dsaEncoding: "ieee-p1363" });
+  return `${content}.${signature.toString("base64url")}`;
+}
 
 const credential = z.string().min(1);
 const oauth = z.object({ CLIENT_ID: credential, CLIENT_SECRET: credential });
@@ -45,9 +63,10 @@ const schemas = {
     })
     .transform((env) => ({
       clientId: env.CLIENT_ID,
-      teamId: env.TEAM_ID,
-      keyId: env.KEY_ID,
-      privateKey: env.PRIVATE_KEY,
+      // WHY: Apple secrets expire, so every token request signs a new one.
+      get clientSecret() {
+        return appleClientSecret(env.PRIVATE_KEY, env.CLIENT_ID, env.TEAM_ID, env.KEY_ID);
+      },
     })),
   oidc: optionalSecret
     .extend({
@@ -89,5 +108,11 @@ export function parseProviderEnv(source: Settings, id: string) {
   const entries = Object.keys(schema.in.shape)
     .map((key) => [key, source[prefix + key]?.trim()] as const)
     .filter(([, value]) => value);
-  return parseSettings(schema, entries, prefix);
+  const result = parseSettings(schema, entries, prefix);
+  if (id === "apple" && result.status === "configured") {
+    const field = source.BETTER_AUTH_URL ? "BETTER_AUTH_URL" : "WEB_ORIGIN";
+    const url = URL.parse(source[field] ?? "");
+    if (!url || !isHttpsDomain(url)) return { status: "invalid" as const, invalidFields: [field] };
+  }
+  return result;
 }

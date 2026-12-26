@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
+import { parseProviderEnv } from "@tax-tracker/shared/auth-env";
 import { betterAuth } from "better-auth";
 import { signJWT } from "better-auth/crypto";
 import { socialProviderList } from "better-auth/social-providers";
@@ -92,6 +93,17 @@ test.each(["http://tax.example.com", "https://localhost", "https://192.0.2.1", "
     expect(log.mock.calls[0]?.[0]).toContain("BETTER_AUTH_URL");
   },
 );
+
+test("validates the Apple callback before registration and keeps its private key out of the config", () => {
+  const source = { ...apple, APPLE_PRIVATE_KEY: appleKey };
+  expect(parseProviderEnv({ ...source, WEB_ORIGIN: "http://localhost:3000" }, "apple")).toEqual({
+    status: "invalid",
+    invalidFields: ["WEB_ORIGIN"],
+  });
+  const result = parseProviderEnv(source, "apple");
+  if (result.status !== "configured") throw new Error("Missing Apple configuration");
+  expect(Object.keys(result.config).toSorted()).toEqual(["clientId", "clientSecret"]);
+});
 
 test("isolates invalid provider settings and never logs their values", () => {
   using log = spyOn(console, "log").mockImplementation(() => {});
