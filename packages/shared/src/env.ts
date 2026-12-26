@@ -1,11 +1,14 @@
-import { createPrivateKey } from "node:crypto";
 import { z } from "zod";
 
 export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
 const portSchema = z.coerce.number().int().min(1).max(65535);
-const httpUrlSchema = z.url({ protocol: /^https?$/ });
+export const httpUrlSchema = z.url({ protocol: /^https?$/ });
+
+export function isHttpsDomain(url: URL): boolean {
+  return url.protocol === "https:" && z.regexes.domain.test(url.hostname) && !url.hostname.endsWith(".localhost");
+}
 const emailListSchema = z
   .string()
   .transform((value) =>
@@ -91,7 +94,7 @@ const envSchema = z
       BETTER_AUTH_URL: env.BETTER_AUTH_URL ?? env.WEB_ORIGIN,
       // WHY: a passkey bypasses the provider that controls access in oidc mode; browsers need HTTPS or localhost.
       PASSKEY_RP_ID:
-        env.AUTH_ACCESS_MODE === "allowlist" && (authUrl.protocol === "https:" || authUrl.hostname === "localhost")
+        env.AUTH_ACCESS_MODE === "allowlist" && (isHttpsDomain(authUrl) || authUrl.hostname === "localhost")
           ? authUrl.hostname
           : null,
     };
@@ -103,12 +106,12 @@ export function parseEnv(source: Record<string, string | undefined>): Environmen
   return envSchema.parse(source);
 }
 
-type EnvResult<T> =
+export type EnvResult<T> =
   | { status: "unconfigured" }
   | { status: "configured"; config: T }
   | { status: "invalid"; invalidFields: readonly string[] };
 
-function parseSettings<T extends z.ZodType>(
+export function parseSettings<T extends z.ZodType>(
   schema: T,
   entries: readonly (readonly [string, string | undefined])[],
   prefix = "",
@@ -118,57 +121,6 @@ function parseSettings<T extends z.ZodType>(
   if (result.success) return { status: "configured", config: result.data };
   const fields = result.error.issues.map(({ path }) => prefix + String(path[0]));
   return { status: "invalid", invalidFields: [...new Set(fields)].toSorted() };
-}
-
-const credential = z.string().min(1);
-const oauth = z.object({ CLIENT_ID: credential, CLIENT_SECRET: credential });
-const optionalSecret = oauth.partial({ CLIENT_SECRET: true });
-const oidcUrl = httpUrlSchema
-  .transform((value) => new URL(value))
-  .refine((url) => !url.username && !url.password && !url.href.includes("#"));
-
-export const providerFields = {
-  oauth,
-  tiktok: oauth.extend({ CLIENT_KEY: credential.optional() }),
-  cognito: oauth.extend({
-    DOMAIN: credential.refine((domain) => URL.parse(`https://${domain}`)?.hostname === domain.toLowerCase()),
-    REGION: credential,
-    USERPOOL_ID: credential,
-  }),
-  apple: optionalSecret.extend({
-    TEAM_ID: credential,
-    KEY_ID: credential,
-    PRIVATE_KEY: credential.transform((value, ctx) => {
-      const key = value.replace(/-----[^-]+-----|\\n|\s/g, "");
-      try {
-        const privateKey = createPrivateKey({ key, encoding: "base64", format: "der", type: "pkcs8" });
-        if (privateKey.asymmetricKeyDetails?.namedCurve === "prime256v1") return privateKey;
-      } catch {}
-      ctx.addIssue({ code: "custom", message: "Expected a P-256 private key" });
-      return z.NEVER;
-    }),
-  }),
-  oidc: optionalSecret.extend({
-    ISSUER: oidcUrl
-      .refine((url) => !url.href.includes("?"))
-      .transform((url) => {
-        url.pathname = url.pathname.replace(/\/+$/, "") + "/.well-known/openid-configuration";
-        return url.href;
-      }),
-  }),
-  discovery: optionalSecret.extend({ DISCOVERY_URL: oidcUrl.transform((url) => url.href) }),
-};
-
-export function parseProviderEnv<T extends z.ZodObject>(
-  source: Record<string, string | undefined>,
-  id: string,
-  fields: T,
-): EnvResult<z.output<T>> {
-  const prefix = id.toUpperCase() + "_";
-  const entries = Object.keys(fields.shape)
-    .map((key) => [key, source[prefix + key]?.trim()] as const)
-    .filter(([, value]) => value);
-  return parseSettings(fields, entries, prefix);
 }
 
 const singleLine = z

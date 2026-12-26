@@ -44,10 +44,7 @@ test.each(["facebook", "gitlab", "discord"] as const)(
     );
     expect(Boolean(created)).toBe(id === "discord");
     const prefix = id.toUpperCase();
-    const config = readSignInProviders(
-      { [`${prefix}_CLIENT_ID`]: "fixture", [`${prefix}_CLIENT_SECRET`]: "secret" },
-      "allowlist",
-    );
+    const config = readSignInProviders({ [`${prefix}_CLIENT_ID`]: "fixture", [`${prefix}_CLIENT_SECRET`]: "secret" });
     expect(id in config.socialProviders).toBe(Boolean(created));
     expect(log.mock.calls).toHaveLength(created ? 0 : 1);
   },
@@ -427,6 +424,7 @@ test("accepts Apple's form POST callback and signs its client secret", async () 
       cwd: import.meta.dir,
       env: {
         DATABASE_PATH: ":memory:",
+        WEB_ORIGIN: "https://tax.example.com",
         APPLE_CLIENT_ID: "de.example.web",
         APPLE_TEAM_ID: "TEAM",
         APPLE_KEY_ID: "KEY",

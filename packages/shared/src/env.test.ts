@@ -45,6 +45,8 @@ describe("environment", () => {
   test("offers passkeys only with an allowlist on HTTPS or localhost", () => {
     expect(parseEnv({ WEB_ORIGIN: "https://tax.example.com" }).PASSKEY_RP_ID).toBe("tax.example.com");
     expect(parseEnv({ WEB_ORIGIN: "http://10.0.0.5:3000" }).PASSKEY_RP_ID).toBeNull();
+    expect(parseEnv({ WEB_ORIGIN: "https://192.0.2.25" }).PASSKEY_RP_ID).toBeNull();
+    expect(parseEnv({ BETTER_AUTH_URL: "https://[::1]:3000" }).PASSKEY_RP_ID).toBeNull();
     expect(parseEnv({ AUTH_ACCESS_MODE: "oidc" }).PASSKEY_RP_ID).toBeNull();
   });
 

@@ -14,7 +14,7 @@ import { database } from "./db";
 import { logEvent } from "./logger";
 
 const env = parseEnv(process.env);
-const { socialProviders, oidc } = readSignInProviders(process.env, env.AUTH_ACCESS_MODE);
+const { socialProviders, oidc } = readSignInProviders(process.env, env);
 const oauth = genericOAuth({ config: [] });
 export const passkeyRpId = env.PASSKEY_RP_ID;
 const allowedEmails = new Set(env.AUTH_ALLOWED_EMAILS);

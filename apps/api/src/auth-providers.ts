@@ -1,5 +1,6 @@
 import { sign, type KeyObject } from "node:crypto";
-import { parseProviderEnv, providerFields, type Environment } from "@tax-tracker/shared/env";
+import { parseProviderEnv } from "@tax-tracker/shared/auth-env";
+import { isHttpsDomain, parseEnv } from "@tax-tracker/shared/env";
 import type { GenericOAuthConfig } from "better-auth/plugins";
 import { socialProviderList, type SocialProviders } from "better-auth/social-providers";
 import { logEvent } from "./logger";
@@ -53,68 +54,56 @@ function isUnverified(id: string): id is (typeof unverified)[number] {
   return unverified.some((provider) => provider === id);
 }
 
-type ProviderFields = (typeof providerFields)[keyof typeof providerFields];
-
-export function readSignInProviders(source: Settings, mode: Environment["AUTH_ACCESS_MODE"]) {
-  function read<T extends ProviderFields>(id: string, fields: T) {
-    const result = parseProviderEnv(source, id, fields);
+export function readSignInProviders(source: Settings, env = parseEnv(source)) {
+  function read<T extends string>(id: T) {
+    const result = parseProviderEnv(source, id);
     if (result.status === "unconfigured") return;
-    if (id !== "oidc" && mode === "oidc") return skip(id, "requires allowlist", "AUTH_ACCESS_MODE");
+    if (id !== "oidc" && env.AUTH_ACCESS_MODE === "oidc") return skip(id, "requires allowlist", "AUTH_ACCESS_MODE");
     if (result.status === "invalid") return skip(id, "invalid", result.invalidFields.join(", "));
     return result.config;
   }
 
   const socialProviders: SocialProviders = {};
   socialProviderList.forEach((id) => {
+    if (isUnverified(id)) {
+      if (parseProviderEnv(source, id).status === "unconfigured") return;
+      return skip(id, "provider does not supply a verified email");
+    }
+
     if (id === "apple") {
-      const apple = read(id, providerFields.apple);
+      const apple = read(id);
       if (!apple) return;
+      if (!isHttpsDomain(new URL(env.BETTER_AUTH_URL))) {
+        return skip(id, "requires an HTTPS domain", source.BETTER_AUTH_URL ? "BETTER_AUTH_URL" : "WEB_ORIGIN");
+      }
       socialProviders.apple = {
-        clientId: apple.CLIENT_ID,
+        clientId: apple.clientId,
         // WHY: Apple secrets expire, so every token request signs a new one.
         get clientSecret() {
-          return appleClientSecret(apple.PRIVATE_KEY, apple.CLIENT_ID, apple.TEAM_ID, apple.KEY_ID);
+          return appleClientSecret(apple.privateKey, apple.clientId, apple.teamId, apple.keyId);
         },
         // WHY: Apple sends the name only once, even when the allowlist rejects that first sign-in.
         mapProfileToUser: ({ name, email }) => ({ name: name || email }),
       };
       return;
     }
-
     if (id === "cognito") {
-      const cognito = read(id, providerFields.cognito);
-      if (!cognito) return;
-      socialProviders.cognito = {
-        clientId: cognito.CLIENT_ID,
-        clientSecret: cognito.CLIENT_SECRET,
-        domain: cognito.DOMAIN,
-        region: cognito.REGION,
-        userPoolId: cognito.USERPOOL_ID,
-      };
+      const client = read(id);
+      if (client) socialProviders.cognito = client;
       return;
     }
-
-    if (isUnverified(id)) {
-      const fields = id === "tiktok" ? providerFields.tiktok : providerFields.oauth;
-      if (parseProviderEnv(source, id, fields).status === "unconfigured") return;
-      return skip(id, "provider does not supply a verified email");
-    }
-
-    const client = read(id, providerFields.oauth);
+    const client = read(id);
     if (!client) return;
-    const credentials = { clientId: client.CLIENT_ID, clientSecret: client.CLIENT_SECRET };
     // UPSTREAM: Better Auth defaults to sandbox accounts.
-    if (id === "paypal") socialProviders.paypal = { ...credentials, environment: "live" };
-    else socialProviders[id] = credentials;
+    if (id === "paypal") socialProviders.paypal = { ...client, environment: "live" };
+    else socialProviders[id] = client;
   });
 
-  const client = read("oidc", source.OIDC_DISCOVERY_URL?.trim() ? providerFields.discovery : providerFields.oidc);
+  const client = read("oidc");
   const oidc: GenericOAuthConfig | undefined = client && {
+    ...client,
     providerId: "oidc",
     name: "Single Sign-on",
-    discoveryUrl: "DISCOVERY_URL" in client ? client.DISCOVERY_URL : client.ISSUER,
-    clientId: client.CLIENT_ID,
-    clientSecret: client.CLIENT_SECRET,
     scopes: ["openid", "profile", "email"],
   };
   return { socialProviders, oidc };
