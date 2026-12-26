@@ -1,6 +1,7 @@
 import "./cards.css";
 import {
   calendarCard,
+  documentsCard,
   entryMetaSchema,
   listedEntries,
   savedEntry,
@@ -9,6 +10,7 @@ import {
   yearsCard,
 } from "@tax-tracker/shared/contracts/cards";
 import { renderCalendar } from "./calendar";
+import { showDocuments } from "./documents";
 import { renderEntry } from "./entry";
 import { showTask } from "./tasks";
 import { app, el, main, message, row, success } from "./ui";
@@ -20,6 +22,11 @@ app.ontoolresult = async (result) => {
   taskController?.abort();
   const { structuredContent: data, _meta } = result;
   if (result.isError) return message("Der Aufruf ist fehlgeschlagen. Prüfe die Angaben im Chat.");
+  const documents = documentsCard.safeParse(result);
+  if (documents.success) {
+    taskController = new AbortController();
+    return showDocuments(documents.data, taskController.signal);
+  }
   const task = taskCard.safeParse(data);
   if (task.success) {
     taskController = new AbortController();

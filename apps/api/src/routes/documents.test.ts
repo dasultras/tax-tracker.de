@@ -325,7 +325,7 @@ function cardUpload(token: string, file = new File([pdf], "Rechnung.pdf", { type
 test("only the issuing account gets one encrypted class C file, even on concurrent requests with another session", async () => {
   const token = grant();
   const results = await Promise.all([cardUpload(token), cardUpload(token)]);
-  expect(results.map((response) => response.status).sort()).toEqual([204, 403]);
+  expect(results.map((response) => response.status).toSorted()).toEqual([204, 403]);
   expect(writes).toBe(1);
   expect(Buffer.from([...objects.values()][0]!).includes(pdf)).toBe(false);
   expect(await (await request(prefix, {}, "Bob")).json()).toEqual({ documents: [] });
@@ -334,13 +334,13 @@ test("only the issuing account gets one encrypted class C file, even on concurre
   } = DocumentListSchema.parse(await (await request(prefix)).json());
   expect(document).toMatchObject({ klasse: "C", via: clientId, filename: "Rechnung.pdf" });
   const headers = { authorization: `Bearer ${grant()}` };
-  for (const [path, method] of [
+  const attempts = [
     [prefix, "GET"],
     [`${prefix}/${document!.id}/content`, "GET"],
     [`${prefix}/${document!.id}`, "DELETE"],
-  ] as const) {
-    expect((await request(path, { method, headers }, null)).status).toBe(401);
-  }
+  ] as const;
+  const responses = await Promise.all(attempts.map(([path, method]) => request(path, { method, headers }, null)));
+  for (const response of responses) expect(response.status).toBe(401);
 });
 
 test("consumes failed attempts and rejects missing, wrong, used and expired grants before parsing", async () => {
@@ -349,17 +349,19 @@ test("consumes failed attempts and rejects missing, wrong, used and expired gran
   const expired = grant();
   setSystemTime(Date.now() + 300_000);
   try {
-    for (const token of ["", "invalid", used, expired]) {
-      const incoming = new Request(new URL(uploadPath, API_URL), {
-        method: "POST",
-        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-        body: "{",
-      });
-      const result = await app.handle(incoming);
-      expect(incoming.bodyUsed).toBe(false);
-      expect(result.status).toBe(403);
-      expect(await result.json()).toEqual({ message: "Ungültige Upload-Adresse." });
-    }
+    await Promise.all(
+      ["", "invalid", used, expired].map(async (token) => {
+        const incoming = new Request(new URL(uploadPath, API_URL), {
+          method: "POST",
+          headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+          body: "{",
+        });
+        const result = await app.handle(incoming);
+        expect(incoming.bodyUsed).toBe(false);
+        expect(result.status).toBe(403);
+        expect(await result.json()).toEqual({ message: "Ungültige Upload-Adresse." });
+      }),
+    );
   } finally {
     setSystemTime();
   }
@@ -396,15 +398,17 @@ test("accepts one file only and hides the authorization header on parse, validat
   try {
     const body = new FormData();
     for (const name of ["1", "2"]) body.append("file", new File([pdf], name, { type: "application/pdf" }));
-    for (const [index, payload] of ["{", body].entries()) {
-      const response = await oauth(uploadPath, {
-        method: "POST",
-        headers: { authorization: `Bearer ${tokens[index]}` },
-        body: payload,
-      });
-      expect(response.status).toBe(422);
-      expect((await cardUpload(tokens[index]!)).status).toBe(403);
-    }
+    await Promise.all(
+      ["{", body].map(async (payload, index) => {
+        const response = await oauth(uploadPath, {
+          method: "POST",
+          headers: { authorization: `Bearer ${tokens[index]}` },
+          body: payload,
+        });
+        expect(response.status).toBe(422);
+        expect((await cardUpload(tokens[index]!)).status).toBe(403);
+      }),
+    );
     const fail = spyOn(Request.prototype, "formData").mockImplementationOnce(() => {
       throw new Error(tokens[2]);
     });
@@ -440,11 +444,13 @@ test("allows credentialless CORS only for the card POST and its preflight", asyn
     expect(response.headers.get("access-control-allow-origin")).toBe("*");
     expect(response.headers.has("access-control-allow-credentials")).toBe(false);
   }
-  for (const path of [prefix, uploadPath, "/mcp", "/health"]) {
-    expect((await oauth(path, { headers })).headers.has("access-control-allow-origin")).toBe(false);
-    if (path !== uploadPath)
-      expect((await oauth(path, { headers, method: "OPTIONS" })).headers.has("access-control-allow-origin")).toBe(
-        false,
-      );
-  }
+  await Promise.all(
+    [prefix, uploadPath, "/mcp", "/health"].map(async (path) => {
+      expect((await oauth(path, { headers })).headers.has("access-control-allow-origin")).toBe(false);
+      if (path !== uploadPath)
+        expect((await oauth(path, { headers, method: "OPTIONS" })).headers.has("access-control-allow-origin")).toBe(
+          false,
+        );
+    }),
+  );
 });

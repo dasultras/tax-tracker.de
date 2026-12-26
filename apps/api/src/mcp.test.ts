@@ -981,7 +981,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
         {
           uri,
           mimeType: "text/html;profile=mcp-app",
-          text: expect.stringContaining(`connect-src ${new URL(WEB_ORIGIN).origin};`),
+          text: expect.stringContaining(`connect-src ${new URL(WEB_ORIGIN).origin}/api/v1/documents/upload;`),
           _meta: { ui: { csp: { connectDomains: [new URL(WEB_ORIGIN).origin], resourceDomains: [] } } },
         },
       ],

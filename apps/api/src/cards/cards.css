@@ -518,3 +518,27 @@ button:enabled:active {
     appearance: auto;
   }
 }
+.documents dt {
+  font-weight: 600;
+  gap: 10px;
+}
+.documents dt svg {
+  color: var(--sub);
+}
+.documents dd {
+  flex-shrink: 1;
+}
+@media (max-width: 480px) {
+  .documents .steps > div {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+  }
+  .documents dd {
+    margin-left: 28px;
+    text-align: left;
+  }
+  .documents .actions {
+    flex-direction: column-reverse;
+  }
+}

@@ -72,6 +72,9 @@ export async function testCards(
   const backToChat = () =>
     frame.locator("body").evaluate((body) => body.ownerDocument.dispatchEvent(new Event("visibilitychange")));
   if (readOnly) {
+    await show("list_documents", { jahr });
+    await expect(frame.getByRole("heading", { name: "Belege 2025" })).toBeVisible();
+    await expect(frame.locator("button,input")).toHaveCount(0);
     await show("get_antraege", { jahr });
     await expect(toggle(/Sparzulage/)).toBeDisabled();
     await expect(save).toHaveCount(0);
@@ -83,6 +86,58 @@ export async function testCards(
     await expect(frame.locator("article")).toHaveCSS("background-color", "rgb(40, 17, 35)");
     return;
   }
+  await callTool("add_entry", { jahr: 2023, kind: "offen", titel: "Bürostuhl", herkunft: "beleg", payload: {} });
+  const docs = { jahr: 2023 };
+  await page.context().grantPermissions(["local-network-access"]);
+  await show("list_documents", docs);
+  const files = frame.locator('input[type="file"]');
+  const upload = control("Dateien auswählen");
+  const assign = control("Beleg zuordnen");
+  const receipt = { name: "Rechnung.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7\nStuhl\n%%EOF") };
+  await fit(552);
+  await expect(upload).toBeVisible();
+  const chooser = page.waitForEvent("filechooser");
+  await upload.click();
+  await (await chooser).setFiles([{ ...receipt, name: "<b>Fehler.pdf", buffer: Buffer.from("invalid") }, receipt]);
+  await expect(frame.getByText("<b>Fehler.pdf")).toBeVisible();
+  await expect(frame.getByText(/Dateiinhalt passt nicht/)).toBeVisible();
+  await expect(frame.getByText("Rechnung.pdf")).toBeVisible();
+  await expect(frame.getByText("Offen", { exact: true })).toBeVisible();
+  await assign.click();
+  const picker = frame.getByRole("combobox", { name: "Eintrag", exact: true });
+  await expect(picker).toBeVisible();
+  await picker.selectOption({ label: "Bürostuhl" });
+  await control("Zuordnen").click();
+  await expect(frame.getByText("Dem Bürostuhl zugeordnet")).toBeVisible();
+  await remount();
+  await expect(frame.getByText("Dem Bürostuhl zugeordnet")).toBeVisible();
+  await files.setInputFiles({ ...receipt, name: "Quittung.pdf", buffer: Buffer.from("%PDF-1.7\nQuittung\n%%EOF") });
+  await expect(frame.locator("dt")).toHaveText(["Quittung.pdf", "Rechnung.pdf"]);
+  await fit(552);
+  await capturePrMedia(page, "upload-desktop");
+  await fit(390);
+  await capturePrMedia(page, "upload-mobile");
+  await show("list_documents", docs, true);
+  await fit(320);
+  await capturePrMedia(page, "upload-dark");
+  await files.setInputFiles(
+    Array.from({ length: 4 }, (_, i) => ({
+      ...receipt,
+      name: `Beleg ${i}.pdf`,
+      buffer: Buffer.from(`%PDF-1.7\n${i}\n%%EOF`),
+    })),
+  );
+  await expect(frame.getByText("Und 1 weitere")).toBeVisible();
+  await expect(frame.locator("dt")).toHaveCount(5);
+  await expect(frame.getByText("Offen", { exact: true })).toHaveCount(5);
+  await page.route("**/api/v1/documents/upload", (route) => route.abort(), { times: 1 });
+  await files.setInputFiles(receipt);
+  await expect(frame.getByText(/Upload.*Chat.*blockiert/)).toBeVisible();
+  await control("Belege in der Web-App öffnen").click();
+  await expect(page.locator("body")).toHaveAttribute("data-link", new URL("/app/belege?jahr=2023", page.url()).href);
+  await show("list_documents", docs, false, false);
+  await expect(frame.getByText("Und 1 weitere")).toBeVisible();
+  await expect(frame.getByText(new URL("/app/belege?jahr=2023", page.url()).href)).toBeVisible();
   const year = { jahr: 2024 };
   await show("get_antraege", year);
   await expect(save).toBeDisabled();
