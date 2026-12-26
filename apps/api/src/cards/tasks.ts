@@ -1,5 +1,5 @@
 import { requestValues, taskCard } from "@tax-tracker/shared/contracts/cards";
-import { app, button, el, icon, main, reportChange, row, success } from "./ui";
+import { app, button, el, icon, main, refreshFailed, refreshOnVisible, reportChange, row, success } from "./ui";
 
 type Task = ReturnType<typeof taskCard.parse>;
 type Requests = Extract<Task, { antraege: object }>;
@@ -23,14 +23,7 @@ export async function showTask(initial: Task, signal: AbortSignal) {
   let current = initial;
   let busy = false;
   let dirty = false;
-  document.addEventListener(
-    "visibilitychange",
-    () => {
-      if (!document.hidden) void refresh();
-    },
-    { signal },
-  );
-  await refresh();
+  await refreshOnVisible(signal, refresh);
 
   async function refresh(feedback = "") {
     if (busy || dirty) return;
@@ -72,8 +65,7 @@ export async function showTask(initial: Task, signal: AbortSignal) {
       card.append(el("h2", "", "Einrichtung"), list);
       if (setupUrl) card.append(action("Einrichtung fortsetzen", setupUrl));
     }
-    if (tools && !fresh.success)
-      card.append(el("p", "hint sub", "Aktualisierung fehlgeschlagen. Du siehst den letzten Stand."));
+    if (tools && !fresh.success) card.append(el("p", "hint sub", refreshFailed));
     main.replaceChildren(card);
   }
 

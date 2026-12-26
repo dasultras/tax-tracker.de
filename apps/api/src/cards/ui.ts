@@ -3,6 +3,19 @@ import { formatEuro } from "@tax-tracker/shared/euro";
 
 export const app = new App({ name: "Tax-Tracker", version: "1" });
 export const main = document.querySelector("main")!;
+export const refreshFailed = "Aktualisierung fehlgeschlagen. Du siehst den letzten Stand.";
+
+export function refreshOnVisible(signal: AbortSignal, refresh: () => Promise<void>) {
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      if (!document.hidden) void refresh();
+    },
+    { signal },
+  );
+  return refresh();
+}
+
 export function el<T extends keyof HTMLElementTagNameMap>(tag: T, className = "", ...children: (Node | string)[]) {
   const node = document.createElement(tag);
   node.className = className;
