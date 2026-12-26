@@ -182,7 +182,9 @@ describe("Lohnsteuerbescheinigung", () => {
       "<ELStAM>",
       "<ELStAM><Steuerfreibetrag>1200</Steuerfreibetrag>",
     );
-    expect(draft(xml).nichtUebernommen).toEqual([{ label: "Eingetragener Steuerfreibetrag", cent: 120_000 }]);
+    expect(draft(xml).nichtUebernommen).toEqual([
+      { label: "Eingetragener Steuerfreibetrag, siehe Jahresangaben", cent: 120_000 },
+    ]);
   });
 
   test("offers no entry when the app could only store it wrongly", () => {

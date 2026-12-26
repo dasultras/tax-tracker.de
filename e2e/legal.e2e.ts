@@ -48,6 +48,13 @@ test("shows the imprint and links back to a landing page section", async ({ page
 
   await page.getByRole("banner").getByRole("link", { name: "Ablauf", exact: true }).click();
   await expect(page).toHaveURL("/#ablauf");
+
+  await page.getByRole("button", { name: "Was kann Tax-Tracker noch nicht?" }).click();
+  const faq = page.getByRole("region", { name: "Häufige Fragen" });
+  const answer = faq.locator("[data-slot=accordion-content][data-state=open]");
+  await expect(answer).toContainText("Zusammenveranlagung");
+  // WHY: Playwright calls clipped text visible, so compare the panel with its content.
+  await expect.poll(() => answer.evaluate((node) => node.scrollHeight - node.clientHeight)).toBe(0);
 });
 
 test("shows the privacy notice for the configured services", async ({ page }) => {

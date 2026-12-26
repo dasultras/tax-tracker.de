@@ -26,6 +26,7 @@ export type KalenderSumme = {
   strecken: FahrtStrecke[];
   fahrten: Record<string, Fahrtzeitraum>;
   homeofficeTage: number;
+  ohneAbwesenheit?: boolean;
 };
 
 export type Wohnort = { id: string; von?: string; bis?: string };
@@ -142,11 +143,15 @@ export function kalenderSumme(tage: readonly KalenderTag[]): KalenderSumme {
       route.tage++;
     } else strecken.push({ staette_id, wohnort_id, von: datum, bis: datum, tage: 1 });
   }
+  const regeltage = tage.filter(({ regel_id }) => regel_id);
+  const ganzjaehrig = regeltage[0]?.datum.slice(5, 7) === "01" && regeltage.at(-1)?.datum.slice(5, 7) === "12";
+  const ohneAbwesenheit = ganzjaehrig && !tage.some(({ art }) => art === "urlaub" || art === "krank");
   // WHY: Stätte IDs like "constructor" must not resolve to inherited Object properties.
   return {
     strecken,
     fahrten: Object.assign(Object.create(null) as Record<string, Fahrtzeitraum>, Object.fromEntries(fahrten)),
     homeofficeTage,
+    ...(ohneAbwesenheit && { ohneAbwesenheit }),
   };
 }
 

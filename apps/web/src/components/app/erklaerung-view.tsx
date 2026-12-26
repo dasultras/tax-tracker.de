@@ -300,7 +300,13 @@ export function ErklaerungView({
                   <p className="font-semibold">{meldung.art === "fehler" ? "Fehler" : "Hinweis"}</p>
                   <p className="wrap-break-word">{meldung.text}</p>
                   <div className="flex flex-wrap gap-x-3 gap-y-1 text-accent">
-                    <CorrectionLink refTarget={meldung.ref} jahr={jahr} entryLinks={data.entryLinks} />
+                    {"code" in meldung && meldung.code === "kalender-ohne-abwesenheit" ? (
+                      <Link className="underline underline-offset-4" href={`/app/kalender?jahr=${jahr}`}>
+                        Zum Kalender
+                      </Link>
+                    ) : (
+                      <CorrectionLink refTarget={meldung.ref} jahr={jahr} entryLinks={data.entryLinks} />
+                    )}
                   </div>
                 </li>
               ))}
@@ -355,10 +361,13 @@ export function ErklaerungView({
             </dl>
           </Surface>
         ) : null}
-        {vor.basisKvPvCent || vor.sonstigeVorsorgeCent ? (
+        {vor.altersvorsorgeCent || vor.basisKvPvCent || vor.sonstigeVorsorgeCent ? (
           <Surface aria-labelledby="vor-heading">
             <SurfaceTitle id="vor-heading">Vorsorgeaufwand</SurfaceTitle>
             <dl className="mt-3 divide-y text-sm">
+              {vor.altersvorsorgeCent ? (
+                <AmountRow label="Rentenversicherung, abziehbarer Betrag" cent={vor.altersvorsorgeCent} />
+              ) : null}
               <AmountRow label="Basis-Kranken- und Pflegeversicherung" cent={vor.basisKvPvCent} />
               <AmountRow label="Sonstige Vorsorgeaufwendungen" cent={vor.sonstigeVorsorgeCent} />
               <AmountRow

@@ -323,7 +323,7 @@ export function ElsterComparison({ matches, belege, omitted, onSelect, onAnswer 
       {(manual.length > 0 || skipped.length > 0) && (
         <aside className="border-t px-(--pad) pb-2 text-[13px] @min-[480px]:text-sm">
           {(manual.length > 0 || reasons.length > 0) && (
-            <h3 className="flex h-10 items-center font-bold">Selbst eintragen</h3>
+            <h3 className="flex min-h-10 items-center font-bold">Das kann Tax-Tracker noch nicht übernehmen</h3>
           )}
           {manual.map(({ value, beleg, key }) => (
             <div key={key} className="flex items-baseline justify-between gap-2">

@@ -55,10 +55,11 @@ export function eingabenSha256(
       adressen: { ...current, von: undefined, bis: undefined, index: profile.adressen.indexOf(current) },
       staetten: profile.staetten.map(({ ki_name: _kiName, von: _von, bis: _bis, ...staette }) => staette),
     };
+  const { ohneAbwesenheit: _ohneAbwesenheit, ...elsterKalender } = kalender;
   return createHash("sha256")
     .update(
       JSON.stringify(
-        canonical([EST_MAPPING_VERSION, jahr, elsterProfile, angaben, content(entries), depreciation, kalender]),
+        canonical([EST_MAPPING_VERSION, jahr, elsterProfile, angaben, content(entries), depreciation, elsterKalender]),
       ),
     )
     .digest("hex");
@@ -111,23 +112,22 @@ export function distributeRoundedEuros(cents: readonly number[], targetEuro: num
   return result;
 }
 
-// WHY: BMF Entfernungspauschale Rz. 14 & 22: tax-free Sammelbeförderung yields no allowance; car km consume the 20 km tier first.
+// WHY: BMF Entfernungspauschale Rz. 14 & 22: tax-free Sammelbeförderung yields no allowance; other transport consumes the 20 km tier first because the car has no cap.
 export function commuteAmounts(
   { tage, km_pkw, km_oepnv }: { tage: number; km_pkw: number; km_oepnv: number },
   rates: Jahreswerte,
 ) {
+  const longAmount = (distance: number) => tage * Math.max(0, distance - 20) * rates.entfernung_ab_21_km_cent;
   const distanceAmount = (distance: number) =>
-    tage *
-    (Math.min(distance, 20) * rates.entfernung_bis_20_km_cent +
-      Math.max(0, distance - 20) * rates.entfernung_ab_21_km_cent);
+    tage * Math.min(distance, 20) * rates.entfernung_bis_20_km_cent + longAmount(distance);
   const eligibleKm = km_pkw + km_oepnv;
-  const total = distanceAmount(eligibleKm);
-  const car = distanceAmount(km_pkw);
+  const other = distanceAmount(km_oepnv);
+  const longOther = longAmount(km_oepnv);
   return {
-    car,
-    other: total - car,
-    longCar: Math.max(0, km_pkw - 20) * tage * rates.entfernung_ab_21_km_cent,
-    longOther: Math.max(0, eligibleKm - Math.max(20, km_pkw)) * tage * rates.entfernung_ab_21_km_cent,
+    car: distanceAmount(eligibleKm) - other,
+    other,
+    longCar: longAmount(eligibleKm) - longOther,
+    longOther,
   };
 }
 
@@ -282,11 +282,14 @@ export function berechne<P extends Profile | null>(
       text: "Die Kirchensteuererstattungen übersteigen die Zahlungen. Der Überhang erhöht den Gesamtbetrag der Einkünfte (§ 10 Abs. 4b Satz 3 EStG).",
       ref: { entryIds: [...kistPaidRows, ...kistRefunds].map(({ id }) => id) },
     });
+  const kvRef = {
+    entryIds: [...lstb.filter(({ payload }) => payload.kv_an_cent > 0), ...kvMeldungen].map(({ id }) => id),
+  };
   if (kvMeldungen.length && lStbCent("kv_an_cent") > 0)
     hinweise.push({
       code: "vor-kv-doppelt",
       text: "KV- und PV-Beiträge aus der Lohnsteuerbescheinigung werden automatisch übernommen. Erfasse in der Kassenmeldung nur Beiträge außerhalb der Bescheinigung.",
-      ref: { entryIds: [...lstb.filter(({ payload }) => payload.kv_an_cent > 0), ...kvMeldungen].map(({ id }) => id) },
+      ref: kvRef,
     });
   if (fremderLohnersatz.length)
     fehler.push({
@@ -301,7 +304,8 @@ export function berechne<P extends Profile | null>(
       ref: { angabe: "ergaenzend_text" },
     });
   }
-  const invalidClasses = lstb.filter(({ payload }) => payload.steuerklasse === 3 || payload.steuerklasse === 4);
+  const invalidClasses = lstb.filter(({ payload }) => [3, 4, 5].includes(payload.steuerklasse));
+  const singleParentClasses = lstb.filter(({ payload }) => payload.steuerklasse === 2);
   const badDistance = wege.filter(
     ({ payload: { km, km_pkw, km_sammel, km_oepnv } }) => km !== km_pkw + km_sammel + km_oepnv,
   );
@@ -337,7 +341,7 @@ export function berechne<P extends Profile | null>(
   if (doppelteWege.length)
     fehler.push({
       code: "wege-doppelt",
-      text: "Je Wohnort und Tätigkeitsstätte ist nur ein Arbeitsweg möglich. Die Fahrtage kommen aus dem Kalender.",
+      text: "Je Wohnort und Tätigkeitsstätte ist nur ein Arbeitsweg möglich. Die Fahrtage kommen aus dem Kalender. Wechselnde Verkehrsmittel auf derselben Strecke kann Tax-Tracker noch nicht nach Tagen aufteilen.",
       ref: { entryIds: doppelteWege.map(({ id }) => id) },
     });
   if (ohneFahrtage.length)
@@ -386,6 +390,12 @@ export function berechne<P extends Profile | null>(
       text: `Laut Kalender arbeitest du an ${kalender.homeofficeTage} Tagen im Homeoffice. Leg einen Homeoffice-Eintrag an, damit sie zählen.`,
       ref: { entryIds: [] },
     });
+  if (kalender.ohneAbwesenheit)
+    hinweise.push({
+      code: "kalender-ohne-abwesenheit",
+      text: `Im Kalender steht für ${jahr} weder Urlaub noch Krankheit. Stimmt das? An solchen Tagen zählt weder Fahrt noch Homeoffice.`,
+      ref: { entryIds: [] },
+    });
   if (missingDuration.length)
     fehler.push({
       code: "arbeitsmittel-nutzungsdauer",
@@ -395,8 +405,14 @@ export function berechne<P extends Profile | null>(
   if (invalidClasses.length)
     hinweise.push({
       code: "steuerklasse",
-      text: "Die Steuerklasse 3 oder 4 passt üblicherweise nicht zur Einzelveranlagung einer ledigen Person.",
+      text: "Die Steuerklasse 3, 4 oder 5 passt üblicherweise nicht zur Einzelveranlagung einer ledigen Person. Eine Zusammenveranlagung unterstützt Tax-Tracker nicht.",
       ref: { entryIds: invalidClasses.map(({ id }) => id) },
+    });
+  if (singleParentClasses.length)
+    hinweise.push({
+      code: "steuerklasse-2",
+      text: "Zur Steuerklasse 2 gehört der Entlastungsbetrag für Alleinerziehende. Er wird in der Anlage Kind beantragt. Die unterstützt Tax-Tracker noch nicht, deshalb fehlt er in der Erklärung.",
+      ref: { entryIds: singleParentClasses.map(({ id }) => id) },
     });
   if (profile) {
     if (profile.person.geburtsdatum > `${jahr}-12-31`)
@@ -671,18 +687,32 @@ export function berechne<P extends Profile | null>(
     lStbCent("kv_an_cent") +
     sumBy(kvMeldungen, ({ payload }) => krankengeldCent(payload)) -
     kvErstattetMitKrankengeldCent;
-  const basisKvPvCent = Math.max(
-    0,
+  const kvPvSaldoCent =
     kvMitKrankengeldCent -
-      Math.round((kvMitKrankengeldCent * 4) / 100) +
-      lStbCent("pv_an_cent") +
-      sumBy(
-        kvMeldungen,
-        ({ payload }) => (payload.ohne_krankengeld_cent ?? 0) + payload.pv_cent - (payload.zuschuss_cent ?? 0),
-      ) -
-      (kvErstattetCent - kvErstattetMitKrankengeldCent) -
-      lStbCent("kv_zuschuss_24a_cent") -
-      lStbCent("kv_zuschuss_24c_cent"),
+    Math.round((kvMitKrankengeldCent * 4) / 100) +
+    lStbCent("pv_an_cent") +
+    sumBy(
+      kvMeldungen,
+      ({ payload }) => (payload.ohne_krankengeld_cent ?? 0) + payload.pv_cent - (payload.zuschuss_cent ?? 0),
+    ) -
+    (kvErstattetCent - kvErstattetMitKrankengeldCent) -
+    lStbCent("kv_zuschuss_24a_cent") -
+    lStbCent("kv_zuschuss_24c_cent");
+  if (kvErstattetCent > 0 && kvPvSaldoCent < 0)
+    hinweise.push({
+      code: "vor-kv-erstattungsueberhang",
+      text: "Die Erstattungen zur Kranken- und Pflegeversicherung übersteigen die Beiträge. Der Überhang erhöht den Gesamtbetrag der Einkünfte (§ 10 Abs. 4b Satz 3 EStG).",
+      ref: kvRef,
+    });
+  const basisKvPvCent = Math.max(0, kvPvSaldoCent);
+  const rvAgCent = lStbCent("rv_ag_cent");
+  const altersvorsorgeCent = Math.max(
+    0,
+    Math.round(
+      (Math.min(lStbCent("rv_an_cent") + rvAgCent, rates.altersvorsorge_hoechstbetrag_cent) *
+        rates.altersvorsorge_pct) /
+        100,
+    ) - rvAgCent,
   );
   const sonstigeVorsorgeCent =
     lStbCent("av_an_cent") +
@@ -698,8 +728,8 @@ export function berechne<P extends Profile | null>(
   const hoechstbetragCent = hasSteuerfreierZuschuss ? 190_000 : 280_000;
   const so23SteuerpflichtigCent = soGewinnCent >= rates.freigrenze_23_cent ? soGewinnCent : 0;
   const so22SteuerpflichtigCent = soEinkuenfteCent >= rates.freigrenze_22_nr3_cent ? soEinkuenfteCent : 0;
-  const pflichtSchwelleCent = rates.grundfreibetrag_cent + pauschbetragCent + 3_600;
   const pflichtgrenzeCent = 41_000;
+  const soSteuerpflichtigCent = so23SteuerpflichtigCent + so22SteuerpflichtigCent;
   const untaxedKapNetCent =
     sumBy(kapOhneAbzug, ({ payload }) => payload.ertraege_cent - (payload.verlust_sonst_cent ?? 0)) -
     Math.min(
@@ -715,28 +745,34 @@ export function berechne<P extends Profile | null>(
     },
     {
       // WHY: for VZ 2022–2025 § 46 Abs. 2 Nr. 3 triggers whenever the payroll Mindestvorsorgepauschale exceeds deductible KV/PV
-      zutreffend: lstb.length > 0 && lStbCent("kv_an_cent") === 0 && lohn.bruttoCent > pflichtSchwelleCent,
+      zutreffend: lstb.length > 0 && lStbCent("kv_an_cent") === 0 && lohn.bruttoCent > rates.pflicht_lohngrenze_cent,
       code: "mindestvorsorgepauschale",
       text: "Keine KV-Beiträge auf der Lohnsteuerbescheinigung über der Lohngrenze – Mindestvorsorgepauschale wahrscheinlich (Pflicht prüfen)",
       norm: "§ 46 Abs. 2 Nr. 3 EStG",
     },
     {
-      zutreffend: year.angaben.elstam_freibetrag && lohn.bruttoCent > pflichtSchwelleCent,
+      zutreffend: year.angaben.elstam_freibetrag && lohn.bruttoCent > rates.pflicht_lohngrenze_cent,
       code: "elstam-freibetrag",
       text: "ELStAM-Freibetrag und Arbeitslohn über der gesetzlichen Schwelle",
       norm: "§ 46 Abs. 2 Nr. 4 EStG",
     },
     {
-      zutreffend: lohnersatzCent > pflichtgrenzeCent,
+      zutreffend: lstb.length > 0 && lohnersatzCent > pflichtgrenzeCent,
       code: "lohnersatz",
       text: "Lohnersatzleistungen über 410 €",
       norm: "§ 46 Abs. 2 Nr. 1 EStG",
     },
     {
-      zutreffend: so23SteuerpflichtigCent + so22SteuerpflichtigCent > pflichtgrenzeCent,
+      zutreffend: lstb.length > 0 && soSteuerpflichtigCent > pflichtgrenzeCent,
       code: "nebeneinkuenfte",
       text: "Steuerpflichtige sonstige Einkünfte über 410 €",
       norm: "§ 46 Abs. 2 Nr. 1 EStG",
+    },
+    {
+      zutreffend: lstb.length === 0 && soSteuerpflichtigCent > rates.grundfreibetrag_cent,
+      code: "grundfreibetrag",
+      text: "Einkünfte ohne Arbeitslohn über dem Grundfreibetrag",
+      norm: "§ 56 Satz 1 Nr. 2 Buchst. a EStDV",
     },
     {
       zutreffend: untaxedKapNetCent > 0,
@@ -813,6 +849,7 @@ export function berechne<P extends Profile | null>(
         ),
       },
       vor: {
+        altersvorsorgeCent,
         basisKvPvCent,
         sonstigeVorsorgeCent,
         hoechstbetragCent,

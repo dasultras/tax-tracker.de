@@ -17,7 +17,8 @@ export function TransmittedNotice() {
   return (
     <p className="flex items-center gap-2 rounded-lg border bg-accent-subtle px-4 py-3 text-sm text-accent-subtle-foreground">
       <LockKeyhole aria-hidden="true" className="size-4 shrink-0" />
-      Dieses Steuerjahr wurde übermittelt und ist schreibgeschützt.
+      Dieses Steuerjahr wurde übermittelt und ist schreibgeschützt. Fehler entdeckt? Die Korrektur geht direkt an dein
+      Finanzamt, zum Beispiel über Mein ELSTER.
     </p>
   );
 }
