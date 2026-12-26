@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "../packages/shared/src/contracts/health";
 import { acknowledgeEricNotice } from "./eric-notice";
-import { testCards, wage } from "./mcp-cards";
+import { cardAccount, testCards, wage } from "./mcp-cards";
 import { capturePrMedia } from "./pr-media";
 
 const redirectUri = "https://mcp-client.example/callback";
@@ -69,7 +69,7 @@ for (const flow of ["cards", "consent", "denial", "read-only default", "read-onl
       errorCallbackURL: `/login?${signedQuery}`,
       oauth_query: signedQuery,
     });
-    await page.getByRole("button", { name: flow === "cards" ? /^Robin/ : /^Alice/ }).click();
+    await page.getByRole("button", { name: flow === "cards" ? cardAccount : /^Alice/ }).click();
     await expect(page.getByRole("heading", { name: "MCP-Zugriff freigeben" })).toBeVisible();
     await expect(page.locator("[data-outcome]")).toHaveCount(0);
     await expect(page.getByText("Playwright MCP")).toBeVisible();

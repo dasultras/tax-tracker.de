@@ -3,6 +3,8 @@ import { expect, type Page } from "@playwright/test";
 import { acknowledgeEricNotice } from "./eric-notice";
 import { capturePrMedia } from "./pr-media";
 
+export const cardAccount = "Mika";
+
 export const wage = {
   arbeitgeber_label: "Playwright GmbH",
   steuerklasse: 1,
@@ -316,7 +318,7 @@ export async function testCards(
     await expect(task).toHaveURL(/\/login\?/);
     expect(new URL(task.url()).searchParams.get("callbackURL")).toBe(path);
     await task.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
-    await task.getByRole("button", { name: /^Robin/ }).click();
+    await task.getByRole("button", { name: cardAccount }).click();
     await expect(task).toHaveURL(url);
     await expect(task.getByRole("navigation").filter({ hasNotText: "Impressum" })).toHaveCount(0);
     return task;
@@ -327,7 +329,7 @@ export async function testCards(
   await setup.setViewportSize({ width: 320, height: 800 });
   expect(await setup.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await setup.setViewportSize({ width: 390, height: 844 });
-  await setup.getByLabel("Vorname", { exact: true }).fill("Robin");
+  await setup.getByLabel("Vorname", { exact: true }).fill(cardAccount);
   await setup.getByRole("button", { name: "Speichern", exact: true }).click();
   await expect(setup.getByText("Zertifikat hochladen")).toBeVisible();
   await backToChat();
