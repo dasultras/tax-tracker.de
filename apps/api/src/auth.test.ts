@@ -97,7 +97,7 @@ test("publishes sign-in methods and logs skipped settings without credentials", 
   expect(output).toContain("spotify");
 });
 
-test("serves Google and passkeys during slow OIDC discovery and retries only the unavailable provider", async () => {
+test("shares OIDC discovery, times out and retries without blocking Google or passkeys", async () => {
   const child = Bun.spawn(
     [
       process.execPath,
@@ -107,18 +107,21 @@ test("serves Google and passkeys during slow OIDC discovery and retries only the
         import { migrateDatabase } from "@tax-tracker/shared/db";
         const discovery = Promise.withResolvers();
         let requests = 0;
-        let bounded = false;
-        globalThis.fetch = async (input, options) => {
+        let started;
+        const metadata = () => Response.json({
+          issuer: "https://id.example.com",
+          jwks_uri: "https://id.example.com/jwks",
+          authorization_endpoint: "https://id.example.com/authorize",
+          token_endpoint: "https://id.example.com/token",
+        });
+        globalThis.fetch = async () => {
           if (++requests === 1) {
-            bounded = (options?.signal ?? input.signal) instanceof AbortSignal;
+            started = Date.now();
             return discovery.promise;
           }
-          return Response.json({
-            issuer: "https://id.example.com",
-            jwks_uri: "https://id.example.com/jwks",
-            authorization_endpoint: "https://id.example.com/authorize",
-            token_endpoint: "https://id.example.com/token",
-          });
+          if (requests === 2) return new Response(null, { status: 503 });
+          await Bun.sleep(20);
+          return metadata();
         };
         const { app } = await import("./app");
         const { database } = await import("./db");
@@ -130,16 +133,20 @@ test("serves Google and passkeys during slow OIDC discovery and retries only the
           headers: { origin: "http://localhost:3000", "content-type": "application/json" },
           body: JSON.stringify({ provider }),
         })).status;
-        const timeout = setTimeout(() => process.exit(1), 2000);
+        const timeout = setTimeout(() => process.exit(1), 15_000);
         const google = await signIn("google");
         const passkey = await request("auth/passkey/generate-authenticate-options");
         const before = await methods();
-        clearTimeout(timeout);
-        discovery.resolve(new Response(null, { status: 503 }));
-        await Bun.sleep(0);
+        const signIns = () => Promise.all([signIn("oidc"), signIn("oidc")]);
+        const initial = await signIns();
+        const elapsed = Date.now() - started;
+        const unavailable = await signIn("oidc");
         const failed = await methods();
-        const retry = await signIn("oidc");
-        console.log(JSON.stringify({ google, rpId: (await passkey.json()).rpId, before, failed, retry, after: await methods(), bounded, requests }));
+        const retried = await signIns();
+        discovery.resolve(metadata());
+        await Bun.sleep(0);
+        clearTimeout(timeout);
+        console.log(JSON.stringify({ google, rpId: (await passkey.json()).rpId, before, initial, elapsed, unavailable, failed, retried, after: await methods(), requests }));
       `,
     ],
     {
@@ -158,17 +165,21 @@ test("serves Google and passkeys during slow OIDC discovery and retries only the
   expect(await child.exited).toBe(0);
   const google = { id: "google", name: "Google" };
   const unavailable = { providers: [google], passkeyRpId: "localhost", oidcUnavailable: true };
-  expect(JSON.parse(output.trim().split("\n").pop()!)).toEqual({
+  const { elapsed, ...result } = JSON.parse(output.trim().split("\n").pop()!);
+  expect(elapsed).toBeGreaterThanOrEqual(9900);
+  expect(elapsed).toBeLessThan(15_000);
+  expect(result).toEqual({
     google: 200,
     rpId: "localhost",
     before: unavailable,
     failed: unavailable,
-    retry: 200,
-    bounded: true,
-    requests: 2,
+    initial: [404, 404],
+    unavailable: 404,
+    retried: [200, 200],
+    requests: 3,
     after: { ...unavailable, providers: [google, { id: "oidc", name: "Single Sign-on" }], oidcUnavailable: false },
   });
-});
+}, 30_000);
 
 test("advertises the configured passkey RP ID to signed-in users", async () => {
   const { cookie } = await createTestSession("alice@tax-tracker.local", "Alice");

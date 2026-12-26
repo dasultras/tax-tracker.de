@@ -1,10 +1,11 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { cimd } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
 import { passkey } from "@better-auth/passkey";
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
 import { parseEnv } from "@tax-tracker/shared/env";
-import { betterAuth } from "better-auth";
+import { betterAuth, type AuthContext } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { genericOAuth, jwt } from "better-auth/plugins";
@@ -15,7 +16,6 @@ import { logEvent } from "./logger";
 
 const env = parseEnv(process.env);
 const { socialProviders, oidc } = readSignInProviders(process.env, env);
-const oauth = genericOAuth({ config: [] });
 export const passkeyRpId = env.PASSKEY_RP_ID;
 const allowedEmails = new Set(env.AUTH_ALLOWED_EMAILS);
 const dynamicBaseURL = env.EXTRA_WEB_ORIGINS.length > 0;
@@ -25,6 +25,28 @@ const additionalClientScopes = [mcpTaxWriteScope, offlineAccessScope];
 const mcpScopes = [...defaultClientScopes, ...additionalClientScopes];
 export const oauthIssuer = new URL(env.BETTER_AUTH_URL).origin;
 export const mcpResource = new URL("/mcp", oauthIssuer).href;
+
+let discovery: Promise<void> | undefined;
+
+function discoverOidc(context: AuthContext) {
+  if (!oidc || context.socialProviders.some(({ id }) => id === oidc.providerId)) return;
+  if (discovery) return discovery;
+
+  const plugin = genericOAuth({ config: [oidc] });
+  // UPSTREAM: Generic OAuth init has no cancellation option. Ignore results after the deadline.
+  const init = plugin.init({ ...context, socialProviders: [] });
+  discovery = Promise.race([init, delay(10_000, undefined, { ref: false })])
+    .then((result) => {
+      const provider = result?.context.socialProviders[0];
+      if (provider) context.socialProviders.push(provider);
+      else logEvent("warn", "oidc_discovery_failed");
+    })
+    .catch(() => logEvent("warn", "oidc_discovery_failed"))
+    .finally(() => {
+      discovery = undefined;
+    });
+  return discovery;
+}
 
 function isAllowedEmail(email: string): boolean {
   return env.AUTH_ACCESS_MODE === "oidc" || allowedEmails.has(email.toLowerCase());
@@ -67,6 +89,12 @@ export const auth = betterAuth({
   socialProviders,
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
+      if (
+        oidc &&
+        (ctx.body?.provider ?? ctx.body?.providerId ?? ctx.query?.provider ?? ctx.params?.id) === oidc.providerId
+      ) {
+        await discoverOidc(ctx.context);
+      }
       if (ctx.path !== "/oauth2/authorize" && ctx.path !== "/oauth2/consent" && ctx.path !== "/oauth2/public-client")
         return;
       const activeSession = await getSessionFromCtx(ctx);
@@ -137,7 +165,13 @@ export const auth = betterAuth({
       },
     }),
     cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
-    oauth,
+    {
+      id: "oidc",
+      init(context) {
+        // WHY: Waiting for discovery here also blocks other providers and passkeys.
+        void discoverOidc(context);
+      },
+    },
     ...(passkeyRpId
       ? [
           passkey({
@@ -150,17 +184,6 @@ export const auth = betterAuth({
       : []),
   ],
 });
-
-// UPSTREAM: Only Better Auth's retry hook bounds discovery with an AbortSignal.
-if (oidc)
-  void auth.$context
-    .then(async (context) => {
-      context.genericOAuthPendingDiscovery.set(oidc.providerId, oidc);
-      const request = { context, params: { id: oidc.providerId }, headers: new Headers() };
-      const [discovery] = oauth.hooks.before;
-      await discovery?.handler(request);
-    })
-    .catch(() => logEvent("warn", "oidc_discovery_failed"));
 
 export async function getSignInMethods() {
   const { socialProviders: registered } = await auth.$context;
