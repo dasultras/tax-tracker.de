@@ -59,8 +59,12 @@ jobs:
           cache-from: ${{ steps.buildx.outcome == 'success' && 'type=gha' || '' }}
           cache-to: ${{ steps.buildx.outcome == 'success' && 'type=gha,mode=max' || '' }}
 
-  e2e:
+  playwright:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
     env:
       TEST_S3: "1"
     steps:
@@ -77,13 +81,22 @@ jobs:
       - name: Start Dev-OIDC and S3
         run: docker compose -f compose.dev.yml up -d --wait oidc s3
       - name: S3 storage tests
-        run: bun run --filter @tax-tracker/api test
+        if: matrix.shard == 1
+        run: bun run --filter @tax-tracker/api test ./src/services/documents.test.ts
       - name: Playwright E2E tests with S3 storage
         id: e2e
-        run: bun run test:e2e
+        run: bun run test:e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       - name: Upload Playwright report
         if: failure() && steps.e2e.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: playwright-report/
+
+  e2e:
+    needs: playwright
+    if: always()
+    runs-on: ubuntu-slim
+    steps:
+      - name: Require all Playwright shards to pass
+        run: test "${{ needs.playwright.result }}" = success
