@@ -32,7 +32,7 @@ export async function showTask(initial: Task, signal: AbortSignal) {
   );
   await refresh();
 
-  async function refresh() {
+  async function refresh(feedback = "") {
     if (busy || dirty) return;
     busy = true;
     const tools = app.getHostCapabilities()?.serverTools;
@@ -43,7 +43,7 @@ export async function showTask(initial: Task, signal: AbortSignal) {
     if (fresh.success) current = fresh.data;
     const card = el("article");
     if ("antraege" in current) {
-      requests(card, current, fresh.success && result?.["_meta"]?.canWrite === true);
+      requests(card, current, fresh.success && result?.["_meta"]?.canWrite === true, feedback);
     } else if ("entries" in current) {
       const { entries, jahr, url, locked } = current;
       card.append(el("h2", "", `Bescheinigungen ${jahr}`));
@@ -107,7 +107,8 @@ export async function showTask(initial: Task, signal: AbortSignal) {
       list.append(el("label", "", label, input));
     }
     card.replaceChildren(el("h2", "", `Anträge ${jahr}`), list);
-    if (editable) card.append(el("div", "actions", save), notice);
+    if (editable) card.append(el("div", "actions", save));
+    if (editable || feedback) card.append(notice);
 
     async function submit() {
       const { guenstiger, ...rest } = changes;
@@ -136,7 +137,7 @@ export async function showTask(initial: Task, signal: AbortSignal) {
         notice.textContent = value.message;
         if ("status" in value && value.status === 409) {
           dirty = false;
-          await refresh();
+          await refresh(value.message);
         }
         return;
       }

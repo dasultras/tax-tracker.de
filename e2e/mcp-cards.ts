@@ -112,6 +112,25 @@ export async function testCards(
   await toggle(/Günstigerprüfung/).click();
   await save.click();
   await expect(frame.getByText(/Sparer-Pauschbetrag/)).toBeVisible();
+  const message = "Dieses Steuerjahr wurde übermittelt und ist schreibgeschützt.";
+  const saved = await callTool("get_antraege", year);
+  await page.route(
+    "**/mcp",
+    (route) => {
+      const { id, params } = route.request().postDataJSON();
+      const result =
+        params.name === "update_year_angaben"
+          ? { isError: true, structuredContent: { status: 409, message } }
+          : { structuredContent: saved, _meta: { canWrite: false } };
+      return route.fulfill({ json: { jsonrpc: "2.0", id, result: { content: [], ...result } } });
+    },
+    { times: 2 },
+  );
+  await save.click();
+  await expect(toggle(/Günstigerprüfung/)).toBeDisabled();
+  await expect(toggle(/Günstigerprüfung/)).not.toBeChecked();
+  await expect(save).toHaveCount(0);
+  await expect(frame.getByRole("status")).toHaveText(message);
   await show("get_antraege", year, true, false);
   await expect(toggle(/Günstigerprüfung/)).toBeDisabled();
   await expect(toggle(/Günstigerprüfung/)).not.toBeChecked();
