@@ -27,13 +27,14 @@ import {
 import { auth, mcpResource, oauthIssuer } from "./auth";
 import { database } from "./db";
 import { setLogLevel } from "./logger";
-import { redactPrivateLabels, redactServerMeldungen } from "./mcp";
+import { redactServerMeldungen } from "./mcp";
 import { REFERENCE_TOPICS } from "./mcp-reference";
 import { setAddressFetcher } from "./services/addresses";
 import { acknowledgeEricNotice } from "./services/eric-notice";
 import { setEricFetcher } from "./services/eric";
 import { createEntry, listEntries } from "./services/entries";
 import { saveProfile } from "./services/profile";
+import { createRedactor } from "./services/redaction";
 import { getValidation, profileRedactionValues } from "./services/tax-validation";
 import { defaultAngaben, getTaxYear, upsertTaxYear } from "./services/tax-years";
 
@@ -1199,7 +1200,7 @@ describe("MCP tools", () => {
           }),
           expect.objectContaining({
             id: classCIbanDocId,
-            filename: "[Belegdatei]",
+            filename: "Kontoauszug_[geschwärzt].pdf",
             klasse: "C",
           }),
         ]),
@@ -1403,6 +1404,109 @@ describe("MCP tools", () => {
         ]),
       },
     });
+  });
+
+  test("masks every private value in titles and labels and restores them on edits", async () => {
+    const titel = privateValues.join(" | ");
+    const quelle_label = `Konto ${profile.person.name}`;
+    const { id } = createEntry(owner.user.id, jahr, {
+      kind: "kap.ohne_abzug",
+      titel,
+      payload: { quelle_label, inland: true, ertraege_cent: 100 },
+      herkunft: "nutzer",
+      via: "web",
+    });
+    const { structuredContent } = (await call("list_entries", { jahr })) as {
+      structuredContent: { entries: [{ titel: string; payload: object }] };
+    };
+    const [masked] = structuredContent.entries;
+    expect(masked.payload).toMatchObject({ quelle_label: "Konto [geschwärzt]" });
+    await call("update_entry", {
+      jahr,
+      id,
+      kind: "kap.ohne_abzug",
+      titel: masked.titel,
+      payload: { ...masked.payload, ertraege_cent: 200 },
+      herkunft: "nutzer",
+    });
+    expect(listEntries(owner.user.id, jahr)).toMatchObject([{ titel, payload: { quelle_label, ertraege_cent: 200 } }]);
+  });
+
+  test("masks alternative spellings in filenames and keeps ordinary words readable", async () => {
+    saveProfile(other.user.id, {
+      ...profile,
+      person: { ...profile.person, name: "Müller", vorname: "Jörg", idnr: "86095742719", geburtsdatum: "1991-03-12" },
+      adressen: [{ id: "home", strasse: "Gänseweg", hausnr: "64", plz: "46537", ort: "Au" }],
+      telefon: "+49 170 5551234",
+      bufa: "5101",
+      stnr13: "5101012345678",
+      bank: { ...profile.bank, inhaber: "Ng" },
+    });
+    const spellings = {
+      "Lohn_Mu\u0308ller.pdf": "Lohn_[geschwärzt].pdf",
+      "Lohn_Mueller.pdf": "Lohn_[geschwärzt].pdf",
+      "Lohn_Joerg.pdf": "Lohn_[geschwärzt].pdf",
+      "joergmueller.pdf": "[geschwärzt].pdf",
+      "LohnJörgMüller.pdf": "Lohn[geschwärzt].pdf",
+      "Lohn_Ng.pdf": "Lohn_[geschwärzt].pdf",
+      "Mietvertrag_Gaenseweg_64.pdf": "Mietvertrag_[geschwärzt].pdf",
+      "geb_12031991.pdf": "geb_[geschwärzt].pdf",
+      "geb_19910312.pdf": "geb_[geschwärzt].pdf",
+      "geb_12_03_1991.pdf": "geb_[geschwärzt].pdf",
+      "geb_12.3.1991.pdf": "geb_[geschwärzt].pdf",
+      "Girokonto_0013784926_Kontoauszug_20250101.pdf": "Girokonto_[geschwärzt]_Kontoauszug_20250101.pdf",
+      "Kontoauszug_DE71.2105.0170.0013.7849.26.pdf": "Kontoauszug_[geschwärzt].pdf",
+      "IdNr_86.095.742.719.pdf": "IdNr_[geschwärzt].pdf",
+      "Steuernr_101_1234_5678.pdf": "Steuernr_[geschwärzt].pdf",
+      "Steuernr_01-12345678.pdf": "Steuernr_[geschwärzt].pdf",
+      "Tel_0170_5551234.pdf": "Tel_[geschwärzt].pdf",
+      "Tel_0049 170 5551234.pdf": "Tel_[geschwärzt].pdf",
+      "Rechnung_46537_Au.pdf": "Rechnung_[geschwärzt]_[geschwärzt].pdf",
+      "Ausgaben Laptop 64 GB 1.299,00 EUR 2023.pdf": "Ausgaben Laptop 64 GB 1.299,00 EUR 2023.pdf",
+      "Miete 5101 € und 46537,20.pdf": "Miete 5101 € und 46537,20.pdf",
+    };
+    const rows = Object.entries(spellings).map(([filename, expected], index) => ({
+      id: crypto.randomUUID(),
+      filename,
+      expected,
+      sha256: String(index).padStart(64, "0"),
+    }));
+    database
+      .insert(documents)
+      .values(
+        rows.map(({ id, filename, sha256 }) => ({
+          id,
+          filename,
+          sha256,
+          userId: other.user.id,
+          storageKey: `${other.user.id}/${id}.enc`,
+          mime: "application/pdf",
+          size: 1,
+          klasse: "C" as const,
+          via: "web",
+        })),
+      )
+      .run();
+    expect(await call("list_documents", {}, other.tokens.access_token)).toMatchObject({
+      structuredContent: {
+        documents: expect.arrayContaining(
+          rows.map(({ id, expected }) => expect.objectContaining({ id, filename: expected })),
+        ),
+      },
+    });
+  });
+
+  test("logs only the error name when a tool fails unexpectedly", async () => {
+    expect(await call("delete_entry", { jahr, id: "missing" })).toMatchObject({ structuredContent: { status: 404 } });
+    expect(logOutput(logs)).not.toContain('"level":"error"');
+    database.$client.run("update profiles set data_enc = x'00' where user_id = ?", [owner.user.id]);
+    expect(await call("get_profile_status")).toMatchObject({ isError: true, structuredContent: { status: 500 } });
+    const errors = logOutput(logs)
+      .split("\n")
+      .filter((line) => line.includes('"level":"error"'));
+    expect(errors.map((line) => JSON.parse(line))).toEqual([
+      { time: expect.any(String), level: "error", event: "mcp_tool_failed", code: "Error" },
+    ]);
   });
 
   test("rejects invalid entries without echoing private input", async () => {
@@ -1786,12 +1890,13 @@ describe("MCP tools", () => {
   });
 });
 
-test("redacts all address text fields without stripping house numbers or suffixes from titles", () => {
+test("redacts names, addresses and workplaces without hitting ordinary words, numbers or suffixes", () => {
   const draft = {
-    person: {},
+    person: { vorname: "Jan Peter", name: "von Berg" },
     adressen: [
       { id: "home", strasse: "Marktstraße", hausnr: "5", plz: "47051", ort: "Duisburg" },
       { id: "undated", strasse: "Rue de Test", hausnr: "8", ort: "Duisburg", plz_ausland: "BE-1000", staat: "Belgien" },
+      { id: "abroad", strasse: "Lange Gasse", hausnr: "7", ort: "Praha", plz_ausland: "110 00", staat: "Tschechien" },
       { id: "short", bis: "2022-12-31", strasse: "Dorfweg", hausnr: "2", plz: "79280", ort: "Au" },
       {
         id: "old",
@@ -1807,12 +1912,22 @@ test("redacts all address text fields without stripping house numbers or suffixe
     religion: [],
     staetten: [
       { id: "work", label: "Nordbau Altweg", strasse: "Werkweg 1", plz: "46535", ort: "Dinslaken", von: "2023-01-01" },
+      { id: "short", label: "C&A", strasse: "Ringallee 10-12", plz: "46535", ort: "Dinslaken", von: "2023-01-01" },
+      { id: "digits", label: "1&1", strasse: "Hafen 1", plz: "46535", ort: "Dinslaken", von: "2023-01-01" },
+      { id: "plain", label: "Arbeit", strasse: "Kai 3", plz: "46535", ort: "Dinslaken", von: "2023-01-01" },
     ],
   } satisfies ProfileDraft;
-  expect(redactPrivateLabels("Altweg 12a / Marktstraße 5", draft)).toBe("[geschwärzt] / [geschwärzt]");
-  expect(redactPrivateLabels("Nordbau Altweg 12a", draft)).toBe("[geschwärzt]");
-  expect(redactPrivateLabels("Rue de Test 8 BE-1000 Belgien", draft)).toBe("[geschwärzt] [geschwärzt] [geschwärzt]");
-  expect(redactPrivateLabels("USB-A Kabel 12 Altweg", draft)).toBe("USB-A Kabel 12 [geschwärzt]");
-  expect(redactPrivateLabels("Fahrt nach Au (Ausgaben 2025)", draft)).toBe("Fahrt nach [geschwärzt] (Ausgaben 2025)");
-  expect(redactPrivateLabels("Fahrt 46535 Dinslaken", draft)).toBe("Fahrt [geschwärzt] [geschwärzt]");
+  const redact = createRedactor([draft]);
+  expect(redact("Altweg 12a / Marktstraße 5")).toBe("[geschwärzt] / [geschwärzt]");
+  expect(redact("Nordbau Altweg 12a")).toBe("[geschwärzt]");
+  expect(redact("Rue de Test 8 BE-1000 Belgien")).toBe("[geschwärzt] [geschwärzt] [geschwärzt]");
+  expect(redact("110 00 Praha")).toBe("[geschwärzt] [geschwärzt]");
+  expect(redact("USB-A Kabel 12 Altweg")).toBe("USB-A Kabel 12 [geschwärzt]");
+  expect(redact("Fahrt nach Au (Ausgaben 2025)")).toBe("Fahrt nach [geschwärzt] (Ausgaben 2025)");
+  expect(redact("Fahrt 46535 Dinslaken")).toBe("Fahrt [geschwärzt] [geschwärzt]");
+  expect(redact("Marktstr. 5, Ringallee")).toBe("[geschwärzt], [geschwärzt]");
+  expect(redact("Lohn 1&1 und C_A 2024")).toBe("Lohn [geschwärzt] und [geschwärzt] 2024");
+  expect(redact("Bergs Bücher von Jan")).toBe("[geschwärzt] Bücher von [geschwärzt]");
+  for (const text of ["Arbeitsmittel, Bergwerk", "Heidelberg Januar 2024", "Marktstrategie", "ca. 100 € am 1.1.2024"])
+    expect(redact(text)).toBe(text);
 });
