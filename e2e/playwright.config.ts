@@ -32,7 +32,7 @@ export default defineConfig({
     launchOptions: { env: { ...process.env, LANGUAGE: "de_DE" } },
     baseURL: "http://localhost:3000",
     // WHY: ELSTER returns transfer details even for synthetic declarations.
-    trace: live ? "off" : "retain-on-failure",
+    trace: live ? "off" : process.env.CI ? "on-first-retry" : "retain-on-failure",
     video: !live && process.env.CAPTURE_PR_MEDIA === "1" ? "on" : "off",
   },
   projects: [{ name: "chromium", use: devices["Desktop Chrome"] }],
