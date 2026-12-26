@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { capturePrMedia } from "./pr-media";
 
-const tasks = ["/einrichtung", "/bescheinigungen/2024"];
+const setup = "/einrichtung";
+const receipts = "/bescheinigungen/2024";
 
 async function signInAs(page: Page, account: "Alice" | "Mallory" | "Robin" | "Kim") {
   await page.goto("/login");
@@ -148,13 +149,10 @@ test("starts a provider configured only on the API", async ({ page, baseURL }) =
   expect(new URL(page.url()).searchParams.get("redirect_uri")).toBe(`${baseURL}/api/auth/callback/github`);
 });
 
-for (const path of tasks) {
+for (const path of [setup, receipts]) {
   test(`returns to ${path} after failed social sign-ins`, async ({ page }) => {
     await page.goto(path);
-    for (const [provider, authorize] of [
-      ["Google", "https://accounts.google.com/**"],
-      ["GitHub", "https://github.com/login/oauth/authorize**"],
-    ] as const) {
+    async function deny(provider: string, authorize: string) {
       await page.route(authorize, (route) => {
         const query = new URL(route.request().url()).searchParams;
         const callback = new URL(query.get("redirect_uri")!);
@@ -170,6 +168,8 @@ for (const path of tasks) {
       await expect(page.getByRole("main").getByRole("alert")).toBeVisible();
       expect(new URL(page.url()).searchParams.get("callbackURL")).toBe(path);
     }
+    await deny("Google", "https://accounts.google.com/**");
+    await deny("GitHub", "https://github.com/login/oauth/authorize**");
     const sso = page.getByRole("button", { name: "Mit Single Sign-on anmelden" });
     await sso.click();
     await page.getByRole("button", { name: /^Mallory/ }).click();
@@ -232,7 +232,7 @@ test("signs in with a named passkey and distinguishes two passkeys created on th
   await page.getByRole("button", { name: "Mit Passkey anmelden" }).click();
   await expect(page).toHaveURL("/app");
 
-  for (const path of tasks) {
+  async function retryPasskey(path: string) {
     await page.context().clearCookies();
     await page.goto(path);
     await page.evaluate(() => {
@@ -248,6 +248,9 @@ test("signs in with a named passkey and distinguishes two passkeys created on th
     await passkey.click();
     await expect(page).toHaveURL(path);
   }
+
+  await retryPasskey(setup);
+  await retryPasskey(receipts);
 
   await page.goto("/app/passkeys");
   await webAuthn.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId });
