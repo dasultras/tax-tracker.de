@@ -1,3 +1,4 @@
+import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { requireMcpAuth } from "@better-auth/mcp";
 import {
   createMcpHandler,
@@ -19,6 +20,7 @@ import {
   mcpAddAusnahmeInput,
   mcpAddEntryInput,
   mcpAddTagesregelInput,
+  mcpCalendarInput,
   mcpDeleteEntryInput,
   mcpEntrySchemaInput,
   mcpKalenderIdInput,
@@ -37,6 +39,7 @@ import { createInsufficientScopeError } from "better-auth/oauth2";
 import { Elysia } from "elysia";
 import { version } from "../package.json";
 import { auth, authMacro, isAllowedUser, mcpResource, oauthIssuer } from "./auth";
+import { cardUi, registerCards, readCalendarCard, entryMeta, cardWritable } from "./cards/server";
 import { database } from "./db";
 import { isLogLevelEnabled, logEvent } from "./logger";
 import {
@@ -52,7 +55,7 @@ import {
 import { listDocuments } from "./services/documents";
 import { assertNotRedacted, createEntry, deleteEntry, entryTextFields, updateEntry } from "./services/entries";
 import { getHealth } from "./services/health";
-import { addAusnahme, addRegel, deleteAusnahme, deleteRegel, getKalenderUebersicht } from "./services/kalender";
+import { addAusnahme, addRegel, deleteAusnahme, deleteRegel } from "./services/kalender";
 import { getProfileStatus, profilesForRedaction } from "./services/profile";
 import { createRedactor } from "./services/redaction";
 import { getValidation, readYearValidation, validateTaxYear } from "./services/tax-validation";
@@ -225,12 +228,13 @@ const redactedFields = new Set(["titel", "filename", ...entryTextFields]);
 
 function toolContent(db: YearReader, userId: string, data: object): CallToolResult {
   let redact: ReturnType<typeof createRedactor> | undefined;
-  const text = JSON.stringify(data, (key, value: unknown) => {
+  const { _meta, ...fields }: object & { _meta?: Record<string, unknown> } = data;
+  const text = JSON.stringify(fields, (key, value: unknown) => {
     if (typeof value !== "string" || !redactedFields.has(key)) return value;
     redact ??= createRedactor(profilesForRedaction(userId, db));
     return redact(value);
   });
-  return { content: [{ type: "text", text }], structuredContent: JSON.parse(text) };
+  return { content: [{ type: "text", text }], structuredContent: JSON.parse(text), _meta };
 }
 
 function toolError(error: unknown): CallToolResult {
@@ -332,17 +336,19 @@ function registerEntrySchemaTool(server: McpServer, userId: string) {
   );
 }
 
-function registerTaxReadTools(server: McpServer, { userId }: { userId: string }) {
-  server.registerTool(
+function registerTaxReadTools(server: McpServer, userId: string, canWrite: boolean) {
+  registerAppTool(
+    server,
     "get_kalender",
     {
+      _meta: { ui: cardUi },
       title: "Arbeits- und Homeoffice-Kalender",
       description:
         "Zeigt Tagesregeln, Ausnahmen, Fahrtage je Stätte und Homeoffice-Tage. Gesetzliche Feiertage werden automatisch berücksichtigt. Die Feiertagsliste bleibt privat.",
-      inputSchema: mcpInput(mcpYearInput),
+      inputSchema: mcpInput(mcpCalendarInput),
       annotations: readOnly,
     },
-    ({ jahr }) => toolResult(userId, () => getKalenderUebersicht(userId, jahr)),
+    ({ jahr, monat }) => readToolResult(userId, (tx) => readCalendarCard(tx, userId, jahr, monat, canWrite)),
   );
   server.registerTool(
     "get_profile_status",
@@ -370,9 +376,11 @@ function registerTaxReadTools(server: McpServer, { userId }: { userId: string })
         normen: getJahreswerteNormen(jahr),
       })),
   );
-  server.registerTool(
+  registerAppTool(
+    server,
     "get_year_status",
     {
+      _meta: { ui: cardUi },
       title: "Steuerjahr-Status und Vorschau",
       description:
         "Liefert die Steuerjahre mit Status, Summen und abgeleiteter Veranlagungsart samt Gründen und Frist. Mit jahr zusätzlich Jahresangaben, Profilstatus, Vorschau, Herleitung je ELSTER-Feld (inkl. Vorjahres-AfA) und Prüfergebnis.",
@@ -399,6 +407,7 @@ function registerTaxReadTools(server: McpServer, { userId }: { userId: string })
           herleitung,
           serverMeldungen: redactServerMeldungen(serverMeldungen),
           submission: redactSubmission(submission),
+          _meta: { valid: submission?.valid },
         };
       });
     },
@@ -439,7 +448,10 @@ function registerTaxReadTools(server: McpServer, { userId }: { userId: string })
     ({ jahr, kind }) =>
       readToolResult(userId, (tx) => {
         const year = findTaxYear(tx, userId, jahr);
-        return { entries: year ? readYearEntries(tx, year, kind).entries : [] };
+        return {
+          entries: year ? readYearEntries(tx, year, kind).entries : [],
+          _meta: { canWrite: cardWritable(tx, year?.id, canWrite) },
+        };
       }),
   );
 }
@@ -448,9 +460,11 @@ function registerTaxWriteTools(
   server: McpServer,
   { userId, via, canReadTax }: { userId: string; via: string; canReadTax: boolean },
 ) {
-  server.registerTool(
+  registerAppTool(
+    server,
     "add_entry",
     {
+      _meta: { ui: cardUi },
       title: "Eintrag anlegen",
       description:
         "Vorher get_entry_schema(kind, jahr) abrufen und fehlende Pflichtangaben erfragen. Bei Wiederholungen denselben idempotency_key mit denselben Angaben senden.",
@@ -461,12 +475,15 @@ function registerTaxWriteTools(
       toolResult(userId, () => {
         const entry = saveInput(fields, via);
         assertNotRedacted(entry);
-        return createEntry(userId, jahr, entry);
+        const saved = createEntry(userId, jahr, entry);
+        return { ...saved, _meta: entryMeta(userId, jahr, saved, canReadTax) };
       }),
   );
-  server.registerTool(
+  registerAppTool(
+    server,
     "update_entry",
     {
+      _meta: { ui: cardUi },
       title: "Eintrag aktualisieren",
       description:
         "Ersetzt die Eintragsdaten gemäß get_entry_schema(kind, jahr). ID und updatedAt als expected_updated_at aus list_entries übernehmen. Nur den ursprünglichen idempotency_key verwenden.",
@@ -481,7 +498,7 @@ function registerTaxWriteTools(
           redactText: createRedactor(profilesForRedaction(userId)),
         });
         if (!canReadTax) return { id: entry.id, updatedAt: entry.updatedAt };
-        return entry;
+        return { ...entry, _meta: entryMeta(userId, jahr, entry, canReadTax) };
       }),
   );
   server.registerTool(
@@ -493,9 +510,9 @@ function registerTaxWriteTools(
       inputSchema: mcpInput(mcpDeleteEntryInput),
       annotations: destructive,
     },
-    ({ jahr, id }) =>
+    ({ jahr, id, expected_updated_at }) =>
       toolResult(userId, () => {
-        deleteEntry(userId, jahr, id);
+        deleteEntry(userId, jahr, id, expected_updated_at);
         return { deleted: true };
       }),
   );
@@ -842,9 +859,10 @@ const protectedRequest = requireMcpAuth(
           () => toolResult(userId, getHealth),
         );
         registerResources(server);
+        registerCards(server);
         registerPrompts(server);
         if (canReadTax || canWriteTax) registerEntrySchemaTool(server, userId);
-        if (canReadTax) registerTaxReadTools(server, { userId });
+        if (canReadTax) registerTaxReadTools(server, userId, canWriteTax);
         if (canWriteTax) registerTaxWriteTools(server, { userId, via, canReadTax });
         return server;
       },

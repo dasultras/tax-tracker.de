@@ -88,6 +88,12 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
     "title": "Schema und Fachregeln einer Eintragsart",
   },
   {
+    "_meta": {
+      "ui": {
+        "resourceUri": "ui://tax-tracker/HASH.html",
+      },
+      "ui/resourceUri": "ui://tax-tracker/HASH.html",
+    },
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,
@@ -108,6 +114,12 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
             2025,
           ],
           "type": "number",
+        },
+        "monat": {
+          "description": "Startmonat der Karte. Die Antwort umfasst immer das ganze Jahr.",
+          "maximum": 12,
+          "minimum": 1,
+          "type": "integer",
         },
       },
       "required": [
@@ -162,6 +174,12 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
     "title": "Jahreswerte und Fristen",
   },
   {
+    "_meta": {
+      "ui": {
+        "resourceUri": "ui://tax-tracker/HASH.html",
+      },
+      "ui/resourceUri": "ui://tax-tracker/HASH.html",
+    },
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,
@@ -260,6 +278,12 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
     "title": "Einträge auflisten",
   },
   {
+    "_meta": {
+      "ui": {
+        "resourceUri": "ui://tax-tracker/HASH.html",
+      },
+      "ui/resourceUri": "ui://tax-tracker/HASH.html",
+    },
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": false,
@@ -356,6 +380,12 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
     "title": "Eintrag anlegen",
   },
   {
+    "_meta": {
+      "ui": {
+        "resourceUri": "ui://tax-tracker/HASH.html",
+      },
+      "ui/resourceUri": "ui://tax-tracker/HASH.html",
+    },
     "annotations": {
       "destructiveHint": true,
       "idempotentHint": true,
@@ -481,6 +511,11 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
       "properties": {
+        "expected_updated_at": {
+          "description": "updatedAt aus list_entries zur Erkennung paralleler Änderungen",
+          "format": "date-time",
+          "type": "string",
+        },
         "id": {
           "description": "ID aus list_entries",
           "minLength": 1,

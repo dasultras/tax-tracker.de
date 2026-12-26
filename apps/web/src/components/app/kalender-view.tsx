@@ -13,6 +13,9 @@ import type { CommuteDistance } from "@tax-tracker/shared/contracts/profile";
 import { formatGermanDate } from "@tax-tracker/shared/german-date";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import {
+  ART_LABELS,
+  MONATE,
+  WOCHENTAGE,
   wohnortHinweis,
   kalenderSumme,
   type KalenderSumme,
@@ -54,30 +57,6 @@ type DialogState =
   | { art: "beleg"; datum: string }
   | null;
 
-const MONATE = [
-  "Januar",
-  "Februar",
-  "März",
-  "April",
-  "Mai",
-  "Juni",
-  "Juli",
-  "August",
-  "September",
-  "Oktober",
-  "November",
-  "Dezember",
-];
-const WOCHENTAGE = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
-const ART_LABELS: Record<Tagesart, string> = {
-  fahrt: "Fahrt",
-  homeoffice: "Homeoffice",
-  dienstreise: "Dienstreise",
-  urlaub: "Urlaub",
-  krank: "Krank",
-  feiertag: "Feiertag",
-  frei: "Frei",
-};
 const ART_CLASSES: Record<Exclude<Tagesart, "fahrt">, string> = {
   homeoffice: "bg-accent-subtle text-accent-subtle-foreground",
   dienstreise: "bg-warning-subtle text-foreground",

@@ -11,7 +11,7 @@ import {
   getKalenderUebersicht,
   replaceAusnahme,
 } from "./kalender";
-import { saveProfile } from "./profile";
+import { readProfile, saveProfile } from "./profile";
 import { insertTaxYear, submittingTaxYears } from "./tax-years";
 
 const owner = "kalender-owner";
@@ -54,7 +54,7 @@ test("derives Fahrtage from rules, NRW holidays and exceptions per user", () => 
   expect(summe.strecken).toEqual([{ ...commute, staette_id: "werk", wohnort_id: "home" }]);
   const urlaub = addAusnahme(owner, { art: "urlaub", ab: "2025-08-04", bis: "2025-08-15" });
   expect(getKalender(owner, 2025).summe.fahrten.werk?.tage).toBe(241);
-  expect(getKalenderUebersicht(other, 2025)).toEqual({
+  expect(getKalenderUebersicht(database, other, 2025, readProfile(database, other))).toEqual({
     jahr: 2025,
     regeln: [],
     ausnahmen: [],
