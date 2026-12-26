@@ -30,9 +30,15 @@ export async function testCards(
       body: `<!doctype html><style>body{margin:0}iframe{display:block;width:100%;border:none}</style>`,
     }),
   );
-  await page.route("**/mcp", (route) =>
-    route.continue({ headers: { ...route.request().headers(), authorization: `Bearer ${accessToken}` } }),
-  );
+  let dropReply: string | undefined;
+  await page.route("**/mcp", async (route) => {
+    const request = route.request();
+    const headers = { ...request.headers(), authorization: `Bearer ${accessToken}` };
+    if (!dropReply || request.postDataJSON().params.name !== dropReply) return route.continue({ headers });
+    dropReply = undefined;
+    await route.fetch({ headers });
+    await route.abort("connectionreset");
+  });
   await page.goto("/mcp-test-host");
   await page.addScriptTag({ content: host });
   const frame = page.frameLocator("iframe");
@@ -112,6 +118,24 @@ export async function testCards(
   await toggle(/Günstigerprüfung/).click();
   await save.click();
   await expect(frame.getByText(/Sparer-Pauschbetrag/)).toBeVisible();
+  const conflict = "Das Steuerjahr ist inzwischen gesperrt.";
+  const stored = await callTool("get_antraege", year);
+  await page.route(
+    "**/mcp",
+    (route) => {
+      const { id, params } = route.request().postDataJSON();
+      const result =
+        params.name === "update_year_angaben"
+          ? { isError: true, content: [], structuredContent: { status: 409, message: conflict } }
+          : { content: [], structuredContent: stored, _meta: { canWrite: false } };
+      return route.fulfill({ json: { jsonrpc: "2.0", id, result } });
+    },
+    { times: 2 },
+  );
+  await save.click();
+  await expect(toggle(/Günstigerprüfung/)).toBeDisabled();
+  await expect(toggle(/Günstigerprüfung/)).not.toBeChecked();
+  await expect(frame.getByRole("status")).toHaveText(conflict);
   await show("get_antraege", year, true, false);
   await expect(toggle(/Günstigerprüfung/)).toBeDisabled();
   await expect(toggle(/Günstigerprüfung/)).not.toBeChecked();
@@ -139,6 +163,8 @@ export async function testCards(
     },
   });
   expect(profile.ok()).toBe(true);
+  await show("get_year_status", {});
+  await expect(frame.getByText(String(jahr), { exact: true })).toHaveCount(0);
   await callTool("add_entry", {
     jahr,
     kind: "lstb",
@@ -147,6 +173,10 @@ export async function testCards(
     payload: wage,
     idempotency_key: "card-wage",
   });
+  await remount();
+  await expect(frame.getByText(String(jahr), { exact: true })).toBeVisible();
+  await show("get_year_status", { jahr });
+  await expect(frame.getByText("1 von 1")).toBeVisible();
   await callTool("add_entry", {
     jahr,
     kind: "n.fortbildung",
@@ -155,6 +185,8 @@ export async function testCards(
     payload: { betrag_cent: 171700 },
     idempotency_key: "card-course",
   });
+  await backToChat();
+  await expect(frame.getByText("2 von 2")).toBeVisible();
   await callTool("add_entry", {
     jahr,
     kind: "offen",
@@ -163,8 +195,9 @@ export async function testCards(
     payload: {},
     idempotency_key: "card-open",
   });
-  await show("get_year_status", { jahr });
+  await remount();
   await expect(frame.getByText("2 von 3")).toBeVisible();
+  await expect(frame.getByText("Noch nicht geprüft")).toBeVisible();
   await expect(frame.getByText("487,00 €")).toBeVisible();
   await fit(552);
   await capturePrMedia(page, "year-desktop");
@@ -234,7 +267,12 @@ export async function testCards(
   await expect(frame.getByText("24,00 €")).toBeVisible();
   await show("get_kalender", { jahr, monat: 1 });
   await control("Nächster Monat").click();
+  const weekly = frame.getByLabel(/Wöchentlich/);
+  await control(/^18\. Februar/).click();
+  await weekly.check();
+  await control(/^18\. Februar/).click();
   await control(/^19\. Februar/).click();
+  await expect(weekly).not.toBeChecked();
   await control(/^21\. Februar/).click();
   await fit(390);
   await capturePrMedia(page, "calendar-mobile");
@@ -271,10 +309,24 @@ export async function testCards(
   await expect(control("22. Februar, Fahrt")).toBeVisible();
   await expect(control("26. Februar, Frei")).toBeVisible();
   await control(/^20\. Februar/).click();
-  await frame.getByLabel(/Wöchentlich/).check();
+  await weekly.check();
   await control("Speichern").click();
   await expect(control("27. Februar, Homeoffice")).toBeVisible();
   await expect(page.locator("body")).toHaveAttribute("data-change", /Wochenregel.*Do.*20.02.2025.*get_kalender/);
+  await control(/^26\. Februar/).click();
+  await weekly.check();
+  dropReply = "add_tagesregel";
+  await save.click();
+  await expect(frame.getByRole("status")).toHaveText(/Nicht bestätigt.*Wochenregel.*Mi.*26\.02\.2025.*Jahresende/);
+  await expect(control("26. Februar, Homeoffice")).toBeVisible();
+  await callTool("add_ausnahme", { art: "urlaub", ab: "2025-03-03", bis: "2025-03-05" });
+  await show("get_kalender", { jahr, monat: 3 });
+  await control(/^4\. März/).click();
+  await control("Ausnahme entfernen").click();
+  dropReply = "delete_ausnahme";
+  await control("Ja, entfernen").click();
+  await expect(frame.getByRole("status")).toHaveText(/Nicht bestätigt.*03\.03\.2025.*05\.03\.2025/);
+  await expect(control("4. März, Frei")).toBeVisible();
   await show("get_kalender", { jahr, monat: 2 }, false, false);
   await expect(control(/^19\. Februar/)).toBeDisabled();
 
@@ -379,4 +431,21 @@ export async function testCards(
   await show("get_bescheinigungen", year, true);
   await fit(320);
   await capturePrMedia(page, "receipts-dark");
+
+  await callTool("update_year_angaben", { jahr, beruf: "Mockfehler" });
+  await show("get_year_status", { jahr });
+  await expect(frame.getByText("Noch nicht geprüft")).toBeVisible();
+  expect(await callTool("validate_year", { jahr })).toMatchObject({ valid: false });
+  await remount();
+  await expect(frame.getByText("Fehler gefunden")).toBeVisible();
+  dropReply = "get_year_status";
+  await backToChat();
+  await expect(frame.getByText(/Aktualisierung fehlgeschlagen/)).toBeVisible();
+  await expect(frame.getByText("Fehler gefunden")).toBeVisible();
+  await callTool("update_year_angaben", { jahr, beruf: "Softwareentwickler" });
+  await backToChat();
+  await expect(frame.getByText("Nicht mehr aktuell")).toBeVisible();
+  expect(await callTool("validate_year", { jahr })).toMatchObject({ valid: true });
+  await remount();
+  await expect(frame.getByText("Keine Fehler")).toBeVisible();
 }

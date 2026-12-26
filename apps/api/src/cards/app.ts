@@ -11,20 +11,20 @@ import {
 import { renderCalendar } from "./calendar";
 import { renderEntry } from "./entry";
 import { showTask } from "./tasks";
-import { app, el, main, message, row, success } from "./ui";
+import { app, el, main, message, refreshFailed, refreshOnVisible, row, success } from "./ui";
 
+type YearOverview = ReturnType<typeof yearsCard.parse> | ReturnType<typeof yearCard.parse>;
 const statusLabels = { entwurf: "Entwurf", geprueft: "Geprüft", uebermittelt: "Übermittelt" };
 
-let taskController: AbortController | undefined;
+let controller: AbortController | undefined;
 app.ontoolresult = async (result) => {
-  taskController?.abort();
+  controller?.abort();
+  controller = new AbortController();
+  const { signal } = controller;
   const { structuredContent: data, _meta } = result;
   if (result.isError) return message("Der Aufruf ist fehlgeschlagen. Prüfe die Angaben im Chat.");
   const task = taskCard.safeParse(data);
-  if (task.success) {
-    taskController = new AbortController();
-    return showTask(task.data, taskController.signal);
-  }
+  if (task.success) return showTask(task.data, signal);
   const tools = app.getHostCapabilities()?.serverTools;
   const calendar = calendarCard.safeParse(result);
   if (calendar.success) {
@@ -32,6 +32,7 @@ app.ontoolresult = async (result) => {
     const { monat } = calendar.data["_meta"];
     const current =
       tools && (await app.callServerTool({ name: "get_kalender", arguments: { jahr, monat } }).catch(() => null));
+    if (signal.aborted) return;
     const fresh = calendarCard.safeParse(current);
     return fresh.success ? renderCalendar(fresh.data, true) : renderCalendar(calendar.data, false);
   }
@@ -41,6 +42,7 @@ app.ontoolresult = async (result) => {
     const { jahr } = meta.data;
     const current =
       tools && (await app.callServerTool({ name: "list_entries", arguments: { jahr } }).catch(() => null));
+    if (signal.aborted) return;
     const fresh = listedEntries.safeParse(current);
     if (!fresh.success) return renderEntry(entry.data, meta.data, false);
     const found = fresh.data.structuredContent.entries.find(({ id }) => id === entry.data.id);
@@ -48,19 +50,44 @@ app.ontoolresult = async (result) => {
     return renderEntry(found, { jahr, amountCent: found.amountCent, canWrite: fresh.data["_meta"].canWrite }, true);
   }
   if (data && typeof data === "object" && "id" in data && "updatedAt" in data) return message("Eintrag gespeichert.");
+  const initial = yearsCard.safeParse(data).data ?? yearCard.safeParse(data).data;
+  if (!initial) return message("Die Karte konnte nicht geladen werden.");
+  if (!tools) return renderYear(initial, _meta?.valid);
+  const jahr = "jahr" in initial ? initial.jahr : undefined;
+  const schema = jahr === undefined ? yearsCard : yearCard;
+  let current = initial;
+  let valid = _meta?.valid;
+  let busy = false;
+  await refreshOnVisible(signal, async () => {
+    if (busy) return;
+    busy = true;
+    const response = await app
+      .callServerTool({ name: "get_year_status", arguments: jahr === undefined ? {} : { jahr } })
+      .catch(() => null);
+    busy = false;
+    if (signal.aborted) return;
+    const fresh = schema.safeParse(response?.isError ? null : response?.structuredContent);
+    if (fresh.success && (!("jahr" in fresh.data) || fresh.data.jahr === jahr)) {
+      current = fresh.data;
+      valid = response?.["_meta"]?.valid;
+      return renderYear(current, valid);
+    }
+    renderYear(current, valid, true);
+  });
+};
+
+function renderYear(data: YearOverview, valid: unknown, failed = false) {
   const card = el("article");
   main.replaceChildren(card);
-  const list = yearsCard.safeParse(data);
-  if (list.success) {
+  if (failed) card.append(el("p", "hint sub", refreshFailed));
+  if ("years" in data) {
     card.append(el("h2", "", "Steuerjahre"));
-    const years = list.data.years;
+    const { years } = data;
     if (!years.length) card.append(el("p", "line sub", "Noch keine Steuerjahre angelegt."));
     else card.append(el("dl", "line", ...years.map((year) => row(String(year.jahr), statusLabels[year.status]))));
     return;
   }
-  const year = yearCard.safeParse(data);
-  if (!year.success) return message("Die Karte konnte nicht geladen werden.");
-  const { jahr, summary, vorschau, submission, status } = year.data;
+  const { jahr, summary, vorschau, submission, status } = data;
   card.append(el("h2", "", `Steuerjahr ${jahr}`));
   if (status === "uebermittelt") card.append(success("Übermittelt"));
   const { entryCount, offenCount, bruttoCent, werbungskostenCent } = summary;
@@ -103,15 +130,16 @@ app.ontoolresult = async (result) => {
     ? "Noch nicht geprüft"
     : submission.stale
       ? "Nicht mehr aktuell"
-      : typeof _meta?.valid !== "boolean"
+      : typeof valid !== "boolean"
         ? "Ergebnis nicht verfügbar"
-        : _meta.valid
+        : valid
           ? success("Keine Fehler")
           : "Fehler gefunden";
   card.append(el("div", "row line", el("h3", "", "ELSTER-Prüfung"), el("span", "", check)));
-};
+}
+
 app.ontoolcancelled = () => {
-  taskController?.abort();
+  controller?.abort();
   message("Aufruf abgebrochen.");
 };
 app.onhostcontextchanged = ({ theme }) => {
