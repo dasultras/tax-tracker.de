@@ -52,7 +52,8 @@ app.ontoolresult = async (result) => {
   if (data && typeof data === "object" && "id" in data && "updatedAt" in data) return message("Eintrag gespeichert.");
   const initial = yearsCard.safeParse(data).data ?? yearCard.safeParse(data).data;
   if (!initial) return message("Die Karte konnte nicht geladen werden.");
-  if (!tools) return renderYear(initial, _meta?.valid);
+  renderYear(initial, _meta?.valid);
+  if (!tools) return;
   const jahr = "jahr" in initial ? initial.jahr : undefined;
   const schema = jahr === undefined ? yearsCard : yearCard;
   let current = initial;

@@ -201,7 +201,14 @@ export async function testCards(
     payload: {},
     idempotency_key: "card-open",
   });
-  await remount();
+  const refresh = Promise.withResolvers<void>();
+  await page.route("**/mcp", (route) => refresh.promise.then(() => route.fallback()), { times: 1 });
+  try {
+    await Promise.all([page.waitForRequest("**/mcp"), remount()]);
+    await expect(frame.getByText("1 von 1")).toBeVisible();
+  } finally {
+    refresh.resolve();
+  }
   await expect(frame.getByText("2 von 3")).toBeVisible();
   await expect(frame.getByText("Noch nicht geprüft")).toBeVisible();
   await expect(frame.getByText("487,00 €")).toBeVisible();
