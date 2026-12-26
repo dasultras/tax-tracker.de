@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type { SubmitInput } from "@tax-tracker/shared/contracts/certificate";
+import {
+  UNCONFIRMED_ERIC_CODE,
+  USER_CONFIRMED_ERIC_CODE,
+  USER_NOT_RECEIVED_ERIC_CODE,
+  type SubmitInput,
+} from "@tax-tracker/shared/contracts/certificate";
 import type { Profile, ProfileDraft } from "@tax-tracker/shared/contracts/profile";
 import { submissions } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
@@ -23,7 +28,6 @@ import {
   loadYear,
   submittingTaxYears,
   TaxYearError,
-  UNCONFIRMED_ERIC_CODE,
   UNCONFIRMED_TRANSMISSION_MESSAGE,
   wasSent,
   type YearReader,
@@ -136,6 +140,9 @@ export function readYearValidation(tx: YearReader, userId: string, jahr: Support
       submission,
       transmission: transmission ? serializeSubmission(transmission, hash) : null,
       testTransmission: testTransmission ? serializeSubmission(testTransmission, hash) : null,
+      releasedTransmissions: history
+        .filter(({ mode, ericCode }) => mode === "sende" && ericCode === USER_NOT_RECEIVED_ERIC_CODE)
+        .map(({ ticket, createdAt }) => ({ ticket, createdAt: createdAt.toISOString() })),
       unconfirmedTransmission: unconfirmedTransmission
         ? { id: unconfirmedTransmission.id, createdAt: unconfirmedTransmission.createdAt.toISOString() }
         : null,
@@ -171,7 +178,9 @@ function serializeSubmission(row: typeof submissions.$inferSelect, currentHash: 
     createdAt: createdAt.toISOString(),
     meldungen: meldungen.filter((meldung): meldung is Meldung => !("source" in meldung)),
     stale: savedHash !== currentHash,
-    valid: isValidEricCode(ericCode) && meldungen.every(({ art }) => art !== "fehler"),
+    valid:
+      (isValidEricCode(ericCode) || (mode === "sende" && ericCode === USER_CONFIRMED_ERIC_CODE)) &&
+      meldungen.every(({ art }) => art !== "fehler"),
     telenummer: row.telenummer,
     transferticket: row.transferticket,
     protokollDocumentId: row.protokollDocumentId,

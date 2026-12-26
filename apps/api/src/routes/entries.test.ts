@@ -1,11 +1,12 @@
 import { beforeAll, describe, expect, test } from "bun:test";
+import { UNCONFIRMED_ERIC_CODE } from "@tax-tracker/shared/contracts/certificate";
 import type { Entry } from "@tax-tracker/shared/contracts/entry";
 import { documents, kalenderAusnahmen, submissions } from "@tax-tracker/shared/db/schema";
 import { createSessions, request as apiRequest, responseString as stringField, useTestDatabase } from "../test-support";
 import { database } from "../db";
 import { createEntry, listEntries, updateEntry } from "../services/entries";
 import { saveProfile } from "../services/profile";
-import { defaultAngaben, submittingTaxYears, UNCONFIRMED_ERIC_CODE } from "../services/tax-years";
+import { defaultAngaben, submittingTaxYears } from "../services/tax-years";
 
 useTestDatabase();
 

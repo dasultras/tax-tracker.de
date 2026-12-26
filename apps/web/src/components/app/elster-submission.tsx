@@ -1,6 +1,6 @@
 "use client";
 
-import type { Certificate } from "@tax-tracker/shared/contracts/certificate";
+import { USER_CONFIRMED_ERIC_CODE, type Certificate } from "@tax-tracker/shared/contracts/certificate";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { Download, Send } from "lucide-react";
 import Link from "next/link";
@@ -59,8 +59,8 @@ export function TransmissionReceipt({ transmission, title }: { transmission: Tra
           </>
         ) : null}
       </dl>
-      {valid && !transferticket && !protokollDocumentId ? (
-        <p>Zu dieser Übermittlung gibt es kein Transferticket und kein Übertragungsprotokoll.</p>
+      {transmission.ericCode === USER_CONFIRMED_ERIC_CODE ? (
+        <p>Du hast den Eingang bestätigt. Es gibt kein Transferticket und kein Übertragungsprotokoll.</p>
       ) : null}
       {!valid ? (
         <ul className="space-y-1">

@@ -580,7 +580,16 @@ test("klärt eine abgebrochene Übermittlung mit beiden Auswegen", async ({ page
   await dialog.getByRole("button", { name: "Ja, Jahr freigeben" }).click();
   await expect(page.getByRole("region", { name: "An ELSTER übermitteln" })).toBeVisible();
   await expect(question).toHaveCount(0);
+  await page.reload();
+  const attempt = page.getByText(/^Der Versuch vom /);
+  await expect(attempt).toHaveText(
+    /Versuch vom \d{2}\.\d{2}\.\d{4}, \d{2}:\d{2} Uhr.+laut Finanzamt nicht angekommen.+[a-f0-9]{32}/,
+  );
+  expect(await page.evaluate("document.documentElement.scrollWidth")).toBeLessThanOrEqual(320);
+  await capturePrMedia(page, "freigegeben-320");
   await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(attempt).toBeVisible();
+  await capturePrMedia(page, "freigegeben");
   expect((await page.request.post(entries, { data: entry })).ok()).toBe(true);
 
   await send();
@@ -588,10 +597,14 @@ test("klärt eine abgebrochene Übermittlung mit beiden Auswegen", async ({ page
   await capturePrMedia(page, "angekommen");
   await dialog.getByRole("button", { name: "Ja, ist angekommen" }).click();
   const receipt = page.getByRole("region", { name: "Übermittlungsbeleg" });
+  await expect(receipt).toContainText("Du hast den Eingang bestätigt");
   await expect(receipt).toContainText("kein Transferticket und kein Übertragungsprotokoll");
+  await expect(attempt).toBeVisible();
   await expect(receipt.getByRole("link")).toHaveCount(0);
   await expect(page.getByText("Übermittelt", { exact: true })).toBeVisible();
   await expect(page.getByText("Dieses Steuerjahr wurde übermittelt und ist schreibgeschützt.")).toBeVisible();
+  await page.reload();
+  await expect(receipt).toContainText("Du hast den Eingang bestätigt");
   await capturePrMedia(page, "angekommen-beleg");
   expect((await page.request.post(entries, { data: entry })).status()).toBe(409);
 });

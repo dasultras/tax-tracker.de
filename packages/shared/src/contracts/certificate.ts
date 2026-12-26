@@ -29,6 +29,11 @@ export const SubmitInputSchema = z.object({
 });
 export type SubmitInput = z.infer<typeof SubmitInputSchema>;
 
+// INVARIANT: native ERiC codes are non-negative.
+export const UNCONFIRMED_ERIC_CODE = -1;
+export const USER_NOT_RECEIVED_ERIC_CODE = -2;
+export const USER_CONFIRMED_ERIC_CODE = -3;
+
 export const ResolveTransmissionInputSchema = z.object({
   submissionId: z.string().min(1).max(64),
   received: z.boolean(),

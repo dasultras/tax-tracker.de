@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
-import { ElsterSubmission, TransmissionReceipt } from "@/components/app/elster-submission";
+import { ElsterSubmission, timestampFormat, TransmissionReceipt } from "@/components/app/elster-submission";
 import { ScreenHeader, Surface, SurfaceTitle } from "@/components/app/screen";
 import { TransmittedNotice } from "@/components/app/tax-year";
 import { UnconfirmedTransmission } from "@/components/app/unconfirmed-transmission";
@@ -512,6 +512,12 @@ export function ErklaerungView({
           }
         />
       )}
+      {data.releasedTransmissions.map(({ ticket, createdAt }) => (
+        <p key={ticket} className="text-sm text-muted-foreground">
+          Der Versuch vom <time dateTime={createdAt}>{timestampFormat.format(new Date(createdAt))} Uhr</time> ist laut
+          Finanzamt nicht angekommen. Ticket <span className="font-mono wrap-anywhere">{ticket}</span>
+        </p>
+      ))}
     </div>
   );
 }

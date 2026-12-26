@@ -1,5 +1,10 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/server";
+import {
+  UNCONFIRMED_ERIC_CODE,
+  USER_CONFIRMED_ERIC_CODE,
+  USER_NOT_RECEIVED_ERIC_CODE,
+} from "@tax-tracker/shared/contracts/certificate";
 import type { Profile } from "@tax-tracker/shared/contracts/profile";
 import { mcpStatusScope, mcpTaxReadScope } from "@tax-tracker/shared/contracts/health";
 import { certificates, entries } from "@tax-tracker/shared/db/schema";
@@ -20,18 +25,13 @@ import {
 import { Elysia } from "elysia";
 import { auth } from "../auth";
 import { database } from "../db";
+import { createDocumentService } from "../services/documents";
 import { acknowledgeEricNotice } from "../services/eric-notice";
 import { setEricFetcher } from "../services/eric";
 import { addAusnahme, getKalenderUebersicht } from "../services/kalender";
 import { saveProfile, sealSubmissionProfile } from "../services/profile";
 import { getValidation, resolveHerstellerId } from "../services/tax-validation";
-import {
-  defaultAngaben,
-  ensureTaxYear,
-  submittingTaxYears,
-  UNCONFIRMED_ERIC_CODE,
-  upsertTaxYear,
-} from "../services/tax-years";
+import { defaultAngaben, ensureTaxYear, submittingTaxYears, upsertTaxYear } from "../services/tax-years";
 import { createDocumentRoutes } from "./documents";
 import { createTaxValidationRoutes } from "./tax-validation";
 
@@ -704,7 +704,7 @@ test("keeps the submitted commute and private labels after a workplace is remove
     expect(await (await request("/api/v1/profile?jahr=2022", { headers: { cookie } })).json()).toMatchObject({
       profile: { staetten: [{ label }] },
     });
-    const mcp = await mcpYear("list_entries");
+    const mcp = await mcpTool("list_entries");
     expect(mcp).toContain("[geschwärzt]");
     expect(mcp).not.toContain(label);
     expect(mcp).toContain('"amountCent":300');
@@ -858,6 +858,7 @@ test("locks the year with the submitted profile once the user confirms the arriv
   const answer = { submissionId: await unconfirmedId(), received: true };
   const clicks = await Promise.all([1, 2].map(() => yearRequest("/outcome", "POST", answer)));
   expect(clicks.map(({ status }) => status).toSorted()).toEqual([204, 409]);
+  expect(storedSubmissions()).toMatchObject([{ ericCode: USER_CONFIRMED_ERIC_CODE }]);
   saveProfile(userId, { ...profile, staetten: [] });
   expect(await (await yearRequest("/validation")).json()).toMatchObject({
     status: "uebermittelt",
@@ -872,14 +873,65 @@ test("locks the year with the submitted profile once the user confirms the arriv
 
 test("releases the year only for the attempt that did not arrive", async () => {
   const input = await loseConnection();
+  const attempt = storedSubmissions()[0]!;
   const first = { submissionId: await unconfirmedId(), received: false };
   expect((await yearRequest("/outcome", "POST", first)).status).toBe(204);
-  expect(storedSubmissions()).toEqual([]);
+  expect(storedSubmissions()).toEqual([{ ...attempt, ericCode: USER_NOT_RECEIVED_ERIC_CODE }]);
+  expect((await yearRequest("", "DELETE")).status).toBe(409);
   expect((await yearRequest("/entries", "POST", equipment)).status).toBe(200);
 
   expect((await submit(input)).status).toBe(409);
-  expect((await yearRequest("/outcome", "POST", first)).status).toBe(409);
-  expect(await unconfirmedId()).not.toBe(first.submissionId);
+  const second = await unconfirmedId();
+  expect(second).not.toBe(first.submissionId);
+  const stale = await Promise.all(
+    [true, false].map((received) => yearRequest("/outcome", "POST", { ...first, received })),
+  );
+  expect(stale.map(({ status }) => status)).toEqual([409, 409]);
+  expect(await unconfirmedId()).toBe(second);
+  expect((await yearRequest("/outcome", "POST", { submissionId: second, received: false })).status).toBe(204);
+  const view = await getValidation(userId, 2022);
+  expect(view).toMatchObject({ status: "entwurf", unconfirmedTransmission: null, transmission: null });
+  expect(view.releasedTransmissions).toHaveLength(2);
+  for (const { ticket, createdAt } of storedSubmissions()) {
+    expect(view.releasedTransmissions).toContainEqual({ ticket, createdAt: createdAt.toISOString() });
+  }
+});
+
+test("uses the edited profile after release and freezes the next transmission's copy", async () => {
+  const input = await loseConnection();
+  const original = await currentHash();
+  saveProfile(userId, { ...profile, bank: { keine: true }, person: { ...profile.person, name: "Zweitname" } });
+  expect(await currentHash()).toBe(original);
+  const answer = { submissionId: await unconfirmedId(), received: false };
+  expect((await yearRequest("/outcome", "POST", answer)).status).toBe(204);
+  const edited = await currentHash();
+  expect(edited).not.toBe(original);
+  setEricFetcher(async () => Response.json({ code: 0, fehler: [], hinweise: [] }));
+  expect(await (await yearRequest("/validate", "POST")).json()).toMatchObject({ status: "geprueft" });
+  mockSubmit({ code: 0 });
+  expect(await (await submit(input)).json()).toMatchObject({ status: "uebermittelt" });
+  saveProfile(userId, { ...profile, staetten: [] });
+  expect(await currentHash()).toBe(edited);
+  expect((await getValidation(userId, 2022)).releasedTransmissions).toHaveLength(1);
+  expect(await (await request("/api/v1/profile?jahr=2022", { headers: { cookie } })).json()).toMatchObject({
+    profile: { person: { name: "Zweitname" } },
+  });
+});
+
+test("masks a name known only from a released attempt in MCP and keeps its ticket private", async () => {
+  await loseConnection();
+  const { id, ticket } = storedSubmissions()[0]!;
+  expect((await yearRequest("/outcome", "POST", { submissionId: id, received: false })).status).toBe(204);
+  saveProfile(userId, { ...profile, person: { ...profile.person, name: "Zweitname" } });
+  const file = new File([protocolPdf], `Beleg_${profile.person.name}.pdf`, { type: "application/pdf" });
+  await createDocumentService(storage).uploadDocument(userId, file, "C");
+  const mcp = await mcpTool("list_documents");
+  expect(mcp).toContain("Beleg_[geschwärzt].pdf");
+  expect(mcp).not.toContain(profile.person.name);
+  const status = await mcpTool("get_year_status");
+  expect(status).toContain("hasProfile");
+  expect(status).not.toContain(ticket);
+  expect(status).not.toContain("releasedTransmissions");
 });
 
 test("rejects an outcome while sending, from another account and from MCP", async () => {
@@ -988,7 +1040,7 @@ test("rejects duplicate sends and year mutations while a transmission is in prog
   expect(requests).toHaveLength(1);
 });
 
-async function mcpYear(name: string) {
+async function mcpTool(name: string) {
   const token = await mcpAccessToken(cookie, clientId, redirectUri, [mcpStatusScope, mcpTaxReadScope]);
   const mcp = await request("/mcp", {
     method: "POST",
@@ -1002,7 +1054,7 @@ async function mcpYear(name: string) {
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
-      params: { name, arguments: { jahr: 2022 } },
+      params: { name, arguments: name === "list_documents" ? {} : { jahr: 2022 } },
     }),
   });
   expect(mcp.status).toBe(200);
@@ -1018,7 +1070,7 @@ test("never persists, logs or returns the PIN, including through MCP", async () 
   const response = await submit({ mode: "sende_test", certificateId: certificate.id, pin, confirmed: true });
   const responses = [await response.text(), await (await yearRequest("/validation")).text()];
 
-  const mcpText = await mcpYear("get_year_status");
+  const mcpText = await mcpTool("get_year_status");
   expect(mcpText).toContain("hasProfile");
   for (const secret of ["etsecret0001", "TN-4711", pin]) expect(mcpText).not.toContain(secret);
 

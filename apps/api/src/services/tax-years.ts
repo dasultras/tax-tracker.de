@@ -1,5 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
-import type { ResolveTransmissionInput } from "@tax-tracker/shared/contracts/certificate";
+import {
+  UNCONFIRMED_ERIC_CODE,
+  USER_CONFIRMED_ERIC_CODE,
+  USER_NOT_RECEIVED_ERIC_CODE,
+  type ResolveTransmissionInput,
+} from "@tax-tracker/shared/contracts/certificate";
 import { EntrySchema, type Entry } from "@tax-tracker/shared/contracts/entry";
 import { findFahrtStrecke, type KalenderSumme } from "@tax-tracker/shared/steuer/kalender";
 import { BERUF_PLACEHOLDER, YearAngabenSchema, type YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
@@ -87,8 +92,7 @@ export function requireTaxYear(db: YearReader, userId: string, jahr: number): Ta
 }
 
 const validEricCodes = [0, 610001003];
-// INVARIANT: native ERiC codes are non-negative.
-export const UNCONFIRMED_ERIC_CODE = -1;
+const sentCodes = [...validEricCodes, USER_CONFIRMED_ERIC_CODE];
 export const UNCONFIRMED_TRANSMISSION_MESSAGE =
   "Der Ausgang der Übermittlung ist unklar. Kläre mit deinem Finanzamt, ob die Erklärung eingegangen ist, und trage das Ergebnis in der Web-App unter „Erklärung“ ein.";
 
@@ -101,7 +105,7 @@ export function wasSent(db: YearReader, yearId: string): boolean {
     .findFirst({
       columns: { id: true },
       where: (row, { and, eq, inArray }) =>
-        and(eq(row.taxYearId, yearId), eq(row.mode, "sende"), inArray(row.ericCode, validEricCodes)),
+        and(eq(row.taxYearId, yearId), eq(row.mode, "sende"), inArray(row.ericCode, sentCodes)),
     })
     .sync();
   return sent !== undefined;
@@ -277,10 +281,14 @@ export function resolveUnconfirmedTransmission(
       const year = requireTaxYear(tx, userId, jahr);
       assertNotSubmitting(year.id);
       // INVARIANT: match the exact attempt, so an outdated tab cannot release a later one and cause a second filing.
-      const unconfirmed = "where id = ? and tax_year_id = ? and mode = 'sende' and eric_code = ?";
       const { changes } = database.$client.run(
-        received ? `update submissions set eric_code = 0 ${unconfirmed}` : `delete from submissions ${unconfirmed}`,
-        [submissionId, year.id, UNCONFIRMED_ERIC_CODE],
+        "update submissions set eric_code = ? where id = ? and tax_year_id = ? and mode = 'sende' and eric_code = ?",
+        [
+          received ? USER_CONFIRMED_ERIC_CODE : USER_NOT_RECEIVED_ERIC_CODE,
+          submissionId,
+          year.id,
+          UNCONFIRMED_ERIC_CODE,
+        ],
       );
       if (!changes) throw new ConflictError("Diese Übermittlung ist bereits geklärt. Lade die Seite neu.");
     },
@@ -426,7 +434,7 @@ export function loadYear(
         })
         .sync()
     : [];
-  const transmission = history.find(({ mode, ericCode }) => mode === "sende" && isValidEricCode(ericCode));
+  const transmission = history.find(({ mode, ericCode }) => mode === "sende" && sentCodes.includes(ericCode));
   const validations = history.filter(({ mode }) => mode === "validiere");
   const latestValid = validations.find(
     ({ ericCode, meldungen }) =>
