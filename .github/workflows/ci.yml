@@ -69,11 +69,13 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
-      - run: bun install --frozen-lockfile
-      - name: Install Chromium
-        run: bun x --no-install playwright install --with-deps chromium
-      - name: Start Dev-OIDC and S3
-        run: docker compose -f compose.dev.yml up -d --wait oidc s3
+      - name: Install dependencies and start Dev-OIDC and S3
+        run: |
+          docker compose -f compose.dev.yml up -d --wait oidc s3 &
+          services=$!
+          bun install --frozen-lockfile
+          bun x --no-install playwright install --only-shell chromium
+          wait "$services"
       - name: S3 storage tests
         run: bun run --filter @tax-tracker/api test
       - name: Playwright E2E tests with S3 storage
