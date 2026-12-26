@@ -25,10 +25,9 @@ import {
 import { Elysia } from "elysia";
 import { auth } from "../auth";
 import { database } from "../db";
-import { createDocumentService } from "../services/documents";
 import { acknowledgeEricNotice } from "../services/eric-notice";
 import { setEricFetcher } from "../services/eric";
-import { addAusnahme, getKalenderUebersicht } from "../services/kalender";
+import { addAusnahme } from "../services/kalender";
 import { saveProfile, sealSubmissionProfile } from "../services/profile";
 import { getValidation, resolveHerstellerId } from "../services/tax-validation";
 import { defaultAngaben, ensureTaxYear, submittingTaxYears, upsertTaxYear } from "../services/tax-years";
@@ -694,7 +693,18 @@ test("keeps the submitted commute and private labels after a workplace is remove
     expect(await sent.json()).toMatchObject({ valid: true });
     saveProfile(userId, { ...profile, staetten: [] });
     expect(await currentHash()).toBe(hash);
-    expect(getKalenderUebersicht(userId, 2022).strecken).toMatchObject([{ tage: 1 }]);
+    const calendar = await mcpYear("get_kalender");
+    const event = calendar.split("\n").find((line) => line.startsWith("data: "));
+    expect(JSON.parse(event?.slice(6) ?? calendar)).toMatchObject({
+      result: {
+        structuredContent: { strecken: [{ tage: 1 }] },
+        _meta: {
+          staetten: [{ id: staette_id, name: "Stätte 1" }],
+          tage: expect.arrayContaining([expect.objectContaining({ datum: "2022-01-03", art: "fahrt" })]),
+        },
+      },
+    });
+    expect(calendar).not.toContain(label);
     expect(await (await yearRequest("/entries")).json()).toMatchObject([{ amountCent: 300 }]);
     const summary = { werbungskostenCent: 300 };
     expect(await (await yearRequest("")).json()).toMatchObject({ summary });
@@ -704,7 +714,7 @@ test("keeps the submitted commute and private labels after a workplace is remove
     expect(await (await request("/api/v1/profile?jahr=2022", { headers: { cookie } })).json()).toMatchObject({
       profile: { staetten: [{ label }] },
     });
-    const mcp = await mcpTool("list_entries");
+    const mcp = await mcpYear("list_entries");
     expect(mcp).toContain("[geschwärzt]");
     expect(mcp).not.toContain(label);
     expect(mcp).toContain('"amountCent":300');
@@ -923,12 +933,11 @@ test("masks a name known only from a released attempt in MCP and keeps its ticke
   const { id, ticket } = storedSubmissions()[0]!;
   expect((await yearRequest("/outcome", "POST", { submissionId: id, received: false })).status).toBe(204);
   saveProfile(userId, { ...profile, person: { ...profile.person, name: "Zweitname" } });
-  const file = new File([protocolPdf], `Beleg_${profile.person.name}.pdf`, { type: "application/pdf" });
-  await createDocumentService(storage).uploadDocument(userId, file, "C");
-  const mcp = await mcpTool("list_documents");
-  expect(mcp).toContain("Beleg_[geschwärzt].pdf");
+  expect((await yearRequest("/entries", "POST", { ...equipment, titel: profile.person.name })).status).toBe(200);
+  const mcp = await mcpYear("list_entries");
+  expect(mcp).toContain("[geschwärzt]");
   expect(mcp).not.toContain(profile.person.name);
-  const status = await mcpTool("get_year_status");
+  const status = await mcpYear("get_year_status");
   expect(status).toContain("hasProfile");
   expect(status).not.toContain(ticket);
   expect(status).not.toContain("releasedTransmissions");
@@ -1040,7 +1049,7 @@ test("rejects duplicate sends and year mutations while a transmission is in prog
   expect(requests).toHaveLength(1);
 });
 
-async function mcpTool(name: string) {
+async function mcpYear(name: string) {
   const token = await mcpAccessToken(cookie, clientId, redirectUri, [mcpStatusScope, mcpTaxReadScope]);
   const mcp = await request("/mcp", {
     method: "POST",
@@ -1054,7 +1063,7 @@ async function mcpTool(name: string) {
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
-      params: { name, arguments: name === "list_documents" ? {} : { jahr: 2022 } },
+      params: { name, arguments: { jahr: 2022 } },
     }),
   });
   expect(mcp.status).toBe(200);
@@ -1070,7 +1079,7 @@ test("never persists, logs or returns the PIN, including through MCP", async () 
   const response = await submit({ mode: "sende_test", certificateId: certificate.id, pin, confirmed: true });
   const responses = [await response.text(), await (await yearRequest("/validation")).text()];
 
-  const mcpText = await mcpTool("get_year_status");
+  const mcpText = await mcpYear("get_year_status");
   expect(mcpText).toContain("hasProfile");
   for (const secret of ["etsecret0001", "TN-4711", pin]) expect(mcpText).not.toContain(secret);
 

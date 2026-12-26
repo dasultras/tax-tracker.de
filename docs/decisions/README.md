@@ -34,6 +34,7 @@ Nicht rein gehören Fachregeln (sie stehen im [Datenmodell](../Datenmodell.md)),
 | [0012](0012-wohnadressen-mit-zeitraeumen.md)            | Wohnadressen haben feste IDs und eigene Zeiträume                    |
 | [0013](0013-profil-bei-uebermittlung.md)                | Echtübermittlungen speichern den verwendeten Profilstand             |
 | [0014](0014-belegabruf-mit-vorschau.md)                 | Die App speichert nur ausgewählte Werte aus ELSTER-Bescheinigungen   |
+| [0015](0015-karten-im-chat-mit-mcp-apps.md)             | Karten im Chat verwenden MCP Apps                                    |
 
 ## Vorlage
 

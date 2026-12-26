@@ -2,11 +2,12 @@ import { createHash, randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "../packages/shared/src/contracts/health";
 import { acknowledgeEricNotice } from "./eric-notice";
+import { testCards, wage } from "./mcp-cards";
 import { capturePrMedia } from "./pr-media";
 
 const redirectUri = "https://mcp-client.example/callback";
 
-for (const flow of ["consent", "denial", "read-only default", "read-only refresh"] as const) {
+for (const flow of ["cards", "consent", "denial", "read-only default", "read-only refresh"] as const) {
   test(`MCP OAuth ${flow}`, async ({ page, request }) => {
     const unauthenticated = await request.post("/mcp");
     expect(unauthenticated.status()).toBe(401);
@@ -59,9 +60,17 @@ for (const flow of ["consent", "denial", "read-only default", "read-only refresh
     await page.route(`${redirectUri}?*`, (route) => route.fulfill({ body: "OAuth callback" }));
     await page.goto(authorize.href);
     await expect(page).toHaveURL(/\/login\?/);
+    const signedQuery = new URL(page.url()).search.slice(1);
+    const signIn = page.waitForRequest("**/api/auth/sign-in/social");
     await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
-    await page.getByRole("button", { name: /^Alice/ }).click();
+    expect((await signIn).postDataJSON()).toMatchObject({
+      callbackURL: "/app",
+      errorCallbackURL: `/login?${signedQuery}`,
+      oauth_query: signedQuery,
+    });
+    await page.getByRole("button", { name: flow === "cards" ? /^Robin/ : /^Alice/ }).click();
     await expect(page.getByRole("heading", { name: "MCP-Zugriff freigeben" })).toBeVisible();
+    await expect(page.locator("[data-outcome]")).toHaveCount(0);
     await expect(page.getByText("Playwright MCP")).toBeVisible();
     await expect(page.getByText("Anbieter ungeprüft (veraltete Anmeldeart) – Adresse prüfen.")).toBeVisible();
     await expect(page.getByText("Weiterleitungsadresse", { exact: true })).toBeVisible();
@@ -143,6 +152,8 @@ for (const flow of ["consent", "denial", "read-only default", "read-only refresh
       return rpc.result.structuredContent;
     }
 
+    if (flow === "cards" || flow === "read-only refresh") await testCards(page, accessToken, readOnly, callTool);
+    if (flow === "cards") return;
     expect(await callTool("get_system_status")).toEqual({ status: "ok" });
     expect(await callTool("get_entry_schema", { jahr: 2022, kind: "n.homeoffice" })).toMatchObject({
       jahr: 2022,
@@ -181,19 +192,7 @@ for (const flow of ["consent", "denial", "read-only default", "read-only refresh
         titel: lstb,
         herkunft: "beleg",
         idempotency_key: "mcp-e2e-lstb",
-        payload: {
-          arbeitgeber_label: "Playwright GmbH",
-          steuerklasse: 1,
-          brutto_cent: 4_213_725,
-          lohnsteuer_cent: 600_000,
-          soli_cent: 0,
-          kist_cent: 0,
-          rv_an_cent: 0,
-          rv_ag_cent: 0,
-          kv_an_cent: 0,
-          pv_an_cent: 0,
-          av_an_cent: 0,
-        },
+        payload: wage,
       }),
     ).toMatchObject({ kind: "lstb", titel: lstb, via: client_id });
     expect(

@@ -1,3 +1,13 @@
+const euroFormat = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export function formatAmount(value: number): string {
+  return euroFormat.format(value);
+}
+
+export function formatEuro(value: number): string {
+  return `${euroFormat.format(value)} €`;
+}
+
 const GERMAN = /^(-?)([1-9]\d{0,2}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?$/;
 const DECIMAL_POINT = /^(-?)(\d+)\.(\d{1,2})$/;
 

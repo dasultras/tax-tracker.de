@@ -60,7 +60,27 @@ Nachfolger ungültig.
 Claude und Codex haben sich in früheren Live-Tests über CIMD verbunden. Der DCR-Test mit Playwright umfasst
 Registrierung, Anmeldung, Freigabe und Ablehnung. Ein vollständiger Live-Test mit Muse und ChatGPT Web steht aus.
 Für einen Test über einen Tunnel müssen `BETTER_AUTH_URL` und `WEB_ORIGIN` der öffentlichen Origin entsprechen.
-Beim OIDC-Provider muss die zugehörige Callback-URL eingetragen sein.
+Beim Anmeldedienst muss die zugehörige Callback-URL eingetragen sein.
+
+## Karten im Chat
+
+Unterstützt dein Client [MCP Apps](decisions/0015-karten-im-chat-mit-mcp-apps.md), zeigt `get_year_status` die
+Steuerjahre oder die Übersicht für ein Jahr. Die Karte zeigt die letzte ELSTER-Prüfung und startet keine neue.
+
+Nach `add_entry` oder `update_entry` kannst du den Eintrag bearbeiten oder nach Bestätigung löschen.
+Die Karte übergibt bei beiden Aktionen `expected_updated_at`, damit du keine neuere Fassung überschreibst.
+Ohne Leserecht siehst du nur die Speicherbestätigung.
+
+`get_kalender` liefert immer das ganze Jahr. Mit `monat` (1 bis 12) wählst du den Startmonat der Karte.
+Markiere Tage für eine Ausnahme oder wiederhole die gewählten Wochentage bis Jahresende.
+Die Karte markiert nur bundesweite Feiertage. Ist dein Bundesland bekannt, zieht die Jahressumme regionale
+Feiertage von den Fahrt- und Homeoffice-Tagen aus Wochenregeln ab. Deine Ausnahmen haben Vorrang.
+
+Wenn du den Chat wieder öffnest, laden Eintrag und Kalender den aktuellen Stand. Schlägt das fehl,
+siehst du die gespeicherte Antwort und kannst sie nur lesen. Die Jahresübersicht bleibt auf dem Stand der Anfrage.
+
+Ohne Schreibrecht, bei gesperrtem Jahr oder ohne Tool-Aufrufe aus der Karte kannst du die Daten nur ansehen.
+Clients ohne MCP Apps erhalten die gewohnte Textantwort.
 
 ## Einträge erfassen
 

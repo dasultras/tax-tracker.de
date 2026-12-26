@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
-import { AuthScreen } from "@/components/auth/auth-screen";
+import { LegalLinks } from "@/components/legal-links";
 import { SignIn } from "@/components/auth/sign-in";
+import { getSignInMethods } from "@/lib/api";
 
 export const metadata: Metadata = { title: "Anmelden", robots: { index: false }, referrer: "no-referrer" };
 
@@ -28,14 +29,14 @@ export default async function LoginPage({
   const oauthQuery = query.toString();
 
   return (
-    <AuthScreen title="Anmelden">
-      <p className="mt-2 mb-8 text-muted-foreground">
-        Melde dich mit dem Konto an, das für deine Tax-Tracker-Instanz freigegeben ist.
-      </p>
-      <SignIn error={typeof error === "string" ? error : undefined} callbackURL={callback} oauthQuery={oauthQuery} />
-      <p className="mt-6 text-sm text-muted-foreground">
-        Tax-Tracker speichert kein Passwort. Die Anmeldung läuft über den Identity Provider deiner Instanz.
-      </p>
-    </AuthScreen>
+    <SignIn
+      {...await getSignInMethods()}
+      error={typeof error === "string" ? error : undefined}
+      callbackURL={callback}
+      oauthQuery={oauthQuery}
+      animateError={!oauthQuery && params.signIn === "1"}
+    >
+      <LegalLinks />
+    </SignIn>
   );
 }

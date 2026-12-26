@@ -68,9 +68,9 @@ export function getKalender(userId: string, jahr: number) {
 }
 
 // INVARIANT: the Bundesland behind holidays is Class B, so the KI only sees rules, exceptions and totals.
-export function getKalenderUebersicht(userId: string, jahr: number) {
-  const { regeln, ausnahmen, summe } = getKalender(userId, jahr);
-  return { jahr, regeln, ausnahmen, ...summe };
+export function getKalenderUebersicht(db: KalenderReader, userId: string, jahr: number, snapshot: ProfileSnapshot) {
+  const { regeln, ausnahmen, tage } = tageFuer(db, userId, jahr, snapshot);
+  return { jahr, regeln, ausnahmen, ...kalenderSumme(tage) };
 }
 
 function assertJahreWritable(db: KalenderReader, userId: string, von: number, bis: number): void {

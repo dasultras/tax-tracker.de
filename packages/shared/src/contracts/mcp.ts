@@ -71,6 +71,9 @@ const entryFields = {
 };
 
 export const mcpYearInput = z.strictObject({ jahr });
+export const mcpCalendarInput = mcpYearInput.extend({
+  monat: z.int().min(1).max(12).optional().describe("Startmonat der Karte. Die Antwort umfasst immer das ganze Jahr."),
+});
 export const mcpOptionalYearInput = z.strictObject({ jahr: jahr.optional() });
 export const mcpEntrySchemaInput = z.strictObject({
   kind: entryKind.describe("Eintragsart für das payload-Schema"),
@@ -92,7 +95,11 @@ export const mcpUpdateEntryInput = z.strictObject({
     .optional()
     .describe("updatedAt aus list_entries zur Erkennung paralleler Änderungen"),
 });
-export const mcpDeleteEntryInput = z.strictObject({ jahr, id });
+export const mcpDeleteEntryInput = z.strictObject({
+  jahr,
+  id,
+  expected_updated_at: mcpUpdateEntryInput.shape.expected_updated_at,
+});
 export const mcpAddTagesregelInput = TagesregelSchema;
 export const mcpAddAusnahmeInput = AusnahmeSchema;
 export const mcpKalenderIdInput = z.strictObject({ id: z.string().min(1).describe("ID aus get_kalender") });

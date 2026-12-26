@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "cn";
-import { ChevronDown, KeyRound, LogOut, MessagesSquare, UserRound } from "lucide-react";
+import { ChevronDown, Fingerprint, KeyRound, LogOut, MessagesSquare, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { DropdownMenu } from "radix-ui";
@@ -11,6 +11,7 @@ const ACCOUNT_PAGES = [
   { href: "/app/chat", label: "Chat verbinden", icon: MessagesSquare },
   { href: "/app/profil", label: "Profil", icon: UserRound },
   { href: "/app/zertifikate", label: "ELSTER-Zertifikate", icon: KeyRound },
+  { href: "/app/passkeys", label: "Passkeys", icon: Fingerprint },
 ] as const;
 
 const ITEM_CLASS =
@@ -25,10 +26,11 @@ function initials(name: string) {
     .join("");
 }
 
-export function AccountMenu({ name, email }: { name: string; email: string }) {
+export function AccountMenu({ name, email, passkeyRpId }: { name: string; email: string; passkeyRpId: string | null }) {
   const pathname = usePathname();
   const [pending, startTransition] = useTransition();
-  const onAccountPage = ACCOUNT_PAGES.some(({ href }) => pathname.startsWith(href));
+  const pages = passkeyRpId ? ACCOUNT_PAGES : ACCOUNT_PAGES.filter(({ href }) => href !== "/app/passkeys");
+  const onAccountPage = pages.some(({ href }) => pathname.startsWith(href));
 
   function signOut() {
     startTransition(async () => {
@@ -64,7 +66,7 @@ export function AccountMenu({ name, email }: { name: string; email: string }) {
           <DropdownMenu.Label className="truncate px-2.5 pt-1.5 pb-2 text-xs text-muted-foreground">
             {email}
           </DropdownMenu.Label>
-          {ACCOUNT_PAGES.map((page) => (
+          {pages.map((page) => (
             <DropdownMenu.Item key={page.href} asChild className={ITEM_CLASS}>
               <Link href={page.href} aria-current={pathname.startsWith(page.href) ? "page" : undefined}>
                 <page.icon aria-hidden="true" />

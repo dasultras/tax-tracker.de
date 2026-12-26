@@ -1,15 +1,26 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { createCimdClientDiscovery } from "@better-auth/cimd";
+import { CallToolResultSchema } from "@modelcontextprotocol/core";
 import {
   CLIENT_CAPABILITIES_META_KEY,
   LATEST_PROTOCOL_VERSION,
   PROTOCOL_VERSION_META_KEY,
 } from "@modelcontextprotocol/server";
+import { savedEntry } from "@tax-tracker/shared/contracts/cards";
 import { EntrySchema } from "@tax-tracker/shared/contracts/entry";
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
 import type { Profile, ProfileDraft } from "@tax-tracker/shared/contracts/profile";
 import { seal } from "@tax-tracker/shared/crypto";
-import { certificates, documents } from "@tax-tracker/shared/db/schema";
+import {
+  authAccessMode,
+  certificates,
+  documents,
+  jwks,
+  oauthConsent,
+  passkey,
+  profiles,
+  user as users,
+} from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
 import {
   authorizationEndpoint,
@@ -25,17 +36,19 @@ import {
   useTestDatabase,
 } from "./test-support";
 import { auth, mcpResource, oauthIssuer } from "./auth";
-import { database } from "./db";
+import { database, setAuthAccessMode } from "./db";
+import { entryUpdate } from "./cards/changes";
 import { setLogLevel } from "./logger";
-import { redactPrivateLabels, redactServerMeldungen } from "./mcp";
+import { redactServerMeldungen } from "./mcp";
 import { REFERENCE_TOPICS } from "./mcp-reference";
 import { setAddressFetcher } from "./services/addresses";
 import { acknowledgeEricNotice } from "./services/eric-notice";
 import { setEricFetcher } from "./services/eric";
 import { createEntry, listEntries } from "./services/entries";
 import { saveProfile } from "./services/profile";
+import { createRedactor } from "./services/redaction";
 import { getValidation, profileRedactionValues } from "./services/tax-validation";
-import { defaultAngaben, getTaxYear, upsertTaxYear } from "./services/tax-years";
+import { defaultAngaben, getTaxYear, submittingTaxYears, upsertTaxYear } from "./services/tax-years";
 
 useTestDatabase();
 
@@ -506,6 +519,50 @@ describe("MCP OAuth", () => {
     await expectRefreshError(await requestRefresh(rotated.refresh_token), "invalid_grant");
   });
 
+  test.each([undefined, "allowlist", "oidc"] as const)(
+    "requires a new login and consent when changing access mode from %s",
+    async (previous) => {
+      if (previous) database.insert(authAccessMode).values({ mode: previous }).run();
+      const {
+        cookie,
+        tokens,
+        user: owner,
+      } = await authorizeClient("mcp@tax-tracker.local", [mcpStatusScope, "offline_access"]);
+      database
+        .insert(passkey)
+        .values({
+          id: "key",
+          userId: owner.id,
+          credentialID: "credential",
+          publicKey: "fixture",
+          counter: 0,
+          deviceType: "singleDevice",
+          backedUp: false,
+        })
+        .run();
+      database
+        .insert(profiles)
+        .values({ userId: owner.id, dataEnc: Buffer.from("fixture") })
+        .run();
+      const web = () => request("/api/v1/me", { headers: { cookie } });
+
+      if (previous) setAuthAccessMode(previous);
+      expect((await web()).status).toBe(200);
+      expect((await postMcp("tools/list", {}, tokens.access_token)).status).toBe(200);
+      expect(database.select({ id: jwks.id }).from(jwks).get()).toBeDefined();
+      expect(database.select().from(oauthConsent).get()).toBeDefined();
+
+      setAuthAccessMode(previous === "oidc" ? "allowlist" : "oidc");
+      expect((await web()).status).toBe(401);
+      expect(database.select({ id: jwks.id }).from(jwks).get()).toBeUndefined();
+      await expectRefreshError(await requestRefresh(tokens.refresh_token), "invalid_grant");
+      expect(database.select().from(oauthConsent).get()).toBeUndefined();
+      expect(database.select().from(users).get()?.id).toBe(owner.id);
+      expect(database.select().from(passkey).get()?.userId).toBe(owner.id);
+      expect(database.select().from(profiles).get()?.userId).toBe(owner.id);
+    },
+  );
+
   test("accepts an OAuth access token and rejects it after the user loses access", async () => {
     const {
       user: alice,
@@ -630,7 +687,10 @@ describe("MCP OAuth", () => {
     });
     expect(await rpcResult(await postMcp("resources/templates/list", {}, tokens.access_token))).toMatchObject({
       result: {
-        resourceTemplates: [expect.objectContaining({ uriTemplate: "tax-tracker://reference/{topic}" })],
+        resourceTemplates: expect.arrayContaining([
+          expect.objectContaining({ uriTemplate: "tax-tracker://reference/{topic}" }),
+          expect.objectContaining({ uriTemplate: "ui://tax-tracker/{hash}.html" }),
+        ]),
       },
     });
     expect(
@@ -880,7 +940,34 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
 
   const tools: unknown[] = result.tools;
   catalogNames = new Set(tools.map((tool) => responseString(tool, "name")));
-  expect(tools).toMatchSnapshot("full-scope MCP tool catalog");
+  const cardTools = result.tools.filter((tool) => tool["_meta"]?.ui?.resourceUri);
+  expect(cardTools.map((tool) => tool.name).toSorted()).toEqual([
+    "add_entry",
+    "get_kalender",
+    "get_year_status",
+    "update_entry",
+  ]);
+  const uri = cardTools[0]["_meta"].ui.resourceUri;
+  expect(uri).toMatch(/^ui:\/\/tax-tracker\/[a-f0-9]+\.html$/);
+  for (const tool of cardTools) expect(tool["_meta"].ui.resourceUri).toBe(uri);
+  const resource = await rpcResult(await postMcp("resources/read", { uri }, tokens.access_token));
+  expect(resource).toMatchObject({
+    result: {
+      contents: [
+        {
+          uri,
+          mimeType: "text/html;profile=mcp-app",
+          text: expect.stringContaining("Content-Security-Policy"),
+          _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] } } },
+        },
+      ],
+    },
+  });
+  const oldUri = "ui://tax-tracker/deadbeef.html";
+  const old = await rpcResult(await postMcp("resources/read", { uri: oldUri }, tokens.access_token));
+  expect(old).toEqual(JSON.parse(JSON.stringify(resource).replace(uri, oldUri)));
+  const catalogWithoutHash = JSON.parse(JSON.stringify(tools).replaceAll(uri, "ui://tax-tracker/HASH.html"));
+  expect(catalogWithoutHash).toMatchSnapshot("full-scope MCP tool catalog");
 
   const catalogJson = JSON.stringify(tools);
   expect(catalogJson).not.toContain("9007199254740991");
@@ -1102,7 +1189,7 @@ describe("MCP tools", () => {
     const rpc = await rpcResult(response);
     if (!rpc || typeof rpc !== "object" || !("result" in rpc)) throw new Error(`Missing result for ${name}`);
     if (token === owner.tokens.access_token) called!.add(name);
-    return rpc.result;
+    return CallToolResultSchema.parse(rpc.result);
   }
 
   function createWorkplaceEntry() {
@@ -1200,7 +1287,7 @@ describe("MCP tools", () => {
           }),
           expect.objectContaining({
             id: classCIbanDocId,
-            filename: "[Belegdatei]",
+            filename: "Kontoauszug_[geschwärzt].pdf",
             klasse: "C",
           }),
         ]),
@@ -1264,7 +1351,7 @@ describe("MCP tools", () => {
         homeofficeTage: 0,
       },
     });
-    expect(JSON.stringify(kalender)).not.toContain("feiertag");
+    expect(JSON.stringify([kalender.content, kalender.structuredContent])).not.toContain("feiertag");
     expect(await call("delete_ausnahme", { id: urlaubId }, other.tokens.access_token)).toMatchObject({
       isError: true,
       structuredContent: { status: 404 },
@@ -1275,6 +1362,163 @@ describe("MCP tools", () => {
     expect(await call("delete_tagesregel", { id: regelId })).toMatchObject({
       structuredContent: { deleted: true },
     });
+  });
+
+  test("preserves profile name fragments in ordinary entry titles", async () => {
+    const titel = "Miete Januar / Fahrt Heidelberg";
+    const year = upsertTaxYear(other.user.id, 2025, defaultAngaben);
+    const token = other.tokens.access_token;
+    try {
+      saveProfile(other.user.id, { ...profile, person: { ...profile.person, vorname: "Jan", name: "Berg" } });
+      const added = await call(
+        "add_entry",
+        { jahr: year.jahr, kind: "offen", titel, herkunft: "nutzer", payload: {} },
+        token,
+      );
+      expect(added).toHaveProperty("structuredContent.titel", titel);
+      await call("delete_entry", { jahr: year.jahr, id: resultField(added, "id") }, token);
+    } finally {
+      database.$client.run("delete from profiles where user_id = ?", [other.user.id]);
+      database.$client.run("delete from tax_years where id = ?", [year.id]);
+    }
+  });
+
+  test("keeps the calendar card independent of the Bundesland and honors year locks", async () => {
+    const year = upsertTaxYear(other.user.id, 2025, defaultAngaben);
+    const token = other.tokens.access_token;
+    const rule = await call(
+      "add_tagesregel",
+      {
+        art: "homeoffice",
+        wochentage: [1, 2, 3, 4, 5],
+        alle_n_wochen: 1,
+        ab: "2025-06-01",
+        bis: "2025-06-30",
+      },
+      token,
+    );
+    const calendar = async (bufa: string) => {
+      saveProfile(other.user.id, {
+        ...profile,
+        bufa,
+        stnr13: undefined,
+        person: { ...profile.person, vorname: "Jan", name: "Berg" },
+        staetten: [{ ...profile.staetten[0]!, ki_name: "Büro Heidelberg" }],
+      });
+      return await call("get_kalender", { jahr: 2025, monat: 6 }, token);
+    };
+    try {
+      const first = await calendar("5101");
+      const second = await calendar("1101");
+      expect(first).toMatchObject({
+        _meta: {
+          monat: 6,
+          canWrite: true,
+          staetten: [{ name: "Büro Heidelberg" }],
+          tage: expect.any(Array),
+        },
+      });
+      expect(first).toHaveProperty("_meta.tage.0.art", "feiertag");
+      expect(first).toHaveProperty("_meta.tage.169.art", "homeoffice");
+      expect(first).not.toHaveProperty("structuredContent.tage");
+      expect(first).not.toHaveProperty("structuredContent.monat");
+      expect(first["_meta"]).toEqual(second["_meta"]);
+      expect(first).toHaveProperty("structuredContent.homeofficeTage", 19);
+      expect(second).toHaveProperty("structuredContent.homeofficeTage", 20);
+      submittingTaxYears.add(year.id);
+      expect(await calendar("5101")).toHaveProperty("_meta.canWrite", false);
+      expect(await call("list_entries", { jahr: 2025 }, token)).toHaveProperty("_meta.canWrite", false);
+    } finally {
+      submittingTaxYears.delete(year.id);
+      await call("delete_tagesregel", { id: resultField(rule, "id") }, token);
+      database.$client.run("delete from profiles where user_id = ?", [other.user.id]);
+      database.$client.run("delete from tax_years where id = ?", [year.id]);
+    }
+  });
+
+  test.each([
+    {
+      kind: "n.arbeitsmittel",
+      payload: { ...entry.payload, nutzungsdauer_jahre: 4, ist_computer: false },
+      changes: { betrag_cent: 38900 },
+    },
+    {
+      kind: "n.reise",
+      payload: { tage: 3, km_gefahren: 110, fahrzeug: "pkw", erstattung_cent: 1050 },
+      changes: { tage: 4 },
+    },
+    {
+      kind: "kap.ohne_abzug",
+      payload: {
+        quelle_label: profile.staetten[0]!.label,
+        inland: true,
+        ertraege_cent: 50000,
+        verlust_sonst_cent: 300,
+      },
+      changes: { ertraege_cent: 52500 },
+    },
+  ])(
+    "round-trips the card through MCP without replacing hidden fields for $kind",
+    async ({ kind, payload, changes }) => {
+      const input = {
+        jahr: 2025,
+        datum: "2025-02-02",
+        titel: `Kauf ${profile.staetten[0]!.label}`,
+        kind,
+        payload,
+        herkunft: "beleg",
+        document_id: classCDocId,
+        idempotency_key: `test-${kind}`,
+      };
+      const added = await call("add_entry", input);
+      const card = savedEntry.parse(added.structuredContent);
+      expect(card.titel).toBe("Kauf [geschwärzt]");
+      const args = entryUpdate(2025, card, changes);
+      expect(args).not.toHaveProperty("idempotency_key");
+      const updated = await call("update_entry", args);
+      expect(updated).toHaveProperty("structuredContent.id", card.id);
+      expect(listEntries(owner.user.id, 2025).find((row) => row.id === card.id)).toMatchObject({
+        kind,
+        titel: input.titel,
+        herkunft: input.herkunft,
+        datum: input.datum,
+        documentId: classCDocId,
+        idempotencyKey: input.idempotency_key,
+        payload: { ...payload, ...changes },
+      });
+      await call("delete_entry", { jahr: 2025, id: card.id });
+    },
+  );
+
+  test("masks private values in the card and refuses stale deletions", async () => {
+    const created = await call("add_entry", {
+      ...entry,
+      jahr: 2025,
+      datum: "2025-01-02",
+      titel: `Monitor ${profile.staetten[0]!.label}`,
+    });
+    expect(created).toMatchObject({
+      _meta: { jahr: 2025, amountCent: 19999 },
+      structuredContent: { titel: "Monitor [geschwärzt]" },
+    });
+    const id = resultField(created, "id");
+    const updated = await call("update_entry", {
+      ...entry,
+      jahr: 2025,
+      datum: "2025-01-02",
+      id,
+      expected_updated_at: resultField(created, "updatedAt"),
+      titel: "Monitor [geschwärzt]",
+    });
+    expect(
+      await call("delete_entry", { jahr: 2025, id, expected_updated_at: resultField(created, "updatedAt") }),
+    ).toMatchObject({ isError: true, structuredContent: { status: 409 } });
+    expect(listEntries(owner.user.id, 2025).find((row) => row.id === id)?.titel).toBe(
+      `Monitor ${profile.staetten[0]!.label}`,
+    );
+    expect(
+      await call("delete_entry", { jahr: 2025, id, expected_updated_at: resultField(updated, "updatedAt") }),
+    ).toHaveProperty("structuredContent.deleted", true);
   });
 
   test("returns statutory amounts and the preview for an empty year", async () => {
@@ -1404,6 +1648,119 @@ describe("MCP tools", () => {
         ]),
       },
     });
+  });
+
+  test("masks every private value in titles and labels and restores them on edits", async () => {
+    const titel = privateValues.join(" | ");
+    const quelle_label = `Konto ${profile.person.name}`;
+    const { id } = createEntry(owner.user.id, jahr, {
+      kind: "kap.ohne_abzug",
+      titel,
+      payload: { quelle_label, inland: true, ertraege_cent: 100 },
+      herkunft: "nutzer",
+      via: "web",
+    });
+    const { structuredContent } = (await call("list_entries", { jahr })) as {
+      structuredContent: { entries: [{ titel: string; payload: object }] };
+    };
+    const [masked] = structuredContent.entries;
+    expect(masked.payload).toMatchObject({ quelle_label: "Konto [geschwärzt]" });
+    await call("update_entry", {
+      jahr,
+      id,
+      kind: "kap.ohne_abzug",
+      titel: masked.titel,
+      payload: { ...masked.payload, ertraege_cent: 200 },
+      herkunft: "nutzer",
+    });
+    expect(listEntries(owner.user.id, jahr)).toMatchObject([{ titel, payload: { quelle_label, ertraege_cent: 200 } }]);
+  });
+
+  test("masks alternative spellings in filenames and keeps ordinary words readable", async () => {
+    saveProfile(other.user.id, {
+      ...profile,
+      person: {
+        ...profile.person,
+        name: "Müller-Søndergård",
+        vorname: "Jörg Lukasz Yildiz",
+        idnr: "86095742719",
+        geburtsdatum: "1991-03-12",
+      },
+      adressen: [{ id: "home", strasse: "Gänseweg", hausnr: "64", plz: "46537", ort: "Au" }],
+      telefon: "+49 170 5551234",
+      bufa: "5101",
+      stnr13: "5101012345678",
+      bank: { ...profile.bank, inhaber: "Ng" },
+    });
+    const spellings = {
+      "Lohn_Mu\u0308ller.pdf": "Lohn_[geschwärzt].pdf",
+      "Lohn_Mueller.pdf": "Lohn_[geschwärzt].pdf",
+      "Lohn_Joerg.pdf": "Lohn_[geschwärzt].pdf",
+      "joergmueller.pdf": "[geschwärzt].pdf",
+      "LohnJörgMüller.pdf": "Lohn[geschwärzt].pdf",
+      "Lohn_Łukasz.pdf": "Lohn_[geschwärzt].pdf",
+      "Lohn_ŁU-KASZ.pdf": "Lohn_[geschwärzt].pdf",
+      "Lohn_Yıldız.pdf": "Lohn_[geschwärzt].pdf",
+      "Lohn_SOENDER_GAARD.pdf": "Lohn_[geschwärzt].pdf",
+      "Lohn_Ng.pdf": "Lohn_[geschwärzt].pdf",
+      "Mietvertrag_Gaenseweg_64.pdf": "Mietvertrag_[geschwärzt].pdf",
+      "geb_12031991.pdf": "geb_[geschwärzt].pdf",
+      "geb_19910312.pdf": "geb_[geschwärzt].pdf",
+      "geb_12_03_1991.pdf": "geb_[geschwärzt].pdf",
+      "geb_12.3.1991.pdf": "geb_[geschwärzt].pdf",
+      "Girokonto_0013784926_Kontoauszug_20250101.pdf": "Girokonto_[geschwärzt]_Kontoauszug_20250101.pdf",
+      "Kontoauszug_DE71.2105.0170.0013.7849.26.pdf": "Kontoauszug_[geschwärzt].pdf",
+      "IdNr_86.095.742.719.pdf": "IdNr_[geschwärzt].pdf",
+      "Steuernr_101_1234_5678.pdf": "Steuernr_[geschwärzt].pdf",
+      "Steuernr_01-12345678.pdf": "Steuernr_[geschwärzt].pdf",
+      "Tel_0170_5551234.pdf": "Tel_[geschwärzt].pdf",
+      "Tel_0049 170 5551234.pdf": "Tel_[geschwärzt].pdf",
+      "Rechnung_46537_Au.pdf": "Rechnung_[geschwärzt]_[geschwärzt].pdf",
+      "Ausgaben Laptop 64 GB 1.299,00 EUR 2023.pdf": "Ausgaben Laptop 64 GB 1.299,00 EUR 2023.pdf",
+      "Miete 5101 € und 46537,20.pdf": "Miete 5101 € und 46537,20.pdf",
+    };
+    const rows = Object.entries(spellings).map(([filename, expected], index) => ({
+      id: crypto.randomUUID(),
+      filename,
+      expected,
+      sha256: String(index).padStart(64, "0"),
+    }));
+    database
+      .insert(documents)
+      .values(
+        rows.map(({ id, filename, sha256 }) => ({
+          id,
+          filename,
+          sha256,
+          userId: other.user.id,
+          storageKey: `${other.user.id}/${id}.enc`,
+          mime: "application/pdf",
+          size: 1,
+          klasse: "C" as const,
+          via: "web",
+        })),
+      )
+      .run();
+    expect(await call("list_documents", {}, other.tokens.access_token)).toMatchObject({
+      structuredContent: {
+        documents: expect.arrayContaining(
+          rows.map(({ id, expected }) => expect.objectContaining({ id, filename: expected })),
+        ),
+      },
+    });
+  });
+
+  test("logs only the error name when a tool fails unexpectedly", async () => {
+    expect(await call("delete_entry", { jahr, id: "missing" })).toMatchObject({ structuredContent: { status: 404 } });
+    expect(logOutput(logs)).not.toContain('"level":"error"');
+    database.$client.run("update profiles set data_enc = x'00' where user_id = ?", [owner.user.id]);
+    expect(await call("get_profile_status")).toMatchObject({ isError: true, structuredContent: { status: 500 } });
+    const errors = logOutput(logs)
+      .split("\n")
+      .filter((line) => line.includes('"level":"error"'));
+    expect(errors.map((line) => JSON.parse(line))).toEqual([
+      { time: expect.any(String), level: "error", event: "mcp_tool_failed", code: "Error" },
+    ]);
   });
 
   test("rejects invalid entries without echoing private input", async () => {
@@ -1790,12 +2147,42 @@ describe("MCP tools", () => {
   });
 });
 
-test("redacts all address text fields without stripping house numbers or suffixes from titles", () => {
+test.each([
+  ["Søndergård", ["Søndergård", "Sondergard", "Soendergaard", "Sondergaard", "Soendergard"]],
+  ["Soendergaard", ["SØNDERGÅRD", "Søndergård"]],
+  ["Sondergard", ["Søndergård", "Sønderga\u030ard"]],
+  ["Søren", ["So-eren", "Soren"]],
+  ["Soeren", ["Sø-ren", "SØREN"]],
+  ["Læssøe", ["Laessoe", "LÆSSØE"]],
+  ["Þorðœ", ["THORDOE", "Thordoe"]],
+  ["Thaerae", ["Þæræ", "ÞÆRÆ"]],
+  ["Hantid", ["Ħaŋŧıđ", "ĦAŊŦIĐ"]],
+  ["Yıldız", ["YILDIZ", "Yildiz"]],
+])("redacts Latin spellings of %s without losing adjacent characters", (name, spellings) => {
+  const redact = createRedactor([
+    { person: { name }, adressen: [], bank: { keine: true }, religion: [], staetten: [] },
+  ]);
+  for (const spelling of spellings) {
+    expect(redact(`Lohn_(${spelling})_42,50 €`)).toBe("Lohn_([geschwärzt])_42,50 €");
+  }
+});
+
+test("keeps plain vowels distinct from German umlauts", () => {
+  const redact = createRedactor([
+    { person: { vorname: "Bär", name: "Schön" }, adressen: [], bank: { keine: true }, religion: [], staetten: [] },
+  ]);
+  expect(redact("Baer hat schon 42,50 € bar an Schoen gezahlt")).toBe(
+    "[geschwärzt] hat schon 42,50 € bar an [geschwärzt] gezahlt",
+  );
+});
+
+test("redacts names, addresses and workplaces without hitting ordinary words, numbers or suffixes", () => {
   const draft = {
-    person: {},
+    person: { vorname: "Jan Peter", name: "von Berg" },
     adressen: [
       { id: "home", strasse: "Marktstraße", hausnr: "5", plz: "47051", ort: "Duisburg" },
       { id: "undated", strasse: "Rue de Test", hausnr: "8", ort: "Duisburg", plz_ausland: "BE-1000", staat: "Belgien" },
+      { id: "abroad", strasse: "Lange Gasse", hausnr: "7", ort: "Praha", plz_ausland: "110 00", staat: "Tschechien" },
       { id: "short", bis: "2022-12-31", strasse: "Dorfweg", hausnr: "2", plz: "79280", ort: "Au" },
       {
         id: "old",
@@ -1811,12 +2198,22 @@ test("redacts all address text fields without stripping house numbers or suffixe
     religion: [],
     staetten: [
       { id: "work", label: "Nordbau Altweg", strasse: "Werkweg 1", plz: "46535", ort: "Dinslaken", von: "2023-01-01" },
+      { id: "short", label: "C&A", strasse: "Ringallee 10-12", plz: "46535", ort: "Dinslaken", von: "2023-01-01" },
+      { id: "digits", label: "1&1", strasse: "Hafen 1", plz: "46535", ort: "Dinslaken", von: "2023-01-01" },
+      { id: "plain", label: "Arbeit", strasse: "Kai 3", plz: "46535", ort: "Dinslaken", von: "2023-01-01" },
     ],
   } satisfies ProfileDraft;
-  expect(redactPrivateLabels("Altweg 12a / Marktstraße 5", draft)).toBe("[geschwärzt] / [geschwärzt]");
-  expect(redactPrivateLabels("Nordbau Altweg 12a", draft)).toBe("[geschwärzt]");
-  expect(redactPrivateLabels("Rue de Test 8 BE-1000 Belgien", draft)).toBe("[geschwärzt] [geschwärzt] [geschwärzt]");
-  expect(redactPrivateLabels("USB-A Kabel 12 Altweg", draft)).toBe("USB-A Kabel 12 [geschwärzt]");
-  expect(redactPrivateLabels("Fahrt nach Au (Ausgaben 2025)", draft)).toBe("Fahrt nach [geschwärzt] (Ausgaben 2025)");
-  expect(redactPrivateLabels("Fahrt 46535 Dinslaken", draft)).toBe("Fahrt [geschwärzt] [geschwärzt]");
+  const redact = createRedactor([draft]);
+  expect(redact("Altweg 12a / Marktstraße 5")).toBe("[geschwärzt] / [geschwärzt]");
+  expect(redact("Nordbau Altweg 12a")).toBe("[geschwärzt]");
+  expect(redact("Rue de Test 8 BE-1000 Belgien")).toBe("[geschwärzt] [geschwärzt] [geschwärzt]");
+  expect(redact("110 00 Praha")).toBe("[geschwärzt] [geschwärzt]");
+  expect(redact("USB-A Kabel 12 Altweg")).toBe("USB-A Kabel 12 [geschwärzt]");
+  expect(redact("Fahrt nach Au (Ausgaben 2025)")).toBe("Fahrt nach [geschwärzt] (Ausgaben 2025)");
+  expect(redact("Fahrt 46535 Dinslaken")).toBe("Fahrt [geschwärzt] [geschwärzt]");
+  expect(redact("Marktstr. 5, Ringallee")).toBe("[geschwärzt], [geschwärzt]");
+  expect(redact("Lohn 1&1 und C_A 2024")).toBe("Lohn [geschwärzt] und [geschwärzt] 2024");
+  expect(redact("Bergs Bücher von Jan")).toBe("[geschwärzt] Bücher von [geschwärzt]");
+  for (const text of ["Arbeitsmittel, Bergwerk", "Heidelberg Januar 2024", "Marktstrategie", "ca. 100 € am 1.1.2024"])
+    expect(redact(text)).toBe(text);
 });
