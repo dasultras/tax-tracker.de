@@ -106,6 +106,9 @@ export async function testCards(
   await remount();
   await expect(toggle(/Günstigerprüfung/)).toBeChecked();
   await expect(save).toBeDisabled();
+  await show("get_antraege", year, true);
+  await fit(390);
+  await capturePrMedia(page, "requests-dark");
   await callTool("update_year_angaben", { ...year, kap: { guenstiger: false, sparer_pb_nicht_erklaert_cent: 500 } });
   await backToChat();
   await expect(toggle(/Günstigerprüfung/)).not.toBeChecked();
