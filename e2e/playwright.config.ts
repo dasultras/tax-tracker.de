@@ -90,7 +90,10 @@ export default defineConfig({
       },
     },
     {
-      command: "bun --no-env-file run dev",
+      command:
+        process.env.E2E_STANDALONE === "1"
+          ? "HOSTNAME=127.0.0.1 node .next/standalone/apps/web/server.js"
+          : "bun --no-env-file run dev",
       cwd: "../apps/web",
       url: "http://localhost:3000/login",
       timeout: 120_000,
