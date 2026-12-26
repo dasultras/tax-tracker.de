@@ -38,12 +38,19 @@ async function show(name: string, args: Record<string, unknown>, theme: "light" 
       null,
       { name: "Test", version: "1" },
       {
-        ...(tools ? { serverTools: {} } : {}),
+        ...(tools ? { serverTools: {}, openLinks: {} } : {}),
         updateModelContext: { text: {} },
       },
       { hostContext: { theme, toolInfo: { tool } } },
     );
-    bridge.oncalltool = async (params) => CallToolResultSchema.parse(await rpc("tools/call", params));
+    bridge.onopenlink = async ({ url }) => {
+      document.body.dataset.link = url;
+      return {};
+    };
+    bridge.oncalltool = async (params) => {
+      if (params.name === "update_year_angaben") document.body.dataset.patch = JSON.stringify(params.arguments);
+      return CallToolResultSchema.parse(await rpc("tools/call", params));
+    };
     bridge.onupdatemodelcontext = async ({ content }) => {
       const change = content?.[0];
       if (change?.type === "text") document.body.dataset.change = change.text;

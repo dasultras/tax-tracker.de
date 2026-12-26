@@ -187,10 +187,11 @@ export default async function DatenschutzPage() {
         Gewerkschaftsbeiträgen und Spenden (Art. 6 Abs. 1 lit. b, Art. 9 Abs. 2 lit. a DSGVO).
       </p>
       <p>
-        Der Profilstatus zeigt, welche Bereiche und Felder ausgefüllt sind. Für jeden Wohnort erhält der Client eine
-        neutrale Bezeichnung, eine Kennung und den Zeitraum, für jede Tätigkeitsstätte die Kennung, den KI-Namen und den
-        Beschäftigungszeitraum. Dein Name, Anschriften, Steuernummer, Steuer-ID, IBAN, Zertifikat, Passwort und
-        Belegdateien sind über MCP nicht abrufbar.
+        Der Profilstatus zeigt, welche Bereiche und Felder ausgefüllt sind. Der Client erfährt auch, ob du ein gültiges
+        persönliches ELSTER-Zertifikat hinterlegt und die aktuellen ELSTER-Datenschutzhinweise bestätigt hast. Für jeden
+        Wohnort erhält der Client eine neutrale Bezeichnung, eine Kennung und den Zeitraum, für jede Tätigkeitsstätte
+        die Kennung, den KI-Namen und den Beschäftigungszeitraum. Dein Name, Anschriften, Steuernummer, Steuer-ID, IBAN,
+        Zertifikat, Passwort und Belegdateien sind über MCP nicht abrufbar.
       </p>
       <p>
         Der Arbeitskalender liefert Regeln, Ausnahmen (auch Urlaubs- und Krankheitstage) und die Anzahl der

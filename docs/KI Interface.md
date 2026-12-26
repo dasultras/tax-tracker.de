@@ -1,6 +1,6 @@
 # KI Interface
 
-Ein Client braucht nur die Adresse `https://<deine-domain>/mcp`. Der Server stellt 17 Tools über stateless
+Ein Client braucht nur die Adresse `https://<deine-domain>/mcp`. Der Server stellt 19 Tools über stateless
 Streamable HTTP bereit. Die verfügbaren Tools hängen von den freigegebenen Scopes ab. Das Modell kann alle
 Erfassungsschritte allein mit Tools durchführen. Ein installierter Skill ist dafür nicht erforderlich.
 
@@ -28,12 +28,12 @@ Authorization Code mit S256-PKCE und die Zustimmung unter `/consent`. Der Client
 `Authorization: Bearer <token>`. Die API prüft den Origin und die Kontofreigabe. Die
 [Datenklassen](Datenmodell.md#1-datenklassen--sicherheitsgrenzen) begrenzen den Zugriff auf Steuerdaten.
 
-| Scope            | Zugriff                                                                                       |
-| ---------------- | --------------------------------------------------------------------------------------------- |
-| `mcp:status`     | Für jede Verbindung erforderlich. Erlaubt `get_system_status`.                                |
-| `mcp:tax:read`   | Steuerjahre, Profilstatus, Kalender, Einträge, Belegmetadaten, Jahreswerte und Schemata lesen |
-| `mcp:tax:write`  | Einträge, Kalender und Jahresangaben ändern, Schemata abrufen und mit ERiC prüfen             |
-| `offline_access` | Refresh Token für Clients mit dem Grant `refresh_token`                                       |
+| Scope            | Zugriff                                                                                                                                                                                                             |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mcp:status`     | Für jede Verbindung erforderlich. Erlaubt `get_system_status`.                                                                                                                                                      |
+| `mcp:tax:read`   | Steuerjahre, Profilstatus, Kalender, Einträge, Belegmetadaten, Jahreswerte und Schemata lesen. Dazu gehört, ob ein gültiges ELSTER-Zertifikat vorliegt und die aktuellen ELSTER-Datenschutzhinweise bestätigt sind. |
+| `mcp:tax:write`  | Einträge, Kalender und Jahresangaben ändern, Schemata abrufen und mit ERiC prüfen                                                                                                                                   |
+| `offline_access` | Refresh Token für Clients mit dem Grant `refresh_token`                                                                                                                                                             |
 
 Ohne `scope` gilt bei der Autorisierung immer `mcp:status mcp:tax:read`. Das ist auch die Basis für DCR ohne `scope`.
 Bei einer expliziten Liste ergänzt die Registrierung den erforderlichen Scope `mcp:status`.
@@ -76,7 +76,15 @@ Markiere Tage für eine Ausnahme oder wiederhole die gewählten Wochentage bis J
 Die Karte markiert nur bundesweite Feiertage. Ist dein Bundesland bekannt, zieht die Jahressumme regionale
 Feiertage von den Fahrt- und Homeoffice-Tagen aus Wochenregeln ab. Deine Ausnahmen haben Vorrang.
 
-Wenn du den Chat wieder öffnest, laden Eintrag und Kalender den aktuellen Stand. Schlägt das fehl,
+Mit `get_antraege(jahr)` wählst du Anträge aus. Erst mit „Speichern“ bestätigst du die Änderungen.
+`get_profile_status` öffnet über „Einrichtung fortsetzen“ den nächsten offenen Schritt.
+`get_bescheinigungen(jahr)` zeigt die von ELSTER übernommenen Einträge. Auf der geschützten Seite rufst du
+Bescheinigungen ab, vergleichst die Werte und wählst aus, was du übernehmen möchtest.
+
+Beide Links erfordern eine Anmeldung in der Web-App. Ohne Link-Unterstützung kannst du die Adresse kopieren.
+Wenn du zum Chat zurückkehrst, laden die Karten den aktuellen Stand, solange du keine ungespeicherte Auswahl hast.
+
+Beim erneuten Öffnen laden auch Eintrag und Kalender den aktuellen Stand. Schlägt das fehl,
 siehst du die gespeicherte Antwort und kannst sie nur lesen. Die Jahresübersicht bleibt auf dem Stand der Anfrage.
 
 Ohne Schreibrecht, bei gesperrtem Jahr oder ohne Tool-Aufrufe aus der Karte kannst du die Daten nur ansehen.

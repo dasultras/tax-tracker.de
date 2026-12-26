@@ -9,6 +9,7 @@ const redirectUri = "https://mcp-client.example/callback";
 
 for (const flow of ["cards", "consent", "denial", "read-only default", "read-only refresh"] as const) {
   test(`MCP OAuth ${flow}`, async ({ page, request }) => {
+    if (flow === "cards") test.setTimeout(120_000);
     const unauthenticated = await request.post("/mcp");
     expect(unauthenticated.status()).toBe(401);
     const metadataUrl = unauthenticated.headers()["www-authenticate"]?.match(/resource_metadata="([^"]+)"/)?.[1];
@@ -69,7 +70,9 @@ for (const flow of ["cards", "consent", "denial", "read-only default", "read-onl
     await expect(page.getByText(redirectUri, { exact: true })).toBeVisible();
     await expect(page.getByText("Serverstatus abrufen")).toBeVisible();
     await expect(
-      page.getByRole("listitem").filter({ hasText: "Arbeitskalender und Profilstatus lesen" }),
+      page
+        .getByRole("listitem")
+        .filter({ hasText: /Arbeitskalender und Profilstatus lesen.*ELSTER-Zertifikat.*Datenschutzhinweise/ }),
     ).toBeVisible();
     await expect(page.getByText(/Arbeitskalender.*bearbeiten.*ELSTER prüfen/)).toBeVisible({ visible: !readOnly });
     await expect(page.getByText("Die Verbindung ohne erneute Anmeldung verlängern")).toBeVisible({

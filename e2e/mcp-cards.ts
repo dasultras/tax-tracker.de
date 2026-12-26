@@ -65,7 +65,14 @@ export async function testCards(
     const height = await page.locator("iframe").evaluate((node) => node.clientHeight);
     await page.setViewportSize({ width, height });
   }
+  const toggle = (name: RegExp) => frame.getByRole("switch", { name });
+  const save = control("Speichern");
+  const backToChat = () =>
+    frame.locator("body").evaluate((body) => body.ownerDocument.dispatchEvent(new Event("visibilitychange")));
   if (readOnly) {
+    await show("get_antraege", { jahr });
+    await expect(toggle(/Sparzulage/)).toBeDisabled();
+    await expect(save).toHaveCount(0);
     await show("get_kalender", { jahr, monat: 2 }, true);
     await fit(320);
     await expect(frame.getByRole("heading", { name: "Februar 2025" })).toBeVisible();
@@ -74,11 +81,47 @@ export async function testCards(
     await expect(frame.locator("article")).toHaveCSS("background-color", "rgb(40, 17, 35)");
     return;
   }
+  const year = { jahr: 2024 };
+  await show("get_antraege", year);
+  await expect(save).toBeDisabled();
+  expect(await toggle(/Sparzulage/).evaluate((input) => input.clientHeight)).toBeGreaterThanOrEqual(44);
+  await toggle(/Sparzulage/).press("Space");
+  await toggle(/Günstigerprüfung/).click();
+  await backToChat();
+  await expect(toggle(/Sparzulage/)).toBeChecked();
+  await expect(page.locator("body")).not.toHaveAttribute("data-patch");
+  await fit(552);
+  await capturePrMedia(page, "requests-desktop");
+  await fit(390);
+  await capturePrMedia(page, "requests-mobile");
+  await fit(320);
+  await save.click();
+  await expect(frame.getByText("Anträge gespeichert.")).toBeVisible();
+  expect(JSON.parse((await page.locator("body").getAttribute("data-patch"))!)).toEqual({
+    ...year,
+    antraege: { spar_zulage: true },
+    kap: { guenstiger: true },
+  });
+  await expect(page.locator("body")).toHaveAttribute("data-change", /Anträge.*2024/);
+  await remount();
+  await expect(toggle(/Günstigerprüfung/)).toBeChecked();
+  await expect(save).toBeDisabled();
+  await callTool("update_year_angaben", { ...year, kap: { guenstiger: false, sparer_pb_nicht_erklaert_cent: 500 } });
+  await backToChat();
+  await expect(toggle(/Günstigerprüfung/)).not.toBeChecked();
+  await toggle(/Günstigerprüfung/).click();
+  await save.click();
+  await expect(frame.getByText(/Sparer-Pauschbetrag/)).toBeVisible();
+  await show("get_antraege", year, true, false);
+  await expect(toggle(/Günstigerprüfung/)).toBeDisabled();
+  await expect(toggle(/Günstigerprüfung/)).not.toBeChecked();
   await acknowledgeEricNotice(page);
   const profile = await page.request.put("/api/v1/profile", {
     data: {
-      person: {},
-      adressen: [{ id: "home" }],
+      person: { name: "Muster", geburtsdatum: "1990-01-21" },
+      adressen: [{ id: "home", strasse: "Musterweg", hausnr: "1", plz: "46535", ort: "Musterort" }],
+      bufa: "5101",
+      stnr13: "5101012345678",
       bank: { keine: true },
       religion: [],
       staetten: [
@@ -234,4 +277,106 @@ export async function testCards(
   await expect(page.locator("body")).toHaveAttribute("data-change", /Wochenregel.*Do.*20.02.2025.*get_kalender/);
   await show("get_kalender", { jahr, monat: 2 }, false, false);
   await expect(control(/^19\. Februar/)).toBeDisabled();
+
+  async function openTask(action: string, path: string, width: number) {
+    const url = new URL(path, page.url()).href;
+    await control(action).click();
+    await expect(page.locator("body")).toHaveAttribute("data-link", url);
+    await page.context().clearCookies();
+    const task = await page.context().newPage();
+    await task.setViewportSize({ width, height: 900 });
+    const denied = await task.request.get(url, {
+      headers: { authorization: `Bearer ${accessToken}` },
+      maxRedirects: 0,
+    });
+    expect(denied.status()).toBe(307);
+    await task.goto(url);
+    await expect(task).toHaveURL(/\/login\?/);
+    expect(new URL(task.url()).searchParams.get("callbackURL")).toBe(path);
+    await task.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
+    await task.getByRole("button", { name: /^Robin/ }).click();
+    await expect(task).toHaveURL(url);
+    await expect(task.getByRole("navigation").filter({ hasNotText: "Impressum" })).toHaveCount(0);
+    return task;
+  }
+  await show("get_profile_status", {});
+  await expect(frame.getByText("Offen")).toHaveCount(2);
+  const setup = await openTask("Einrichtung fortsetzen", "/einrichtung", 390);
+  await setup.setViewportSize({ width: 320, height: 800 });
+  expect(await setup.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await setup.setViewportSize({ width: 390, height: 844 });
+  await setup.getByLabel("Vorname", { exact: true }).fill("Robin");
+  await setup.getByRole("button", { name: "Speichern", exact: true }).click();
+  await expect(setup.getByText("Zertifikat hochladen")).toBeVisible();
+  await backToChat();
+  await expect(frame.getByText("Erledigt")).toHaveCount(2);
+  await fit(390);
+  await capturePrMedia(page, "setup-mobile");
+  await fit(552);
+  await capturePrMedia(page, "setup-desktop");
+  await setup.setViewportSize({ width: 1200, height: 900 });
+  await expect(setup.getByText("Profil gespeichert.", { exact: true })).toHaveCount(0);
+  await capturePrMedia(setup, "setup-certificate");
+  await setup.locator('input[type="file"]').setInputFiles({
+    name: "beispiel.pfx",
+    mimeType: "application/x-pkcs12",
+    buffer: Buffer.from("fixture-setup"),
+  });
+  const pin = "123456";
+  await setup.getByLabel("Passwort des Zertifikats").fill(pin);
+  await setup.getByRole("button", { name: "Zertifikat speichern" }).click();
+  await expect(setup.getByText("Fertig", { exact: true })).toBeVisible();
+  expect((await setup.request.get("/bescheinigungen/2026")).status()).toBe(404);
+  await setup.close();
+  await backToChat();
+  await expect(frame.getByText("Erledigt")).toHaveCount(3);
+  await expect(control("Einrichtung fortsetzen")).toHaveCount(0);
+  await show("get_profile_status", {}, true);
+  await fit(320);
+  await capturePrMedia(page, "setup-dark");
+
+  const path = "/bescheinigungen/2024";
+  await show("get_bescheinigungen", year, false, false);
+  await expect(frame.getByText(new URL(path, page.url()).href)).toBeVisible();
+  await show("get_bescheinigungen", year);
+  await fit(390);
+  await capturePrMedia(page, "receipts-start-mobile");
+  const receipts = await openTask("Bei ELSTER abrufen", path, 1200);
+  await receipts.getByRole("textbox", { name: /^Steuer-ID/ }).fill("86095742719");
+  await receipts.getByRole("button", { name: "Speichern", exact: true }).click();
+  async function retrieve() {
+    await receipts.getByLabel("Passwort des Zertifikats").fill(pin);
+    await receipts.getByRole("button", { name: "Abrufen", exact: true }).click();
+  }
+  await receipts.getByRole("button", { name: "Abbrechen" }).click();
+  await expect(receipts.getByText("Abruf abgebrochen.")).toBeVisible();
+  await receipts.getByRole("button", { name: "Erneut abrufen" }).click();
+  await retrieve();
+  await receipts.getByRole("button", { name: "Abruf einschalten" }).click();
+  await receipts.getByRole("button", { name: "Schließen" }).click();
+  await receipts.getByRole("button", { name: "Erneut abrufen" }).click();
+  await receipts.setViewportSize({ width: 390, height: 844 });
+  await retrieve();
+  const take = receipts.getByRole("button", { name: "4 übernehmen" });
+  await expect(take).toBeEnabled();
+  await receipts.setViewportSize({ width: 320, height: 800 });
+  expect(await receipts.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await receipts.setViewportSize({ width: 390, height: 844 });
+  await expect(receipts.getByText("Profil gespeichert.", { exact: true })).toHaveCount(0);
+  await capturePrMedia(receipts, "receipts-compare-mobile");
+  await take.click();
+  await expect(receipts.getByText("Fertig", { exact: true })).toBeVisible();
+  await receipts.close();
+  await backToChat();
+  await expect(frame.getByText("4 übernommen")).toBeVisible();
+  await expect(frame.getByText("48.600,75 €")).toBeVisible();
+  await expect(frame.getByText("6.240,00 €")).toBeVisible();
+  await expect(control("Erneut abrufen")).toBeVisible();
+  await fit(390);
+  await capturePrMedia(page, "receipts-mobile");
+  await fit(552);
+  await capturePrMedia(page, "receipts-desktop");
+  await show("get_bescheinigungen", year, true);
+  await fit(320);
+  await capturePrMedia(page, "receipts-dark");
 }

@@ -35,6 +35,7 @@ Nicht rein gehören Fachregeln (sie stehen im [Datenmodell](../Datenmodell.md)),
 | [0013](0013-profil-bei-uebermittlung.md)                | Echtübermittlungen speichern den verwendeten Profilstand             |
 | [0014](0014-belegabruf-mit-vorschau.md)                 | Die App speichert nur ausgewählte Werte aus ELSTER-Bescheinigungen   |
 | [0015](0015-karten-im-chat-mit-mcp-apps.md)             | Karten im Chat verwenden MCP Apps                                    |
+| [0016](0016-einrichtung-und-abruf-im-chat.md)           | Einrichtung und Abruf aus dem Chat brauchen eine Web-Session         |
 
 ## Vorlage
 

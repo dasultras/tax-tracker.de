@@ -40,8 +40,12 @@ test("bestätigt die ELSTER-Datenschutzhinweise vor der ersten ERiC-Nutzung", as
   await expect(page.getByRole("button", { name: "Jetzt mit ELSTER prüfen" })).toBeDisabled();
   expect((await page.request.post("/api/v1/years/2025/validate")).status()).toBe(403);
 
-  await page.goto("/app/profil");
   const notice = page.getByRole("region", { name: "ELSTER-Datenschutzhinweise" });
+  await page.goto("/einrichtung");
+  await expect(notice).toBeVisible();
+  await page.goto("/bescheinigungen/2025");
+  await expect(notice).toBeVisible();
+  await page.goto("/app/profil");
   await expect(notice.getByRole("link", { name: "Informationsschreiben der Steuerverwaltung (PDF)" })).toBeVisible();
   await expect(notice).toContainText(/Beim Speichern.*Photon.*FOSSGIS Valhalla.*IP-Adresse.*Konto/);
   await expect(notice.getByRole("link", { name: "Datenschutzerklärung" })).toHaveAttribute("href", "/datenschutz");

@@ -323,6 +323,7 @@ describe("profile", () => {
   test("exposes only filled flags and the KI name and period of each Tätigkeitsstätte as status", async () => {
     saveProfile(userId, profile);
     expect(await getProfileStatus(userId)).toEqual({
+      profileComplete: true,
       wohnorte: [{ id: "home", name: "Aktueller Wohnort" }],
       filled: {
         person: true,

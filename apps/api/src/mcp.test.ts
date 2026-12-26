@@ -33,6 +33,7 @@ import { setLogLevel } from "./logger";
 import { redactServerMeldungen } from "./mcp";
 import { REFERENCE_TOPICS } from "./mcp-reference";
 import { setAddressFetcher } from "./services/addresses";
+import { importEdaten } from "./services/edaten";
 import { acknowledgeEricNotice } from "./services/eric-notice";
 import { setEricFetcher } from "./services/eric";
 import { createEntry, listEntries } from "./services/entries";
@@ -43,7 +44,7 @@ import { defaultAngaben, getTaxYear, submittingTaxYears, upsertTaxYear } from ".
 
 useTestDatabase();
 
-const { DATA_KEY } = parseEnv(process.env);
+const { DATA_KEY, WEB_ORIGIN } = parseEnv(process.env);
 const redirectUri = "https://mcp-client.example/callback";
 const clientId = "integration-mcp-client";
 const otherClientId = "other-mcp-client";
@@ -527,6 +528,15 @@ describe("MCP OAuth", () => {
     expect(missingReadScope.status).toBe(403);
     expect(missingReadScope.headers.get("www-authenticate")).toContain("insufficient_scope");
     expect(missingReadScope.headers.get("www-authenticate")).toContain(mcpTaxReadScope);
+    const deniedReads = await Promise.all(
+      ["get_antraege", "get_bescheinigungen"].map((name) =>
+        postMcp("tools/call", { name, arguments: { jahr: 2025 } }, tokens.access_token),
+      ),
+    );
+    for (const denied of deniedReads) {
+      expect(denied.status).toBe(403);
+      expect(denied.headers.get("www-authenticate")).toContain(mcpTaxReadScope);
+    }
     const missingKalenderScope = await postMcp(
       "tools/call",
       { name: "get_kalender", arguments: { jahr: 2025 } },
@@ -890,7 +900,10 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
   const cardTools = result.tools.filter((tool) => tool["_meta"]?.ui?.resourceUri);
   expect(cardTools.map((tool) => tool.name).toSorted()).toEqual([
     "add_entry",
+    "get_antraege",
+    "get_bescheinigungen",
     "get_kalender",
+    "get_profile_status",
     "get_year_status",
     "update_entry",
   ]);
@@ -1255,6 +1268,10 @@ describe("MCP tools", () => {
     expect(secrets).not.toContain(lastDay);
     expect(await call("get_profile_status")).toMatchObject({
       structuredContent: {
+        profileComplete: true,
+        hasCertificate: true,
+        ericNoticeAcknowledged: false,
+        setupUrl: new URL("/einrichtung", WEB_ORIGIN).href,
         filled: { person: true, "person.idnr": true, bank: true },
         wohnorte: [
           { id: "old-home", name: "Früherer Wohnort 1", bis: "2023-06-30" },
@@ -1266,6 +1283,69 @@ describe("MCP tools", () => {
         ],
       },
     });
+  });
+
+  test("makes absent, test and expired certificates indistinguishable across the whole result", async () => {
+    const status = () => call("get_profile_status", {}, other.tokens.access_token);
+    const missing = await status();
+    expect(missing.structuredContent).toMatchObject({ profileComplete: false, hasCertificate: false });
+    const fixture = { userId: other.user.id, label: certificateLabel, pfxEnc: encryptedPfx };
+    database
+      .insert(certificates)
+      .values({ ...fixture, test: true, validUntil: "20990101000000Z" })
+      .run();
+    expect(await status()).toEqual(missing);
+    database
+      .insert(certificates)
+      .values({ ...fixture, test: false, validUntil: "20010101000000Z" })
+      .run();
+    expect(await status()).toEqual(missing);
+    expect(JSON.stringify(await call("get_profile_status"))).not.toMatch(/2099|validUntil|certificateCount|"test"/i);
+  });
+
+  test("reads requests before a year exists and keeps a stored allowance on conflict", async () => {
+    const args = { jahr: 2025 };
+    expect(await call("get_antraege", args)).toMatchObject({
+      structuredContent: {
+        ...args,
+        antraege: { spar_zulage: false, kist_kap: false, verlustfeststellung: false },
+        kap: { guenstiger: false },
+      },
+      _meta: { canWrite: true },
+    });
+    const token = other.tokens.access_token;
+    await call("update_year_angaben", { ...args, kap: { sparer_pb_nicht_erklaert_cent: 1234 } }, token);
+    expect(await call("update_year_angaben", { ...args, kap: { guenstiger: true } }, token)).toMatchObject({
+      isError: true,
+      structuredContent: { status: 422, message: expect.stringContaining("Sparer-Pauschbetrag") },
+    });
+    expect(await call("get_year_status", args, token)).toHaveProperty(
+      "structuredContent.angaben.kap.sparer_pb_nicht_erklaert_cent",
+      1234,
+    );
+  });
+
+  test("lists only imported entries with the same title redaction as list_entries", async () => {
+    const args = { jahr: 2025 };
+    expect(await call("get_bescheinigungen", args)).toHaveProperty("structuredContent.entries", []);
+    importEdaten(owner.user.id, 2025, {
+      vorhandeneIds: [],
+      belege: [
+        {
+          id: "income",
+          titel: `Lohnersatz ${profile.person.name}`,
+          entry: { kind: "est1a.lohnersatz", payload: { betrag_cent: 12000, ausland: false } },
+        },
+      ],
+    });
+    createEntry(owner.user.id, 2025, { kind: "offen", payload: {}, titel: "Eigen", herkunft: "nutzer", via: "web" });
+    const result = await call("get_bescheinigungen", args);
+    expect(result.structuredContent).toMatchObject({
+      ...args,
+      url: new URL("/bescheinigungen/2025", WEB_ORIGIN).href,
+      entries: [{ titel: "Lohnersatz [geschwärzt]", amountCent: 12000, herkunft: "edaten" }],
+    });
+    database.$client.run("delete from tax_years where user_id = ? and jahr = ?", [owner.user.id, args.jahr]);
   });
 
   test("derives commutes across a move and protects calendar exceptions", async () => {
@@ -1373,6 +1453,8 @@ describe("MCP tools", () => {
       expect(second).toHaveProperty("structuredContent.homeofficeTage", 20);
       submittingTaxYears.add(year.id);
       expect(await calendar("5101")).toHaveProperty("_meta.canWrite", false);
+      expect(await call("get_antraege", { jahr: 2025 }, token)).toHaveProperty("_meta.canWrite", false);
+      expect(await call("get_bescheinigungen", { jahr: 2025 }, token)).toHaveProperty("structuredContent.locked", true);
       expect(await call("list_entries", { jahr: 2025 }, token)).toHaveProperty("_meta.canWrite", false);
     } finally {
       submittingTaxYears.delete(year.id);
@@ -2017,6 +2099,9 @@ describe("MCP tools", () => {
   test("requires notice and profile and redacts failed and successful ERiC checks", async () => {
     const { id } = await prepareYear();
     acknowledgeEricNotice(owner.user.id);
+    const complete = await call("get_profile_status");
+    expect(complete).toHaveProperty("structuredContent.ericNoticeAcknowledged", true);
+    expect(complete.structuredContent).not.toHaveProperty("setupUrl");
     database.$client.run("delete from eric_notice_acknowledgements where user_id = ?", [other.user.id]);
     expect(await call("validate_year", { jahr }, other.tokens.access_token)).toMatchObject({
       isError: true,

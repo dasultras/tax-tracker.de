@@ -4,18 +4,27 @@ import {
   entryMetaSchema,
   listedEntries,
   savedEntry,
+  taskCard,
   yearCard,
   yearsCard,
 } from "@tax-tracker/shared/contracts/cards";
 import { renderCalendar } from "./calendar";
 import { renderEntry } from "./entry";
+import { showTask } from "./tasks";
 import { app, el, main, message, row, success } from "./ui";
 
 const statusLabels = { entwurf: "Entwurf", geprueft: "Geprüft", uebermittelt: "Übermittelt" };
 
+let taskController: AbortController | undefined;
 app.ontoolresult = async (result) => {
+  taskController?.abort();
   const { structuredContent: data, _meta } = result;
   if (result.isError) return message("Der Aufruf ist fehlgeschlagen. Prüfe die Angaben im Chat.");
+  const task = taskCard.safeParse(data);
+  if (task.success) {
+    taskController = new AbortController();
+    return showTask(task.data, taskController.signal);
+  }
   const tools = app.getHostCapabilities()?.serverTools;
   const calendar = calendarCard.safeParse(result);
   if (calendar.success) {
@@ -101,7 +110,10 @@ app.ontoolresult = async (result) => {
           : "Fehler gefunden";
   card.append(el("div", "row line", el("h3", "", "ELSTER-Prüfung"), el("span", "", check)));
 };
-app.ontoolcancelled = () => message("Aufruf abgebrochen.");
+app.ontoolcancelled = () => {
+  taskController?.abort();
+  message("Aufruf abgebrochen.");
+};
 app.onhostcontextchanged = ({ theme }) => {
   if (theme) document.documentElement.dataset.theme = theme;
 };

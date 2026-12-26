@@ -428,3 +428,89 @@ button:enabled:active {
   flex-shrink: 0;
   accent-color: var(--berry);
 }
+.steps {
+  margin-top: 12px;
+  gap: 0;
+}
+.steps > * {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 58px;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 0;
+  color: var(--ink);
+  line-height: 1.4;
+}
+.steps > * + * {
+  border-top: 1px solid var(--line);
+}
+.steps dt {
+  color: inherit;
+}
+.steps dd {
+  display: flex;
+  flex-shrink: 0;
+  font-size: 0.94em;
+}
+.steps + .actions {
+  margin-top: 18px;
+}
+.steps label {
+  padding-block: 7px;
+  text-wrap: pretty;
+}
+.steps label:has(:enabled) {
+  cursor: pointer;
+}
+.steps input {
+  appearance: none;
+  flex: none;
+  width: 46px;
+  display: grid;
+  align-items: center;
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin: 0;
+  cursor: inherit;
+}
+.steps input::before {
+  content: "";
+  grid-area: 1 / 1;
+  height: 26px;
+  border-radius: 20px;
+  background: var(--sub);
+}
+.steps input:checked::before {
+  background: var(--berry);
+}
+.steps input::after {
+  content: "";
+  grid-area: 1 / 1;
+  margin-inline: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--btn);
+}
+.steps input:checked::after {
+  justify-self: end;
+}
+.primary:disabled {
+  background: var(--line);
+  color: var(--sub);
+}
+.address {
+  user-select: all;
+}
+.receipts .money {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+@media (forced-colors: active) {
+  .steps input {
+    appearance: auto;
+  }
+}

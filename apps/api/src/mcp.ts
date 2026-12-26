@@ -12,6 +12,7 @@ import {
   ResourceTemplate,
   type CallToolResult,
 } from "@modelcontextprotocol/server";
+import { receiptsPath, setupPath } from "@tax-tracker/shared/contracts/cards";
 import { EntrySchema, type Entry } from "@tax-tracker/shared/contracts/entry";
 import { healthSchema, mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
 import {
@@ -52,6 +53,8 @@ import {
   TAX_REFERENCES,
   referenceText,
 } from "./mcp-reference";
+import { hasActiveCertificate } from "./services/certificates";
+import { hasAcknowledgedEricNotice } from "./services/eric-notice";
 import { listDocuments } from "./services/documents";
 import { assertNotRedacted, createEntry, deleteEntry, entryTextFields, updateEntry } from "./services/entries";
 import { getHealth } from "./services/health";
@@ -60,6 +63,7 @@ import { getProfileStatus, profilesForRedaction } from "./services/profile";
 import { createRedactor } from "./services/redaction";
 import { getValidation, readYearValidation, validateTaxYear } from "./services/tax-validation";
 import {
+  defaultAngaben,
   findTaxYear,
   listTaxYears,
   patchTaxYearAngaben,
@@ -69,11 +73,13 @@ import {
   type YearReader,
 } from "./services/tax-years";
 
-const { API_URL, WEB_ORIGINS } = parseEnv(process.env);
+const { API_URL, WEB_ORIGIN, WEB_ORIGINS } = parseEnv(process.env);
 const allowedOrigins = new Set([API_URL, ...WEB_ORIGINS, oauthIssuer].map((url) => new URL(url).origin));
 const scopes = [mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope];
 const consentScopes = new Set([...scopes, "offline_access"]);
 const taxReadTools = new Set([
+  "get_antraege",
+  "get_bescheinigungen",
   "get_profile_status",
   "get_jahreswerte",
   "get_year_status",
@@ -350,15 +356,79 @@ function registerTaxReadTools(server: McpServer, userId: string, canWrite: boole
     },
     ({ jahr, monat }) => readToolResult(userId, (tx) => readCalendarCard(tx, userId, jahr, monat, canWrite)),
   );
-  server.registerTool(
+  registerAppTool(
+    server,
+    "get_antraege",
+    {
+      _meta: { ui: cardUi },
+      title: "Anträge für das Steuerjahr",
+      description: "Zeigt die vier Anträge zur Auswahl. Die Bestätigung erfolgt mit Speichern in der Karte.",
+      inputSchema: mcpInput(mcpYearInput),
+      annotations: readOnly,
+    },
+    ({ jahr }) =>
+      readToolResult(userId, (tx) => {
+        const year = findTaxYear(tx, userId, jahr);
+        const { antraege, kap } = year?.angaben ?? defaultAngaben;
+        return {
+          jahr,
+          antraege: {
+            spar_zulage: antraege.spar_zulage ?? false,
+            kist_kap: antraege.kist_kap ?? false,
+            verlustfeststellung: antraege.verlustfeststellung ?? false,
+          },
+          kap: { guenstiger: kap.guenstiger },
+          _meta: { canWrite: cardWritable(tx, year?.id, canWrite) },
+        };
+      }),
+  );
+  registerAppTool(
+    server,
+    "get_bescheinigungen",
+    {
+      _meta: { ui: cardUi },
+      title: "Bescheinigungen von ELSTER",
+      description: "Zeigt übernommene Einträge und den Link zum geschützten Abruf bei ELSTER.",
+      inputSchema: mcpInput(mcpYearInput),
+      annotations: readOnly,
+    },
+    ({ jahr }) =>
+      readToolResult(userId, (tx) => {
+        const year = findTaxYear(tx, userId, jahr);
+        const entries = year ? readYearEntries(tx, year).entries : [];
+        return {
+          jahr,
+          entries: entries
+            .filter((entry) => entry.herkunft === "edaten")
+            .map(({ titel, kind, amountCent, herkunft }) => ({ titel, kind, amountCent, herkunft })),
+          locked: !cardWritable(tx, year?.id, true),
+          url: new URL(receiptsPath(jahr), WEB_ORIGIN).href,
+        };
+      }),
+  );
+  registerAppTool(
+    server,
     "get_profile_status",
     {
+      _meta: { ui: cardUi },
       title: "Profilstatus und Tätigkeitsstätten",
       description:
         "Zeigt ausgefüllte Profilbereiche, Tätigkeitsstätten mit KI-Namen und Wohnorte mit neutralen Namen, jeweils mit ID und Zeitraum. Fehlende Stammdaten in der Web-App ergänzen.",
       annotations: readOnly,
     },
-    () => toolResult(userId, () => getProfileStatus(userId)),
+    () =>
+      toolResult(userId, async () => {
+        const profile = await getProfileStatus(userId);
+        const hasCertificate = hasActiveCertificate(userId);
+        const ericNoticeAcknowledged = hasAcknowledgedEricNotice(userId);
+        const complete = profile.profileComplete && hasCertificate && ericNoticeAcknowledged;
+        return {
+          ...profile,
+          hasCertificate,
+          ericNoticeAcknowledged,
+          setupUrl: complete ? undefined : new URL(setupPath, WEB_ORIGIN).href,
+        };
+      }),
   );
   server.registerTool(
     "get_jahreswerte",
@@ -726,6 +796,8 @@ function registerPrompts(server: McpServer) {
             text: [
               `Prüfe den aktuellen Stand für das Steuerjahr ${jahr}.`,
               "1. Rufe get_year_status, get_jahreswerte, list_entries, list_documents und get_kalender für dieses Jahr auf.",
+              "Zeige mir get_antraege, damit ich meine Auswahl in der Karte bestätige.",
+              "Öffne für den geschützten Abruf get_bescheinigungen und für die Einrichtung get_profile_status.",
               "2. Fasse Veranlagungsart (Pflicht/Antrag samt Gründen und Frist), offene Einträge (kind='offen'), unverknüpfte Belege, fehlende Jahresangaben (update_year_angaben) und serverMeldungen übersichtlich zusammen.",
               "3. Frage vor einer ELSTER-Prüfung (validate_year) nach, ob fehlende Angaben zuerst ergänzt werden sollen. Persönliche Stammdaten gehören ausschließlich in die Web-App.",
               STBERG_HINWEIS,
