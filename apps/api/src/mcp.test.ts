@@ -686,6 +686,7 @@ describe("MCP OAuth", () => {
         tokens.access_token,
       ),
     );
+    expect(initialized).toHaveProperty("result.instructions", expect.stringMatching(/hochladen.*list_documents/i));
     expect(initialized).toMatchObject({
       result: {
         protocolVersion: LATEST_PROTOCOL_VERSION,
