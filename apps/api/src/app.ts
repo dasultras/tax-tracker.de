@@ -1,6 +1,6 @@
 import { healthSchema } from "@tax-tracker/shared/contracts/health";
 import { Elysia } from "elysia";
-import { auth } from "./auth";
+import { auth, getSignInMethods } from "./auth";
 import { logEvent } from "./logger";
 import { mcp } from "./mcp";
 import { certificateRoutes } from "./routes/certificates";
@@ -51,6 +51,7 @@ export const app = new Elysia()
     return status(500, { error: "Internal server error" });
   })
   .get("/health", getHealth, { response: healthSchema })
+  .get("/api/v1/sign-in-methods", getSignInMethods)
   .all("/.well-known/*", ({ request }) => auth.handler(request), { parse: "none" })
   .all(
     "/api/auth/*",

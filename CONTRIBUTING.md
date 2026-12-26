@@ -30,8 +30,8 @@ du das Verzeichnis.
 | Dev-OIDC | `http://127.0.0.1:9090/dev-oidc`      | [mock-oauth2-server](https://github.com/navikt/mock-oauth2-server), Port über `DEV_OIDC_PORT` |
 
 API und ERiC lauschen nur auf Loopback. Ohne `.env` gelten Dev-Defaults. Eine `.env` im Repo-Root überschreibt sie,
-deshalb gehört keine Produktions-`.env` in den Dev-Checkout. `bun run dev:apps` startet nur die Apps, wenn du OIDC selbst
-bereitstellst.
+deshalb gehört keine Produktions-`.env` in den Dev-Checkout. `bun run dev:apps` startet nur die Apps; einen Anmeldedienst
+konfigurierst du dann selbst über `.env`.
 
 `bun run dev --lan` macht die Apps zusätzlich über die erste externe IPv4-Adresse erreichbar, inklusive Anmeldung.
 Dev-OIDC lauscht dann nur auf dieser Adresse, auch für `localhost`. In Devcontainern oder per SSH-Tunnel muss der

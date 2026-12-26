@@ -11,7 +11,16 @@ import { EntrySchema } from "@tax-tracker/shared/contracts/entry";
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
 import type { Profile, ProfileDraft } from "@tax-tracker/shared/contracts/profile";
 import { seal } from "@tax-tracker/shared/crypto";
-import { certificates, documents } from "@tax-tracker/shared/db/schema";
+import {
+  authAccessMode,
+  certificates,
+  documents,
+  jwks,
+  oauthConsent,
+  passkey,
+  profiles,
+  user as users,
+} from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
 import {
   authorizationEndpoint,
@@ -27,7 +36,7 @@ import {
   useTestDatabase,
 } from "./test-support";
 import { auth, mcpResource, oauthIssuer } from "./auth";
-import { database } from "./db";
+import { database, setAuthAccessMode } from "./db";
 import { entryUpdate } from "./cards/changes";
 import { setLogLevel } from "./logger";
 import { redactServerMeldungen } from "./mcp";
@@ -509,6 +518,50 @@ describe("MCP OAuth", () => {
     await expectRefreshError(await requestRefresh(tokens.refresh_token), "invalid_grant");
     await expectRefreshError(await requestRefresh(rotated.refresh_token), "invalid_grant");
   });
+
+  test.each([undefined, "allowlist", "oidc"] as const)(
+    "requires a new login and consent when changing access mode from %s",
+    async (previous) => {
+      if (previous) database.insert(authAccessMode).values({ mode: previous }).run();
+      const {
+        cookie,
+        tokens,
+        user: owner,
+      } = await authorizeClient("mcp@tax-tracker.local", [mcpStatusScope, "offline_access"]);
+      database
+        .insert(passkey)
+        .values({
+          id: "key",
+          userId: owner.id,
+          credentialID: "credential",
+          publicKey: "fixture",
+          counter: 0,
+          deviceType: "singleDevice",
+          backedUp: false,
+        })
+        .run();
+      database
+        .insert(profiles)
+        .values({ userId: owner.id, dataEnc: Buffer.from("fixture") })
+        .run();
+      const web = () => request("/api/v1/me", { headers: { cookie } });
+
+      if (previous) setAuthAccessMode(previous);
+      expect((await web()).status).toBe(200);
+      expect((await postMcp("tools/list", {}, tokens.access_token)).status).toBe(200);
+      expect(database.select({ id: jwks.id }).from(jwks).get()).toBeDefined();
+      expect(database.select().from(oauthConsent).get()).toBeDefined();
+
+      setAuthAccessMode(previous === "oidc" ? "allowlist" : "oidc");
+      expect((await web()).status).toBe(401);
+      expect(database.select({ id: jwks.id }).from(jwks).get()).toBeUndefined();
+      await expectRefreshError(await requestRefresh(tokens.refresh_token), "invalid_grant");
+      expect(database.select().from(oauthConsent).get()).toBeUndefined();
+      expect(database.select().from(users).get()?.id).toBe(owner.id);
+      expect(database.select().from(passkey).get()?.userId).toBe(owner.id);
+      expect(database.select().from(profiles).get()?.userId).toBe(owner.id);
+    },
+  );
 
   test("accepts an OAuth access token and rejects it after the user loses access", async () => {
     const {

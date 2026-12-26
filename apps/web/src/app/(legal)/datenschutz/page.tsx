@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
 import { EricPrivacyInformation } from "@/components/eric-privacy-information";
+import { getSignInMethods } from "@/lib/api";
 import { loadLegalConfig } from "@/lib/legal";
 
 export const metadata: Metadata = {
@@ -23,6 +25,22 @@ export default async function DatenschutzPage() {
   }
 
   const { config } = legal;
+  const { providers, passkeyRpId, oidcUnavailable } = await getSignInMethods();
+  const providerDetails: Record<string, ReactNode> = {
+    google: (
+      <>
+        Google Ireland Limited (Irland), siehe{" "}
+        <a href="https://policies.google.com/privacy?hl=de">Datenschutzerklärung von Google</a>
+      </>
+    ),
+    apple: (
+      <>
+        Apple Distribution International Limited (Irland), siehe{" "}
+        <a href="https://www.apple.com/legal/privacy/de-ww/">Datenschutzrichtlinie von Apple</a>
+      </>
+    ),
+    oidc: config.oidcProvider ?? "Identity Provider dieser Instanz",
+  };
 
   return (
     <>
@@ -95,12 +113,31 @@ export default async function DatenschutzPage() {
 
       <h3>Anmeldung</h3>
       <p>
-        Die Anmeldung läuft über OpenID Connect bei {config.oidcProvider ?? "dem Identity Provider dieser Instanz"}. Von
-        dort erhält Tax-Tracker deinen Namen, deine bestätigte E-Mail-Adresse, ein Profilbild, falls hinterlegt, und die
-        Tokens der Anmeldung (Art. 6 Abs. 1 lit. b DSGVO). Zu jeder Sitzung speichert Tax-Tracker ein Session-Token, den
-        Ablaufzeitpunkt und die Browserkennung, aber keine IP-Adresse. Eine Sitzung endet mit der Abmeldung oder 7 Tage
-        nach der letzten Nutzung.
+        Wenn du dich über einen externen Anbieter anmeldest, erfährt er, dass du Tax-Tracker nutzt. Er verarbeitet deine
+        Anmeldung in eigener Verantwortung.
       </p>
+      {!providers && <p>Die Liste der Anmeldedienste ist gerade nicht abrufbar.</p>}
+      {providers && (providers.length > 0 || oidcUnavailable) && (
+        <ul>
+          {providers.map(({ id, name }) => (
+            <li key={id}>{providerDetails[id] ?? name}</li>
+          ))}
+          {oidcUnavailable && <li>{providerDetails.oidc}</li>}
+        </ul>
+      )}
+      <p>
+        Vom Anbieter erhält Tax-Tracker deinen Namen, deine bestätigte E-Mail-Adresse, ein Profilbild, falls hinterlegt,
+        und die Tokens der Anmeldung (Art. 6 Abs. 1 lit. b DSGVO). Zu jeder Sitzung speichert Tax-Tracker ein
+        Session-Token, den Ablaufzeitpunkt und die Browserkennung, aber keine IP-Adresse. Eine Sitzung endet mit der
+        Abmeldung oder 7 Tage nach der letzten Nutzung.
+      </p>
+      {passkeyRpId && (
+        <p>
+          Richtest du einen Passkey ein, speichert Tax-Tracker den optionalen Namen, den öffentlichen Schlüssel, eine
+          Kennung, die Art des Geräts oder Passwortmanagers und den Zeitpunkt (Art. 6 Abs. 1 lit. b DSGVO).
+          Fingerabdruck, Gesicht und PIN verlassen dein Gerät nicht. Du kannst Passkeys jederzeit im Kontomenü löschen.
+        </p>
+      )}
 
       <h3>Deine Steuerdaten</h3>
       <p>Für deine Steuererklärung speichert Tax-Tracker, was du erfasst (Art. 6 Abs. 1 lit. b DSGVO):</p>

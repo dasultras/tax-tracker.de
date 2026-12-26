@@ -60,9 +60,17 @@ for (const flow of ["cards", "consent", "denial", "read-only default", "read-onl
     await page.route(`${redirectUri}?*`, (route) => route.fulfill({ body: "OAuth callback" }));
     await page.goto(authorize.href);
     await expect(page).toHaveURL(/\/login\?/);
+    const signedQuery = new URL(page.url()).search.slice(1);
+    const signIn = page.waitForRequest("**/api/auth/sign-in/social");
     await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
+    expect((await signIn).postDataJSON()).toMatchObject({
+      callbackURL: "/app",
+      errorCallbackURL: `/login?${signedQuery}`,
+      oauth_query: signedQuery,
+    });
     await page.getByRole("button", { name: flow === "cards" ? /^Robin/ : /^Alice/ }).click();
     await expect(page.getByRole("heading", { name: "MCP-Zugriff freigeben" })).toBeVisible();
+    await expect(page.locator("[data-outcome]")).toHaveCount(0);
     await expect(page.getByText("Playwright MCP")).toBeVisible();
     await expect(page.getByText("Anbieter ungeprüft (veraltete Anmeldeart) – Adresse prüfen.")).toBeVisible();
     await expect(page.getByText("Weiterleitungsadresse", { exact: true })).toBeVisible();

@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { LegalLinks } from "@/components/legal-links";
 import { TaxTrackerLogo } from "@/components/tax-tracker-logo";
 
-export function AuthScreen({ title, children }: { title: string; children: ReactNode }) {
+export default function ConsentLayout({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-svh flex-col px-5 sm:px-8">
       <header className="mx-auto flex h-[5.25rem] w-full max-w-[80rem] items-center">
@@ -14,10 +14,7 @@ export function AuthScreen({ title, children }: { title: string; children: React
       </header>
 
       <main className="flex flex-1 items-center justify-center pb-[12svh]">
-        <div className="w-full max-w-[26rem]">
-          <h1 className="text-[1.875rem] leading-[1.2] font-bold tracking-[-0.03em]">{title}</h1>
-          {children}
-        </div>
+        <div className="w-full max-w-[26rem]">{children}</div>
       </main>
 
       <footer className="mx-auto flex w-full max-w-[80rem] flex-wrap items-center justify-between gap-x-6 gap-y-3 pb-8">
