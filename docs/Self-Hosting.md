@@ -61,18 +61,18 @@ und [GitLab](https://github.com/better-auth/better-auth/blob/v1.7.31/packages/co
 Bei beiden fehlt im Standardprofil die Bestätigung, die der Adapter erwartet. Ob ein aktivierter Anbieter deine
 Zugangsdaten akzeptiert und die E-Mail-Adresse des Kontos bestätigt, zeigt sich erst bei der Anmeldung.
 
-Die OIDC-Discovery läuft im Hintergrund. Solange sie aussteht oder wenn sie fehlschlägt, bleiben die anderen
-Anmeldearten verfügbar. Mit „Erneut versuchen“ auf der Anmeldeseite startet
-[Better Auth](https://github.com/better-auth/better-auth/blob/v1.7.31/packages/better-auth/src/plugins/generic-oauth/index.ts#L601-L668)
-die Discovery erneut. Die API muss dafür nicht neu starten.
+Die OIDC-Discovery läuft im Hintergrund. Gleichzeitige Anmeldungen teilen sich eine Anfrage.
+Die API wartet höchstens zehn Sekunden auf das Ergebnis. Mit „Erneut versuchen“ kannst du die Discovery
+nach einem Fehler oder Timeout neu starten. Die anderen Anmeldearten bleiben verfügbar.
 
 Meldet sich jemand über verschiedene Anbieter mit derselben bestätigten E-Mail-Adresse an, landet er im selben Konto.
 
-**Passkeys** richtest du nach der ersten Anmeldung im Kontomenü ein. Du kannst ihnen Namen geben, etwa „Laptop“.
-Beim Löschen helfen auch die Uhrzeit und die kurze Kennung. Passkeys setzen `AUTH_ACCESS_MODE=allowlist` und
-[WebAuthn](https://developer.mozilla.org/en-US/docs/Web/API/PublicKeyCredential) über HTTPS oder auf `localhost` voraus.
-Die Domain in `BETTER_AUTH_URL` ist die RP ID. Beim Zugriff über eine LAN-IP erscheint daher kein Passkey-Button
-für `localhost`. Nach einem Wechsel der RP ID musst du die Passkeys neu einrichten.
+**Passkeys** richtest du bei `AUTH_ACCESS_MODE=allowlist` nach der ersten Anmeldung im Kontomenü ein.
+Einrichten und Anmelden erfordern [WebAuthn](https://developer.mozilla.org/en-US/docs/Web/API/PublicKeyCredential)
+auf einer HTTPS-Domain oder auf `localhost`. Eine IP-Adresse reicht auch mit HTTPS nicht aus.
+Die Domain in `BETTER_AUTH_URL` ist die [RP ID](https://www.w3.org/TR/webauthn-3/#relying-party-identifier).
+Nach einem Wechsel der RP ID musst du die Passkeys neu einrichten. Vorhandene Passkeys kannst du auch
+in einem Browser ohne WebAuthn auflisten und löschen.
 
 ## 3. `.env` erzeugen
 
@@ -89,6 +89,10 @@ Danach in `.env` setzen:
 | `WEB_ORIGIN`, `BETTER_AUTH_URL` | `https://<deine-domain>`                                                                                                                                                                    |
 | Variablen deiner Anbieter       | Werte aus [Schritt 2](#2-anmeldung-einrichten)                                                                                                                                              |
 | `AUTH_ACCESS_MODE`              | Bei `allowlist` sind nur bestätigte Adressen aus `AUTH_ALLOWED_EMAILS` zugelassen. Bei `oidc` entscheidet allein der eigene OIDC-Provider. Alle anderen Anmeldearten sind dann deaktiviert. |
+
+Wenn du `AUTH_ACCESS_MODE` änderst, beendet die API beim nächsten Start alle Web-Sitzungen und widerruft
+die MCP-Freigaben. Das gilt auch einmalig beim Update von einer Version, die den Modus noch nicht gespeichert hat.
+Alle müssen sich neu anmelden und ihren MCP-Clients erneut Zugriff geben. Konten, Passkeys und Steuerdaten bleiben erhalten.
 
 ## 4. Starten
 
