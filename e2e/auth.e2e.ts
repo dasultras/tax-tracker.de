@@ -154,13 +154,12 @@ test("hides passkeys when the browser host does not match the RP ID", async ({ p
   await expect(page.getByRole("button", { name: "Mit Passkey anmelden" })).toHaveCount(0);
 });
 
-test("hides passkey actions when WebAuthn JSON support is missing", async ({ page }) => {
+test("keeps passkey management available without WebAuthn JSON support", async ({ page }) => {
   await page.addInitScript("delete PublicKeyCredential.parseRequestOptionsFromJSON");
   await signInAs(page, "Alice");
   await page.getByRole("button", { name: "Konto von Alice Example" }).click();
   await expect(page.getByRole("menuitem", { name: "Abmelden" })).toBeVisible();
-  await expect(page.getByRole("menuitem", { name: "Passkeys" })).toHaveCount(0);
-  await page.goto("/app/passkeys");
+  await page.getByRole("menuitem", { name: "Passkeys" }).click();
   await expect(page.getByText(/Passkeys sind in diesem Browser/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Passkey einrichten" })).toHaveCount(0);
   await page.goto("/login");
@@ -204,6 +203,9 @@ test("signs in with a named passkey and distinguishes two passkeys created on th
   await addAuthenticator();
   await page.getByRole("button", { name: "Passkey einrichten" }).click();
   await expect(passkeys).toHaveCount(2);
+  await page.addInitScript("delete PublicKeyCredential.parseRequestOptionsFromJSON");
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Passkey einrichten" })).toHaveCount(0);
   await page.getByRole("button", { name: /^Laptop .+ löschen$/ }).click();
   await expect(page.getByRole("alertdialog")).toContainText("Laptop");
   await page.getByRole("button", { name: "Löschen", exact: true }).click();

@@ -6,7 +6,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { DropdownMenu } from "radix-ui";
 import { useTransition } from "react";
-import { usePasskeys } from "@/lib/use-passkeys";
 
 const ACCOUNT_PAGES = [
   { href: "/app/chat", label: "Chat verbinden", icon: MessagesSquare },
@@ -28,10 +27,9 @@ function initials(name: string) {
 }
 
 export function AccountMenu({ name, email, passkeyRpId }: { name: string; email: string; passkeyRpId: string | null }) {
-  const passkeys = usePasskeys(passkeyRpId);
   const pathname = usePathname();
   const [pending, startTransition] = useTransition();
-  const pages = passkeys ? ACCOUNT_PAGES : ACCOUNT_PAGES.filter(({ href }) => href !== "/app/passkeys");
+  const pages = passkeyRpId ? ACCOUNT_PAGES : ACCOUNT_PAGES.filter(({ href }) => href !== "/app/passkeys");
   const onAccountPage = pages.some(({ href }) => pathname.startsWith(href));
 
   function signOut() {
