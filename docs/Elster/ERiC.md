@@ -3,10 +3,9 @@
 Was von den Entwicklerbereich-Downloads wir brauchen, was nicht, und was beim
 Anbinden von ERiC herausgekommen ist.
 
-Der Ordner `docs/Elster/` schließt per `docs/Elster/.gitignore` alle Dateien
-außer `*.md` aus Git aus: die Pakete stammen aus dem passwortgeschützten
-Entwicklerbereich, die ERiC-Jars sind je 0,5–0,8 GB, und die Lizenz erlaubt
-keine [isolierte Weitergabe](#lizenz-und-weitergabe). Das [SDK-Setup](../../packages/eric/README.md#setup) beschreibt Download und Extraktion.
+Lege die SDK-Archive unter `docs/Elster/Downloads/` ab. Git ignoriert dort alle Downloads.
+Die Lizenz erlaubt keine [isolierte Weitergabe](#lizenz-und-weitergabe).
+Das [SDK-Setup](../../packages/eric/README.md#setup) beschreibt Download und Extraktion.
 
 ## Scope
 
@@ -18,7 +17,7 @@ Kapitalgesellschaften oder die Grundsteuer betrifft, ist nicht Scope.
 
 | Schnittstelle                                           | Typ           | Für uns                                                                  |
 | ------------------------------------------------------- | ------------- | ------------------------------------------------------------------------ |
-| **ERiC 44.3.6.0**                                       | native C-Lib  | **Kern** — validieren, signieren, übermitteln                            |
+| **ERiC 45.2.6.0**                                       | native C-Lib  | **Kern** — validieren, signieren, übermitteln                            |
 | **v11** (Auth, TransferHeader, ELSTER-Token)            | XML           | **Pflicht** — Auth-Layer unter fast allem                                |
 | **ElsterObjektspeicher (OTTER) v1.4.6**                 | REST, OpenAPI | Objekt-Up-/Download, mTLS + Custom-Header                                |
 | **RABE-Belegdatenhaltung v2.3**                         | REST, OpenAPI | Belege an Formularfelder hängen (`referenzId`)                           |
@@ -80,6 +79,15 @@ gesendet wird. Wir senden deshalb mit `ERIC_VALIDIERE | ERIC_SENDE | ERIC_DRUCKE
 XML-Schema  →  Hersteller-ID  →  Plausibilität (Feldregeln)
 ```
 
+### Schemaprüfung bei Hinweisen
+
+Die Jahresprüfung setzt `ERIC_VALIDIERE | ERIC_PRUEFE_HINWEISE`. Im [nativen Test](../../packages/eric/test/validate.ts)
+löst die Beispielerklärung einen Hinweis aus. Mit einem falschen Namespace für `ESt1A` meldete ERiC 44.3.6.0
+weiterhin nur diesen Hinweis (`610001003`). ERiC 45.2.6.0 meldet den Schemafehler (`610301200`).
+
+Beim lokalen Vergleich am 26.12.2026 lieferten beide Versionen für alle 32 unveränderten Mustererklärungen
+der Jahre 2022–2025 dieselben Rückgabecodes, Fehler und Hinweise. Alle acht PDF-Vorschauen gelangen.
+
 ### Fehler kommen feldgenau zurück
 
 `EricBearbeiteVorgang` liefert bei `ERIC_GLOBAL_PRUEF_FEHLER` ein XML mit
@@ -123,11 +131,11 @@ löscht es am Ende.
 
 `EricPruefeIBAN` schreibt die IBAN dagegen nicht ins Log. Über
 `EricRegistriereLogCallback(cb, 0, NULL)` (`ericapi.h`) unterdrückt ERiC das Schreiben von
-Aufrufen nach `eric.log` (getestet gegen `libericapi.so` 44.3.6.0). Der Callback
+Aufrufen nach `eric.log`. Mit ERiC 45.2.6.0 blieb die Datei nach 100 Aufrufen von
+`EricMakeElsterStnr` unverändert. Der Callback
 läuft mit `threadsafe: false`, weil der C-Pointer bei asynchroner Auslieferung
-bereits ungültig sein kann. Vor `EricBeende` wird er per `NULL` abgemeldet. Die 19
-Init-Zeilen von `EricInitialisiere` (ohne Steuerdaten) entstehen vor der
-Registrierung; das private Temp-Log-Verzeichnis bleibt daher nötig.
+bereits ungültig sein kann. Vor `EricBeende` wird er per `NULL` abgemeldet. `EricInitialisiere` schreibt schon vor der
+Registrierung ins Log. Deshalb braucht der Dienst ein privates temporäres Verzeichnis.
 `log.filter` ist im Entwicklerhandbuch nicht dokumentiert (`log.ebene` gilt nur
 für Otto); gültige Einstellungen stehen in Tab. 4-1 des Entwicklerhandbuchs
 (u. a. `validieren.fehler_max`/`hinweise_max` auf `1000`, Default `20`, und
@@ -166,7 +174,7 @@ Unter Linux (Docker, CI) entfällt das.
 ## Lizenz und Weitergabe
 
 Grundlage ist der Softwarehersteller-Lizenzvertrag in `lizenz.pdf` des SDK, gelesen aus ERiC 45.2.6.0 am
-06.12.2026. Der Abgleich mit der Vertragsfassung und Anhang 2 von ERiC 44.3.6.0 steht aus.
+06.12.2026.
 Das Release-Image enthält die `lizenz.pdf` der gebauten Version unter `/opt/eric/lizenz.pdf`.
 
 | Vertrag              | Inhalt                                                                                                                                                            | Folge für Tax-Tracker                                                                                                                                   |
@@ -240,7 +248,7 @@ Setze `ERIC_HERSTELLER_ID` und `ERIC_LIB_DIR` im Prozess, bevor du den Test star
 ```sh
 docker compose --env-file /dev/null -f compose.dev.yml --profile s3 up -d --wait oidc s3
 ELSTER_LIVE=1 TEST_S3=1 ERIC_TEST_ID_ERLAUBT=true \
-  ELSTER_TEST_PFX="$PWD/vendor/eric/ERiC-44.3.6.0/Linux-x86_64/Beispiel/ericdemo-python/test-softidnr-pse.pfx" \
+  ELSTER_TEST_PFX="$PWD/vendor/eric/ERiC-45.2.6.0/Linux-x86_64/Beispiel/ericdemo-python/test-softidnr-pse.pfx" \
   bun --no-env-file run test:e2e elster-live
 ```
 

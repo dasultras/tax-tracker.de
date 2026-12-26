@@ -3,9 +3,10 @@ import { existsSync, mkdtempSync, readlinkSync, rmSync, statSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createZipArchiveSync, ZipEntry } from "node:zlib";
+import { SDK_VERSION } from "../packages/eric/src/ffi";
 import { extractEric } from "./extract-eric";
 
-const base = "ERiC-44.3.6.0/Linux-x86_64";
+const base = `ERiC-${SDK_VERSION}/Linux-x86_64`;
 
 function buildZip(...entries: ZipEntry[]): Buffer {
   return Buffer.concat([...createZipArchiveSync(entries)]);
@@ -62,7 +63,7 @@ describe("extractEric", () => {
 
     await Bun.write(
       jarPath,
-      buildZip(ZipEntry.createSync("ERiC-45.2.6.0/Linux-x86_64/lib/libericapi.so", Buffer.from("api"))),
+      buildZip(ZipEntry.createSync("ERiC-0.0.0.0/Linux-x86_64/lib/libericapi.so", Buffer.from("api"))),
     );
 
     await expect(extractEric({ jarPath, outDir: join(dir, "out"), base, libExt: "so" })).rejects.toThrow(

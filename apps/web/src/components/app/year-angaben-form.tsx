@@ -13,6 +13,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { getBrowserApi } from "@/lib/api-client";
 import { formatAmount } from "@/lib/format";
+import { errorMessage } from "./certificate-upload";
 import { SELECT_CLASS } from "./entry-fields";
 import { recheckElster } from "./elster-recheck";
 import type { ElsterError } from "./tax-year-data";
@@ -128,7 +129,7 @@ export function YearAngabenForm({
   const submit = handleSubmit(async (values) => {
     const { data, error } = await getBrowserApi().api.v1.years({ jahr }).put(values);
     if (error || !data) {
-      toast.error(error?.status === 409 ? "Das Steuerjahr wurde inzwischen übermittelt." : "Speichern fehlgeschlagen.");
+      toast.error(errorMessage(error?.value, "Speichern fehlgeschlagen."));
       router.refresh();
       return;
     }

@@ -918,7 +918,7 @@ test("collapses Class B errors and hints independently, including year field ref
     staetten: [],
   });
   try {
-    upsertTaxYear(user.id, jahr, { ...defaultAngaben, antraege: { kist_kap: true } });
+    upsertTaxYear(user.id, jahr, { ...defaultAngaben, beruf: "Entwicklung", antraege: { kist_kap: true } });
     expect((await getValidation(user.id, jahr)).serverMeldungen).toMatchObject({
       fehler: [{ code: "geburtsdatum-zukunft" }],
       hinweise: [{ code: "adresse-ausland" }, { code: "kap-kist-antrag-ohne-pflicht" }],
@@ -1237,6 +1237,7 @@ describe("MCP tools", () => {
     expect(listEntries(owner.user.id, 2022)[0]?.titel).toBe(`Schreibtisch ${profile.staetten[0]!.label} Altweg`);
     upsertTaxYear(owner.user.id, jahr, {
       ...defaultAngaben,
+      beruf: "Entwicklung",
       ergaenzend: "vertieft",
       ergaenzend_text: rawEricText,
     });
@@ -1936,6 +1937,9 @@ describe("MCP tools", () => {
             ],
           }),
         ]),
+        serverMeldungen: {
+          fehler: [{ code: "beruf-fehlt", text: expect.stringContaining("Jahresangaben"), ref: { angabe: "beruf" } }],
+        },
         submission: null,
       },
     });

@@ -1,11 +1,11 @@
 "use client";
 
-import type { Certificate } from "@tax-tracker/shared/contracts/certificate";
+import { USER_CONFIRMED_ERIC_CODE, type Certificate } from "@tax-tracker/shared/contracts/certificate";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { Download, Send } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { type ReactNode, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { CertificateSelect } from "@/components/app/certificate-select";
 import { documentContentHref } from "@/components/app/document-upload";
@@ -30,7 +30,7 @@ import { getBrowserApi } from "@/lib/api-client";
 type Transmission = NonNullable<Validation["transmission"]>;
 type Mode = "sende_test" | "sende";
 
-const timestampFormat = new Intl.DateTimeFormat("de-DE", {
+export const timestampFormat = new Intl.DateTimeFormat("de-DE", {
   dateStyle: "medium",
   timeStyle: "short",
   timeZone: "Europe/Berlin",
@@ -59,6 +59,9 @@ export function TransmissionReceipt({ transmission, title }: { transmission: Tra
           </>
         ) : null}
       </dl>
+      {transmission.ericCode === USER_CONFIRMED_ERIC_CODE ? (
+        <p>Du hast den Eingang bestätigt. Es gibt kein Transferticket und kein Übertragungsprotokoll.</p>
+      ) : null}
       {!valid ? (
         <ul className="space-y-1">
           {[...new Set(meldungen.map(({ text }) => text))].map((text) => (
@@ -83,12 +86,14 @@ export function ElsterSubmission({
   certificates,
   eingabenSha256,
   testTransmission,
+  summary,
   blocked,
 }: {
   jahr: SupportedTaxYear;
   certificates: Certificate[];
   eingabenSha256: string;
   testTransmission: Validation["testTransmission"];
+  summary: ReactNode;
   blocked: string | null;
 }) {
   const router = useRouter();
@@ -210,15 +215,20 @@ export function ElsterSubmission({
                     : "Testübermittlung starten …"}
               </Button>
             </AlertDialogTrigger>
-            <AlertDialogContent className="w-[calc(100%-2rem)]">
+            <AlertDialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto">
               <AlertDialogHeader>
                 <AlertDialogTitle>
                   {mode === "sende" ? `Erklärung ${jahr} verbindlich senden?` : `Testübermittlung ${jahr} starten?`}
                 </AlertDialogTitle>
-                <AlertDialogDescription>
-                  {mode === "sende"
-                    ? "Deine Erklärung geht an das Finanzamt. Danach kannst du die Angaben für dieses Jahr nicht mehr ändern."
-                    : "ELSTER verarbeitet die Erklärung nur als Test. Das Finanzamt erhält nichts."}
+                <AlertDialogDescription asChild>
+                  <div className="w-full">
+                    <p>
+                      {mode === "sende"
+                        ? "Deine Erklärung geht an das Finanzamt. Danach kannst du die Angaben für dieses Jahr nicht mehr ändern."
+                        : "ELSTER verarbeitet die Erklärung nur als Test. Das Finanzamt erhält nichts."}
+                    </p>
+                    {summary}
+                  </div>
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <div className="flex flex-col gap-2">
