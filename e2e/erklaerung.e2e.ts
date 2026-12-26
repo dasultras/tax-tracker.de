@@ -426,6 +426,7 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
 
 test("zeigt vor dem Senden die Zusammenfassung und verlangt einen Beruf", async ({ page }) => {
   await loginWithProfile(page, /^Robin/);
+  const jahr = 2024;
   const examples = [
     entry,
     { ...entry, kind: "offen", titel: "Unklare Rechnung", payload: { betrag_cent: 4999 } },
@@ -460,19 +461,21 @@ test("zeigt vor dem Senden die Zusammenfassung und verlangt einen Beruf", async 
       payload: {
         asset: "BTC",
         plattform: "Börse",
-        angeschafft_am: "2025-01-10",
-        veraeussert_am: "2025-06-10",
+        angeschafft_am: `${jahr}-01-10`,
+        veraeussert_am: `${jahr}-06-10`,
         erloes_cent: 250_000,
         anschaffung_cent: 100_000,
         wk_cent: 0,
       },
     },
   ];
-  const created = await Promise.all(examples.map((data) => page.request.post("/api/v1/years/2025/entries", { data })));
+  const created = await Promise.all(
+    examples.map((data) => page.request.post(`/api/v1/years/${jahr}/entries`, { data })),
+  );
   expect(created.map((response) => response.status())).toEqual(examples.map(() => 200));
   await saveCertificate(page);
 
-  await page.goto("/app/erklaerung?jahr=2025");
+  await page.goto(`/app/erklaerung?jahr=${jahr}`);
   const start = page.getByRole("button", { name: "Verbindlich senden …" });
   await page.getByRole("radio", { name: /Verbindlich an ELSTER senden/ }).check();
   await expect(start).toBeDisabled();
@@ -485,7 +488,7 @@ test("zeigt vor dem Senden die Zusammenfassung und verlangt einen Beruf", async 
   await page.getByRole("button", { name: "Jahresangaben speichern" }).click();
   await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
 
-  await page.goto("/app/erklaerung?jahr=2025");
+  await page.goto(`/app/erklaerung?jahr=${jahr}`);
   await page.getByRole("radio", { name: /Verbindlich an ELSTER senden/ }).check();
   const dialog = page.getByRole("alertdialog");
   const cancel = dialog.getByRole("button", { name: "Abbrechen" });
