@@ -18,7 +18,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-svh flex-col">
       <PageHeader>
-        <AccountMenu name={me.name} email={me.email} />
+        <AccountMenu name={me.name} email={me.email} passkeyRpId={me.passkeyRpId} />
       </PageHeader>
 
       <AppNav cookieYear={taxYear} />

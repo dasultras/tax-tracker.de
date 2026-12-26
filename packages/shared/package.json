@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./env": "./src/env.ts",
+    "./auth-env": "./src/auth-env.ts",
     "./crypto": "./src/crypto.ts",
     "./entry-fields": "./src/entry-fields.ts",
     "./contracts/cards": "./src/contracts/cards.ts",

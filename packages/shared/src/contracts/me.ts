@@ -6,6 +6,7 @@ export const meSchema = z.object({
   id: z.string(),
   name: z.string(),
   email: z.email(),
+  passkeyRpId: z.string().nullable(),
   ericNoticeAcknowledged: z.boolean(),
 });
 
