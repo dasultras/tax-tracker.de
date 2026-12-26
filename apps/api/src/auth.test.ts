@@ -406,7 +406,7 @@ test("disables DCR discovery and registration without disabling CIMD", async () 
   expect(registrationStatus).toBe(403);
 });
 
-test("accepts Apple's form POST callback and signs its client secret", async () => {
+test("limits Apple to HTTPS domains, accepts its form POST and renews the client secret", async () => {
   const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
   const child = Bun.spawn(
     [
@@ -414,8 +414,16 @@ test("accepts Apple's form POST callback and signs its client secret", async () 
       "--no-env-file",
       "-e",
       `
-        import { auth, oauthIssuer } from "./auth";
+        import { auth, getSignInMethods, oauthIssuer } from "./auth";
         const { socialProviders } = await auth.$context;
+        const origin = "http://localhost:3000";
+        const request = new Request(new URL("/api/auth/sign-in/social", origin), {
+          method: "POST",
+          headers: { origin, "content-type": "application/json" },
+          body: JSON.stringify({ provider: "apple" }),
+        });
+        const local = await getSignInMethods({ request });
+        const signIn = await auth.handler(request);
         const callback = await auth.handler(new Request(new URL("/api/auth/callback/apple", oauthIssuer), {
           method: "POST",
           headers: {
@@ -432,6 +440,7 @@ test("accepts Apple's form POST callback and signs its client secret", async () 
         const secret = apple.options.clientSecret;
         console.log(JSON.stringify({
           secret, renewed: secret !== first && JSON.parse(Buffer.from(secret.split(".")[1], "base64url")).exp > later / 1000,
+          localProviders: local.providers, localStatus: signIn.status,
           location: callback.headers.get("location"),
         }));
       `,
@@ -441,6 +450,7 @@ test("accepts Apple's form POST callback and signs its client secret", async () 
       env: {
         DATABASE_PATH: ":memory:",
         WEB_ORIGIN: "https://tax.example.com",
+        EXTRA_WEB_ORIGINS: "http://localhost:3000",
         APPLE_CLIENT_ID: "de.example.web",
         APPLE_TEAM_ID: "TEAM",
         APPLE_KEY_ID: "KEY",
@@ -449,7 +459,11 @@ test("accepts Apple's form POST callback and signs its client secret", async () 
       stdout: "pipe",
     },
   );
-  const { secret, renewed, location } = JSON.parse(await new Response(child.stdout).text());
+  const { secret, renewed, location, localProviders, localStatus } = JSON.parse(
+    await new Response(child.stdout).text(),
+  );
+  expect(localProviders).toEqual([]);
+  expect(localStatus).toBe(400);
   expect(renewed).toBe(true);
   expect(location).toEndWith("/api/auth/callback/apple?code=code&state=state");
 

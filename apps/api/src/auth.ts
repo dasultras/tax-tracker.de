@@ -4,7 +4,7 @@ import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
 import { passkey } from "@better-auth/passkey";
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
-import { parseEnv } from "@tax-tracker/shared/env";
+import { isHttpsDomain, parseEnv } from "@tax-tracker/shared/env";
 import { betterAuth, type AuthContext } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
@@ -89,11 +89,10 @@ export const auth = betterAuth({
   socialProviders,
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (
-        oidc &&
-        (ctx.body?.provider ?? ctx.body?.providerId ?? ctx.query?.provider ?? ctx.params?.id) === oidc.providerId
-      ) {
-        await discoverOidc(ctx.context);
+      const provider = ctx.body?.provider ?? ctx.body?.providerId ?? ctx.query?.provider ?? ctx.params?.id;
+      if (oidc && provider === oidc.providerId) await discoverOidc(ctx.context);
+      if (provider === "apple" && dynamicBaseURL && !isHttpsDomain(new URL(ctx.context.baseURL))) {
+        throw new APIError("BAD_REQUEST");
       }
       if (ctx.path !== "/oauth2/authorize" && ctx.path !== "/oauth2/consent" && ctx.path !== "/oauth2/public-client")
         return;
@@ -185,9 +184,13 @@ export const auth = betterAuth({
   ],
 });
 
-export async function getSignInMethods() {
+export async function getSignInMethods({ request }: { request: Request }) {
   const { socialProviders: registered } = await auth.$context;
-  const providers = registered.map(({ id, name }) => ({ id, name })).toSorted((a, b) => a.name.localeCompare(b.name));
+  const origin = URL.parse(request.headers.get("origin") ?? oauthIssuer);
+  const providers = registered
+    .filter(({ id }) => id !== "apple" || !dynamicBaseURL || (origin && isHttpsDomain(origin)))
+    .map(({ id, name }) => ({ id, name }))
+    .toSorted((a, b) => a.name.localeCompare(b.name));
   const oidcUnavailable = !!oidc && !providers.some(({ id }) => id === oidc.providerId);
   return { providers, oidcUnavailable, passkeyRpId };
 }

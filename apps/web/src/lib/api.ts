@@ -1,11 +1,11 @@
 import { treaty } from "@elysia/eden";
 import type { App } from "@tax-tracker/api";
 import { parseEnv } from "@tax-tracker/shared/env";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 
-const { API_URL, BETTER_AUTH_URL } = parseEnv(process.env);
+const { API_URL, BETTER_AUTH_URL, WEB_ORIGINS } = parseEnv(process.env);
 export const mcpUrl = new URL("/mcp", BETTER_AUTH_URL).href;
 
 export const api = treaty<App>(API_URL, {
@@ -14,8 +14,10 @@ export const api = treaty<App>(API_URL, {
 });
 
 export async function getSignInMethods() {
+  const host = (await headers()).get("host");
+  const origin = WEB_ORIGINS.find((url) => new URL(url).host === host);
   const result = await api.api.v1["sign-in-methods"]
-    .get({ fetch: { signal: AbortSignal.timeout(3000) } })
+    .get({ headers: { origin: origin ?? BETTER_AUTH_URL }, fetch: { signal: AbortSignal.timeout(3000) } })
     .catch(() => null);
   return result?.data ?? { providers: null, passkeyRpId: null, oidcUnavailable: false };
 }
