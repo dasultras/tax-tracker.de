@@ -162,6 +162,7 @@ export function missingProfileBlocks(profile: ProfileDraft): Set<string> {
 }
 
 export const ProfileStatusSchema = z.object({
+  profileComplete: z.boolean(),
   wohnorte: z
     .array(
       z.object({

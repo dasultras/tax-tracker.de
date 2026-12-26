@@ -131,6 +131,86 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
     "title": "Arbeits- und Homeoffice-Kalender",
   },
   {
+    "_meta": {
+      "ui": {
+        "resourceUri": "ui://tax-tracker/HASH.html",
+      },
+      "ui/resourceUri": "ui://tax-tracker/HASH.html",
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "Zeigt die vier Anträge zur Auswahl. Die Bestätigung erfolgt mit Speichern in der Karte.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "jahr": {
+          "description": "Steuerjahr als Zahl (2022 bis 2025)",
+          "enum": [
+            2022,
+            2023,
+            2024,
+            2025,
+          ],
+          "type": "number",
+        },
+      },
+      "required": [
+        "jahr",
+      ],
+      "type": "object",
+    },
+    "name": "get_antraege",
+    "title": "Anträge für das Steuerjahr",
+  },
+  {
+    "_meta": {
+      "ui": {
+        "resourceUri": "ui://tax-tracker/HASH.html",
+      },
+      "ui/resourceUri": "ui://tax-tracker/HASH.html",
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+    },
+    "description": "Zeigt übernommene Einträge und den Link zum geschützten Abruf bei ELSTER.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "jahr": {
+          "description": "Steuerjahr als Zahl (2022 bis 2025)",
+          "enum": [
+            2022,
+            2023,
+            2024,
+            2025,
+          ],
+          "type": "number",
+        },
+      },
+      "required": [
+        "jahr",
+      ],
+      "type": "object",
+    },
+    "name": "get_bescheinigungen",
+    "title": "Bescheinigungen von ELSTER",
+  },
+  {
+    "_meta": {
+      "ui": {
+        "resourceUri": "ui://tax-tracker/HASH.html",
+      },
+      "ui/resourceUri": "ui://tax-tracker/HASH.html",
+    },
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,

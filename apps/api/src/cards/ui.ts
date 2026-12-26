@@ -11,6 +11,8 @@ export function el<T extends keyof HTMLElementTagNameMap>(tag: T, className = ""
 }
 
 const paths = {
+  external: "M15 3h6v6 M21 3 10 14 M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6",
+  open: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0",
   ok: "M22 11.1V12a10 10 0 1 1-5.93-9.14 M22 4 12 14.01l-3-3",
   remove: "M3 6h18 M9 6V3h6v3 M5 6l1 14q0 1 1 1h10q1 0 1-1l1-14 M10 10v7 M14 10v7",
   edit: "M15 5l4 4 M3 21l5-1L21 7a2.83 2.83 0 0 0-4-4L4 16z",

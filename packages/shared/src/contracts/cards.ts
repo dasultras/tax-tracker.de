@@ -2,6 +2,9 @@ import * as z from "zod/mini";
 import { ENTRY_LABELS } from "../entry-fields";
 import { ART_LABELS } from "../steuer/kalender";
 
+export const setupPath = "/einrichtung";
+export const receiptsPath = (jahr: number) => `/bescheinigungen/${jahr}`;
+
 const summary = z.object({
   entryCount: z.number(),
   offenCount: z.number(),
@@ -56,3 +59,27 @@ export const calendarCard = z.object({
   }),
 });
 export type SavedEntry = z.infer<typeof savedEntry>;
+
+export const requestValues = z.object({
+  antraege: z.object({
+    spar_zulage: z.optional(z.boolean()),
+    kist_kap: z.optional(z.boolean()),
+    verlustfeststellung: z.optional(z.boolean()),
+  }),
+  kap: z.object({ guenstiger: z.boolean() }),
+});
+export const taskCard = z.union([
+  z.extend(requestValues, { jahr: z.number() }),
+  z.object({
+    jahr: z.number(),
+    entries: z.array(z.object({ titel: z.string(), amountCent })),
+    locked: z.boolean(),
+    url: z.url({ protocol: /^https?$/ }),
+  }),
+  z.object({
+    profileComplete: z.boolean(),
+    hasCertificate: z.boolean(),
+    ericNoticeAcknowledged: z.boolean(),
+    setupUrl: z.optional(z.url({ protocol: /^https?$/ })),
+  }),
+]);

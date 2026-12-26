@@ -228,6 +228,11 @@ export function patchTaxYearAngaben(userId: string, jahr: number, patch: TaxYear
         patch.kap && "sparer_pb_nicht_erklaert_cent" in patch.kap
           ? (patch.kap.sparer_pb_nicht_erklaert_cent ?? undefined)
           : current.kap.sparer_pb_nicht_erklaert_cent;
+      if (patch.kap?.guenstiger && sparerPbNicht && patch.kap.sparer_pb_nicht_erklaert_cent === undefined)
+        throw new TaxYearError(
+          422,
+          "Für die Günstigerprüfung musst du alle Kapitalerträge erklären. Prüfe den Sparer-Pauschbetrag für nicht erklärte Erträge in den Jahresangaben.",
+        );
       const merged: YearAngaben = {
         ...current,
         ...(patch.beruf !== undefined ? { beruf: patch.beruf } : {}),

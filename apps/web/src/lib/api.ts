@@ -22,9 +22,9 @@ export async function getSignInMethods() {
   return result?.data ?? { providers: null, passkeyRpId: null, oidcUnavailable: false };
 }
 
-export const getMe = cache(async () => {
+export const getMe = cache(async (callbackURL?: string) => {
   const { data: me, error } = await api.api.v1.me.get();
-  if (error?.status === 401) redirect("/login");
+  if (error?.status === 401) redirect(callbackURL ? `/login?${new URLSearchParams({ callbackURL })}` : "/login");
   if (!me) throw new Error("Session check failed", { cause: error });
   return me;
 });
