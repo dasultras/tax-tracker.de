@@ -255,4 +255,4 @@ Der Vordruck verlangt sie nicht, die Implementierung berührt sie aber:
 ## Zu klären
 
 - [ ] Mobilitätsprämie: amtliches Rechenbeispiel (BMF-Schreiben) nicht gefunden. Die Vorschau-Formel beim ersten echten Bescheid gegen die Festsetzung prüfen.
-- [ ] **VZ 2026:** Laut Suchergebnis hat das BMF die Vordruckmuster 2026 mit Schreiben vom 13.08.2026 versandt (Kopie bei bvi.de, beim Abruf 404, daher nicht gelesen). Das SDK 44.3.6.0 (Stand 09.09.2026) enthält `libcheckESt` nur bis 2025. Für 2026 braucht es eine neuere ERiC-Version aus dem Entwicklerbereich. Die Erklärung 2026 kann frühestens 2027 übermittelt werden, das ist also nicht dringend.
+- [ ] **VZ 2026:** Laut Suchergebnis hat das BMF die Vordruckmuster 2026 mit Schreiben vom 13.08.2026 versandt (Kopie bei bvi.de, beim Abruf 404, daher nicht gelesen). ERiC 45.2.6.0 enthält das Plugin `ESt_2026`. Die Jahreswerte und Feldzuordnungen für 2026 stehen noch aus.

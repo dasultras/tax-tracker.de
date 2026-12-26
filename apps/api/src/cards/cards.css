@@ -479,11 +479,14 @@ button:enabled:active {
 .steps input::before {
   content: "";
   grid-area: 1 / 1;
+  box-sizing: border-box;
   height: 26px;
+  border: 1px solid var(--field);
   border-radius: 20px;
-  background: var(--sub);
+  background: var(--line);
 }
 .steps input:checked::before {
+  border-color: var(--berry);
   background: var(--berry);
 }
 .steps input::after {
@@ -493,10 +496,11 @@ button:enabled:active {
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: var(--btn);
+  background: var(--sub);
 }
 .steps input:checked::after {
   justify-self: end;
+  background: var(--btn);
 }
 .primary:disabled {
   background: var(--line);

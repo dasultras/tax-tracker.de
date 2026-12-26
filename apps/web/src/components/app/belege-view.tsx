@@ -26,6 +26,7 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useDeferredValue, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { AssignList, DocumentPreview } from "@/components/app/beleg-inspector";
+import { errorMessage } from "@/components/app/certificate-upload";
 import {
   type DocumentItem,
   DocumentUpload,
@@ -184,7 +185,7 @@ export function BelegeView({
     startDelete(async () => {
       const { error } = await getBrowserApi().api.v1.years({ jahr }).entries({ id: entry.id }).delete();
       if (error) {
-        toast.error(error.status === 409 ? "Das Steuerjahr wurde inzwischen übermittelt." : "Löschen fehlgeschlagen.");
+        toast.error(errorMessage(error.value, "Löschen fehlgeschlagen."));
       } else {
         toast.success("Eintrag gelöscht.");
       }

@@ -31,7 +31,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="de" className={`${plusJakartaSans.variable} ${jetBrainsMono.variable}`}>
+    <html lang="de" data-scroll-behavior="smooth" className={`${plusJakartaSans.variable} ${jetBrainsMono.variable}`}>
       <body>
         {children}
         <Toaster theme="light" position="bottom-right" richColors />

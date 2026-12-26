@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type { SubmitInput } from "@tax-tracker/shared/contracts/certificate";
+import {
+  UNCONFIRMED_ERIC_CODE,
+  USER_CONFIRMED_ERIC_CODE,
+  USER_NOT_RECEIVED_ERIC_CODE,
+  type SubmitInput,
+} from "@tax-tracker/shared/contracts/certificate";
 import type { Profile, ProfileDraft } from "@tax-tracker/shared/contracts/profile";
 import { submissions } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
@@ -23,7 +28,6 @@ import {
   loadYear,
   submittingTaxYears,
   TaxYearError,
-  UNCONFIRMED_ERIC_CODE,
   UNCONFIRMED_TRANSMISSION_MESSAGE,
   wasSent,
   type YearReader,
@@ -106,12 +110,14 @@ export function readYearValidation(tx: YearReader, userId: string, jahr: Support
   const state = loadYear(tx, userId, jahr);
   const { entries, equipment, result, status, history, latest, transmission } = state;
   const hash = state.hash();
-  const { eingaben, vorschau, fehler, hinweise } = result;
+  const { eingaben, vorschau, hinweise } = result;
+  // WHY: a transmitted year can no longer be corrected, so checks added later must not report errors for it.
+  const fehler = transmission ? [] : result.fehler;
   const { herleitung } = mapEstFields(jahr, eingaben);
   const testTransmission = history.find(
     ({ mode, ericCode }) => mode === "sende_test" && ericCode !== UNCONFIRMED_ERIC_CODE,
   );
-  const unconfirmedTransmission = history.some(
+  const unconfirmedTransmission = history.find(
     ({ mode, ericCode }) => mode === "sende" && ericCode === UNCONFIRMED_ERIC_CODE,
   );
   const submission = latest ? serializeSubmission(latest, hash) : null;
@@ -131,10 +137,19 @@ export function readYearValidation(tx: YearReader, userId: string, jahr: Support
       status,
       hasProfile: eingaben.profile !== null,
       eingabenSha256: hash,
+      recheckBeforeSend:
+        status === "entwurf" && history.some((row) => row.mode !== "sende" && row.eingabenSha256 !== hash)
+          ? "Prüfe die Erklärung erneut mit ELSTER, bevor du sie verbindlich sendest."
+          : null,
       submission,
       transmission: transmission ? serializeSubmission(transmission, hash) : null,
       testTransmission: testTransmission ? serializeSubmission(testTransmission, hash) : null,
-      unconfirmedTransmission: unconfirmedTransmission ? UNCONFIRMED_TRANSMISSION_MESSAGE : null,
+      releasedTransmissions: history
+        .filter(({ mode, ericCode }) => mode === "sende" && ericCode === USER_NOT_RECEIVED_ERIC_CODE)
+        .map(({ ticket, createdAt }) => ({ ticket, createdAt: createdAt.toISOString() })),
+      unconfirmedTransmission: unconfirmedTransmission
+        ? { id: unconfirmedTransmission.id, createdAt: unconfirmedTransmission.createdAt.toISOString() }
+        : null,
       vorschau,
       herleitung: herleitung.map((field) =>
         field.feldkennung === FELDER.arbeitsmittelSum.kennung
@@ -167,7 +182,9 @@ function serializeSubmission(row: typeof submissions.$inferSelect, currentHash: 
     createdAt: createdAt.toISOString(),
     meldungen: meldungen.filter((meldung): meldung is Meldung => !("source" in meldung)),
     stale: savedHash !== currentHash,
-    valid: isValidEricCode(ericCode) && meldungen.every(({ art }) => art !== "fehler"),
+    valid:
+      (isValidEricCode(ericCode) || (mode === "sende" && ericCode === USER_CONFIRMED_ERIC_CODE)) &&
+      meldungen.every(({ art }) => art !== "fehler"),
     telenummer: row.telenummer,
     transferticket: row.transferticket,
     protokollDocumentId: row.protokollDocumentId,
@@ -344,6 +361,7 @@ export async function submitTaxYear(
   requireEricNotice(userId);
   const { eingaben, hash, view } = readValidation(userId, jahr);
   const { profile } = eingaben;
+  if (mode === "sende" && view.recheckBeforeSend) throw new ConflictError(view.recheckBeforeSend);
   if (hash !== confirmedHash) {
     throw new ConflictError("Die Angaben wurden geändert. Prüfe die aktuelle Erklärung vor der Übermittlung.");
   }

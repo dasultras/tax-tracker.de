@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { addMonths, getMonth, getYear, parseISO, startOfMonth } from "date-fns";
 import type { Entry } from "../contracts/entry";
 import { staetteKiName, type Profile } from "../contracts/profile";
-import type { YearAngaben } from "../contracts/tax-year";
+import { BERUF_PLACEHOLDER, type YearAngaben } from "../contracts/tax-year";
 import { formatGermanDate } from "../german-date";
 import { bufaPlzHinweis, bundeslandAusBufa, bundeslandAusPlz } from "./bundesland";
 import type { RoundingMode } from "./felder";
@@ -11,7 +11,7 @@ import { aktuelleAdresse, wohnortHinweis, findFahrtStrecke, type KalenderSumme }
 
 export type TaxEntry<K extends Entry["kind"] = Entry["kind"]> = Extract<Entry, { kind: K }> & { id: string };
 // WHY: Revalidate saved PDFs when the ELSTER mapping changes, including effective religion months.
-const EST_MAPPING_VERSION = 5;
+const EST_MAPPING_VERSION = 6;
 
 type Arbeitsmittel = TaxEntry<"n.arbeitsmittel">;
 export type TaxRef = { entryIds: string[] } | { profile: string } | { angabe: string };
@@ -293,6 +293,12 @@ export function berechne<P extends Profile | null>(
       code: "lohnersatz-jahr",
       text: "Das Datum der Lohnersatzleistung muss im gewählten Steuerjahr liegen.",
       ref: { entryIds: fremderLohnersatz.map(({ id }) => id) },
+    });
+  if (year.angaben.beruf === BERUF_PLACEHOLDER)
+    fehler.push({
+      code: "beruf-fehlt",
+      text: "Dein Beruf fehlt. Ergänze ihn in den Jahresangaben.",
+      ref: { angabe: "beruf" },
     });
   if (year.angaben.ergaenzend !== "keine" && !year.angaben.ergaenzend_text) {
     fehler.push({

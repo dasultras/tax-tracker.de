@@ -3,6 +3,8 @@ import { expect, type Page } from "@playwright/test";
 import { acknowledgeEricNotice } from "./eric-notice";
 import { capturePrMedia } from "./pr-media";
 
+export const cardAccount = "Mika";
+
 export const wage = {
   arbeitgeber_label: "Playwright GmbH",
   steuerklasse: 1,
@@ -112,30 +114,34 @@ export async function testCards(
   await remount();
   await expect(toggle(/Günstigerprüfung/)).toBeChecked();
   await expect(save).toBeDisabled();
+  await show("get_antraege", year, true);
+  await fit(390);
+  await capturePrMedia(page, "requests-dark");
   await callTool("update_year_angaben", { ...year, kap: { guenstiger: false, sparer_pb_nicht_erklaert_cent: 500 } });
   await backToChat();
   await expect(toggle(/Günstigerprüfung/)).not.toBeChecked();
   await toggle(/Günstigerprüfung/).click();
   await save.click();
   await expect(frame.getByText(/Sparer-Pauschbetrag/)).toBeVisible();
-  const conflict = "Das Steuerjahr ist inzwischen gesperrt.";
-  const stored = await callTool("get_antraege", year);
+  const message = "Dieses Steuerjahr wurde übermittelt und ist schreibgeschützt.";
+  const saved = await callTool("get_antraege", year);
   await page.route(
     "**/mcp",
     (route) => {
       const { id, params } = route.request().postDataJSON();
       const result =
         params.name === "update_year_angaben"
-          ? { isError: true, content: [], structuredContent: { status: 409, message: conflict } }
-          : { content: [], structuredContent: stored, _meta: { canWrite: false } };
-      return route.fulfill({ json: { jsonrpc: "2.0", id, result } });
+          ? { isError: true, structuredContent: { status: 409, message } }
+          : { structuredContent: saved, _meta: { canWrite: false } };
+      return route.fulfill({ json: { jsonrpc: "2.0", id, result: { content: [], ...result } } });
     },
     { times: 2 },
   );
   await save.click();
   await expect(toggle(/Günstigerprüfung/)).toBeDisabled();
   await expect(toggle(/Günstigerprüfung/)).not.toBeChecked();
-  await expect(frame.getByRole("status")).toHaveText(conflict);
+  await expect(save).toHaveCount(0);
+  await expect(frame.getByRole("status")).toHaveText(message);
   await show("get_antraege", year, true, false);
   await expect(toggle(/Günstigerprüfung/)).toBeDisabled();
   await expect(toggle(/Günstigerprüfung/)).not.toBeChecked();
@@ -346,7 +352,7 @@ export async function testCards(
     await expect(task).toHaveURL(/\/login\?/);
     expect(new URL(task.url()).searchParams.get("callbackURL")).toBe(path);
     await task.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
-    await task.getByRole("button", { name: /^Robin/ }).click();
+    await task.getByRole("button", { name: cardAccount }).click();
     await expect(task).toHaveURL(url);
     await expect(task.getByRole("navigation").filter({ hasNotText: "Impressum" })).toHaveCount(0);
     return task;
@@ -357,7 +363,7 @@ export async function testCards(
   await setup.setViewportSize({ width: 320, height: 800 });
   expect(await setup.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await setup.setViewportSize({ width: 390, height: 844 });
-  await setup.getByLabel("Vorname", { exact: true }).fill("Robin");
+  await setup.getByLabel("Vorname", { exact: true }).fill(cardAccount);
   await setup.getByRole("button", { name: "Speichern", exact: true }).click();
   await expect(setup.getByText("Zertifikat hochladen")).toBeVisible();
   await backToChat();

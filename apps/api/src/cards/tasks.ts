@@ -100,7 +100,7 @@ export async function showTask(initial: Task, signal: AbortSignal) {
     }
     card.replaceChildren(el("h2", "", `Anträge ${jahr}`), list);
     if (editable) card.append(el("div", "actions", save));
-    card.append(notice);
+    if (editable || feedback) card.append(notice);
 
     async function submit() {
       const { guenstiger, ...rest } = changes;

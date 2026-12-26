@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-// WHY: ESt_2026 is unknown to ERiC 44.3.6.0 and Vorsatz rule 109000009 blocks a VZ before Jan 1 of the following year
+// WHY: The ESt_2026 plugin alone is insufficient without annual values and field mappings for 2026.
 export const supportedTaxYearSchema = z.literal([2022, 2023, 2024, 2025]);
 
 export type SupportedTaxYear = z.infer<typeof supportedTaxYearSchema>;

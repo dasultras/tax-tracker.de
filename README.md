@@ -24,7 +24,7 @@
   <img src="https://img.shields.io/badge/Elysia-1.4-220B1E" alt="Elysia">
   <img src="https://img.shields.io/badge/Drizzle-SQLite-220B1E?logo=drizzle&logoColor=white" alt="Drizzle and SQLite">
   <img src="https://img.shields.io/badge/MCP-Streamable_HTTP-220B1E?logo=modelcontextprotocol&logoColor=white" alt="Model Context Protocol">
-  <img src="https://img.shields.io/badge/ELSTER-ERiC_44.3.6.0-220B1E" alt="ERiC 44.3.6.0">
+  <img src="https://img.shields.io/badge/ELSTER-ERiC_45.2.6.0-220B1E" alt="ERiC 45.2.6.0">
 </p>
 
 <p align="center">
@@ -37,17 +37,17 @@
 - **Deterministic tax logic:** allowances, flat rates and limits for tax years 2022–2025 in code: ESt 1 A and Anlagen N,
   KAP, SO, SA, VOR, Sonstiges and Mobilitätsprämie.
 - **ELSTER validation and submission:** official plausibility checks, PDF preview and submission with your ELSTER
-  certificate through ERiC 44.3.6.0. Sending requires your own ELSTER manufacturer ID (`ERIC_HERSTELLER_ID`).
+  certificate through ERiC 45.2.6.0. Sending requires your own ELSTER manufacturer ID (`ERIC_HERSTELLER_ID`).
 - **ELSTER prefill:** use “Vorausgefüllte Steuererklärung (Abruf von Bescheinigungen)” to compare certificates from
   employers, health insurers and authorities with your entries and import only the values you select.
 - **Data classes:** certificates and PINs never reach the model. Profile data and receipts are encrypted with
   AES-256-GCM.
-- **Self-hosted:** one Docker Compose stack with SQLite, encrypted receipt files and OpenID Connect sign-in. S3
-  storage is optional.
+- **Self-hosted:** one Docker Compose stack with SQLite and encrypted receipt files. Sign in with a configured Better Auth
+  provider, your own OpenID Connect provider or a passkey. S3 storage is optional.
 
 ## Self-hosting
 
-Run the web app and MCP server with Docker Compose and your OpenID Connect provider. The release image contains
+Run the web app and MCP server with Docker Compose and the sign-in providers you configure. The release image contains
 the web app, API, ERiC service, and ELSTER runtime libraries.
 The [self-hosting guide](docs/Self-Hosting.md) covers setup, configuration, updates and backups (German).
 

@@ -4,7 +4,11 @@ export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
 const portSchema = z.coerce.number().int().min(1).max(65535);
-const httpUrlSchema = z.url({ protocol: /^https?$/ });
+export const httpUrlSchema = z.url({ protocol: /^https?$/ });
+
+export function isHttpsDomain(url: URL): boolean {
+  return url.protocol === "https:" && z.regexes.domain.test(url.hostname) && !url.hostname.endsWith(".localhost");
+}
 const emailListSchema = z
   .string()
   .transform((value) =>
@@ -53,10 +57,6 @@ const envSchema = z
     DATABASE_PATH: z.string().min(1).optional(),
     BETTER_AUTH_SECRET: z.string().min(32).optional(),
     BETTER_AUTH_URL: httpUrlSchema.optional(),
-    OIDC_ISSUER: httpUrlSchema.default("http://127.0.0.1:9090/dev-oidc"),
-    OIDC_DISCOVERY_URL: httpUrlSchema.optional(),
-    OIDC_CLIENT_ID: z.string().min(1).default("tax-tracker-dev"),
-    OIDC_CLIENT_SECRET: z.string().min(1).optional(),
     AUTH_ACCESS_MODE: z.enum(["allowlist", "oidc"]).default("allowlist"),
     AUTH_ALLOWED_EMAILS: emailListSchema.default([]),
     MCP_ALLOW_DCR: z
@@ -84,20 +84,43 @@ const envSchema = z
       if (!env[key]) ctx.addIssue({ code: "custom", path: [key], message: "required when DOCUMENT_STORAGE=s3" });
     }
   })
-  .transform((env) => ({
-    ...env,
-    API_URL: env.API_URL ?? `http://localhost:${env.API_PORT}`,
-    ERIC_URL: env.ERIC_URL ?? `http://localhost:${env.ERIC_PORT}`,
-    WEB_ORIGINS: [env.WEB_ORIGIN, ...env.EXTRA_WEB_ORIGINS],
-    BETTER_AUTH_URL: env.BETTER_AUTH_URL ?? env.WEB_ORIGIN,
-    OIDC_DISCOVERY_URL:
-      env.OIDC_DISCOVERY_URL ?? `${env.OIDC_ISSUER.replace(/\/+$/, "")}/.well-known/openid-configuration`,
-  }));
+  .transform((env) => {
+    const authUrl = new URL(env.BETTER_AUTH_URL ?? env.WEB_ORIGIN);
+    return {
+      ...env,
+      API_URL: env.API_URL ?? `http://localhost:${env.API_PORT}`,
+      ERIC_URL: env.ERIC_URL ?? `http://localhost:${env.ERIC_PORT}`,
+      WEB_ORIGINS: [env.WEB_ORIGIN, ...env.EXTRA_WEB_ORIGINS],
+      BETTER_AUTH_URL: env.BETTER_AUTH_URL ?? env.WEB_ORIGIN,
+      // WHY: a passkey bypasses the provider that controls access in oidc mode; browsers need HTTPS or localhost.
+      PASSKEY_RP_ID:
+        env.AUTH_ACCESS_MODE === "allowlist" && (isHttpsDomain(authUrl) || authUrl.hostname === "localhost")
+          ? authUrl.hostname
+          : null,
+    };
+  });
 
 export type Environment = z.infer<typeof envSchema>;
 
 export function parseEnv(source: Record<string, string | undefined>): Environment {
   return envSchema.parse(source);
+}
+
+export type EnvResult<T> =
+  | { status: "unconfigured" }
+  | { status: "configured"; config: T }
+  | { status: "invalid"; invalidFields: readonly string[] };
+
+export function parseSettings<T extends z.ZodType>(
+  schema: T,
+  entries: readonly (readonly [string, string | undefined])[],
+  prefix = "",
+): EnvResult<z.output<T>> {
+  if (!entries.length) return { status: "unconfigured" };
+  const result = z.safeParse(schema, Object.fromEntries(entries));
+  if (result.success) return { status: "configured", config: result.data };
+  const fields = result.error.issues.map(({ path }) => prefix + String(path[0]));
+  return { status: "invalid", invalidFields: [...new Set(fields)].toSorted() };
 }
 
 const singleLine = z
@@ -145,24 +168,11 @@ export const LEGAL_ENV_KEYS = legalEnvFields.keyof().options;
 
 export type LegalConfig = z.output<typeof legalEnvSchema>;
 
-export type LegalEnvResult =
-  | { status: "unconfigured" }
-  | { status: "configured"; config: LegalConfig }
-  | { status: "invalid"; invalidFields: readonly string[] };
+export type LegalEnvResult = EnvResult<LegalConfig>;
 
 export function parseLegalEnv(source: Record<string, string | undefined>): LegalEnvResult {
-  const entries = LEGAL_ENV_KEYS.map((key) => [key, source[key]] as const).filter(([, value]) => value?.trim());
-  if (entries.every(([key, value]) => key === "LEGAL_CLOUDFLARE" && value?.trim() === "false")) {
-    return { status: "unconfigured" };
-  }
-
-  const result = legalEnvSchema.safeParse(Object.fromEntries(entries));
-  if (!result.success) {
-    return {
-      status: "invalid",
-      invalidFields: [...new Set(result.error.issues.map(({ path }) => String(path[0])))].toSorted(),
-    };
-  }
-
-  return { status: "configured", config: result.data };
+  const entries = LEGAL_ENV_KEYS.map((key) => [key, source[key]] as const).filter(
+    ([key, value]) => value?.trim() && !(key === "LEGAL_CLOUDFLARE" && value.trim() === "false"),
+  );
+  return parseSettings(legalEnvSchema, entries);
 }

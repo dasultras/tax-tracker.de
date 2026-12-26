@@ -72,8 +72,14 @@ export default defineConfig({
         API_PORT: String(apiPort),
         API_URL: apiUrl,
         DATABASE_PATH: ":memory:",
-        AUTH_ALLOWED_EMAILS: "alice@tax-tracker.local,robin@tax-tracker.local,kim@tax-tracker.local",
+        AUTH_ALLOWED_EMAILS:
+          "alice@tax-tracker.local,robin@tax-tracker.local,kim@tax-tracker.local,mika@tax-tracker.local",
         MCP_ALLOW_DCR: "true",
+        GOOGLE_CLIENT_ID: "e2e.apps.googleusercontent.com",
+        GOOGLE_CLIENT_SECRET: "e2e-google-secret",
+        GITHUB_CLIENT_ID: "e2e-github",
+        GITHUB_CLIENT_SECRET: "e2e-github-secret",
+        OIDC_CLIENT_ID: "tax-tracker-dev",
         OIDC_ISSUER: `http://127.0.0.1:${process.env.DEV_OIDC_PORT ?? "9090"}/dev-oidc`,
         DATA_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
         ERIC_URL: "http://127.0.0.1:3002",
@@ -85,7 +91,10 @@ export default defineConfig({
       },
     },
     {
-      command: "bun --no-env-file run dev",
+      command:
+        process.env.E2E_STANDALONE === "1"
+          ? "HOSTNAME=127.0.0.1 node .next/standalone/apps/web/server.js"
+          : "bun --no-env-file run dev",
       cwd: "../apps/web",
       url: "http://localhost:3000/login",
       timeout: 120_000,
