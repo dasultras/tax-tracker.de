@@ -11,7 +11,7 @@
     "build": "bun build.ts",
     "start": "bun run dist/index.js",
     "typecheck": "bun check",
-    "test": "DATABASE_PATH=:memory: MCP_ALLOW_DCR=true AUTH_ALLOWED_EMAILS=alice@tax-tracker.local,mcp@tax-tracker.local DATA_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef bun test"
+    "test": "DATABASE_PATH=:memory: MCP_ALLOW_DCR=true AUTH_ALLOWED_EMAILS=alice@tax-tracker.local,mcp@tax-tracker.local DATA_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef bun test --parallel=4"
   },
   "dependencies": {
     "@better-auth/cimd": "1.7.31",
