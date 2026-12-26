@@ -1435,7 +1435,13 @@ describe("MCP tools", () => {
   test("masks alternative spellings in filenames and keeps ordinary words readable", async () => {
     saveProfile(other.user.id, {
       ...profile,
-      person: { ...profile.person, name: "Müller", vorname: "Jörg", idnr: "86095742719", geburtsdatum: "1991-03-12" },
+      person: {
+        ...profile.person,
+        name: "Müller-Søndergård",
+        vorname: "Jörg Lukasz Yildiz",
+        idnr: "86095742719",
+        geburtsdatum: "1991-03-12",
+      },
       adressen: [{ id: "home", strasse: "Gänseweg", hausnr: "64", plz: "46537", ort: "Au" }],
       telefon: "+49 170 5551234",
       bufa: "5101",
@@ -1448,6 +1454,10 @@ describe("MCP tools", () => {
       "Lohn_Joerg.pdf": "Lohn_[geschwärzt].pdf",
       "joergmueller.pdf": "[geschwärzt].pdf",
       "LohnJörgMüller.pdf": "Lohn[geschwärzt].pdf",
+      "Lohn_Łukasz.pdf": "Lohn_[geschwärzt].pdf",
+      "Lohn_ŁU-KASZ.pdf": "Lohn_[geschwärzt].pdf",
+      "Lohn_Yıldız.pdf": "Lohn_[geschwärzt].pdf",
+      "Lohn_SOENDER_GAARD.pdf": "Lohn_[geschwärzt].pdf",
       "Lohn_Ng.pdf": "Lohn_[geschwärzt].pdf",
       "Mietvertrag_Gaenseweg_64.pdf": "Mietvertrag_[geschwärzt].pdf",
       "geb_12031991.pdf": "geb_[geschwärzt].pdf",
@@ -1888,6 +1898,35 @@ describe("MCP tools", () => {
     const responses = await Promise.all(webOnlyRequests.map(([path, init]) => request(path, init)));
     expect(responses.map((response) => response.status)).toEqual([401, 401, 401, 401, 401, 401, 401]);
   });
+});
+
+test.each([
+  ["Søndergård", ["Søndergård", "Sondergard", "Soendergaard", "Sondergaard", "Soendergard"]],
+  ["Soendergaard", ["SØNDERGÅRD", "Søndergård"]],
+  ["Sondergard", ["Søndergård", "Sønderga\u030ard"]],
+  ["Søren", ["So-eren", "Soren"]],
+  ["Soeren", ["Sø-ren", "SØREN"]],
+  ["Læssøe", ["Laessoe", "LÆSSØE"]],
+  ["Þorðœ", ["THORDOE", "Thordoe"]],
+  ["Thaerae", ["Þæræ", "ÞÆRÆ"]],
+  ["Hantid", ["Ħaŋŧıđ", "ĦAŊŦIĐ"]],
+  ["Yıldız", ["YILDIZ", "Yildiz"]],
+])("redacts Latin spellings of %s without losing adjacent characters", (name, spellings) => {
+  const redact = createRedactor([
+    { person: { name }, adressen: [], bank: { keine: true }, religion: [], staetten: [] },
+  ]);
+  for (const spelling of spellings) {
+    expect(redact(`Lohn_(${spelling})_42,50 €`)).toBe("Lohn_([geschwärzt])_42,50 €");
+  }
+});
+
+test("keeps plain vowels distinct from German umlauts", () => {
+  const redact = createRedactor([
+    { person: { vorname: "Bär", name: "Schön" }, adressen: [], bank: { keine: true }, religion: [], staetten: [] },
+  ]);
+  expect(redact("Baer hat schon 42,50 € bar an Schoen gezahlt")).toBe(
+    "[geschwärzt] hat schon 42,50 € bar an [geschwärzt] gezahlt",
+  );
 });
 
 test("redacts names, addresses and workplaces without hitting ordinary words, numbers or suffixes", () => {
