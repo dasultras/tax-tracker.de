@@ -718,7 +718,8 @@ export function mapEstFields(jahr: SupportedTaxYear, input: ReturnType<typeof be
   write("absOrt", adresse?.ort, { profile: `${prefix}.ort` });
   write("copyright", APP_NAME);
   write("ordNrArt", profile?.stnr13 ? "S" : "O", { profile: "stnr13" });
-  write("bescheid", 2);
+  write("bescheid", 1);
+  write("artRueckuebermittlung", "INTERNET");
   trace.E0100081 = trace.ID!;
   for (const path of [
     "/DatenTeil[1]/Nutzdatenblock[1]/NutzdatenHeader[1]/Empfaenger[1]",

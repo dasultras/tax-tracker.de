@@ -11,7 +11,7 @@ import { aktuelleAdresse, wohnortHinweis, findFahrtStrecke, type KalenderSumme }
 
 export type TaxEntry<K extends Entry["kind"] = Entry["kind"]> = Extract<Entry, { kind: K }> & { id: string };
 // WHY: Revalidate saved PDFs when the ELSTER mapping changes, including effective religion months.
-const EST_MAPPING_VERSION = 5;
+const EST_MAPPING_VERSION = 6;
 
 type Arbeitsmittel = TaxEntry<"n.arbeitsmittel">;
 export type TaxRef = { entryIds: string[] } | { profile: string } | { angabe: string };

@@ -137,6 +137,10 @@ export function readYearValidation(tx: YearReader, userId: string, jahr: Support
       status,
       hasProfile: eingaben.profile !== null,
       eingabenSha256: hash,
+      recheckBeforeSend:
+        status === "entwurf" && history.some((row) => row.mode !== "sende" && row.eingabenSha256 !== hash)
+          ? "Prüfe die Erklärung erneut mit ELSTER, bevor du sie verbindlich sendest."
+          : null,
       submission,
       transmission: transmission ? serializeSubmission(transmission, hash) : null,
       testTransmission: testTransmission ? serializeSubmission(testTransmission, hash) : null,
@@ -357,6 +361,7 @@ export async function submitTaxYear(
   requireEricNotice(userId);
   const { eingaben, hash, view } = readValidation(userId, jahr);
   const { profile } = eingaben;
+  if (mode === "sende" && view.recheckBeforeSend) throw new ConflictError(view.recheckBeforeSend);
   if (hash !== confirmedHash) {
     throw new ConflictError("Die Angaben wurden geändert. Prüfe die aktuelle Erklärung vor der Übermittlung.");
   }

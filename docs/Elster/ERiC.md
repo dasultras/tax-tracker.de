@@ -21,7 +21,7 @@ Kapitalgesellschaften oder die Grundsteuer betrifft, ist nicht Scope.
 | **v11** (Auth, TransferHeader, ELSTER-Token)            | XML           | **Pflicht** — Auth-Layer unter fast allem                                |
 | **ElsterObjektspeicher (OTTER) v1.4.6**                 | REST, OpenAPI | Objekt-Up-/Download, mTLS + Custom-Header                                |
 | **RABE-Belegdatenhaltung v2.3**                         | REST, OpenAPI | Belege an Formularfelder hängen (`referenzId`)                           |
-| **ElsterDatenabholung v32**                             | XML (TH11)    | Bescheide und Postfachnachrichten abholen                                |
+| **ElsterDatenabholung v32**                             | XML (TH11)    | Bescheiddaten und Postfachnachrichten abholen                            |
 | **ElsterKontoabfrage 2.1.3**                            | XML           | nice-to-have — Steuerkonto, Vorauszahlungen                              |
 | **VaSt** (`Dokumentationen/VaSt-Informationen_v1.pptx`) | Konzept       | **hoch relevant** — vorausgefüllte Steuererklärung, Belegabruf über ERiC |
 
@@ -72,6 +72,15 @@ Fachfehler. Nur die Schema-Validierung greift davor.
 `ERIC_PRUEFE_HINWEISE` ist nur mit `ERIC_VALIDIERE` ohne `ERIC_SENDE` erlaubt (Entwicklerhandbuch, Anwendungsfälle EBV-5 bis EBV-8).
 Mit `ERIC_SENDE` liefert ERiC `ERIC_GLOBAL_UNGUELTIGE_FLAG_KOMBINATION` (`610001218`), bevor etwas
 gesendet wird. Wir senden deshalb mit `ERIC_VALIDIERE | ERIC_SENDE | ERIC_DRUCKE`.
+
+### Bescheiddaten
+
+Tax Tracker fordert die Bescheiddaten beim Senden der Erklärung an. Das lässt sich später nicht nachholen.
+Für den Abruf brauchst du dasselbe ELSTER-Zertifikat wie beim Senden. Die Daten ersetzen den Steuerbescheid
+nicht, haben keine Rechtswirkung und setzen keine Einspruchsfrist in Gang.
+
+Bei `Bescheid=1` verlangt ERiC 45.2.6.0 für 2022 bis 2025 auch `ArtRueckuebermittlung=INTERNET`.
+Ohne diese Angabe scheitert die Prüfung mit Fehler `10150`, mit und ohne Steuernummer.
 
 ### Prüfreihenfolge
 

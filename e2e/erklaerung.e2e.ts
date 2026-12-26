@@ -110,12 +110,10 @@ test("prüft Anlage N, öffnet die PDF-Vorschau und zeigt Änderungen am Entwurf
     expect(updated.ok()).toBe(true);
     await page.reload();
     await expect(page.getByText("Entwurf", { exact: true })).toBeVisible();
-    await expect(page.getByText("Seit der letzten Prüfung haben sich Angaben geändert.")).toBeVisible();
+    await expect(page.getByText("Die letzte ELSTER-Prüfung ist nicht mehr aktuell.")).toBeVisible();
     await expect(previewButton).toBeDisabled();
     await expect(
-      page.getByText(
-        "Du hast Angaben geändert. Prüfe die Erklärung erneut mit ELSTER, um die aktuelle PDF-Vorschau zu sehen.",
-      ),
+      page.getByText("Prüfe die Erklärung erneut mit ELSTER, um die aktuelle PDF-Vorschau zu sehen."),
     ).toBeVisible();
     await capturePrMedia(page, "pdf-vorschau-veraltet");
   } finally {
@@ -299,6 +297,16 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   const testEntries = "/api/v1/years/2023/entries";
   const created = await page.request.post(testEntries, { data: entry });
   expect(created.ok()).toBe(true);
+  await page.goto("/app/erklaerung?jahr=2023");
+  await page.getByLabel("Zertifikat", { exact: true }).selectOption({ label: "Mein Zertifikat" });
+  await expect(page.getByRole("button", { name: "Testübermittlung starten …" })).toBeEnabled();
+  await page.getByRole("radio", { name: /Verbindlich an ELSTER senden/ }).check();
+  await expect(page.getByRole("button", { name: "Verbindlich senden …" })).toBeDisabled();
+  await expect(
+    page.getByText("Prüfe die Erklärung erneut mit ELSTER, bevor du sie verbindlich sendest."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Jetzt mit ELSTER prüfen" }).click();
+  await expect(page.getByRole("button", { name: "Verbindlich senden …" })).toBeEnabled();
   expect((await page.request.delete(`${testEntries}/${(await created.json()).id}`)).ok()).toBe(true);
 
   await page.goto("/app/zertifikate");
@@ -489,13 +497,23 @@ test("zeigt vor dem Senden die Zusammenfassung und verlangt einen Beruf", async 
   await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
 
   await page.goto(`/app/erklaerung?jahr=${jahr}`);
-  await page.getByRole("radio", { name: /Verbindlich an ELSTER senden/ }).check();
   const dialog = page.getByRole("alertdialog");
   const cancel = dialog.getByRole("button", { name: "Abbrechen" });
   async function openWithKeyboard() {
+    await page.getByRole("radio", { name: /^Testübermittlung/ }).check();
+    await page.getByRole("button", { name: "Testübermittlung starten …" }).click();
+    await expect(dialog).toContainText("nur als Test");
+    await expect(dialog).not.toContainText("Bescheiddaten");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+
+    await page.getByRole("radio", { name: /Verbindlich an ELSTER senden/ }).check();
     await start.focus();
     await page.keyboard.press("Enter");
     await expect(cancel).toBeFocused();
+    await expect(dialog).toContainText(
+      "Du forderst auch die elektronischen Bescheiddaten an, die den Bescheid selbst nicht ersetzen.",
+    );
   }
   await openWithKeyboard();
   await expect(dialog.getByRole("term")).toHaveText([
