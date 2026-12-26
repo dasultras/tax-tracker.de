@@ -53,6 +53,10 @@ export const ericNoticeAcknowledgements = sqliteTable("eric_notice_acknowledgeme
   acknowledgedAt: integer("acknowledged_at", { mode: "timestamp_ms" }).notNull(),
 });
 
+export const authAccessMode = sqliteTable("auth_access_mode", {
+  mode: text("mode").primaryKey(),
+});
+
 export const session = sqliteTable(
   "session",
   {

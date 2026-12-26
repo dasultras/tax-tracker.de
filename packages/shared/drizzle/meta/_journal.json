@@ -78,6 +78,13 @@
       "when": 1798135539512,
       "tag": "0010_passkey",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1798303098014,
+      "tag": "0011_auth_access_mode",
+      "breakpoints": true
     }
   ]
 }
