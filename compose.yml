@@ -3,9 +3,17 @@ x-app-image: &app-image
   # WHY: ERiC ships Linux binaries for x86_64 only
   platform: linux/amd64
 
+x-env-file: &env-file
+  env_file:
+    - path: .env
+      required: false
+    # WHY: Portainer writes stack variables to stack.env
+    - path: stack.env
+      required: false
+
 services:
   web:
-    <<: *app-image
+    <<: [*app-image, *env-file]
     init: true
     restart: unless-stopped
     command: ["node", "apps/web/server.js"]
@@ -13,20 +21,8 @@ services:
       # WHY: PORT in .env is the host port
       PORT: 3000
       API_URL: http://api:3001
-      WEB_ORIGIN:
-      EXTRA_WEB_ORIGINS:
-      BETTER_AUTH_URL:
-      PUBLIC_HOMEPAGE:
-      LEGAL_NAME:
-      LEGAL_STREET:
-      LEGAL_POSTAL_CODE:
-      LEGAL_CITY:
-      LEGAL_COUNTRY:
-      LEGAL_EMAIL:
-      LEGAL_PHONE:
-      LEGAL_HOSTER:
-      LEGAL_CLOUDFLARE:
-      LEGAL_OIDC_PROVIDER:
+      # WHY: only the eric service may decrypt certificates
+      CERT_KEY: ""
     ports:
       - "${PORT:-3000}:3000"
     healthcheck:
@@ -37,16 +33,10 @@ services:
       start_period: 5s
 
   api:
-    <<: *app-image
+    <<: [*app-image, *env-file]
     init: true
     restart: unless-stopped
     command: ["bun", "run", "apps/api/dist/index.js"]
-    env_file:
-      - path: .env
-        required: false
-      # WHY: Portainer writes stack variables to stack.env
-      - path: stack.env
-        required: false
     environment:
       HOST: 0.0.0.0
       API_PORT: 3001

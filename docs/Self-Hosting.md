@@ -148,5 +148,6 @@ Zum Wiederherstellen kopierst du das Verzeichnis bei gestopptem Stack mit `docke
 ## Konfiguration
 
 `bun run init-env` übernimmt die Kommentare aus [`.env.example`](../.env.example) in deine `.env`.
-Die API prüft beim Start die [allgemeinen Einstellungen](../packages/shared/src/env.ts) und die
-[Anmeldedienste](../apps/api/src/auth-providers.ts). Bei Docker Compose erhält nur die API die Zugangsdaten der Anbieter.
+Docker Compose gibt die Werte aus `.env` an `web` und `api` weiter, auch die Zugangsdaten der Anbieter.
+Nur `eric` erhält den `CERT_KEY`. Die API prüft beim Start die [Einstellungen](../packages/shared/src/env.ts)
+und aktiviert die [Anmeldedienste](../apps/api/src/auth-providers.ts).
