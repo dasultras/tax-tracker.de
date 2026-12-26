@@ -1,3 +1,4 @@
+import { createPrivateKey } from "node:crypto";
 import { z } from "zod";
 
 export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
@@ -102,6 +103,74 @@ export function parseEnv(source: Record<string, string | undefined>): Environmen
   return envSchema.parse(source);
 }
 
+type EnvResult<T> =
+  | { status: "unconfigured" }
+  | { status: "configured"; config: T }
+  | { status: "invalid"; invalidFields: readonly string[] };
+
+function parseSettings<T extends z.ZodType>(
+  schema: T,
+  entries: readonly (readonly [string, string | undefined])[],
+  prefix = "",
+): EnvResult<z.output<T>> {
+  if (!entries.length) return { status: "unconfigured" };
+  const result = z.safeParse(schema, Object.fromEntries(entries));
+  if (result.success) return { status: "configured", config: result.data };
+  const fields = result.error.issues.map(({ path }) => prefix + String(path[0]));
+  return { status: "invalid", invalidFields: [...new Set(fields)].toSorted() };
+}
+
+const credential = z.string().min(1);
+const oauth = z.object({ CLIENT_ID: credential, CLIENT_SECRET: credential });
+const optionalSecret = oauth.partial({ CLIENT_SECRET: true });
+const oidcUrl = httpUrlSchema
+  .transform((value) => new URL(value))
+  .refine((url) => !url.username && !url.password && !url.href.includes("#"));
+
+export const providerFields = {
+  oauth,
+  tiktok: oauth.extend({ CLIENT_KEY: credential.optional() }),
+  cognito: oauth.extend({
+    DOMAIN: credential.refine((domain) => URL.parse(`https://${domain}`)?.hostname === domain.toLowerCase()),
+    REGION: credential,
+    USERPOOL_ID: credential,
+  }),
+  apple: optionalSecret.extend({
+    TEAM_ID: credential,
+    KEY_ID: credential,
+    PRIVATE_KEY: credential.transform((value, ctx) => {
+      const key = value.replace(/-----[^-]+-----|\\n|\s/g, "");
+      try {
+        const privateKey = createPrivateKey({ key, encoding: "base64", format: "der", type: "pkcs8" });
+        if (privateKey.asymmetricKeyDetails?.namedCurve === "prime256v1") return privateKey;
+      } catch {}
+      ctx.addIssue({ code: "custom", message: "Expected a P-256 private key" });
+      return z.NEVER;
+    }),
+  }),
+  oidc: optionalSecret.extend({
+    ISSUER: oidcUrl
+      .refine((url) => !url.href.includes("?"))
+      .transform((url) => {
+        url.pathname = url.pathname.replace(/\/+$/, "") + "/.well-known/openid-configuration";
+        return url.href;
+      }),
+  }),
+  discovery: optionalSecret.extend({ DISCOVERY_URL: oidcUrl.transform((url) => url.href) }),
+};
+
+export function parseProviderEnv<T extends z.ZodObject>(
+  source: Record<string, string | undefined>,
+  id: string,
+  fields: T,
+): EnvResult<z.output<T>> {
+  const prefix = id.toUpperCase() + "_";
+  const entries = Object.keys(fields.shape)
+    .map((key) => [key, source[prefix + key]?.trim()] as const)
+    .filter(([, value]) => value);
+  return parseSettings(fields, entries, prefix);
+}
+
 const singleLine = z
   .string()
   .refine((value) => !/[\p{ASCII}&&\p{Control}]/v.test(value))
@@ -147,24 +216,11 @@ export const LEGAL_ENV_KEYS = legalEnvFields.keyof().options;
 
 export type LegalConfig = z.output<typeof legalEnvSchema>;
 
-export type LegalEnvResult =
-  | { status: "unconfigured" }
-  | { status: "configured"; config: LegalConfig }
-  | { status: "invalid"; invalidFields: readonly string[] };
+export type LegalEnvResult = EnvResult<LegalConfig>;
 
 export function parseLegalEnv(source: Record<string, string | undefined>): LegalEnvResult {
-  const entries = LEGAL_ENV_KEYS.map((key) => [key, source[key]] as const).filter(([, value]) => value?.trim());
-  if (entries.every(([key, value]) => key === "LEGAL_CLOUDFLARE" && value?.trim() === "false")) {
-    return { status: "unconfigured" };
-  }
-
-  const result = legalEnvSchema.safeParse(Object.fromEntries(entries));
-  if (!result.success) {
-    return {
-      status: "invalid",
-      invalidFields: [...new Set(result.error.issues.map(({ path }) => String(path[0])))].toSorted(),
-    };
-  }
-
-  return { status: "configured", config: result.data };
+  const entries = LEGAL_ENV_KEYS.map((key) => [key, source[key]] as const).filter(
+    ([key, value]) => value?.trim() && !(key === "LEGAL_CLOUDFLARE" && value.trim() === "false"),
+  );
+  return parseSettings(legalEnvSchema, entries);
 }

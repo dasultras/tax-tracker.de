@@ -94,10 +94,11 @@ test("isolates invalid provider settings and never logs their values", () => {
   );
   expect(Object.keys(socialProviders)).toEqual(["github"]);
   expect(config).toBeUndefined();
+  expect(log.mock.calls).toHaveLength(3);
   const warnings = JSON.stringify(log.mock.calls);
   expect(warnings).toContain("APPLE_PRIVATE_KEY");
   expect(warnings).toContain("OIDC_DISCOVERY_URL");
-  expect(warnings).toContain("COGNITO_DOMAIN");
+  expect(warnings).toContain("COGNITO_DOMAIN, COGNITO_REGION, COGNITO_USERPOOL_ID");
   expect(warnings).not.toContain("hidden");
 });
 
@@ -130,9 +131,11 @@ test("reports incomplete settings for special providers without activating them"
   expect(socialProviders).toEqual({});
   expect(config).toBeUndefined();
   const warnings = JSON.stringify(log.mock.calls);
-  for (const field of ["APPLE_CLIENT_ID", "COGNITO_CLIENT_ID", "OIDC_CLIENT_ID", "tiktok"]) {
-    expect(warnings).toContain(field);
-  }
+  expect(warnings).toContain("APPLE_CLIENT_ID, APPLE_PRIVATE_KEY, APPLE_TEAM_ID");
+  expect(warnings).toContain("COGNITO_CLIENT_ID");
+  expect(warnings).toContain("OIDC_CLIENT_ID, OIDC_ISSUER");
+  expect(warnings).toContain("tiktok");
+  expect(warnings).toContain("provider does not supply a verified email");
   expect(warnings).not.toContain("hidden");
 });
 
@@ -140,8 +143,9 @@ test("passes Cognito options and an explicit OIDC discovery URL to Better Auth",
   const config = readSignInProviders(
     {
       ...cognito,
-      OIDC_CLIENT_ID: "other",
-      OIDC_DISCOVERY_URL: "https://id.example.com/discovery",
+      OIDC_CLIENT_ID: " other ",
+      OIDC_ISSUER: "unused",
+      OIDC_DISCOVERY_URL: "https://id.example.com/discovery?tenant=example",
     },
     "allowlist",
   );
@@ -150,7 +154,10 @@ test("passes Cognito options and an explicit OIDC discovery URL to Better Auth",
     region: "eu-west-1",
     userPoolId: "eu-west-1_example",
   });
-  expect(config.oidc?.discoveryUrl).toBe("https://id.example.com/discovery");
+  expect(config.oidc).toMatchObject({
+    clientId: "other",
+    discoveryUrl: "https://id.example.com/discovery?tenant=example",
+  });
 });
 
 test("uses real PayPal accounts and skips an invalid Cognito domain", () => {
