@@ -231,6 +231,7 @@ export async function getProfileStatus(userId: string): Promise<ProfileStatus> {
   const missing = profile ? missingProfileBlocks(profile) : new Set<string>();
   const complete = (block: string) => profile !== null && !missing.has(block);
   return {
+    profileComplete: profile !== null && missing.size === 0,
     ...(profile
       ? {
           wohnorte: wohnortZeitraeume(profile.adressen).map((period, index) => ({

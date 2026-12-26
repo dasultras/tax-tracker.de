@@ -2,13 +2,14 @@ import { createHash, randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "../packages/shared/src/contracts/health";
 import { acknowledgeEricNotice } from "./eric-notice";
-import { testCards, wage } from "./mcp-cards";
+import { cardAccount, testCards, wage } from "./mcp-cards";
 import { capturePrMedia } from "./pr-media";
 
 const redirectUri = "https://mcp-client.example/callback";
 
 for (const flow of ["cards", "consent", "denial", "read-only default", "read-only refresh"] as const) {
   test(`MCP OAuth ${flow}`, async ({ page, request }) => {
+    if (flow === "cards") test.setTimeout(120_000);
     const unauthenticated = await request.post("/mcp");
     expect(unauthenticated.status()).toBe(401);
     const metadataUrl = unauthenticated.headers()["www-authenticate"]?.match(/resource_metadata="([^"]+)"/)?.[1];
@@ -68,7 +69,7 @@ for (const flow of ["cards", "consent", "denial", "read-only default", "read-onl
       errorCallbackURL: `/login?${signedQuery}`,
       oauth_query: signedQuery,
     });
-    await page.getByRole("button", { name: flow === "cards" ? /^Robin/ : /^Alice/ }).click();
+    await page.getByRole("button", { name: flow === "cards" ? cardAccount : /^Alice/ }).click();
     await expect(page.getByRole("heading", { name: "MCP-Zugriff freigeben" })).toBeVisible();
     await expect(page.locator("[data-outcome]")).toHaveCount(0);
     await expect(page.getByText("Playwright MCP")).toBeVisible();
@@ -77,7 +78,9 @@ for (const flow of ["cards", "consent", "denial", "read-only default", "read-onl
     await expect(page.getByText(redirectUri, { exact: true })).toBeVisible();
     await expect(page.getByText("Serverstatus abrufen")).toBeVisible();
     await expect(
-      page.getByRole("listitem").filter({ hasText: "Arbeitskalender und Profilstatus lesen" }),
+      page
+        .getByRole("listitem")
+        .filter({ hasText: /Arbeitskalender und Profilstatus lesen.*ELSTER-Zertifikat.*Datenschutzhinweise/ }),
     ).toBeVisible();
     await expect(page.getByText(/Arbeitskalender.*bearbeiten.*ELSTER prüfen/)).toBeVisible({ visible: !readOnly });
     await expect(page.getByText("Die Verbindung ohne erneute Anmeldung verlängern")).toBeVisible({

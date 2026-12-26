@@ -18,6 +18,10 @@ export const CertificateSchema = z.object({
 });
 export type Certificate = z.infer<typeof CertificateSchema>;
 
+export function isActiveCertificate(certificate: Pick<Certificate, "test" | "validUntil">, now: Date): boolean {
+  return !certificate.test && Date.parse(certificate.validUntil) > now.getTime();
+}
+
 export const CertificateListSchema = z.object({ certificates: z.array(CertificateSchema) });
 
 export const SubmitInputSchema = z.object({

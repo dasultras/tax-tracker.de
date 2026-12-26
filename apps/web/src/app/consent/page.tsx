@@ -12,7 +12,10 @@ export const metadata: Metadata = { title: "MCP-Zugriff freigeben", robots: { in
 
 const scopeLabels = new Map([
   [mcpStatusScope, "Serverstatus abrufen"],
-  [mcpTaxReadScope, "Steuerjahre, Einträge, Beleg-Metadaten, Arbeitskalender und Profilstatus lesen"],
+  [
+    mcpTaxReadScope,
+    "Steuerjahre, Einträge, Beleg-Metadaten, Arbeitskalender und Profilstatus lesen, auch ob ein gültiges ELSTER-Zertifikat vorliegt und du die aktuellen Datenschutzhinweise bestätigt hast",
+  ],
   [mcpTaxWriteScope, "Einträge, Jahresangaben und Arbeitskalender bearbeiten sowie Erklärungen mit ELSTER prüfen"],
   ["offline_access", "Die Verbindung ohne erneute Anmeldung verlängern"],
 ]);

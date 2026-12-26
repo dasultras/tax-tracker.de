@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { capturePrMedia } from "./pr-media";
 
+const setup = "/einrichtung";
+const receipts = "/bescheinigungen/2024";
+
 async function signInAs(page: Page, account: "Alice" | "Mallory" | "Robin" | "Kim") {
   await page.goto("/login");
   await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
@@ -146,6 +149,37 @@ test("starts a provider configured only on the API", async ({ page, baseURL }) =
   expect(new URL(page.url()).searchParams.get("redirect_uri")).toBe(`${baseURL}/api/auth/callback/github`);
 });
 
+for (const path of [setup, receipts]) {
+  test(`returns to ${path} after failed social sign-ins`, async ({ page }) => {
+    await page.goto(path);
+    async function deny(provider: string, authorize: string) {
+      await page.route(authorize, (route) => {
+        const query = new URL(route.request().url()).searchParams;
+        const callback = new URL(query.get("redirect_uri")!);
+        callback.searchParams.set("state", query.get("state")!);
+        callback.searchParams.set("error", "access_denied");
+        return route.fulfill({ status: 302, headers: { location: callback.href } });
+      });
+      const start = page.waitForRequest("**/api/auth/sign-in/social");
+      const returned = page.waitForResponse(`**/api/auth/callback/${provider.toLowerCase()}?*`);
+      await page.getByRole("button", { name: `Mit ${provider} anmelden` }).click();
+      expect((await start).postDataJSON().callbackURL).toBe(path);
+      await returned;
+      await expect(page.getByRole("main").getByRole("alert")).toBeVisible();
+      expect(new URL(page.url()).searchParams.get("callbackURL")).toBe(path);
+    }
+    await deny("Google", "https://accounts.google.com/**");
+    await deny("GitHub", "https://github.com/login/oauth/authorize**");
+    const sso = page.getByRole("button", { name: "Mit Single Sign-on anmelden" });
+    await sso.click();
+    await page.getByRole("button", { name: /^Mallory/ }).click();
+    await expect(page.getByRole("main").getByRole("alert")).toContainText("nicht freigegeben");
+    await sso.click();
+    await page.getByRole("button", { name: /^Alice/ }).click();
+    await expect(page).toHaveURL(path);
+  });
+}
+
 test("hides passkeys when the browser host does not match the RP ID", async ({ page, baseURL }) => {
   const url = new URL("/login", baseURL);
   url.hostname = "127.0.0.1";
@@ -198,6 +232,26 @@ test("signs in with a named passkey and distinguishes two passkeys created on th
   await page.getByRole("button", { name: "Mit Passkey anmelden" }).click();
   await expect(page).toHaveURL("/app");
 
+  async function retryPasskey(path: string) {
+    await page.context().clearCookies();
+    await page.goto(path);
+    await page.evaluate(() => {
+      const get = navigator.credentials.get.bind(navigator.credentials);
+      navigator.credentials.get = async () => {
+        navigator.credentials.get = get;
+        throw new DOMException("Cancelled", "NotAllowedError");
+      };
+    });
+    const passkey = page.getByRole("button", { name: "Mit Passkey anmelden" });
+    await passkey.click();
+    await expect(page.getByRole("main").getByRole("alert")).toContainText("kein Passkey");
+    await passkey.click();
+    await expect(page).toHaveURL(path);
+  }
+
+  await retryPasskey(setup);
+  await retryPasskey(receipts);
+
   await page.goto("/app/passkeys");
   await webAuthn.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId });
   await addAuthenticator();
@@ -224,8 +278,12 @@ test("bestätigt die ELSTER-Datenschutzhinweise vor der ersten ERiC-Nutzung", as
   await expect(page.getByRole("button", { name: "Jetzt mit ELSTER prüfen" })).toBeDisabled();
   expect((await page.request.post("/api/v1/years/2025/validate")).status()).toBe(403);
 
-  await page.goto("/app/profil");
   const notice = page.getByRole("region", { name: "ELSTER-Datenschutzhinweise" });
+  await page.goto("/einrichtung");
+  await expect(notice).toBeVisible();
+  await page.goto("/bescheinigungen/2025");
+  await expect(notice).toBeVisible();
+  await page.goto("/app/profil");
   await expect(notice.getByRole("link", { name: "Informationsschreiben der Steuerverwaltung (PDF)" })).toBeVisible();
   await expect(notice).toContainText(/Beim Speichern.*Photon.*FOSSGIS Valhalla.*IP-Adresse.*Konto/);
   await expect(notice.getByRole("link", { name: "Datenschutzerklärung" })).toHaveAttribute("href", "/datenschutz");
