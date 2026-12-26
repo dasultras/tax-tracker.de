@@ -19,7 +19,7 @@ import {
   oauthConsent,
   passkey,
   profiles,
-  user,
+  user as users,
 } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
 import {
@@ -557,7 +557,7 @@ describe("MCP OAuth", () => {
       expect(database.select({ id: jwks.id }).from(jwks).get()).toBeUndefined();
       await expectRefreshError(await requestRefresh(tokens.refresh_token), "invalid_grant");
       expect(database.select().from(oauthConsent).get()).toBeUndefined();
-      expect(database.select().from(user).get()?.id).toBe(owner.id);
+      expect(database.select().from(users).get()?.id).toBe(owner.id);
       expect(database.select().from(passkey).get()?.userId).toBe(owner.id);
       expect(database.select().from(profiles).get()?.userId).toBe(owner.id);
     },
