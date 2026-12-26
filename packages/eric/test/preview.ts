@@ -52,7 +52,7 @@ try {
               <AbsOrt>Dinslaken</AbsOrt>
               <Copyright>Tax Tracker</Copyright>
               <OrdNrArt>O</OrdNrArt>
-              <Rueckuebermittlung><Bescheid>2</Bescheid></Rueckuebermittlung>
+              <Rueckuebermittlung><Bescheid>1</Bescheid><ArtRueckuebermittlung>INTERNET</ArtRueckuebermittlung></Rueckuebermittlung>
             </Vorsatz>
           </E10>
         </Nutzdaten>

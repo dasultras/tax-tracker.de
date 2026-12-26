@@ -298,13 +298,30 @@ try {
     } as const;
     const { eingaben, fehler } = berechne(jahr, profile, { angaben }, entries, [device], kalender);
     assert.deepEqual(fehler, []);
-    const { xml } = buildEst(jahr, eingaben, "00000000000000000000000000000001", "validiere");
+    const ticket = "00000000000000000000000000000001";
+    const { xml } = buildEst(jahr, eingaben, ticket, "validiere");
+    const withTaxNumber = buildEst(
+      jahr,
+      { ...eingaben, profile: { ...profile, bufa: "9181", stnr13: "9181081508155" } },
+      ticket,
+      "validiere",
+    );
     const datenart = DATENART[jahr];
-    const schema = eric.checkXML(xml, datenart);
-    assert.ok(schema.ok, `${datenart}: ${schema.fehlertext}`);
-    const result = eric.bearbeiteVorgang(xml, datenart, Flag.VALIDIERE);
-    assert.equal(result.code, ERIC.ERIC_OK, `${datenart}: ${result.codeName} ${result.rueckgabe}`);
-    assert.deepEqual(result.fehler, []);
+    for (const [ordNrArt, declaration] of [
+      ["O", xml],
+      ["S", withTaxNumber.xml],
+    ] as const) {
+      assert.ok(declaration.includes(`<OrdNrArt>${ordNrArt}</OrdNrArt>`));
+      const schema = eric.checkXML(declaration, datenart);
+      assert.ok(schema.ok, `${datenart} ${ordNrArt}: ${schema.fehlertext}`);
+      const result = eric.bearbeiteVorgang(declaration, datenart, Flag.VALIDIERE | Flag.PRUEFE_HINWEISE);
+      assert.deepEqual(result.fehler, []);
+      assert.equal(result.code, ERIC.ERIC_GLOBAL_HINWEISE);
+      assert.deepEqual(
+        result.hinweise.map(({ fehlerId }) => fehlerId),
+        ["101100168"],
+      );
+    }
     const preview = eric.bearbeiteVorgang(xml, datenart, Flag.VALIDIERE | Flag.DRUCKE, { druck: { vorschau: true } });
     assert.equal(preview.code, ERIC.ERIC_OK, `${datenart}: ${preview.codeName} ${preview.rueckgabe}`);
     assert.equal(

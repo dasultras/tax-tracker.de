@@ -87,7 +87,8 @@ export function ElsterSubmission({
   eingabenSha256,
   testTransmission,
   summary,
-  blocked,
+  blocked: blockedReason,
+  recheckBeforeSend,
 }: {
   jahr: SupportedTaxYear;
   certificates: Certificate[];
@@ -95,6 +96,7 @@ export function ElsterSubmission({
   testTransmission: Validation["testTransmission"];
   summary: ReactNode;
   blocked: string | null;
+  recheckBeforeSend: Validation["recheckBeforeSend"];
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -104,6 +106,7 @@ export function ElsterSubmission({
   const certificate = active.find(({ id }) => id === certificateId);
   const [requestedMode, setMode] = useState<Mode>("sende_test");
   const mode: Mode = certificate?.test ? "sende_test" : requestedMode;
+  const blocked = blockedReason ?? (mode === "sende" ? recheckBeforeSend : null);
   const [pin, setPin] = useState("");
   const [result, setResult] = useState<Transmission | null>(null);
   const shown = result ?? testTransmission;
@@ -227,6 +230,11 @@ export function ElsterSubmission({
                         ? "Deine Erklärung geht an das Finanzamt. Danach kannst du die Angaben für dieses Jahr nicht mehr ändern."
                         : "ELSTER verarbeitet die Erklärung nur als Test. Das Finanzamt erhält nichts."}
                     </p>
+                    {mode === "sende" ? (
+                      <p className="mt-2">
+                        Du forderst auch die elektronischen Bescheiddaten an, die den Bescheid selbst nicht ersetzen.
+                      </p>
+                    ) : null}
                     {summary}
                   </div>
                 </AlertDialogDescription>
