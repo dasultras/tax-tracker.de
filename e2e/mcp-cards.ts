@@ -102,7 +102,7 @@ export async function testCards(
   const receipt = { name: "Rechnung.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7\nStuhl\n%%EOF") };
   await fit(552);
   await expect(upload).toBeVisible();
-  await expect(files).toHaveAttribute("accept", "application/pdf,image/png,image/jpeg,image/webp");
+  await expect(files).toHaveAttribute("accept", "application/pdf,image/jpeg,image/png,image/webp");
   const calls: string[] = [];
   const trackTools = (request: Request) => {
     if (new URL(request.url()).pathname === "/mcp") calls.push(request.postDataJSON().params.name);
