@@ -506,6 +506,29 @@ button:enabled:active {
   background: var(--line);
   color: var(--sub);
 }
+.task-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+.task-links button,
+.inline-link {
+  color: var(--berry);
+}
+.inline-link {
+  min-height: 24px;
+  padding: 0;
+  gap: 4px;
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  vertical-align: middle;
+}
+.inline-link svg {
+  width: 14px;
+  height: 14px;
+}
 .address {
   user-select: all;
 }

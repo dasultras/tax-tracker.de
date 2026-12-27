@@ -30,13 +30,17 @@ export class TaxYearError extends Error {
   constructor(
     readonly status: 403 | 404 | 409 | 422 | 500 | 502 | 503,
     message: string,
+    readonly reason?: "notice" | "profile" | "workplace" | "krypto-ausserhalb-frist",
   ) {
     super(message);
   }
 }
 
 export class ConflictError extends TaxYearError {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly affectedYear?: number,
+  ) {
     super(409, message);
   }
 }
@@ -124,7 +128,7 @@ function assertNotSubmitting(yearId: string): void {
   }
 }
 
-export function assertTaxYearWritable(db: YearReader, yearId: string): void {
+export function assertTaxYearWritable(db: YearReader, yearId: string, affectedYear?: number): void {
   assertNotSubmitting(yearId);
   if (wasSent(db, yearId)) {
     throw new ConflictError("Dieses Steuerjahr wurde übermittelt und ist schreibgeschützt.");
@@ -136,7 +140,7 @@ export function assertTaxYearWritable(db: YearReader, yearId: string): void {
         and(eq(row.taxYearId, yearId), eq(row.mode, "sende"), eq(row.ericCode, UNCONFIRMED_ERIC_CODE)),
     })
     .sync();
-  if (unconfirmed) throw new ConflictError(UNCONFIRMED_TRANSMISSION_MESSAGE);
+  if (unconfirmed) throw new ConflictError(UNCONFIRMED_TRANSMISSION_MESSAGE, affectedYear);
 }
 
 export function assertArbeitsmittelYearsWritable(
@@ -158,7 +162,7 @@ export function assertArbeitsmittelYearsWritable(
     const jahr = parseTaxYear(other.jahr);
     const oldEffects = previous.map((entry) => arbeitsmittelEffect(jahr, entry)).filter(Boolean);
     const newEffects = next.map((entry) => arbeitsmittelEffect(jahr, entry)).filter(Boolean);
-    if (!isDeepStrictEqual(oldEffects, newEffects)) assertTaxYearWritable(db, other.id);
+    if (!isDeepStrictEqual(oldEffects, newEffects)) assertTaxYearWritable(db, other.id, jahr);
   }
 }
 

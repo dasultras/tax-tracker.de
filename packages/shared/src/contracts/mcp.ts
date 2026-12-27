@@ -100,8 +100,9 @@ export const mcpDeleteEntryInput = z.strictObject({
   id,
   expected_updated_at: mcpUpdateEntryInput.shape.expected_updated_at,
 });
-export const mcpAddTagesregelInput = TagesregelSchema;
-export const mcpAddAusnahmeInput = AusnahmeSchema;
+const staette_id = TagesregelSchema.shape.staette_id.describe("Bei Fahrt die ID aus get_profile_status übernehmen.");
+export const mcpAddTagesregelInput = TagesregelSchema.safeExtend({ staette_id });
+export const mcpAddAusnahmeInput = AusnahmeSchema.safeExtend({ staette_id });
 export const mcpKalenderIdInput = z.strictObject({ id: z.string().min(1).describe("ID aus get_kalender") });
 export const mcpUpdateYearAngabenInput = z.strictObject({
   jahr,

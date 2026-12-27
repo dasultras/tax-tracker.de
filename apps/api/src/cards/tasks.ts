@@ -1,19 +1,24 @@
 import { requestValues, taskCard } from "@tax-tracker/shared/contracts/cards";
-import { app, button, el, icon, main, refreshFailed, refreshOnVisible, reportChange, row, success } from "./ui";
+import {
+  app,
+  button,
+  el,
+  externalLink,
+  icon,
+  main,
+  refreshFailed,
+  refreshOnVisible,
+  reportChange,
+  row,
+  success,
+} from "./ui";
 
 type Task = ReturnType<typeof taskCard.parse>;
 type Requests = Extract<Task, { antraege: object }>;
 
 function action(label: string, url: string) {
-  const address = el("p", "notice address", url);
-  const host = app.getHostCapabilities();
-  if (!host?.openLinks || !host.serverTools) return address;
-  const open = button(label, "primary", async () => {
-    const result = await app.openLink({ url }).catch(() => null);
-    if (!result || result.isError) open.replaceWith(address);
-  });
-  open.append(icon("external"));
-  return el("div", "actions", open);
+  if (!app.getHostCapabilities()?.serverTools) return el("p", "notice address", url);
+  return el("div", "actions", externalLink(label, url, "primary"));
 }
 
 export async function showTask(initial: Task, signal: AbortSignal) {
@@ -52,7 +57,7 @@ export async function showTask(initial: Task, signal: AbortSignal) {
           : action(entries.length ? "Erneut abrufen" : "Bei ELSTER abrufen", url),
       );
     } else {
-      const { profileComplete, hasCertificate, ericNoticeAcknowledged, setupUrl } = current;
+      const { profileComplete, hasCertificate, ericNoticeAcknowledged, setupUrl, profileUrl, certificateUrl } = current;
       const list = el("dl", "steps");
       for (const [label, done] of [
         ["Steuerprofil", profileComplete],
@@ -64,6 +69,10 @@ export async function showTask(initial: Task, signal: AbortSignal) {
       }
       card.append(el("h2", "", "Einrichtung"), list);
       if (setupUrl) card.append(action("Einrichtung fortsetzen", setupUrl));
+      const links = el("div", "task-links");
+      if (profileUrl) links.append(externalLink("Profil ändern", profileUrl));
+      if (certificateUrl) links.append(externalLink("Zertifikate verwalten", certificateUrl));
+      if (links.childElementCount) card.append(links);
     }
     if (tools && !fresh.success) card.append(el("p", "hint sub", refreshFailed));
     main.replaceChildren(card);

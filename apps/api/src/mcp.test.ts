@@ -6,6 +6,11 @@ import {
   LATEST_PROTOCOL_VERSION,
   PROTOCOL_VERSION_META_KEY,
 } from "@modelcontextprotocol/server";
+import {
+  UNCONFIRMED_ERIC_CODE,
+  USER_CONFIRMED_ERIC_CODE,
+  USER_NOT_RECEIVED_ERIC_CODE,
+} from "@tax-tracker/shared/contracts/certificate";
 import { savedEntry } from "@tax-tracker/shared/contracts/cards";
 import { EntrySchema } from "@tax-tracker/shared/contracts/entry";
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
@@ -20,6 +25,7 @@ import {
   oauthConsent,
   passkey,
   profiles,
+  submissions,
   user as users,
 } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
@@ -903,7 +909,7 @@ test("keeps public messages and collapses multiple Class B messages per list", (
   const hint = { code: "hint", text: "Hint", ref: { entryIds: ["b"] } };
   const generic = {
     code: "profile",
-    text: "Prüfe die Angaben im Steuerprofil in der Web-App.",
+    text: expect.stringMatching(/get_profile_status.*profileUrl/),
     ref: { profile: "profile" },
   };
   expect(redactServerMeldungen({ fehler: [...hidden, error], hinweise: [hint, ...hidden] })).toEqual({
@@ -948,6 +954,39 @@ const taxScopes = [mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope];
 let catalogNames: Set<string> | undefined;
 let called: Set<string> | undefined;
 
+function checkGuidance(text: string, names: Set<string>, fields: object = {}) {
+  const sentences = text.split(/(?<=[.!?])\s+|\n/);
+  for (const [index, sentence] of sentences.entries()) {
+    if (!/web-?app|geschützte[nr]? Seite/i.test(sentence)) continue;
+    const nearby = sentences.slice(Math.max(0, index - 1), index + 2).join(" ");
+    const words = nearby.replaceAll(/https?:\/\/\S+/g, "").split(/\W+/);
+    if (words.some((word) => names.has(word))) continue;
+    const linked = Object.entries(fields).some(([key, value]) => {
+      if (
+        !/^(url|setupUrl|profileUrl|certificateUrl|documentsUrl|yearUrl|declarationUrl)$/.test(key) ||
+        typeof value !== "string"
+      )
+        return false;
+      const link = URL.parse(value);
+      return (
+        link?.protocol === "https:" &&
+        link.origin === new URL(WEB_ORIGIN).origin &&
+        (words.includes(key) || nearby.includes(link.href))
+      );
+    });
+    if (!linked) throw new Error(`Missing MCP destination: ${sentence}`);
+  }
+}
+
+function checkTexts(value: unknown, names: Set<string>, fields?: object) {
+  if (typeof value === "string") checkGuidance(value, names, fields);
+  if (!value || typeof value !== "object") return;
+  for (const [key, child] of Object.entries(value)) {
+    if (key === "_meta" || (typeof child === "string" && (key === "filename" || key === "titel"))) continue;
+    checkTexts(child, names, fields);
+  }
+}
+
 test("isolates account data and keeps Class B plaintext out of every MCP tool response", async () => {
   const { tokens } = await authorizeClient("mcp@tax-tracker.local", taxScopes);
   const catalog = await rpcResult(await postMcp("tools/list", {}, tokens.access_token));
@@ -959,6 +998,58 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
 
   const tools: unknown[] = result.tools;
   catalogNames = new Set(tools.map((tool) => responseString(tool, "name")));
+  const names = catalogNames;
+  const deadEnd = "Ergänze das in der Web-App.";
+  expect(() => checkGuidance(deadEnd, names)).toThrow("Missing MCP destination");
+  expect(() => checkTexts({ properties: { titel: { description: deadEnd } } }, names)).toThrow(
+    "Missing MCP destination",
+  );
+  expect(() =>
+    checkGuidance("Webapp öffnen. Nutze unknown_tool oder profileUrl.", names, {
+      profileUrl: "https://example.invalid",
+    }),
+  ).toThrow("Missing MCP destination");
+  expect(() =>
+    checkTexts(
+      { message: "Öffne die geschützte Seite.", filename: "get_profile_status", _meta: { url: WEB_ORIGIN } },
+      names,
+    ),
+  ).toThrow("Missing MCP destination");
+  expect(() => checkGuidance(`${deadEnd} https://example.invalid/get_profile_status`, names)).toThrow(
+    "Missing MCP destination",
+  );
+  checkGuidance(`${deadEnd} Rufe get_profile_status auf.`, names);
+  checkTexts(tools, names);
+  const read = async (method: string, params: object) => {
+    const response = await rpcResult(await postMcp(method, params, tokens.access_token));
+    if (!response || typeof response !== "object" || !("result" in response)) throw new Error(method);
+    checkTexts(response.result, names);
+    return response.result;
+  };
+  const init = await read("initialize", {
+    protocolVersion: LATEST_PROTOCOL_VERSION,
+    capabilities: {},
+    clientInfo: { name: "test", version: "1" },
+  });
+  const firstLine = responseString(init, "instructions").split("\n")[0]!.slice(0, 247);
+  expect(firstLine).toContain("get_profile_status");
+  expect(firstLine).toContain("Nie Browser steuern");
+  await Promise.all([
+    ...["eintrag_erfassen", "kalender_einrichten", "jahr_pruefen"].map((name) =>
+      read("prompts/get", { name, arguments: { jahr: "2026" } }),
+    ),
+    read("resources/read", { uri: "tax-tracker://guide" }),
+    ...REFERENCE_TOPICS.map((topic) => read("resources/read", { uri: `tax-tracker://reference/${topic}` })),
+  ]);
+  for (const tool of result.tools) {
+    if (tool.name === "get_profile_status") {
+      for (const word of ["Einrichtung", "ändern", "Zertifikat", "Datenschutz", "Link", "Nutzer", "Browser"]) {
+        expect(`${tool.title} ${tool.description}`).toContain(word);
+      }
+    }
+    if (tool.inputSchema.properties?.staette_id)
+      expect(tool.inputSchema.properties.staette_id.description).toContain("get_profile_status");
+  }
   const cardTools = result.tools.filter((tool) => tool["_meta"]?.ui?.resourceUri);
   expect(cardTools.map((tool) => tool.name).toSorted()).toEqual([
     "add_entry",
@@ -973,6 +1064,7 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
   expect(result.tools.find((tool) => tool.name === "create_document_upload")).toMatchObject({
     _meta: { ui: { visibility: ["app"] } },
   });
+  for (const tool of cardTools) expect(tool.description).toMatch(/karte/i);
   const uri = cardTools[0]["_meta"].ui.resourceUri;
   expect(uri).toMatch(/^ui:\/\/tax-tracker\/[a-f0-9]+\.html$/);
   for (const tool of cardTools) expect(tool["_meta"].ui.resourceUri).toBe(uri);
@@ -1215,7 +1307,29 @@ describe("MCP tools", () => {
     const rpc = await rpcResult(response);
     if (!rpc || typeof rpc !== "object" || !("result" in rpc)) throw new Error(`Missing result for ${name}`);
     if (token === owner.tokens.access_token) called!.add(name);
-    return CallToolResultSchema.parse(rpc.result);
+    const result = CallToolResultSchema.parse(rpc.result);
+    const fields = result.structuredContent;
+    if (catalogNames && !fields) checkTexts(result.content, catalogNames);
+    if (fields && typeof fields === "object") {
+      expect(result.content).toEqual([
+        { type: "text", text: result.isError ? responseString(fields, "message") : JSON.stringify(fields) },
+      ]);
+      if (catalogNames) checkTexts(fields, catalogNames, fields);
+    }
+    if (name === "get_profile_status" && !result.isError) {
+      expect(fields).toMatchObject({
+        profileUrl: new URL("/app/profil", WEB_ORIGIN).href,
+        certificateUrl: new URL("/app/zertifikate", WEB_ORIGIN).href,
+        hinweis: expect.stringMatching(/filled.*keine Pflichtfelder.*hasCertificate.*Grund/),
+      });
+    }
+    if (name === "get_year_status" && "jahr" in args && !result.isError) {
+      expect(fields).toMatchObject({
+        yearUrl: new URL(`/app?jahr=${args.jahr}`, WEB_ORIGIN).href,
+        declarationUrl: new URL(`/app/erklaerung?jahr=${args.jahr}`, WEB_ORIGIN).href,
+      });
+    }
+    return result;
   }
 
   function createWorkplaceEntry() {
@@ -1308,7 +1422,16 @@ describe("MCP tools", () => {
   test("redacts filenames and isolates documents by account", async () => {
     const docsResult = await call("list_documents");
     const year = await call("list_documents", { jahr: 2024 });
-    expect(year.structuredContent).toEqual(docsResult.structuredContent);
+    if (!docsResult.structuredContent || typeof docsResult.structuredContent !== "object")
+      throw new Error("Missing documents");
+    expect(year.structuredContent).toEqual({
+      ...docsResult.structuredContent,
+      documentsUrl: new URL("/app/belege?jahr=2024", WEB_ORIGIN).href,
+    });
+    expect(docsResult.structuredContent).toMatchObject({
+      documentsUrl: new URL("/app/belege?jahr=2026", WEB_ORIGIN).href,
+      hinweis: expect.stringMatching(/Lohnsteuerbescheinigung.*Bescheid.*zuerst „Vertraulich \(B\)“.*dann die Datei/),
+    });
     expect(year["_meta"]).toMatchObject({
       jahr: 2024,
       canWrite: true,
@@ -1342,7 +1465,7 @@ describe("MCP tools", () => {
     });
     const docsJson = JSON.stringify(docsResult);
     expect(docsJson).not.toContain("sha256");
-    expect(docsJson).not.toContain("Lohnsteuerbescheinigung");
+    expect(docsJson).not.toContain("Lohnsteuerbescheinigung_");
     expect(await call("list_documents", {}, other.tokens.access_token)).toMatchObject({
       structuredContent: { documents: [] },
     });
@@ -1354,6 +1477,10 @@ describe("MCP tools", () => {
     expect(secrets).not.toContain(currentId);
     expect(secrets).not.toContain(homeId);
     expect(secrets).not.toContain(lastDay);
+    expect(await call("validate_year", { jahr }, writeOnly)).toMatchObject({
+      isError: true,
+      structuredContent: { status: 403, message: expect.stringContaining("Lesezugriff") },
+    });
     expect(await call("get_profile_status")).toMatchObject({
       structuredContent: {
         profileComplete: true,
@@ -1388,6 +1515,13 @@ describe("MCP tools", () => {
       .values({ ...fixture, test: false, validUntil: "20010101000000Z" })
       .run();
     expect(await status()).toEqual(missing);
+    saveProfile(other.user.id, profile);
+    acknowledgeEricNotice(other.user.id);
+    expect((await status()).structuredContent).toMatchObject({
+      profileComplete: true,
+      hasCertificate: false,
+      setupUrl: new URL("/einrichtung", WEB_ORIGIN).href,
+    });
     expect(JSON.stringify(await call("get_profile_status"))).not.toMatch(/2099|validUntil|certificateCount|"test"/i);
   });
 
@@ -1437,12 +1571,19 @@ describe("MCP tools", () => {
           fehler: expect.arrayContaining([
             expect.objectContaining({
               code: "krypto-ausserhalb-frist",
-              text: expect.stringContaining("Web-App unter Jahresangaben"),
+              text: expect.stringMatching(/get_year_status.*yearUrl.*0 €/),
             }),
           ]),
         },
       },
     });
+    saveProfile(other.user.id, profile);
+    acknowledgeEricNotice(other.user.id);
+    expect(await call("validate_year", { jahr: 2026 }, token)).toMatchObject({
+      isError: true,
+      structuredContent: { status: 422, message: expect.stringMatching(/get_year_status.*yearUrl.*0 €/) },
+    });
+    database.$client.run("delete from profiles where user_id = ?", [other.user.id]);
     upsertTaxYear(other.user.id, 2026, { ...defaultAngaben, krypto_ausserhalb_frist_cent: 12345 });
     for (const result of [
       await call("get_year_status", { jahr: 2026 }, token),
@@ -1479,6 +1620,15 @@ describe("MCP tools", () => {
   });
 
   test("derives commutes across a move and protects calendar exceptions", async () => {
+    const missing = { art: "fahrt", staette_id: "missing", ab: "2023-02-01", bis: "2023-02-01" };
+    expect(await call("add_ausnahme", missing)).toMatchObject({
+      isError: true,
+      structuredContent: { status: 422, message: expect.stringMatching(/get_profile_status.*profileUrl/) },
+    });
+    expect(await call("add_ausnahme", missing, writeOnly)).toMatchObject({
+      isError: true,
+      structuredContent: { status: 422, message: expect.stringContaining("Lesezugriff") },
+    });
     const regelId = resultField(
       await call("add_tagesregel", {
         art: "fahrt",
@@ -1702,6 +1852,7 @@ describe("MCP tools", () => {
         hasProfile: true,
         summary: { entryCount: 0 },
         submission: null,
+        versand: { status: "offen", am: null },
         vorschau: {
           werbungskostenCent: 0,
           veranlagung: { art: "antrag", frist: "2027-12-31", festsetzungBis: "2027-12-31" },
@@ -1912,7 +2063,10 @@ describe("MCP tools", () => {
     expect(await call("delete_entry", { jahr, id: "missing" })).toMatchObject({ structuredContent: { status: 404 } });
     expect(logOutput(logs)).not.toContain('"level":"error"');
     database.$client.run("update profiles set data_enc = x'00' where user_id = ?", [owner.user.id]);
-    expect(await call("get_profile_status")).toMatchObject({ isError: true, structuredContent: { status: 500 } });
+    expect(await call("get_profile_status")).toMatchObject({
+      isError: true,
+      structuredContent: { status: 500, message: expect.stringContaining("später") },
+    });
     const errors = logOutput(logs)
       .split("\n")
       .filter((line) => line.includes('"level":"error"'));
@@ -2229,6 +2383,77 @@ describe("MCP tools", () => {
     }
   });
 
+  test.each([
+    ["sende", 0, "uebermittelt"],
+    ["sende", USER_CONFIRMED_ERIC_CODE, "uebermittelt"],
+    ["sende", UNCONFIRMED_ERIC_CODE, "unklar"],
+    ["sende", USER_NOT_RECEIVED_ERIC_CODE, "offen"],
+    ["sende", 610101210, "offen"],
+    ["sende_test", 0, "offen"],
+  ] as const)("separates stale validation from %s (%i)", async (mode, ericCode, status) => {
+    const year = upsertTaxYear(owner.user.id, 2024, defaultAngaben);
+    const args = { jahr: year.jahr };
+    const attempt = {
+      taxYearId: year.id,
+      datenart: "ESt_2024",
+      eingabenSha256: "stale",
+      ticket: "private-ticket",
+      telenummer: "private-number",
+      transferticket: "private-transfer",
+    };
+    const createdAt = new Date("2026-04-21T08:00:00Z");
+    database
+      .insert(submissions)
+      .values([
+        {
+          ...attempt,
+          mode: "validiere",
+          ericCode: 0,
+          createdAt: new Date("2026-04-20T08:00:00Z"),
+          meldungen: [{ art: "hinweis", ref: { profile: "bank" }, text: rawEricText }],
+        },
+        { ...attempt, mode, ericCode, createdAt, meldungen: [] },
+      ])
+      .run();
+    try {
+      const result = await call("get_year_status", args);
+      expect(result.structuredContent).toMatchObject({
+        submission: {
+          mode: "validiere",
+          stale: true,
+          meldungen: [{ text: expect.stringMatching(/get_profile_status.*profileUrl/) }],
+        },
+        versand: { status, am: status === "offen" ? null : createdAt.toISOString() },
+      });
+      expect(JSON.stringify(result)).not.toMatch(/ticket|telenummer|protokoll|filename|private-|erneut senden/i);
+      if (status === "unklar") {
+        submittingTaxYears.add(year.id);
+        expect(await call("get_year_status", args)).toHaveProperty("structuredContent.versand", {
+          status,
+          am: createdAt.toISOString(),
+        });
+        submittingTaxYears.delete(year.id);
+        expect(await call("add_ausnahme", { art: "urlaub", ab: "2023-12-30", bis: "2024-01-03" })).toMatchObject({
+          isError: true,
+          structuredContent: { status: 409, message: expect.stringContaining("get_year_status(2024)") },
+        });
+        expect(await call("update_year_angaben", { ...args, beruf: "IT" }, writeOnly)).toMatchObject({
+          isError: true,
+          structuredContent: { status: 409, message: expect.stringMatching(/Nicht erneut senden.*Lesezugriff/) },
+        });
+        expect(await call("update_year_angaben", { ...args, beruf: "IT" })).toMatchObject({
+          isError: true,
+          structuredContent: {
+            status: 409,
+            message: expect.stringMatching(/Nicht erneut senden.*get_year_status.*declarationUrl/),
+          },
+        });
+      }
+    } finally {
+      submittingTaxYears.delete(year.id);
+    }
+  });
+
   test("requires notice and profile and redacts failed and successful ERiC checks", async () => {
     const { id } = await prepareYear();
     acknowledgeEricNotice(owner.user.id);
@@ -2238,12 +2463,15 @@ describe("MCP tools", () => {
     database.$client.run("delete from eric_notice_acknowledgements where user_id = ?", [other.user.id]);
     expect(await call("validate_year", { jahr }, other.tokens.access_token)).toMatchObject({
       isError: true,
-      structuredContent: { status: 403, message: expect.stringContaining("ELSTER-Datenschutzhinweise") },
+      structuredContent: {
+        status: 403,
+        message: expect.stringMatching(/get_profile_status.*ELSTER-Datenschutzhinweise.*setupUrl/),
+      },
     });
     acknowledgeEricNotice(other.user.id);
     expect(await call("validate_year", { jahr }, other.tokens.access_token)).toMatchObject({
       isError: true,
-      structuredContent: { status: 422, message: "Vervollständige zuerst dein Steuerprofil." },
+      structuredContent: { status: 422, message: expect.stringMatching(/get_profile_status.*Steuerprofil.*setupUrl/) },
     });
     setEricFetcher(async () =>
       Response.json({
@@ -2256,7 +2484,7 @@ describe("MCP tools", () => {
       status: "entwurf",
       submission: {
         meldungen: [
-          { art: "fehler", text: expect.stringContaining("Steuerprofil in der Web-App") },
+          { art: "fehler", text: expect.stringMatching(/get_profile_status.*profileUrl/) },
           { art: "fehler", feldkennung: "E0201101" },
         ],
       },

@@ -214,9 +214,9 @@ export async function validateTaxYear(userId: string, jahr: SupportedTaxYear) {
   requireEricNotice(userId);
   const { eingaben, hash, view } = readValidation(userId, jahr);
   const { profile } = eingaben;
-  if (!profile) throw new TaxYearError(422, "Vervollständige zuerst dein Steuerprofil.");
+  if (!profile) throw new TaxYearError(422, "Vervollständige zuerst dein Steuerprofil.", "profile");
   const missingProceeds = view.serverMeldungen.fehler.find(({ code }) => code === "krypto-ausserhalb-frist");
-  if (missingProceeds) throw new TaxYearError(422, missingProceeds.text);
+  if (missingProceeds) throw new TaxYearError(422, missingProceeds.text, "krypto-ausserhalb-frist");
   const year = ensureTaxYear(userId, jahr);
   assertTaxYearWritable(database, year.id);
   const ticket = randomUUID().replaceAll("-", "");
