@@ -9,6 +9,7 @@ const documentStorage: Record<string, string> = process.env.TEST_S3
   ? { DOCUMENT_STORAGE: "s3", ...parseEnv(readFileSync(new URL("../dev/s3.env", import.meta.url), "utf8")) }
   : { DOCUMENTS_PATH: join(tmpdir(), "tax-tracker-e2e-documents") };
 const live = process.env.ELSTER_LIVE === "1";
+const captureMedia = !live && process.env.CAPTURE_PR_MEDIA === "1";
 if (live && (!process.env.ERIC_HERSTELLER_ID || !process.env.ELSTER_TEST_PFX)) {
   throw new Error("ELSTER_LIVE requires ERIC_HERSTELLER_ID and ELSTER_TEST_PFX");
 }
@@ -33,7 +34,8 @@ export default defineConfig({
     baseURL: "http://localhost:3000",
     // WHY: ELSTER returns transfer details even for synthetic declarations.
     trace: live ? "off" : "retain-on-failure",
-    video: !live && process.env.CAPTURE_PR_MEDIA === "1" ? "on" : "off",
+    channel: captureMedia ? "chromium" : undefined,
+    video: captureMedia ? "on" : "off",
   },
   projects: [{ name: "chromium", use: devices["Desktop Chrome"] }],
   webServer: [

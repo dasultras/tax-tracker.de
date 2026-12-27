@@ -47,6 +47,20 @@ async function saveBeruf(page: Page, jahr: number, beruf = "Entwicklung") {
   expect(response.ok()).toBe(true);
 }
 
+async function capturePdfPreview(page: Page, name: string) {
+  if (process.env.CAPTURE_PR_MEDIA !== "1") return;
+  await page.getByTitle(/^PDF-Vorschau der Steuererklärung/).scrollIntoViewIfNeeded();
+  await expect
+    .poll(() => {
+      const viewer = page.frame({ url: /^chrome-extension:/ });
+      return viewer?.locator("viewer-thumbnail[painted]").isVisible();
+    }, "Chromium rendered the PDF thumbnail")
+    .toBe(true);
+  // WHY: Keep the rendered page readable at the end of the video.
+  await page.waitForTimeout(1500);
+  await capturePrMedia(page, name, "viewport");
+}
+
 const entry = {
   kind: "n.sonstige",
   titel: "Bewerbungskosten (Vorschau)",
@@ -106,6 +120,7 @@ test("prüft 2026 nach der ausdrücklichen Angabe zu länger gehaltenen Kryptowe
     const pdf = page.waitForResponse((response) => response.url().endsWith(`${path}/preview.pdf`));
     await page.getByRole("button", { name: "PDF-Vorschau anzeigen" }).click();
     expect((await pdf).ok()).toBe(true);
+    await capturePdfPreview(page, "pdf-vorschau-2026");
   } finally {
     await page.request.delete(`${path}/entries/${id}`);
     await saveBeruf(page, 2026);
@@ -146,7 +161,7 @@ test("prüft Anlage N, öffnet die PDF-Vorschau und zeigt Änderungen am Entwurf
     await expect(iframe).toBeVisible();
     await expect(iframe).toHaveAttribute("src", /^blob:/);
     await expect(page.getByRole("link", { name: "Herunterladen" })).toBeVisible();
-    await capturePrMedia(page, "pdf-vorschau-inline");
+    await capturePdfPreview(page, "pdf-vorschau-inline");
 
     const rejection = "Prüfe die Erklärung mit ELSTER und korrigiere die gemeldeten Fehler.";
     await page.route(`**${path}/preview.pdf`, (route) =>
