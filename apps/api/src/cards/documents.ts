@@ -104,10 +104,7 @@ export async function showDocuments(initial: Documents, signal: AbortSignal) {
     const fresh = documentsCard.safeParse(result);
     if (fresh.success) current = fresh.data;
     const docs = renderList(failures, feedback);
-    if (host?.serverTools && !fresh.success) {
-      card.append(el("p", "hint sub", refreshFailed));
-      return;
-    }
+    if (host?.serverTools && !fresh.success) card.append(el("p", "hint sub", refreshFailed));
     if (!current["_meta"].canWrite) return;
     if (failures.length >= 5) {
       actions.replaceChildren(button("Weiter", "primary", () => refresh(failures.slice(5))));
