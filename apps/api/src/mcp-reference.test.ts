@@ -37,6 +37,10 @@ test.each([...supportedTaxYearSchema.values])(
 test.each([
   ["so.veraeusserung", 2023, "600 €", "1.000 €"],
   ["so.veraeusserung", 2024, "1.000 €", "600 €"],
+  ["n.wege", 2026, "38 Cent/km ab dem ersten", "30 Cent/km"],
+  ["n.berufsverband", 2026, "neben dem Arbeitnehmer-Pauschbetrag", "ersetzen"],
+  ["sa.spende", 2025, "1.650 €", "3.300 €"],
+  ["sa.spende", 2026, "3.300 €", "1.650 €"],
   ["n.homeoffice", 2022, "120 Tage", "210 Tage"],
   ["n.homeoffice", 2025, "210 Tage", "120 Tage"],
   ["kap.bescheinigung", 2022, "801 €", "1.000 €"],
@@ -45,6 +49,10 @@ test.each([
   const { regeln } = getEntryGuidance(kind, jahr);
   expect(regeln.join(" ")).toContain(expected);
   expect(regeln.join(" ")).not.toContain(excluded);
+});
+
+test("the 2026 wage certificate links to the official form", () => {
+  expect(getEntryGuidance("lstb", 2026).normen.some(({ url }) => url.endsWith("lstbesch-2026.html"))).toBe(true);
 });
 
 test("the historical home office rule has its own source", () => {

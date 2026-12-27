@@ -720,6 +720,62 @@ const untaxed = (ertraege_cent: number): TaxEntry<"kap.ohne_abzug"> => ({
   payload: { quelle_label: "Bank", inland: false, ertraege_cent },
 });
 
+test.each([
+  [19, 144_400, false, 0],
+  [20, 152_000, false, 0],
+  [21, 159_600, true, 1_064],
+  [30, 228_000, true, 10_640],
+] as const)(
+  "uses 38 cents from km one but only grants the premium beyond km 20 (%i km)",
+  (km, wegeCent, antrag, maximalCent) => {
+    const trip = { ...route, payload: { ...route.payload, km, km_pkw: km, km_sammel: 0, km_oepnv: 0 } };
+    const { vorschau } = calculate(2026, [trip], [], kalender(2026, 200));
+    expect(vorschau.werbungskosten.wegeCent).toBe(wegeCent);
+    expect(vorschau.mobilitaetspraemie).toMatchObject({ antrag, maximalCent });
+  },
+);
+
+test("counts union dues alongside the employee allowance from 2026 without counting them twice", () => {
+  const union: TaxEntry<"n.berufsverband"> = {
+    ...meta,
+    kind: "n.berufsverband",
+    id: "union",
+    payload: { gewerkschaft: true, betrag_cent: 12_000 },
+  };
+  const association = { ...union, id: "association", payload: { gewerkschaft: false, betrag_cent: 10_000 } };
+  expect(calculate(2025, [union, association]).vorschau.ueberPauschbetragCent).toBe(0);
+  expect(calculate(2026, [union, association]).vorschau.ueberPauschbetragCent).toBe(12_000);
+  expect(calculate(2026, [union, association, home], [], kalender(2026, 0, 210)).vorschau.ueberPauschbetragCent).toBe(
+    25_000,
+  );
+});
+
+test("includes excess training reimbursements in 2026 expenses", () => {
+  const course: TaxEntry<"n.fortbildung"> = {
+    ...meta,
+    id: "course",
+    kind: "n.fortbildung",
+    payload: { betrag_cent: 12_000, zuschuss_cent: 15_000 },
+  };
+  expect(calculate(2025, [course]).vorschau.werbungskosten.fortbildungCent).toBe(0);
+  expect(calculate(2026, [course]).vorschau.werbungskosten.fortbildungCent).toBe(-3_000);
+});
+
+test("checks both 2026 thresholds for health insurance refunds instead of missing contributions", () => {
+  const threshold = { ...salary, payload: { ...salary.payload, brutto_cent: 1_361_400 } };
+  expect(calculate(2026, [threshold, refund(41_001)]).vorschau.veranlagung.art).toBe("antrag");
+  expect(calculate(2026, [salary, refund(41_000)]).vorschau.veranlagung.art).toBe("antrag");
+  expect(calculate(2026, [{ ...salary, payload: { ...salary.payload, kv_an_cent: 0 } }]).vorschau.veranlagung.art).toBe(
+    "antrag",
+  );
+  expect(calculate(2026, [salary, refund(41_001)]).vorschau.veranlagung).toMatchObject({
+    art: "pflicht",
+    frist: "2027-08-02",
+    festsetzungBis: "2034-01-02",
+    gruende: [{ code: "kv-pv-erstattung", norm: "§ 46 Abs. 2 Nr. 3 EStG" }],
+  });
+});
+
 test("checks Mindestvorsorgepauschale, kist_kap, untaxed KAP and assessed loss independently", () => {
   const werkstudent = { ...salary, payload: { ...salary.payload, kv_an_cent: 0, pv_an_cent: 0 } };
   expect(calculate(2025, [salary, refund(50_000), untaxed(0)]).vorschau.veranlagung.art).toBe("antrag");

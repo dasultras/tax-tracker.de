@@ -236,7 +236,7 @@ test("rejects unusable requests before calling ELSTER", async () => {
   const { kind, titel, payload } = manual(1);
   const belege = [{ id: "a", titel, entry: { kind, payload } }];
   expect((await post(`${year}/edaten/import`, { vorhandeneIds: [], belege }, {})).status).toBe(401);
-  expect((await post("/api/v1/years/2026/edaten", { certificateId, pin })).status).toBe(422);
+  expect((await post("/api/v1/years/2027/edaten", { certificateId, pin })).status).toBe(422);
   expect((await preview({ certificateId: "missing" })).status).toBe(404);
   expect((await preview({ certificateId: insertCertificate({ validUntil: "20200101000000Z" }) })).status).toBe(422);
   const invalidPin = await preview({ pin: "pinü-geheim" });

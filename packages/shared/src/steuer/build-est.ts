@@ -51,7 +51,6 @@ const VERAEUSSERUNG = {
     erloes: "soWgErloes",
     kosten: "soWgKosten",
     wk: "soWgWk",
-    gewinn: "soWgGewinn",
   },
   krypto: {
     person: "soKryptoPerson",
@@ -61,7 +60,15 @@ const VERAEUSSERUNG = {
     erloes: "soKryptoErloes",
     kosten: "soKryptoKosten",
     wk: "soKryptoWk",
-    gewinn: "soKryptoGewinn",
+  },
+  2026: {
+    person: "soKryptoPerson",
+    text: "soVerkaufText",
+    angeschafft: "soVerkaufAngeschafft",
+    veraeussert: "soVerkaufVeraeussert",
+    erloes: "soVerkaufErloes",
+    kosten: "soVerkaufKosten",
+    wk: "soVerkaufWk",
   },
 } as const satisfies Record<string, Record<string, FieldKey>>;
 
@@ -283,7 +290,7 @@ export function mapEstFields(jahr: SupportedTaxYear, input: ReturnType<typeof be
 
   if (angaben.ergaenzend !== "keine") {
     const reason = { nicht_erklaerbar: 1, abweichend: 2, vertieft: 3, mehrere: 4 }[angaben.ergaenzend];
-    write("ergaenzend", jahr === 2025 ? reason : 1, { angabe: "ergaenzend" });
+    write("ergaenzend", jahr >= 2025 ? reason : 1, { angabe: "ergaenzend" });
     write("ergaenzendText", angaben.ergaenzend_text, { angabe: "ergaenzend_text" });
   }
 
@@ -448,7 +455,15 @@ export function mapEstFields(jahr: SupportedTaxYear, input: ReturnType<typeof be
     sumBy(commute, ({ payload }) => payload.ag_fahrt_pausch_cent ?? 0),
     refs(commute),
   );
-  costs(berufsverband, "berufsverbandText", "berufsverbandBetrag", "berufsverbandSum");
+  const verbandsbeitraege = berufsverband.filter(({ payload }) => jahr < 2026 || !payload.gewerkschaft);
+  costs(verbandsbeitraege, "berufsverbandText", "berufsverbandBetrag", "berufsverbandSum");
+  if (jahr >= 2026)
+    costs(
+      berufsverband.filter(({ payload }) => payload.gewerkschaft),
+      "gewerkschaftText",
+      "gewerkschaftBetrag",
+      "gewerkschaftSum",
+    );
   costs(arbeitsmittel, "arbeitsmittelText", "arbeitsmittelBetrag", "arbeitsmittelSum");
   write(
     "homeoffice",
@@ -460,7 +475,20 @@ export function mapEstFields(jahr: SupportedTaxYear, input: ReturnType<typeof be
     sumBy(hoOhne, ({ payload }) => payload.tage),
     refs(hoOhne),
   );
-  costs(fortbildung, "fortbildungText", "fortbildungBetrag", "fortbildungSum");
+  if (jahr >= 2026 && fortbildung.length) {
+    const gross = costs(
+      fortbildung.map((row) => ({ ...row, cent: row.payload.betrag_cent })),
+      "fortbildungText",
+      "fortbildungBetrag",
+    );
+    const refunds = fortbildung.filter(({ payload }) => payload.zuschuss_cent);
+    const refund = roundEuro(
+      sumBy(refunds, ({ payload }) => payload.zuschuss_cent ?? 0),
+      "down",
+    );
+    write("fortbildungErstattung", refund * 100, refs(refunds.length ? refunds : fortbildung), 1, true);
+    write("fortbildungSum", (gross - refund) * 100, refs(fortbildung), 1, true);
+  } else costs(fortbildung, "fortbildungText", "fortbildungBetrag", "fortbildungSum");
 
   costs(sonstige, "sonstigeText", "sonstigeBetrag", "sonstigeSum");
   if (reisen.length) {
@@ -580,33 +608,64 @@ export function mapEstFields(jahr: SupportedTaxYear, input: ReturnType<typeof be
     const einnahmen = sumBy(soLeistungen, ({ euro }) => euro);
     write("soLeistPerson", "PersonA");
     write("soLeistKrypto", true, ref);
-    soLeistungen.forEach(({ rows, text, euro }, index) => {
+    soLeistungen.forEach(({ rows, text, euro, wk }, index) => {
       write(jahr === 2022 ? "soLeistText2022" : "soLeistText", text, refs(rows), index + 1);
       write(jahr === 2022 ? "soLeistBetrag2022" : "soLeistBetrag", euro * 100, refs(rows), index + 1, true);
+      if (wk) write("soLeistKosten", wk * 100, refs(rows), index + 1);
     });
-    write("soLeistSum", einnahmen * 100, ref, 1, true);
-    write("soLeistWk", soLeistungWk * 100, refs(soZufluesse.filter(({ payload }) => payload.wk_cent)));
+    write(jahr >= 2026 ? "soKryptoEinnahmenSum" : "soLeistSum", einnahmen * 100, ref, 1, true);
+    write(
+      jahr >= 2026 ? "soKryptoWkSum" : "soLeistWk",
+      soLeistungWk * 100,
+      refs(soZufluesse.filter(({ payload }) => payload.wk_cent)),
+    );
     write("soLeistEinkuenfte", (einnahmen - soLeistungWk) * 100, ref, 1, true);
     if (einnahmen < soLeistungWk)
       write("soLeistRuecktrag", verlust.verzicht_ruecktrag_so22, { angabe: "verlust.verzicht_ruecktrag_so22" });
   }
 
   if (soVeraeusserungen.length) {
-    const fields = VERAEUSSERUNG[jahr === 2022 ? 2022 : "krypto"];
+    const fields = VERAEUSSERUNG[jahr === 2022 || jahr === 2026 ? jahr : "krypto"];
     write(fields.person, "PersonA");
-    write("soKrypto", true, refs(soVeraeusserungen.flatMap(({ rows }) => rows)));
+    const sales = refs(soVeraeusserungen.flatMap(({ rows }) => rows));
+    write("soKrypto", true, sales);
     soVeraeusserungen.forEach(({ rows, text, erloes, kosten, wk, gewinn }, index) => {
       const ref = refs(rows);
       const n = index + 1;
       const single = rows.length === 1 ? rows[0]!.payload : undefined;
       write(fields.text, text, ref, n);
+      if (jahr >= 2026) {
+        const platforms = new Set(rows.map(({ payload }) => payload.plattform));
+        write(
+          "soVerkaufPlattform",
+          platforms.size === 1 ? rows[0]!.payload.plattform : "Mehrere Handelsplattformen",
+          ref,
+          n,
+        );
+      }
       write(fields.angeschafft, single?.angeschafft_am, ref, n);
       write(fields.veraeussert, single?.veraeussert_am, ref, n);
-      write(fields.erloes, erloes * 100, ref, n);
-      write(fields.kosten, kosten * 100, ref, n);
+      write(fields.erloes, erloes * 100, ref, n, jahr >= 2026);
+      write(fields.kosten, kosten * 100, ref, n, jahr >= 2026);
       write(fields.wk, wk * 100, ref, n);
-      write(fields.gewinn, gewinn * 100, ref, n, true);
+      write(jahr === 2022 ? "soWgGewinn" : "soKryptoGewinn", gewinn * 100, ref, n, true);
     });
+    if (jahr >= 2026) {
+      write("soVerkaufErloesSum", sumBy(soVeraeusserungen, ({ erloes }) => erloes) * 100, sales, 1, true);
+      write("soVerkaufKostenSum", sumBy(soVeraeusserungen, ({ kosten }) => kosten) * 100, sales, 1, true);
+      write("soVerkaufWkSum", sumBy(soVeraeusserungen, ({ wk }) => wk) * 100, sales);
+    }
+  }
+
+  if (jahr >= 2026 && angaben.krypto_ausserhalb_frist_cent !== undefined) {
+    write("soKryptoPerson", "PersonA");
+    write(
+      "soAusserhalbFrist",
+      angaben.krypto_ausserhalb_frist_cent,
+      { angabe: "krypto_ausserhalb_frist_cent" },
+      1,
+      true,
+    );
   }
 
   if (verlust.verzicht_ruecktrag_so23 && sumBy(soVeraeusserungen, ({ gewinn }) => gewinn) < 0) {

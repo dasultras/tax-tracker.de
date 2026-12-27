@@ -33,6 +33,7 @@ import {
   mcpUpdateYearAngabenInput,
   mcpYearInput,
 } from "@tax-tracker/shared/contracts/mcp";
+import { defaultAngaben } from "@tax-tracker/shared/contracts/tax-year";
 import { parseEnv } from "@tax-tracker/shared/env";
 import { JAHRESWERTE, supportedTaxYearSchema } from "@tax-tracker/shared/steuer/jahreswerte";
 import { constantTimeEqual, makeSignature } from "better-auth/crypto";
@@ -64,7 +65,6 @@ import { getProfileStatus, profilesForRedaction } from "./services/profile";
 import { createRedactor } from "./services/redaction";
 import { getValidation, readYearValidation, validateTaxYear } from "./services/tax-validation";
 import {
-  defaultAngaben,
   findTaxYear,
   listTaxYears,
   patchTaxYearAngaben,
@@ -468,7 +468,7 @@ function registerTaxReadTools(server: McpServer, userId: string, canWrite: boole
       return readToolResult(userId, (tx) => {
         const { eingaben, entries, view } = readYearValidation(tx, userId, jahr);
         const { status, hasProfile, vorschau, herleitung, serverMeldungen, submission } = view;
-        const { ergaenzend_text: _freitext, ...angaben } = eingaben.angaben;
+        const { ergaenzend_text: _freitext, krypto_ausserhalb_frist_cent: _krypto, ...angaben } = eingaben.angaben;
         return {
           jahr,
           angaben,
@@ -673,7 +673,7 @@ function registerTaxWriteTools(
         const updated = patchTaxYearAngaben(userId, jahr, patch);
         if (!canReadTax) return { jahr, updated: true };
         const { status, vorschau, serverMeldungen } = await getValidation(userId, jahr);
-        const { ergaenzend_text: _freitext, ...angaben } = updated.angaben;
+        const { ergaenzend_text: _freitext, krypto_ausserhalb_frist_cent: _krypto, ...angaben } = updated.angaben;
         return {
           jahr,
           angaben,

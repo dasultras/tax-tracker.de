@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/server";
 import {
   UNCONFIRMED_ERIC_CODE,
@@ -7,6 +7,7 @@ import {
 } from "@tax-tracker/shared/contracts/certificate";
 import type { Profile } from "@tax-tracker/shared/contracts/profile";
 import { mcpStatusScope, mcpTaxReadScope } from "@tax-tracker/shared/contracts/health";
+import { defaultAngaben } from "@tax-tracker/shared/contracts/tax-year";
 import { certificates, entries, submissions } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
 import {
@@ -30,7 +31,7 @@ import { setEricFetcher } from "../services/eric";
 import { addAusnahme } from "../services/kalender";
 import { saveProfile, sealSubmissionProfile } from "../services/profile";
 import { getValidation, resolveHerstellerId } from "../services/tax-validation";
-import { defaultAngaben, ensureTaxYear, submittingTaxYears, upsertTaxYear } from "../services/tax-years";
+import { ensureTaxYear, submittingTaxYears, upsertTaxYear } from "../services/tax-years";
 import { createDocumentRoutes } from "./documents";
 import { createTaxValidationRoutes } from "./tax-validation";
 
@@ -139,7 +140,20 @@ test("requires a saved profile and reports the draft for a year that does not ex
   expect((await yearRequest("/validate", "POST")).status).toBe(422);
   expect((await yearRequest("/preview.pdf")).status).toBe(422);
   expect((await yearRequest("")).status).toBe(404);
-  expect((await request("/api/v1/years/2026/validation", { headers: { cookie } })).status).toBe(422);
+  expect((await request("/api/v1/years/2027/validation", { headers: { cookie } })).status).toBe(422);
+});
+
+test("unlocks filing at midnight in Germany without blocking local validation", async () => {
+  try {
+    setSystemTime(new Date("2026-12-31T22:59:59Z"));
+    const view = await getValidation(userId, 2026);
+    expect(view.filingBlocked).toContain("1. Januar 2027");
+    expect(view.serverMeldungen.fehler.some(({ text }) => text.includes("1. Januar 2027"))).toBe(false);
+    setSystemTime(new Date("2026-12-31T23:00:00Z"));
+    expect((await getValidation(userId, 2026)).filingBlocked).toBeNull();
+  } finally {
+    setSystemTime();
+  }
 });
 
 test("keeps the validation hash stable across year and profile states with prior depreciation", async () => {

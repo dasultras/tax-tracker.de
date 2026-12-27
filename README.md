@@ -34,7 +34,7 @@
 ## Features
 
 - **AI first:** an OAuth-protected MCP server for Claude and ChatGPT. The model captures, the server computes.
-- **Deterministic tax logic:** allowances, flat rates and limits for tax years 2022–2025 in code: ESt 1 A and Anlagen N,
+- **Deterministic tax logic:** allowances, flat rates and limits for tax years 2022–2026 in code: ESt 1 A and Anlagen N,
   KAP, SO, SA, VOR, Sonstiges and Mobilitätsprämie.
 - **ELSTER validation and submission:** official plausibility checks, PDF preview and submission with your ELSTER
   certificate through ERiC 45.2.6.0. Sending requires your own ELSTER manufacturer ID (`ERIC_HERSTELLER_ID`).

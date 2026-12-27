@@ -36,7 +36,7 @@ test.each([
   ["idnr with 10 digits", { person: { ...profile.person, idnr: "1234567890" } }],
   ["stnr13 without 0 at position 5", { stnr13: "5104112345678" }],
   ["bufa with 3 digits", { bufa: "510", stnr13: undefined }],
-  ["fa_bisher for 2026", { fa_bisher_by_year: { 2026: "Finanzamt Münster" } }],
+  ["fa_bisher for 2027", { fa_bisher_by_year: { 2027: "Finanzamt Münster" } }],
   ["unknown key", { extra: true }],
 ])("rejects %s", (_, patch) => {
   expect(ProfileSchema.safeParse({ ...profile, ...patch }).success).toBe(false);

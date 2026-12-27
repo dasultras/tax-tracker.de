@@ -1,4 +1,4 @@
-import { ERIC, EricError, Flag, getEric, isEricInitialized, type Eric } from "@tax-tracker/eric";
+import { ERIC, EricError, Flag, getEric, localValidationFlag, isEricInitialized, type Eric } from "@tax-tracker/eric";
 import { CERTIFICATE_MAX_BYTES, isCertificateExpired } from "@tax-tracker/shared/contracts/certificate";
 import {
   BelegAbrufRequestSchema,
@@ -98,7 +98,9 @@ export function createApp({
       "/validate",
       async ({ body: { xml, datenartVersion, preview, pruefeHinweise } }) => {
         const flags =
-          Flag.VALIDIERE | (pruefeHinweise !== false ? Flag.PRUEFE_HINWEISE : 0) | (preview ? Flag.DRUCKE : 0);
+          localValidationFlag(datenartVersion) |
+          (pruefeHinweise !== false ? Flag.PRUEFE_HINWEISE : 0) |
+          (preview ? Flag.DRUCKE : 0);
         const { code, codeName, fehler, hinweise, pdf } = await run((eric) =>
           eric.bearbeiteVorgang(xml, datenartVersion, flags, preview ? { druck: { vorschau: true } } : undefined),
         );

@@ -57,7 +57,7 @@ bun run --cwd packages/eric send-test   # Opt-in test submission to ELSTER with 
 
 `bun run test:native` checks C-string boundaries, private log cleanup, failed
 initialization, shared-instance reuse, native validation messages, in-memory
-PDF previews for ESt 2022–2025 and the certificate and server answer bindings. `bun run test` runs SDK-independent tests.
+PDF previews for ESt 2022–2026 and the certificate and server answer bindings. `bun run test` runs SDK-independent tests.
 
 ## Environment variables
 

@@ -23,6 +23,8 @@ function feld<const Path extends string>(
   };
 }
 
+const kryptoVerkauf = "SO/Priv_VA_G/Virt_Waehr/Veraeuss_innerh";
+
 export const FELDER = {
   einkommensteuer: feld("ESt1A/Art_Erkl/E0100001", "Einkommensteuererklärung", "flagX"),
   sparZulage: feld("ESt1A/Art_Erkl/E0100002", "Arbeitnehmer-Sparzulage", "flagX"),
@@ -282,6 +284,19 @@ export const FELDER = {
   berufsverbandText: feld("N/Wk/Berufsverb/Einz[]/E0204001", "Berufsverband"),
   berufsverbandBetrag: feld("N/Wk/Berufsverb/Einz[]/E0204003", "Mitgliedsbeitrag", "int"),
   berufsverbandSum: feld("N/Wk/Berufsverb/Sum/E0204002", "Summe der Mitgliedsbeiträge", "int"),
+  gewerkschaftText: feld("N/Wk/Gewerksch_Beit/Einz[]/E0205509", "Gewerkschaft", "text", "C", { ab: 2026 }),
+  gewerkschaftBetrag: feld("N/Wk/Gewerksch_Beit/Einz[]/E0205510", "Gewerkschaftsbeitrag", "int", "C", { ab: 2026 }),
+  gewerkschaftSum: feld("N/Wk/Gewerksch_Beit/Sum/E0205519", "Summe der Gewerkschaftsbeiträge", "int", "C", {
+    ab: 2026,
+  }),
+  fortbildungErstattung: feld(
+    "N/Wk/Fortb/Stfrei_Erst/E0206305",
+    "Steuerfreie Erstattungen zur Fortbildung",
+    "int",
+    "C",
+    { ab: 2026 },
+    "down",
+  ),
   fortbildungText: feld("N/Wk/Fortb/Einz[]/E0204804", "Fortbildung"),
   fortbildungBetrag: feld("N/Wk/Fortb/Einz[]/E0204808", "Fortbildungskosten", "int"),
   fortbildungSum: feld("N/Wk/Fortb/Sum/E0204812", "Summe der Fortbildungskosten", "int"),
@@ -400,6 +415,7 @@ export const FELDER = {
     "C",
     {
       ab: 2023,
+      bis: 2025,
     },
   ),
   soLeistText: feld("SO/Leist/Leist_virt_Waehr/Einz_virt_Waehr[]/E0301118", "Einnahmen aus Kryptowerten", "text", "C", {
@@ -414,9 +430,30 @@ export const FELDER = {
   ),
   soLeistText2022: feld("SO/Leist/Einz[]/E0305103", "Einnahmen aus Leistungen", "text", "C", { bis: 2022 }),
   soLeistBetrag2022: feld("SO/Leist/Einz[]/E0305104", "Betrag der Einnahmen aus Leistungen", "int", "C", { bis: 2022 }),
-  soLeistSum: feld("SO/Leist/Sum/E0305101", "Summe der Einnahmen aus Leistungen", "int"),
-  soLeistWk: feld("SO/Leist/Sum/E0305201", "Werbungskosten zu den Leistungen", "int"),
-  soLeistEinkuenfte: feld("SO/Leist/Sum/E0305301", "Einkünfte aus Leistungen", "int"),
+  soLeistSum: feld("SO/Leist/Sum/E0305101", "Summe der Einnahmen aus Leistungen", "int", "C", { bis: 2025 }),
+  soLeistWk: feld("SO/Leist/Sum/E0305201", "Werbungskosten zu den Leistungen", "int", "C", { bis: 2025 }),
+  soLeistEinkuenfte: feld("SO/Leist/Sum/E0305301", "Einkünfte aus Leistungen", "int", "C", { bis: 2025 }),
+  soLeistKosten: feld(
+    "SO/Leist/Leist_virt_Waehr/Einz_virt_Waehr[]/E0301516",
+    "Werbungskosten zum Zufluss",
+    "int",
+    "C",
+    { ab: 2026 },
+  ),
+  soKryptoEinnahmenSum: feld(
+    "SO/Leist/Leist_virt_Waehr/Sum_virt_Waehr/E0301406",
+    "Summe der Einnahmen aus Kryptowerten",
+    "int",
+    "C",
+    { ab: 2026 },
+  ),
+  soKryptoWkSum: feld(
+    "SO/Leist/Leist_virt_Waehr/Sum_virt_Waehr/E0301518",
+    "Summe der Werbungskosten zu den Zuflüssen",
+    "int",
+    "C",
+    { ab: 2026 },
+  ),
   soWgPerson: feld("SO/Priv_VA_G/And_WG/Person", "Person", "text", "C", { bis: 2022 }),
   soWgText: feld("SO/Priv_VA_G/And_WG/Einz[]/E0307101", "Art des Wirtschaftsguts", "text", "C", { bis: 2022 }),
   soWgAngeschafft: feld("SO/Priv_VA_G/And_WG/Einz[]/E0307201", "Zeitpunkt der Anschaffung", "datum", "C", {
@@ -430,20 +467,61 @@ export const FELDER = {
   soWgWk: feld("SO/Priv_VA_G/And_WG/Einz[]/E0307601", "Werbungskosten", "int", "C", { bis: 2022 }),
   soWgGewinn: feld("SO/Priv_VA_G/And_WG/Einz[]/E0307701", "Gewinn oder Verlust", "int", "C", { bis: 2022 }),
   soKryptoPerson: feld("SO/Priv_VA_G/Virt_Waehr/Person", "Person", "text", "C", { ab: 2023 }),
-  soKrypto: feld("SO/Priv_VA_G/Virt_Waehr/E0304144", "Veräußerung von Kryptowerten", "flag1", "C", { ab: 2023 }),
+  soKrypto: feld("SO/Priv_VA_G/Virt_Waehr/E0304144", "Veräußerung von Kryptowerten", "flag1", "C", {
+    ab: 2023,
+    bis: 2025,
+  }),
   soKryptoText: feld("SO/Priv_VA_G/Virt_Waehr/Einz[]/E0304260", "Bezeichnung des Kryptowerts", "text", "C", {
     ab: 2023,
+    bis: 2025,
   }),
   soKryptoAngeschafft: feld("SO/Priv_VA_G/Virt_Waehr/Einz[]/E0304309", "Zeitpunkt der Anschaffung", "datum", "C", {
     ab: 2023,
+    bis: 2025,
   }),
   soKryptoVeraeussert: feld("SO/Priv_VA_G/Virt_Waehr/Einz[]/E0304310", "Zeitpunkt der Veräußerung", "datum", "C", {
     ab: 2023,
+    bis: 2025,
   }),
-  soKryptoErloes: feld("SO/Priv_VA_G/Virt_Waehr/Einz[]/E0304403", "Veräußerungspreis", "int", "C", { ab: 2023 }),
-  soKryptoKosten: feld("SO/Priv_VA_G/Virt_Waehr/Einz[]/E0304506", "Anschaffungskosten", "int", "C", { ab: 2023 }),
-  soKryptoWk: feld("SO/Priv_VA_G/Virt_Waehr/Einz[]/E0304605", "Werbungskosten", "int", "C", { ab: 2023 }),
-  soKryptoGewinn: feld("SO/Priv_VA_G/Virt_Waehr/Einz[]/E0304703", "Gewinn oder Verlust", "int", "C", { ab: 2023 }),
+  soKryptoErloes: feld("SO/Priv_VA_G/Virt_Waehr/Einz[]/E0304403", "Veräußerungspreis", "int", "C", {
+    ab: 2023,
+    bis: 2025,
+  }),
+  soKryptoKosten: feld("SO/Priv_VA_G/Virt_Waehr/Einz[]/E0304506", "Anschaffungskosten", "int", "C", {
+    ab: 2023,
+    bis: 2025,
+  }),
+  soKryptoWk: feld("SO/Priv_VA_G/Virt_Waehr/Einz[]/E0304605", "Werbungskosten", "int", "C", { ab: 2023, bis: 2025 }),
+  soKryptoGewinn: feld("SO/Priv_VA_G/Virt_Waehr/Einz[]/E0304703", "Gewinn oder Verlust", "int", "C", {
+    ab: 2023,
+    bis: 2025,
+  }),
+
+  soVerkaufText: feld(`${kryptoVerkauf}/Einz[]/E0304260`, "Bezeichnung des Kryptowerts", "text", "C", { ab: 2026 }),
+  soVerkaufPlattform: feld(`${kryptoVerkauf}/Einz[]/E0304507`, "Handelsplattform", "text", "C", { ab: 2026 }),
+  soVerkaufAngeschafft: feld(`${kryptoVerkauf}/Einz[]/E0304309`, "Zeitpunkt der Anschaffung", "datum", "C", {
+    ab: 2026,
+  }),
+  soVerkaufVeraeussert: feld(`${kryptoVerkauf}/Einz[]/E0304310`, "Zeitpunkt der Veräußerung", "datum", "C", {
+    ab: 2026,
+  }),
+  soVerkaufErloes: feld(`${kryptoVerkauf}/Einz[]/E0304403`, "Veräußerungspreis", "int", "C", { ab: 2026 }),
+  soVerkaufKosten: feld(`${kryptoVerkauf}/Einz[]/E0304506`, "Anschaffungskosten", "int", "C", { ab: 2026 }),
+  soVerkaufWk: feld(`${kryptoVerkauf}/Einz[]/E0304605`, "Werbungskosten", "int", "C", { ab: 2026 }),
+  soVerkaufErloesSum: feld(`${kryptoVerkauf}/Sum/E0304606`, "Summe der Veräußerungspreise", "int", "C", { ab: 2026 }),
+  soVerkaufKostenSum: feld(`${kryptoVerkauf}/Sum/E0304704`, "Summe der Anschaffungskosten", "int", "C", { ab: 2026 }),
+  soVerkaufWkSum: feld(`${kryptoVerkauf}/Sum/E0304806`, "Summe der Werbungskosten zu den Verkäufen", "int", "C", {
+    ab: 2026,
+  }),
+
+  soAusserhalbFrist: feld(
+    "SO/Priv_VA_G/Virt_Waehr/Veraeuss_ausserh/E0305003",
+    "Verkaufspreise außerhalb der Jahresfrist",
+    "int",
+    "C",
+    { ab: 2026 },
+    "down",
+  ),
 
   mobAntrag: feld("Mob/Antr/E0420401", "Mobilitätsprämie", "flag1"),
   mobPerson: feld("Mob/Ang/Person", "Person"),

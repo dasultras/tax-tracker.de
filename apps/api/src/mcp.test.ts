@@ -10,6 +10,7 @@ import { savedEntry } from "@tax-tracker/shared/contracts/cards";
 import { EntrySchema } from "@tax-tracker/shared/contracts/entry";
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
 import type { Profile, ProfileDraft } from "@tax-tracker/shared/contracts/profile";
+import { defaultAngaben } from "@tax-tracker/shared/contracts/tax-year";
 import { seal } from "@tax-tracker/shared/crypto";
 import {
   authAccessMode,
@@ -49,7 +50,7 @@ import { createEntry, listEntries } from "./services/entries";
 import { saveProfile } from "./services/profile";
 import { createRedactor } from "./services/redaction";
 import { getValidation, profileRedactionValues } from "./services/tax-validation";
-import { defaultAngaben, getTaxYear, submittingTaxYears, upsertTaxYear } from "./services/tax-years";
+import { getTaxYear, submittingTaxYears, upsertTaxYear } from "./services/tax-years";
 
 useTestDatabase();
 
@@ -1282,7 +1283,7 @@ describe("MCP tools", () => {
       expect(schemaJson).not.toContain("9007199254740991");
       expect(schemaJson).not.toContain("\\x20-\\x7E");
     }
-    expect(await call("get_entry_schema", { kind: "lstb", jahr: 2026 })).toMatchObject({ isError: true });
+    expect(await call("get_entry_schema", { kind: "lstb", jahr: 2027 })).toMatchObject({ isError: true });
     expect(await call("get_entry_schema", { kind: "n.arbeitsmittel", jahr })).toMatchObject({
       structuredContent: {
         payloadSchema: { properties: { nutzungsdauer_jahre: { description: expect.stringContaining("netto") } } },
@@ -1313,7 +1314,7 @@ describe("MCP tools", () => {
       canWrite: true,
       url: new URL("/app/belege?jahr=2024", WEB_ORIGIN).href,
     });
-    expect(docsResult["_meta"]).toHaveProperty("jahr", 2025);
+    expect(docsResult["_meta"]).toHaveProperty("jahr", 2026);
     expect(docsResult).toMatchObject({
       structuredContent: {
         documents: expect.arrayContaining([
@@ -1410,6 +1411,48 @@ describe("MCP tools", () => {
       "structuredContent.angaben.kap.sparer_pb_nicht_erklaert_cent",
       1234,
     );
+  });
+
+  test("keeps the web-only proceeds out of MCP and preserves them on updates", async () => {
+    const token = other.tokens.access_token;
+    createEntry(other.user.id, 2026, {
+      kind: "so.veraeusserung",
+      titel: "Kryptoverkauf",
+      herkunft: "nutzer",
+      via: "web",
+      payload: {
+        asset: "BTC",
+        plattform: "Beispielbörse",
+        angeschafft_am: "2026-01-02",
+        veraeussert_am: "2026-02-01",
+        erloes_cent: 5000,
+        anschaffung_cent: 3000,
+        wk_cent: 0,
+      },
+    });
+    const status = await call("get_year_status", { jahr: 2026 }, token);
+    expect(status).toMatchObject({
+      structuredContent: {
+        serverMeldungen: {
+          fehler: expect.arrayContaining([
+            expect.objectContaining({
+              code: "krypto-ausserhalb-frist",
+              text: expect.stringContaining("Web-App unter Jahresangaben"),
+            }),
+          ]),
+        },
+      },
+    });
+    upsertTaxYear(other.user.id, 2026, { ...defaultAngaben, krypto_ausserhalb_frist_cent: 12345 });
+    for (const result of [
+      await call("get_year_status", { jahr: 2026 }, token),
+      await call("update_year_angaben", { jahr: 2026, beruf: "IT" }, token),
+    ]) {
+      expect(result).toHaveProperty("structuredContent.angaben");
+      expect(JSON.stringify(result)).not.toContain("krypto_ausserhalb_frist_cent");
+      expect(JSON.stringify(result)).not.toContain("E0305003");
+    }
+    expect((await getTaxYear(other.user.id, 2026)).angaben.krypto_ausserhalb_frist_cent).toBe(12345);
   });
 
   test("lists only imported entries with the same title redaction as list_entries", async () => {
@@ -1917,7 +1960,7 @@ describe("MCP tools", () => {
         message: 'Fehlende Felder in payload: betrag_cent, gewerkschaft. Rufe get_entry_schema("n.berufsverband") auf.',
       },
     });
-    expect(await call("add_entry", { ...entry, jahr: 2026 })).toMatchObject({
+    expect(await call("add_entry", { ...entry, jahr: 2027 })).toMatchObject({
       isError: true,
       content: [{ text: expect.stringContaining("Wähle ein Steuerjahr") }],
     });

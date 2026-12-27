@@ -1,7 +1,6 @@
 import { z } from "zod";
 
-// WHY: The ESt_2026 plugin alone is insufficient without annual values and field mappings for 2026.
-export const supportedTaxYearSchema = z.literal([2022, 2023, 2024, 2025]);
+export const supportedTaxYearSchema = z.literal([2022, 2023, 2024, 2025, 2026]);
 
 export type SupportedTaxYear = z.infer<typeof supportedTaxYearSchema>;
 
@@ -26,21 +25,24 @@ export type Jahreswerte = {
   frist_antrag: string;
 };
 
+export const GWG_NETTO_CENT = 80_000;
+
 const unveraendert = {
-  entfernung_bis_20_km_cent: 30,
   entfernung_ab_21_km_cent: 38,
   entfernung_hoechstbetrag_cent: 450_000,
   freigrenze_22_nr3_cent: 25_600,
-  gwg_netto_cent: 80_000,
+  gwg_netto_cent: GWG_NETTO_CENT,
   verpflegung_8h_cent: 1_400,
   verpflegung_24h_cent: 2_800,
   mobilitaetspraemie_pct: 14,
   mobilitaetspraemie_min_cent: 1_000,
 };
 
+const bis2025 = { ...unveraendert, entfernung_bis_20_km_cent: 30 };
+
 export const JAHRESWERTE = {
   2022: {
-    ...unveraendert,
+    ...bis2025,
     grundfreibetrag_cent: 1_034_700,
     an_pauschbetrag_cent: 120_000,
     homeoffice_tag_cent: 500,
@@ -52,7 +54,7 @@ export const JAHRESWERTE = {
     frist_antrag: "2026-12-31",
   },
   2023: {
-    ...unveraendert,
+    ...bis2025,
     grundfreibetrag_cent: 1_090_800,
     an_pauschbetrag_cent: 123_000,
     homeoffice_tag_cent: 600,
@@ -64,7 +66,7 @@ export const JAHRESWERTE = {
     frist_antrag: "2027-12-31",
   },
   2024: {
-    ...unveraendert,
+    ...bis2025,
     grundfreibetrag_cent: 1_178_400,
     an_pauschbetrag_cent: 123_000,
     homeoffice_tag_cent: 600,
@@ -76,7 +78,7 @@ export const JAHRESWERTE = {
     frist_antrag: "2029-01-02", // WHY: 31.12.2028 is a Sunday, § 108 Abs. 3 AO
   },
   2025: {
-    ...unveraendert,
+    ...bis2025,
     grundfreibetrag_cent: 1_209_600,
     an_pauschbetrag_cent: 123_000,
     homeoffice_tag_cent: 600,
@@ -87,6 +89,19 @@ export const JAHRESWERTE = {
     frist_pflicht: "2026-07-31",
     frist_antrag: "2029-12-31",
   },
+  2026: {
+    ...unveraendert,
+    entfernung_bis_20_km_cent: unveraendert.entfernung_ab_21_km_cent,
+    grundfreibetrag_cent: 1_234_800,
+    an_pauschbetrag_cent: 123_000,
+    homeoffice_tag_cent: 600,
+    homeoffice_max_tage: 210,
+    sparer_pauschbetrag_cent: 100_000,
+    freigrenze_23_cent: 100_000,
+    altersvorsorge_pct: 100,
+    frist_pflicht: "2027-08-02",
+    frist_antrag: "2030-12-31",
+  },
 } as const satisfies Record<SupportedTaxYear, Jahreswerte>;
 
 export const DATENART = {
@@ -94,7 +109,14 @@ export const DATENART = {
   2023: "ESt_2023",
   2024: "ESt_2024",
   2025: "ESt_2025",
+  2026: "ESt_2026",
 } as const satisfies Record<SupportedTaxYear, `ESt_${SupportedTaxYear}`>;
+
+const germanYear = new Intl.DateTimeFormat("de-DE", { year: "numeric", timeZone: "Europe/Berlin" });
+
+export function steuerjahrAbgeschlossen(jahr: SupportedTaxYear): boolean {
+  return jahr < Number(germanYear.format(new Date()));
+}
 
 export function arbeitsmittelGwg(
   jahr: SupportedTaxYear,

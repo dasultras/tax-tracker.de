@@ -99,6 +99,7 @@ const hashes: Record<SupportedTaxYear, string> = {
   2023: "f64273251ea78c621924e172ff67a3880b2943ba3612116215ab1b9e6bc37519",
   2024: "0adbc62782a5092ca009b1fe3210c03c4121ef012f3c8ba483312b4412428c72",
   2025: "b8b1cbe081a78396bb5e791ec84bb7ef9f051123324c22e034f5f7604f15798a",
+  2026: "d67c8be42add070c523a7cdae891347fd6ffe2b6b247e187eface0db4fba3856",
 };
 
 for (const jahr of supportedTaxYearSchema.values) {
@@ -503,7 +504,7 @@ test("omits dates on merged sale lines and zero Werbungskosten but keeps zero Ei
   expect(reviewXml).toContain("<E1905101>-0,01</E1905101>");
 });
 
-test.each([2022, 2023, 2024, 2025] as const)("maps SA, VOR, Lohnersatz, losses and Mob into %i XML", (jahr) => {
+test.each([...supportedTaxYearSchema.values])("maps SA, VOR, Lohnersatz, losses and Mob into %i XML", (jahr) => {
   const rows = [
     { ...meta, id: "kist", kind: "sa.kirchensteuer", payload: { betrag_cent: 550, richtung: "gezahlt" } },
     { ...meta, id: "refund", kind: "sa.kirchensteuer", payload: { betrag_cent: 230, richtung: "erstattet" } },
@@ -546,6 +547,7 @@ test.each([2022, 2023, 2024, 2025] as const)("maps SA, VOR, Lohnersatz, losses a
   const extraAngaben = {
     ...angaben,
     antraege: { verlustfeststellung: true },
+    krypto_ausserhalb_frist_cent: 0,
     belege_nachgereicht: true,
     ergaenzend: "vertieft",
     ergaenzend_text: "Nachweis folgt",
@@ -577,7 +579,7 @@ test.each([2022, 2023, 2024, 2025] as const)("maps SA, VOR, Lohnersatz, losses a
   expect(xml).toContain("<E0103910>5</E0103910>");
   expect(xml).toContain("<E0100003>X</E0100003><E0100302>X</E0100302>");
   expect(xml).toContain("<E0100012>X</E0100012>");
-  expect(xml).toContain(`<E0109814>${jahr === 2025 ? 3 : 1}</E0109814><E0109815>Nachweis folgt</E0109815>`);
+  expect(xml).toContain(`<E0109814>${jahr >= 2025 ? 3 : 1}</E0109814><E0109815>Nachweis folgt</E0109815>`);
   expect(xml).toContain("<Vortrag><Person>PersonA</Person><E0190701>1</E0190701></Vortrag>");
   expect(xml).toContain("<Ruecktrag><E0190802>1</E0190802></Ruecktrag>");
   expect(xml).toContain("<Verl_Abz><E0301514>1</E0301514></Verl_Abz>");
@@ -591,10 +593,71 @@ test.each([2022, 2023, 2024, 2025] as const)("maps SA, VOR, Lohnersatz, losses a
   expect(trace.E0107601?.ref).toEqual({ entryIds: ["wages", "kist"] });
   expect(trace.E2002005?.ref).toEqual({ entryIds: ["kv"] });
   expect(trace.E0104801?.ref).toEqual({ entryIds: ["benefit-1", "benefit-2"] });
+  expect(xml.includes("<E0305003>0</E0305003>")).toBe(jahr >= 2026);
+  if (jahr === 2026) {
+    expect(xml).toContain("<E0301516>50</E0301516>");
+    expect(xml).toContain("<E0301518>50</E0301518>");
+    expect(xml).toContain("<E0304507>Broker</E0304507>");
+    expect(xml).toContain("<E0304606>10</E0304606><E0304704>50</E0304704>");
+    expect(xml).not.toMatch(/E0301006|E0304144|E0304703|E0305301/);
+  }
   expect(trace.E0305209?.ref).toEqual({ angabe: "verlust.verzicht_ruecktrag_so23" });
 
   const withoutLoss = berechne(jahr, profile, { angaben: extraAngaben }, [], [], keinKalender).eingaben;
   expect(buildEst(jahr, withoutLoss, ticket, "validiere").xml).not.toMatch(/E0301514|E0305209/);
+});
+
+test("separates union dues, professional associations and training reimbursements in 2026", () => {
+  const { eingaben } = berechne(
+    2026,
+    profile,
+    { angaben },
+    [
+      { ...meta, kind: "n.berufsverband", id: "union", payload: { gewerkschaft: true, betrag_cent: 12_000 } },
+      { ...meta, kind: "n.berufsverband", id: "other", payload: { gewerkschaft: false, betrag_cent: 8_000 } },
+      { ...meta, kind: "n.fortbildung", id: "course", payload: { betrag_cent: 15_000, zuschuss_cent: 5_000 } },
+    ],
+    [],
+    keinKalender,
+  );
+  const { xml, trace } = buildEst(2026, eingaben, ticket, "validiere");
+  expect(xml).toContain("<E0204002>80</E0204002>");
+  expect(xml).toContain("<E0205519>120</E0205519>");
+  expect(trace.E0205510?.ref).toEqual({ entryIds: ["union"] });
+  expect(xml).toContain("<E0204808>150</E0204808>");
+  expect(xml).toContain("<E0206305>50</E0206305>");
+  expect(xml).toContain("<E0204812>100</E0204812>");
+});
+
+test("requires explicit proceeds outside the holding period only for 2026 crypto sales", () => {
+  const sale: TaxEntry<"so.veraeusserung"> = {
+    ...meta,
+    id: "sale",
+    kind: "so.veraeusserung",
+    payload: {
+      asset: "BTC",
+      plattform: "Broker",
+      angeschafft_am: "2026-01-02",
+      veraeussert_am: "2026-02-01",
+      erloes_cent: 5000,
+      anschaffung_cent: 3000,
+      wk_cent: 0,
+    },
+  };
+  const missing = berechne(2026, profile, { angaben }, [sale], [], keinKalender);
+  expect(missing.fehler).toMatchObject([{ ref: { angabe: "krypto_ausserhalb_frist_cent" } }]);
+  expect(buildEst(2026, missing.eingaben, ticket, "validiere").xml).not.toContain("E0305003");
+  const outside = berechne(
+    2026,
+    profile,
+    { angaben: { ...angaben, krypto_ausserhalb_frist_cent: 12_399 } },
+    [],
+    [],
+    keinKalender,
+  );
+  expect(outside.fehler).toEqual([]);
+  expect(outside.vorschau.so.veraeusserungen.gewinnCent).toBe(0);
+  expect(buildEst(2026, outside.eingaben, ticket, "validiere").xml).toContain("<E0305003>123</E0305003>");
 });
 
 function vorsorge(kv_an_cent: number, payload: TaxEntry<"vor.kv_meldung">["payload"]) {

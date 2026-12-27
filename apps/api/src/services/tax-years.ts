@@ -7,7 +7,7 @@ import {
 } from "@tax-tracker/shared/contracts/certificate";
 import { EntrySchema, type Entry } from "@tax-tracker/shared/contracts/entry";
 import { findFahrtStrecke, type KalenderSumme } from "@tax-tracker/shared/steuer/kalender";
-import { BERUF_PLACEHOLDER, YearAngabenSchema, type YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
+import { defaultAngaben, YearAngabenSchema, type YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
 import { entries, taxYears } from "@tax-tracker/shared/db/schema";
 import {
   arbeitsmittelEffect,
@@ -46,21 +46,6 @@ type TaxYear = Omit<typeof taxYears.$inferSelect, "jahr" | "createdAt"> & {
   createdAt: string;
 };
 type TaxYearStatus = "entwurf" | "geprueft" | "uebermittelt";
-
-export const defaultAngaben: YearAngaben = {
-  beruf: BERUF_PLACEHOLDER,
-  antraege: {},
-  elstam_freibetrag: false,
-  ergaenzend: "keine",
-  belege_nachgereicht: false,
-  kap: { guenstiger: false, ueberpruefung: false },
-  verlust: {
-    vortrag_festgestellt: false,
-    verzicht_ruecktrag_gesamt: false,
-    verzicht_ruecktrag_so22: false,
-    verzicht_ruecktrag_so23: false,
-  },
-};
 
 export type YearReader = Pick<typeof database, "query">;
 type YearWriter = Pick<typeof database, "query" | "insert">;
@@ -193,6 +178,8 @@ export function upsertTaxYear(userId: string, jahr: number, input: unknown): Tax
   const parsed = YearAngabenSchema.safeParse(input);
   if (!parsed.success) throw new TaxYearError(422, "Ungültige Jahresangaben.");
   const angaben = parsed.data;
+  if (jahr < 2026 && angaben.krypto_ausserhalb_frist_cent !== undefined)
+    throw new TaxYearError(422, "Verkaufspreise außerhalb der Jahresfrist sind erst ab 2026 vorgesehen.");
   return database.transaction(
     (tx) => {
       const year = findTaxYear(tx, userId, jahr);

@@ -507,7 +507,7 @@ export async function testCards(
   await setup.getByLabel("Passwort des Zertifikats").fill(pin);
   await setup.getByRole("button", { name: "Zertifikat speichern" }).click();
   await expect(setup.getByText("Fertig", { exact: true })).toBeVisible();
-  expect((await setup.request.get("/bescheinigungen/2026")).status()).toBe(404);
+  expect((await setup.request.get("/bescheinigungen/2027")).status()).toBe(404);
   await setup.close();
   await backToChat();
   await expect(frame.getByText("Erledigt")).toHaveCount(3);
