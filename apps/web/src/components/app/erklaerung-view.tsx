@@ -363,6 +363,7 @@ export function ErklaerungView({
             ) : null}
             {lohnersatzCent ? <AmountRow label="Einkommensersatzleistungen" cent={lohnersatzCent} /> : null}
           </dl>
+          {!locked && veranlagung.hinweis ? <p className="mt-2 text-sm font-medium">{veranlagung.hinweis}</p> : null}
         </Surface>
         {sa.kistGezahltCent || sa.kistErstattetCent || sa.spendenGemeinnuetzigCent || sa.spendenParteiCent ? (
           <Surface aria-labelledby="sa-heading">

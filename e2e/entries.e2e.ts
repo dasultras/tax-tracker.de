@@ -154,6 +154,20 @@ test("zeigt wegen Lohnersatz erst mit Arbeitslohn die Pflichtveranlagung mit Fri
   await page.goto("/app?jahr=2022");
   const status = page.getByRole("region", { name: "Veranlagung" });
   await expect(status.getByText("Antragsveranlagung")).toBeVisible();
+  const notice = "Noch kein Arbeitslohn erfasst. Mit Arbeitslohn wäre die Abgabe Pflicht, Frist 02.10.2023.";
+  await expect(status.getByText(notice)).toBeVisible();
+  await expect(status.getByText(/keine Abgabepflicht/)).toHaveCount(0);
+  const payslip = status.getByRole("link", { name: "Lohnsteuerbescheinigung erfassen" });
+  await expect(payslip).toHaveAttribute("href", "/app/belege?jahr=2022");
+  await capturePrMedia(page, "uebersicht-fehlender-arbeitslohn", "viewport");
+  await page.setViewportSize({ width: 320, height: 744 });
+  await expect(payslip).toBeInViewport({ ratio: 1 });
+  await capturePrMedia(page, "uebersicht-fehlender-arbeitslohn-mobil", "viewport");
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/app/erklaerung?jahr=2022");
+  const main = page.getByRole("region", { name: "Hauptvordruck ESt 1 A" });
+  await expect(main.getByText(notice)).toBeVisible();
+
   const lohn = await page.request.post("/api/v1/years/2022/entries", {
     data: {
       kind: "lstb",
@@ -180,8 +194,10 @@ test("zeigt wegen Lohnersatz erst mit Arbeitslohn die Pflichtveranlagung mit Fri
     data: { art: "homeoffice", wochentage: [1, 2], alle_n_wochen: 1, ab: "2022-01-01", bis: "2022-12-31" },
   });
   expect(regel.ok()).toBe(true);
-  await page.reload();
+  await page.goto("/app?jahr=2022");
   await expect(status.getByText("Pflichtveranlagung")).toBeVisible();
+  await expect(status.getByText(notice)).toHaveCount(0);
+  await expect(payslip).toHaveCount(0);
   await expect(status.getByText("Für eine verspätete Abgabe kann ein Verspätungszuschlag anfallen.")).toBeVisible();
   await expect(status.getByText("02.10.2023")).toBeVisible();
   await expect(status.getByText("Abgabe nachholen", { exact: false })).toBeVisible();
@@ -205,8 +221,8 @@ test("zeigt wegen Lohnersatz erst mit Arbeitslohn die Pflichtveranlagung mit Fri
   await expect(page.getByLabel("Ergänzende Angaben")).toHaveValue("keine");
 
   await page.goto("/app/erklaerung?jahr=2022");
-  const main = page.getByRole("region", { name: "Hauptvordruck ESt 1 A" });
   await expect(main.getByText("411,00 €")).toBeVisible();
+  await expect(main.getByText(notice)).toHaveCount(0);
   await expect(main.getByText("02.10.2023")).toBeVisible();
   await expect(main.getByText("31.12.2029")).toBeVisible();
   const vorsorge = page.getByRole("region", { name: "Vorsorgeaufwand" });

@@ -1606,7 +1606,7 @@ describe("MCP tools", () => {
         {
           id: "income",
           titel: `Lohnersatz ${profile.person.name}`,
-          entry: { kind: "est1a.lohnersatz", payload: { betrag_cent: 12000, ausland: false } },
+          entry: { kind: "est1a.lohnersatz", payload: { betrag_cent: 41_001, ausland: false } },
         },
       ],
     });
@@ -1615,8 +1615,12 @@ describe("MCP tools", () => {
     expect(result.structuredContent).toMatchObject({
       ...args,
       url: new URL("/bescheinigungen/2025", WEB_ORIGIN).href,
-      entries: [{ titel: "Lohnersatz [geschwärzt]", amountCent: 12000, herkunft: "edaten" }],
+      entries: [{ titel: "Lohnersatz [geschwärzt]", amountCent: 41_001, herkunft: "edaten" }],
     });
+    expect(await call("get_year_status", args)).toHaveProperty(
+      "structuredContent.vorschau.veranlagung.hinweis",
+      "Noch kein Arbeitslohn erfasst. Mit Arbeitslohn wäre die Abgabe Pflicht, Frist 31.07.2026.",
+    );
     database.$client.run("delete from tax_years where user_id = ? and jahr = ?", [owner.user.id, args.jahr]);
   });
 

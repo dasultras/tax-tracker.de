@@ -756,6 +756,8 @@ export function berechne<P extends Profile | null>(
   const so22SteuerpflichtigCent = soEinkuenfteCent >= rates.freigrenze_22_nr3_cent ? soEinkuenfteCent : 0;
   const pflichtgrenzeCent = 41_000;
   const soSteuerpflichtigCent = so23SteuerpflichtigCent + so22SteuerpflichtigCent;
+  const benefitsAboveLimit = lohnersatzCent > pflichtgrenzeCent;
+  const otherIncomeAboveLimit = soSteuerpflichtigCent > pflichtgrenzeCent;
   const untaxedKapNetCent =
     sumBy(kapOhneAbzug, ({ payload }) => payload.ertraege_cent - (payload.verlust_sonst_cent ?? 0)) -
     Math.min(
@@ -794,13 +796,13 @@ export function berechne<P extends Profile | null>(
       norm: "§ 46 Abs. 2 Nr. 4 EStG",
     },
     {
-      zutreffend: lstb.length > 0 && lohnersatzCent > pflichtgrenzeCent,
+      zutreffend: lstb.length > 0 && benefitsAboveLimit,
       code: "lohnersatz",
       text: "Lohnersatzleistungen über 410 €",
       norm: "§ 46 Abs. 2 Nr. 1 EStG",
     },
     {
-      zutreffend: lstb.length > 0 && soSteuerpflichtigCent > pflichtgrenzeCent,
+      zutreffend: lstb.length > 0 && otherIncomeAboveLimit,
       code: "nebeneinkuenfte",
       text: "Steuerpflichtige sonstige Einkünfte über 410 €",
       norm: "§ 46 Abs. 2 Nr. 1 EStG",
@@ -835,6 +837,11 @@ export function berechne<P extends Profile | null>(
     art: pflicht ? ("pflicht" as const) : ("antrag" as const),
     gruende: pflichtGruende,
     frist: pflicht ? rates.frist_pflicht : rates.frist_antrag,
+    ...(!pflicht && lstb.length === 0 && (benefitsAboveLimit || otherIncomeAboveLimit)
+      ? {
+          hinweis: `Noch kein Arbeitslohn erfasst. Mit Arbeitslohn wäre die Abgabe Pflicht, Frist ${formatGermanDate(rates.frist_pflicht)}.`,
+        }
+      : {}),
     // WHY: 31 December 2033 falls on Saturday (§ 108 Abs. 3 AO).
     festsetzungBis: pflicht ? (jahr === 2026 ? "2034-01-02" : `${jahr + 7}-12-31`) : rates.frist_antrag,
   };

@@ -738,6 +738,34 @@ test("checks independent 410-euro thresholds for progressions and taxable SO inc
   ]);
 });
 
+test("shows the earlier deadline when wages would make filing mandatory", () => {
+  expect(calculate(2025, [sale("sale", 2025, 150_000)]).vorschau.veranlagung).toMatchObject({
+    art: "antrag",
+    frist: "2029-12-31",
+    hinweis: "Noch kein Arbeitslohn erfasst. Mit Arbeitslohn wäre die Abgabe Pflicht, Frist 31.07.2026.",
+  });
+  expect(calculate(2026, [benefit(41_001)]).vorschau.veranlagung).toMatchObject({
+    art: "antrag",
+    hinweis: "Noch kein Arbeitslohn erfasst. Mit Arbeitslohn wäre die Abgabe Pflicht, Frist 02.08.2027.",
+  });
+});
+
+test("omits the wage notice below or at each threshold and when filing is already mandatory", () => {
+  for (const entries of [
+    [],
+    [benefit(41_000)],
+    [reward("reward", 41_000)],
+    [benefit(20_000), reward("reward", 30_000)],
+  ]) {
+    expect(calculate(2025, entries).vorschau.veranlagung).not.toHaveProperty("hinweis");
+  }
+  for (const entries of [[salary, benefit(41_001)], [sale("sale", 2025, 1_500_000)]]) {
+    const { veranlagung } = calculate(2025, entries).vorschau;
+    expect(veranlagung.art).toBe("pflicht");
+    expect(veranlagung).not.toHaveProperty("hinweis");
+  }
+});
+
 test.each([
   [1_178_400, "antrag", "2029-01-02", []],
   [1_178_401, "pflicht", "2025-07-31", ["§ 56 Satz 1 Nr. 2 Buchst. a EStDV"]],
