@@ -50,6 +50,10 @@ test("derives Fahrtage from rules, NRW holidays and exceptions per user", () => 
   expect(tage.find(({ datum }) => datum === "2025-06-19")?.art).toBe("feiertag");
   const commute = { von: "2025-01-02", bis: "2025-12-31", tage: 251 };
   expect(summe.fahrten).toEqual({ werk: commute });
+  const next = getKalender(owner, 2026);
+  expect(next.feiertage).toContainEqual({ datum: "2026-06-04", name: "Fronleichnam" });
+  expect(next.tage.find(({ datum }) => datum === "2026-04-06")?.art).toBe("feiertag");
+  expect(next.summe.fahrten.werk?.tage).toBe(253);
 
   expect(summe.strecken).toEqual([{ ...commute, staette_id: "werk", wohnort_id: "home" }]);
   const urlaub = addAusnahme(owner, { art: "urlaub", ab: "2025-08-04", bis: "2025-08-15" });

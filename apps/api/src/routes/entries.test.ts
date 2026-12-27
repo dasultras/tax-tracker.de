@@ -1,12 +1,13 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { UNCONFIRMED_ERIC_CODE } from "@tax-tracker/shared/contracts/certificate";
 import type { Entry } from "@tax-tracker/shared/contracts/entry";
+import { defaultAngaben } from "@tax-tracker/shared/contracts/tax-year";
 import { documents, kalenderAusnahmen, submissions } from "@tax-tracker/shared/db/schema";
 import { createSessions, request as apiRequest, responseString as stringField, useTestDatabase } from "../test-support";
 import { database } from "../db";
 import { createEntry, listEntries, updateEntry } from "../services/entries";
 import { saveProfile } from "../services/profile";
-import { defaultAngaben, submittingTaxYears } from "../services/tax-years";
+import { submittingTaxYears } from "../services/tax-years";
 
 useTestDatabase();
 
@@ -85,8 +86,9 @@ describe("tax years and entries", () => {
   });
 
   test("creates, lists, edits and deletes supported tax years", async () => {
-    expect((await request("/2026", "PUT", angaben)).status).toBe(422);
-    expect((await request("/2026/entries", "POST", offen)).status).toBe(422);
+    expect((await request("/2027", "PUT", angaben)).status).toBe(422);
+    expect((await request("/2027/entries", "POST", offen)).status).toBe(422);
+    expect((await request("/2025", "PUT", { ...angaben, krypto_ausserhalb_frist_cent: 0 })).status).toBe(422);
     expect((await request("/2022")).status).toBe(404);
     expect((await request("/2022", "PUT", { ...angaben, beruf: "" })).status).toBe(422);
     expect((await request("/2022", "PUT", angaben)).status).toBe(200);

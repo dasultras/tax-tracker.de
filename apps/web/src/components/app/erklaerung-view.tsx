@@ -255,14 +255,23 @@ export function ErklaerungView({
           <h3 className="mt-5 font-semibold">Werbungskosten</h3>
           <dl className="mt-1 divide-y text-sm">
             {(Object.keys(KOSTEN) as (keyof typeof KOSTEN)[]).map((key) =>
-              vorschau.werbungskosten[key] > 0 ? (
-                <AmountRow key={key} label={KOSTEN[key]} cent={vorschau.werbungskosten[key]} />
+              vorschau.werbungskosten[key] !== 0 ? (
+                <AmountRow
+                  key={key}
+                  label={
+                    jahr >= 2026 && key === "berufsverbandCent" ? "Berufsverbände und Gewerkschaften" : KOSTEN[key]
+                  }
+                  cent={vorschau.werbungskosten[key]}
+                />
               ) : null,
             )}
             <AmountRow label={<strong>Werbungskosten gesamt</strong>} cent={vorschau.werbungskostenCent} />
             <AmountRow label="Arbeitnehmer-Pauschbetrag" cent={vorschau.pauschbetragCent} />
             {vorschau.ueberPauschbetragCent > 0 ? (
-              <AmountRow label="Über dem Pauschbetrag" cent={vorschau.ueberPauschbetragCent} />
+              <AmountRow
+                label={jahr >= 2026 ? "Zusätzlich zum Pauschbetrag" : "Über dem Pauschbetrag"}
+                cent={vorschau.ueberPauschbetragCent}
+              />
             ) : null}
           </dl>
           {vorschau.mobilitaetspraemie.antrag ? (
@@ -457,6 +466,11 @@ export function ErklaerungView({
         </Surface>
       ) : unconfirmedTransmission ? (
         <UnconfirmedTransmission jahr={jahr} transmission={unconfirmedTransmission} />
+      ) : data.filingBlocked ? (
+        <Surface aria-labelledby="submission-heading">
+          <SurfaceTitle id="submission-heading">An ELSTER übermitteln</SurfaceTitle>
+          <p className="mt-3 text-sm text-muted-foreground">{data.filingBlocked}</p>
+        </Surface>
       ) : (
         <ElsterSubmission
           key={eingabenSha256}

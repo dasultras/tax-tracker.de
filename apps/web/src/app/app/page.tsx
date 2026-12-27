@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { filingTypeLabel, formatDate, plural } from "@/lib/format";
 import { getRequestTime } from "@/lib/request-time";
+import { defaultAngaben } from "@tax-tracker/shared/contracts/tax-year";
 import { JAHRESWERTE } from "@tax-tracker/shared/steuer/jahreswerte";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -141,7 +142,10 @@ export default async function UebersichtPage({
             </div>
           </dl>
           <p className="border-t pt-3 text-sm text-muted-foreground">
-            {werbungskosten === pauschbetrag ? (
+            {jahr >= 2026 &&
+            year?.entries.some((entry) => entry.kind === "n.berufsverband" && entry.payload.gewerkschaft) ? (
+              "Gewerkschaftsbeiträge zählen zusätzlich zum Pauschbetrag. Für den Vergleich zählen nur die übrigen Werbungskosten."
+            ) : werbungskosten === pauschbetrag ? (
               "Die Vorschau entspricht dem Pauschbetrag."
             ) : (
               <>
@@ -154,11 +158,11 @@ export default async function UebersichtPage({
 
         <Surface aria-labelledby="jahresangaben-titel">
           <SurfaceTitle id="jahresangaben-titel">Jahresangaben</SurfaceTitle>
-          {year ? (
+          {year || jahr >= 2026 ? (
             <YearAngabenForm
               key={jahr}
               jahr={jahr}
-              angaben={year.angaben}
+              angaben={year?.angaben ?? { ...defaultAngaben, beruf: "" }}
               locked={locked}
               elsterErrors={elsterErrors}
               focus={typeof params.feld === "string" ? params.feld : undefined}

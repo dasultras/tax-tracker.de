@@ -209,7 +209,10 @@ export function berechne<P extends Profile | null>(
     .map((entry) => ({ ...entry, cent: entry.payload.betrag_cent }));
   const fortbildung = sorted
     .filter((entry) => entry.kind === "n.fortbildung")
-    .map((entry) => ({ ...entry, cent: Math.max(0, entry.payload.betrag_cent - (entry.payload.zuschuss_cent ?? 0)) }));
+    .map((entry) => {
+      const cent = entry.payload.betrag_cent - (entry.payload.zuschuss_cent ?? 0);
+      return { ...entry, cent: jahr >= 2026 ? cent : Math.max(0, cent) };
+    });
   const sonstige = sorted
     .filter((entry) => entry.kind === "n.sonstige")
     .map((entry) => ({ ...entry, cent: entry.payload.betrag_cent }));
@@ -495,6 +498,12 @@ export function berechne<P extends Profile | null>(
   const kapRef: TaxRef = kapBescheinigungen.length
     ? { entryIds: kapBescheinigungen.map(({ id }) => id) }
     : { angabe: "kap.sparer_pb_nicht_erklaert_cent" };
+  if (jahr >= 2026 && soVerkaeufe.length && year.angaben.krypto_ausserhalb_frist_cent === undefined)
+    fehler.push({
+      code: "krypto-ausserhalb-frist",
+      text: "Ergänze in der Web-App unter Jahresangaben die Summe der Verkaufspreise für Kryptowerte, die du länger als ein Jahr gehalten hast. Gab es keine solchen Verkäufe, trage 0 € ein.",
+      ref: { angabe: "krypto_ausserhalb_frist_cent" },
+    });
   const fremdesJahr = soVerkaeufe.filter(({ payload }) => getYear(parseISO(payload.veraeussert_am)) !== jahr);
   const fremdesLeistungsJahr = soZufluesse.filter(
     ({ datum }) => datum !== undefined && getYear(parseISO(datum)) !== jahr,
@@ -587,7 +596,9 @@ export function berechne<P extends Profile | null>(
   };
   const werbungskostenCent = sumBy(Object.values(werbungskosten), (cent) => cent);
   const pauschbetragCent = rates.an_pauschbetrag_cent;
-  const ueberPauschbetragCent = Math.max(0, werbungskostenCent - pauschbetragCent);
+  const gewerkschaftCent =
+    jahr >= 2026 ? sumBy(berufsverband, ({ payload, cent }) => (payload.gewerkschaft ? cent : 0)) : 0;
+  const ueberPauschbetragCent = Math.max(gewerkschaftCent, werbungskostenCent - pauschbetragCent);
   const mobilitaetsantrag = wege.some(({ payload }) => payload.km_pkw + payload.km_oepnv >= 21);
   const abKm21Cent = Math.max(
     0,
@@ -626,7 +637,8 @@ export function berechne<P extends Profile | null>(
       erloes = 0;
     }
     const asset = rows.every((row) => row.payload.asset === payload.asset) ? payload.asset : "Kryptowerte";
-    const plattform = rows.every((row) => row.payload.plattform === payload.plattform) ? ` (${payload.plattform})` : "";
+    const plattform =
+      jahr < 2026 && rows.every((row) => row.payload.plattform === payload.plattform) ? ` (${payload.plattform})` : "";
     return {
       rows,
       text: `${asset}${plattform}${rows.length > 1 ? `, ${rows.length} Veräußerungen` : ""}`.slice(0, 999),
@@ -646,6 +658,10 @@ export function berechne<P extends Profile | null>(
     leistungGroups.map((rows) => sumBy(rows, ({ payload }) => payload.betrag_cent)),
     leistungEinnahmenEuro,
   );
+  const leistungWkEuros = distributeRoundedEuros(
+    leistungGroups.map((rows) => sumBy(rows, ({ payload }) => payload.wk_cent ?? 0)),
+    soLeistungWk,
+  );
   const allSoLeistungen = leistungGroups.map((rows, index) => {
     const first = rows[0]!;
     const art = rows.every(({ payload }) => payload.art === first.payload.art)
@@ -655,17 +671,21 @@ export function berechne<P extends Profile | null>(
       rows,
       text: rows.length === 1 ? first.titel : `${art}, ${rows.length} Zuflüsse`,
       euro: leistungEuros[index]!,
+      ...(jahr >= 2026 && { wk: leistungWkEuros[index]! }),
     };
   });
-  const nonZeroSoLeistungen = allSoLeistungen.filter(({ euro }) => euro !== 0);
+  const nonZeroSoLeistungen = allSoLeistungen.filter(({ euro, wk }) => euro !== 0 || wk);
   // WHY: ERiC requires an explicit 0-euro Einz row and E0305101=0 when § 22 Nr. 3 has expenses without income (196, 101300030, 101300053)
   const soLeistungen = nonZeroSoLeistungen.length
     ? nonZeroSoLeistungen
     : soLeistungWk > 0
       ? allSoLeistungen.slice(0, 1)
       : [];
+  // WHY: § 101 sentence 3 tests actual expenses against the allowance, independently of § 9a sentence 3.
   const maxPraemieCent = Math.round(
-    (Math.min(ueberPauschbetragCent, abKm21Cent, rates.grundfreibetrag_cent) * rates.mobilitaetspraemie_pct) / 100,
+    (Math.min(Math.max(0, werbungskostenCent - pauschbetragCent), abKm21Cent, rates.grundfreibetrag_cent) *
+      rates.mobilitaetspraemie_pct) /
+      100,
   );
 
   const kvErstattetCent = sumBy(kvMeldungen, ({ payload }) => payload.erstattet_cent ?? 0);
@@ -721,9 +741,16 @@ export function berechne<P extends Profile | null>(
     },
     {
       // WHY: for VZ 2022–2025 § 46 Abs. 2 Nr. 3 triggers whenever the payroll Mindestvorsorgepauschale exceeds deductible KV/PV
-      zutreffend: lstb.length > 0 && lStbCent("kv_an_cent") === 0 && lohn.bruttoCent > pflichtSchwelleCent,
+      zutreffend:
+        jahr <= 2025 && lstb.length > 0 && lStbCent("kv_an_cent") === 0 && lohn.bruttoCent > pflichtSchwelleCent,
       code: "mindestvorsorgepauschale",
       text: "Keine KV-Beiträge auf der Lohnsteuerbescheinigung über der Lohngrenze – Mindestvorsorgepauschale wahrscheinlich (Pflicht prüfen)",
+      norm: "§ 46 Abs. 2 Nr. 3 EStG",
+    },
+    {
+      zutreffend: jahr >= 2026 && kvErstattetCent > pflichtgrenzeCent && lohn.bruttoCent > pflichtSchwelleCent,
+      code: "kv-pv-erstattung",
+      text: "Erstattete Kranken- und Pflegeversicherungsbeiträge über 410 € und Arbeitslohn über der gesetzlichen Schwelle",
       norm: "§ 46 Abs. 2 Nr. 3 EStG",
     },
     {
@@ -768,7 +795,8 @@ export function berechne<P extends Profile | null>(
     art: pflicht ? ("pflicht" as const) : ("antrag" as const),
     gruende: pflichtGruende,
     frist: pflicht ? rates.frist_pflicht : rates.frist_antrag,
-    festsetzungBis: pflicht ? `${jahr + 7}-12-31` : rates.frist_antrag,
+    // WHY: 31 December 2033 falls on Saturday (§ 108 Abs. 3 AO).
+    festsetzungBis: pflicht ? (jahr === 2026 ? "2034-01-02" : `${jahr + 7}-12-31`) : rates.frist_antrag,
   };
 
   return {

@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { berechne, type TaxEntry } from "../../shared/src/steuer/berechne";
 import { buildEst } from "../../shared/src/steuer/build-est";
-import { DATENART } from "../../shared/src/steuer/jahreswerte";
-import { ERIC, Eric, Flag } from "../src/index";
+import { DATENART, supportedTaxYearSchema } from "../../shared/src/steuer/jahreswerte";
+import { ERIC, Eric, Flag, localValidationFlag } from "../src/index";
 
 const sandbox = mkdtempSync(join(tmpdir(), "eric-build-est-"));
 const cwd = process.cwd();
@@ -13,7 +13,7 @@ process.chdir(sandbox);
 try {
   using eric = new Eric();
   const filesBefore = readdirSync(sandbox);
-  for (const jahr of [2022, 2023, 2024, 2025] as const) {
+  for (const jahr of supportedTaxYearSchema.values) {
     const metadata = { titel: "Muster & Partner", herkunft: "nutzer", via: "test" } as const;
     const device = {
       ...metadata,
@@ -283,6 +283,7 @@ try {
     const keinKalender = { fahrten: {}, strecken: [], homeofficeTage: 0 };
     const angaben = {
       beruf: "Ingenieur",
+      ...(jahr >= 2026 && { krypto_ausserhalb_frist_cent: 0 }),
       antraege: { spar_zulage: true, kist_kap: true },
       elstam_freibetrag: false,
       ergaenzend: "vertieft",
@@ -307,6 +308,7 @@ try {
       "validiere",
     );
     const datenart = DATENART[jahr];
+    const validationFlag = localValidationFlag(datenart);
     for (const [ordNrArt, declaration] of [
       ["O", xml],
       ["S", withTaxNumber.xml],
@@ -314,7 +316,7 @@ try {
       assert.ok(declaration.includes(`<OrdNrArt>${ordNrArt}</OrdNrArt>`));
       const schema = eric.checkXML(declaration, datenart);
       assert.ok(schema.ok, `${datenart} ${ordNrArt}: ${schema.fehlertext}`);
-      const result = eric.bearbeiteVorgang(declaration, datenart, Flag.VALIDIERE | Flag.PRUEFE_HINWEISE);
+      const result = eric.bearbeiteVorgang(declaration, datenart, validationFlag | Flag.PRUEFE_HINWEISE);
       assert.deepEqual(result.fehler, []);
       assert.equal(result.code, ERIC.ERIC_GLOBAL_HINWEISE);
       assert.deepEqual(
@@ -322,7 +324,7 @@ try {
         ["101100168"],
       );
     }
-    const preview = eric.bearbeiteVorgang(xml, datenart, Flag.VALIDIERE | Flag.DRUCKE, { druck: { vorschau: true } });
+    const preview = eric.bearbeiteVorgang(xml, datenart, validationFlag | Flag.DRUCKE, { druck: { vorschau: true } });
     assert.equal(preview.code, ERIC.ERIC_OK, `${datenart}: ${preview.codeName} ${preview.rueckgabe}`);
     assert.equal(
       Buffer.from(preview.pdf ?? [])
@@ -331,7 +333,11 @@ try {
       "%PDF-",
     );
     assert.match(xml, /<E1905101>50,67<\/E1905101>/);
-    assert.match(xml, /<E030(?:4703|7701)>-400<\/E030(?:4703|7701)>/);
+    if (jahr >= 2026) {
+      assert.match(xml, /<E0205519>124<\/E0205519>/);
+      assert.match(xml, /<E0206305>12<\/E0206305>/);
+      assert.match(xml, /<E0304704>4200<\/E0304704>/);
+    } else assert.match(xml, /<E030(?:4703|7701)>-400<\/E030(?:4703|7701)>/);
 
     assert.match(xml, /<E2001805>500<\/E2001805><E2002005>100<\/E2002005>/);
     assert.match(xml, /<Rel_Wechs><Person>PersonA<\/Person><E0100410>03<\/E0100410>/);
@@ -359,7 +365,7 @@ try {
         assert.deepEqual(changed.fehler, []);
         const changeXml = buildEst(jahr, changed.eingaben, "00000000000000000000000000000005", "validiere").xml;
         assert.ok(changeXml.includes(`<E0101105>${code}</E0101105>`));
-        const changeResult = eric.bearbeiteVorgang(changeXml, datenart, Flag.VALIDIERE);
+        const changeResult = eric.bearbeiteVorgang(changeXml, datenart, validationFlag);
         assert.equal(changeResult.code, ERIC.ERIC_OK, `${datenart} religion ${code}: ${changeResult.rueckgabe}`);
         assert.deepEqual(changeResult.fehler, []);
       }
@@ -446,7 +452,7 @@ try {
     );
     const lossSchema = eric.checkXML(lossXml, datenart);
     assert.ok(lossSchema.ok, `${datenart} losses: ${lossSchema.fehlertext}`);
-    const lossResult = eric.bearbeiteVorgang(lossXml, datenart, Flag.VALIDIERE);
+    const lossResult = eric.bearbeiteVorgang(lossXml, datenart, validationFlag);
     assert.equal(lossResult.code, ERIC.ERIC_OK, `${datenart} losses: ${lossResult.codeName} ${lossResult.rueckgabe}`);
     assert.deepEqual(lossResult.fehler, []);
 
@@ -506,7 +512,7 @@ try {
     const edgeResult = eric.bearbeiteVorgang(
       buildEst(jahr, edgeCase.eingaben, "00000000000000000000000000000003", "validiere").xml,
       datenart,
-      Flag.VALIDIERE,
+      validationFlag,
     );
     assert.equal(edgeResult.code, ERIC.ERIC_OK, `${datenart} edge: ${edgeResult.codeName} ${edgeResult.rueckgabe}`);
     assert.deepEqual(edgeResult.fehler, []);
@@ -535,7 +541,7 @@ try {
     const undeclaredPbResult = eric.bearbeiteVorgang(
       buildEst(jahr, undeclaredPbCase.eingaben, "00000000000000000000000000000004", "validiere").xml,
       datenart,
-      Flag.VALIDIERE,
+      validationFlag,
     );
     assert.equal(
       undeclaredPbResult.code,
@@ -543,6 +549,29 @@ try {
       `${datenart} line 17: ${undeclaredPbResult.codeName} ${undeclaredPbResult.rueckgabe}`,
     );
     assert.deepEqual(undeclaredPbResult.fehler, []);
+
+    if (jahr >= 2026) {
+      const outside = berechne(
+        jahr,
+        profile,
+        {
+          angaben: {
+            ...angaben,
+            krypto_ausserhalb_frist_cent: 123_400,
+            kap: { guenstiger: false, ueberpruefung: false },
+          },
+        },
+        [],
+        [],
+        keinKalender,
+      );
+      assert.deepEqual(outside.fehler, []);
+      const outsideXml = buildEst(jahr, outside.eingaben, ticket, "validiere").xml;
+      assert.ok(outsideXml.includes("<E0305003>1234</E0305003>"));
+      const result = eric.bearbeiteVorgang(outsideXml, datenart, validationFlag);
+      assert.deepEqual(result.fehler, []);
+      assert.equal(result.code, ERIC.ERIC_OK);
+    }
 
     const income = entries.find(({ id }) => id === "income")!;
     const refund = { kv_basis_cent: 0, pv_cent: 0, erstattet_cent: 15_000, erstattet_mit_krankengeld_cent: 10_000 };
@@ -566,7 +595,7 @@ try {
       assert.deepEqual(refundCase.fehler, []);
       const refundXml = buildEst(jahr, refundCase.eingaben, "00000000000000000000000000000006", "validiere").xml;
       assert.ok(refundXml.includes(expected), `${datenart} ${name} refund`);
-      const refundResult = eric.bearbeiteVorgang(refundXml, datenart, Flag.VALIDIERE);
+      const refundResult = eric.bearbeiteVorgang(refundXml, datenart, validationFlag);
       assert.equal(refundResult.code, ERIC.ERIC_OK, `${datenart} ${name} refund: ${refundResult.rueckgabe}`);
       assert.deepEqual(refundResult.fehler, []);
     }

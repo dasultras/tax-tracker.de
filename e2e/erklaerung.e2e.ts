@@ -55,6 +55,63 @@ const entry = {
   payload: { betrag_cent: 8050, art: "bewerbung" },
 };
 
+test("prüft 2026 nach der ausdrücklichen Angabe zu länger gehaltenen Kryptowerten", async ({ page }) => {
+  await loginWithProfile(page);
+  await page.goto("/app?jahr=2025");
+  await expect(page.getByLabel("Summe der Verkaufspreise")).toHaveCount(0);
+  await page.goto("/app?jahr=2026");
+  await expect(page.getByLabel("Summe der Verkaufspreise")).toHaveValue("");
+  await page.getByLabel("Beruf", { exact: true }).fill("Entwicklung");
+  await page.getByRole("button", { name: "Jahresangaben speichern" }).click();
+  await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
+  const path = "/api/v1/years/2026";
+  const created = await page.request.post(`${path}/entries`, {
+    data: {
+      ...entry,
+      kind: "so.veraeusserung",
+      titel: "Kryptoverkauf",
+      payload: {
+        asset: "BTC",
+        plattform: "Beispielbörse",
+        angeschafft_am: "2026-01-02",
+        veraeussert_am: "2026-02-01",
+        erloes_cent: 5000,
+        anschaffung_cent: 3000,
+        wk_cent: 0,
+      },
+    },
+  });
+  expect(created.ok()).toBe(true);
+  const { id } = await created.json();
+  try {
+    await page.goto("/app/erklaerung?jahr=2025");
+    await page.getByRole("combobox", { name: "Steuerjahr" }).click();
+    await page.getByRole("option", { name: "2026" }).click();
+    await expect(page.getByRole("heading", { name: "Erklärung 2026" })).toBeVisible();
+    expect((await page.request.post(`${path}/validate`)).status()).toBe(422);
+    await page.getByRole("link", { name: "Zu den Jahresangaben" }).click();
+    const amount = page.getByLabel("Summe der Verkaufspreise");
+    await expect(amount).toBeFocused();
+    await expect(amount).toHaveValue("");
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await capturePrMedia(page, "kryptowerte-2026");
+    await amount.fill("0");
+    await page.getByRole("button", { name: "Jahresangaben speichern" }).click();
+    await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
+    await page.goto("/app/erklaerung?jahr=2026");
+    await page.getByRole("button", { name: "Jetzt mit ELSTER prüfen" }).click();
+    await expect(page.getByText("Geprüft", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "PDF-Vorschau anzeigen" })).toBeEnabled();
+    await capturePrMedia(page, "erklaerung-2026");
+    const pdf = page.waitForResponse((response) => response.url().endsWith(`${path}/preview.pdf`));
+    await page.getByRole("button", { name: "PDF-Vorschau anzeigen" }).click();
+    expect((await pdf).ok()).toBe(true);
+  } finally {
+    await page.request.delete(`${path}/entries/${id}`);
+    await saveBeruf(page, 2026);
+  }
+});
+
 test("prüft Anlage N, öffnet die PDF-Vorschau und zeigt Änderungen am Entwurf", async ({ page }) => {
   await loginWithProfile(page);
   const path = "/api/v1/years/2022";

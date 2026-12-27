@@ -6,7 +6,7 @@ import { parseEuro } from "@tax-tracker/shared/euro";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useId, useState } from "react";
-import { get, type UseFormRegisterReturn, useController, useForm, useWatch } from "react-hook-form";
+import { get, type Control, type UseFormRegisterReturn, useController, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
@@ -76,6 +76,60 @@ function AngabeCheckbox({
   );
 }
 
+function YearAmount({
+  control,
+  name,
+  label,
+  error,
+  children,
+}: {
+  control: Control<YearAngaben>;
+  name: "kap.sparer_pb_nicht_erklaert_cent" | "krypto_ausserhalb_frist_cent";
+  label: string;
+  error?: string;
+  children: ReactNode;
+}) {
+  const id = useId();
+  const {
+    field: { ref, value, onBlur, onChange },
+    fieldState,
+  } = useController({ control, name });
+  const [text, setText] = useState<string>();
+  const message = fieldState.error ? "Gib einen gültigen, nicht negativen Euro-Betrag ein." : error;
+  return (
+    <Field data-invalid={Boolean(message)} className="mt-1">
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <Input
+        id={id}
+        ref={ref}
+        inputMode="decimal"
+        placeholder={name === "kap.sparer_pb_nicht_erklaert_cent" ? "0,00" : undefined}
+        value={text ?? (value === undefined ? "" : formatAmount(value / 100))}
+        aria-invalid={Boolean(message)}
+        aria-describedby={message ? `${id}-error` : `${id}-hint`}
+        onBlur={() => {
+          onBlur();
+          if (value === undefined || value >= 0) setText(undefined);
+        }}
+        onChange={(event) => {
+          const raw = event.target.value;
+          setText(raw);
+          try {
+            onChange(raw.trim() ? parseEuro(raw) : undefined);
+          } catch {
+            onChange(-1);
+          }
+        }}
+      />
+      {message ? (
+        <FieldError id={`${id}-error`}>{message}</FieldError>
+      ) : (
+        <FieldDescription id={`${id}-hint`}>{children}</FieldDescription>
+      )}
+    </Field>
+  );
+}
+
 export function YearAngabenForm({
   jahr,
   angaben,
@@ -90,7 +144,6 @@ export function YearAngabenForm({
   focus?: string;
 }) {
   const berufId = useId();
-  const sppbNichtId = useId();
   const ergaenzendId = useId();
   const ergaenzendTextId = useId();
   const router = useRouter();
@@ -115,16 +168,6 @@ export function YearAngabenForm({
     if (focus) setFocus((focus === "kap" ? "kap.guenstiger" : focus) as Parameters<typeof setFocus>[0]);
   }, [focus, setFocus]);
   const ergaenzend = useWatch({ control, name: "ergaenzend" });
-  const sppbField = useController({ control, name: "kap.sparer_pb_nicht_erklaert_cent" });
-  const { ref: sppbRef } = sppbField.field;
-  const sppbError = sppbField.fieldState.error
-    ? "Gib einen nicht negativen Euro-Betrag ein."
-    : elsterError("kap.sparer_pb_nicht_erklaert_cent");
-  const [sppbText, setSppbText] = useState(
-    angaben.kap.sparer_pb_nicht_erklaert_cent === undefined
-      ? ""
-      : formatAmount(angaben.kap.sparer_pb_nicht_erklaert_cent / 100),
-  );
 
   const submit = handleSubmit(async (values) => {
     const { data, error } = await getBrowserApi().api.v1.years({ jahr }).put(values);
@@ -134,11 +177,6 @@ export function YearAngabenForm({
       return;
     }
     reset(values);
-    setSppbText(
-      values.kap.sparer_pb_nicht_erklaert_cent === undefined
-        ? ""
-        : formatAmount(values.kap.sparer_pb_nicht_erklaert_cent / 100),
-    );
     toast.success("Jahresangaben gespeichert.");
     if (Object.values(elsterErrors).some(({ eric }) => eric)) await recheckElster(jahr);
     router.refresh();
@@ -173,42 +211,29 @@ export function YearAngabenForm({
           <AngabeCheckbox field={register("kap.ueberpruefung")} error={elsterError("kap.ueberpruefung")}>
             Überprüfung des Steuereinbehalts beantragen
           </AngabeCheckbox>
-          <Field data-invalid={Boolean(sppbError)} className="mt-1">
-            <FieldLabel htmlFor={sppbNichtId}>
-              Genutzter Sparer-Pauschbetrag für nicht erklärte Kapitalerträge (€)
-            </FieldLabel>
-            <Input
-              id={sppbNichtId}
-              ref={sppbRef}
-              inputMode="decimal"
-              placeholder="0,00"
-              value={sppbText}
-              aria-invalid={Boolean(sppbError)}
-              aria-describedby={sppbError ? `${sppbNichtId}-error` : `${sppbNichtId}-hint`}
-              onBlur={sppbField.field.onBlur}
-              onChange={(event) => {
-                const raw = event.target.value;
-                setSppbText(raw);
-                if (!raw.trim()) {
-                  sppbField.field.onChange(undefined);
-                  return;
-                }
-                try {
-                  sppbField.field.onChange(parseEuro(raw));
-                } catch {
-                  sppbField.field.onChange(-1);
-                }
-              }}
-            />
-            {sppbError ? (
-              <FieldError id={`${sppbNichtId}-error`}>{sppbError}</FieldError>
-            ) : (
-              <FieldDescription id={`${sppbNichtId}-hint`}>
-                Nur ausfüllen, wenn Kapitalerträge anderer Banken nicht erklärt werden (bei Günstigerprüfung 0 €).
-              </FieldDescription>
-            )}
-          </Field>
+          <YearAmount
+            control={control}
+            name="kap.sparer_pb_nicht_erklaert_cent"
+            label="Genutzter Sparer-Pauschbetrag für nicht erklärte Kapitalerträge (€)"
+            error={elsterError("kap.sparer_pb_nicht_erklaert_cent")}
+          >
+            Nur ausfüllen, wenn Kapitalerträge anderer Banken nicht erklärt werden (bei Günstigerprüfung 0 €).
+          </YearAmount>
         </div>
+        {jahr >= 2026 ? (
+          <div className="grid gap-2 border-t pt-4">
+            <p className="text-sm font-semibold">Anlage SO · Kryptowerte</p>
+            <YearAmount
+              control={control}
+              name="krypto_ausserhalb_frist_cent"
+              label="Summe der Verkaufspreise für Kryptowerte, die du länger als ein Jahr gehalten hast (€)"
+              error={elsterError("krypto_ausserhalb_frist_cent")}
+            >
+              Wenn du {jahr} nur kürzer gehaltene Kryptowerte verkauft hast, trage 0 € ein. Ohne Verkäufe kannst du das
+              Feld leer lassen.
+            </YearAmount>
+          </div>
+        ) : null}
         {checkboxGroups.map(({ title, fields }) => (
           <div key={title} role="group" aria-label={title} className="grid gap-2 border-t pt-4">
             <p className="text-sm font-semibold">{title}</p>

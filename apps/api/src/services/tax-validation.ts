@@ -11,7 +11,7 @@ import { parseEnv } from "@tax-tracker/shared/env";
 import type { TaxRef } from "@tax-tracker/shared/steuer/berechne";
 import { BLOCKED_HERSTELLER_IDS, buildEst, mapEstFields, type EstTrace } from "@tax-tracker/shared/steuer/build-est";
 import { FELDER } from "@tax-tracker/shared/steuer/felder";
-import { DATENART, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
+import { DATENART, steuerjahrAbgeschlossen, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { database } from "../db";
 import { logEvent } from "../logger";
 import { usableCertificate } from "./certificates";
@@ -135,6 +135,9 @@ export function readYearValidation(tx: YearReader, userId: string, jahr: Support
     hash,
     view: {
       status,
+      filingBlocked: steuerjahrAbgeschlossen(jahr)
+        ? null
+        : `Du kannst die Erklärung für ${jahr} ab dem 1. Januar ${jahr + 1} an ELSTER übermitteln. Prüfung und PDF-Vorschau sind schon möglich.`,
       hasProfile: eingaben.profile !== null,
       eingabenSha256: hash,
       recheckBeforeSend:
@@ -212,6 +215,8 @@ export async function validateTaxYear(userId: string, jahr: SupportedTaxYear) {
   const { eingaben, hash, view } = readValidation(userId, jahr);
   const { profile } = eingaben;
   if (!profile) throw new TaxYearError(422, "Vervollständige zuerst dein Steuerprofil.");
+  const missingProceeds = view.serverMeldungen.fehler.find(({ code }) => code === "krypto-ausserhalb-frist");
+  if (missingProceeds) throw new TaxYearError(422, missingProceeds.text);
   const year = ensureTaxYear(userId, jahr);
   assertTaxYearWritable(database, year.id);
   const ticket = randomUUID().replaceAll("-", "");
@@ -361,6 +366,7 @@ export async function submitTaxYear(
   requireEricNotice(userId);
   const { eingaben, hash, view } = readValidation(userId, jahr);
   const { profile } = eingaben;
+  if (view.filingBlocked) throw new ConflictError(view.filingBlocked);
   if (mode === "sende" && view.recheckBeforeSend) throw new ConflictError(view.recheckBeforeSend);
   if (hash !== confirmedHash) {
     throw new ConflictError("Die Angaben wurden geändert. Prüfe die aktuelle Erklärung vor der Übermittlung.");

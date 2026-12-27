@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, setSystemTime, test } from "bun:test";
 import {
   codeName,
   ERIC,
@@ -106,6 +106,22 @@ test.each([
     Flag.VALIDIERE | Flag.PRUEFE_HINWEISE,
     undefined,
   );
+});
+
+test.each([
+  ["2026-12-31T22:59:59Z", Flag.VALIDIERE_OHNE_FREIGABEDATUM],
+  ["2026-12-31T23:00:00Z", Flag.VALIDIERE],
+] as const)("selects the local validation mode at %s in the German tax year", async (time, flag) => {
+  const { app, eric } = mockApp();
+  try {
+    setSystemTime(new Date(time));
+    await app.handle(request("/validate", { xml, datenartVersion: "ESt_2026", preview: true }));
+    expect(eric.bearbeiteVorgang).toHaveBeenCalledWith(xml, "ESt_2026", flag | Flag.PRUEFE_HINWEISE | Flag.DRUCKE, {
+      druck: { vorschau: true },
+    });
+  } finally {
+    setSystemTime();
+  }
 });
 
 test("requests an offline preview and returns the PDF as Base64", async () => {

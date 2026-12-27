@@ -79,7 +79,7 @@ Tax Tracker fordert die Bescheiddaten beim Senden der Erklärung an. Das lässt 
 Für den Abruf brauchst du dasselbe ELSTER-Zertifikat wie beim Senden. Die Daten ersetzen den Steuerbescheid
 nicht, haben keine Rechtswirkung und setzen keine Einspruchsfrist in Gang.
 
-Bei `Bescheid=1` verlangt ERiC 45.2.6.0 für 2022 bis 2025 auch `ArtRueckuebermittlung=INTERNET`.
+Bei `Bescheid=1` verlangt ERiC 45.2.6.0 für 2022 bis 2026 auch `ArtRueckuebermittlung=INTERNET`.
 Ohne diese Angabe scheitert die Prüfung mit Fehler `10150`, mit und ohne Steuernummer.
 
 ### Prüfreihenfolge
@@ -90,7 +90,10 @@ XML-Schema  →  Hersteller-ID  →  Plausibilität (Feldregeln)
 
 ### Schemaprüfung bei Hinweisen
 
-Die Jahresprüfung setzt `ERIC_VALIDIERE | ERIC_PRUEFE_HINWEISE`. Im [nativen Test](../../packages/eric/test/validate.ts)
+Vor dem 1. Januar 2027 prüft Tax Tracker den VZ 2026 lokal ohne Freigabedatum. Auch die PDF-Vorschau funktioniert bereits.
+Die API sperrt die Übermittlung bis zum Jahreswechsel in Deutschland. Danach gilt die reguläre Prüfung mit Hinweisen.
+
+Im [nativen Test](../../packages/eric/test/validate.ts)
 löst die Beispielerklärung einen Hinweis aus. Mit einem falschen Namespace für `ESt1A` meldete ERiC 44.3.6.0
 weiterhin nur diesen Hinweis (`610001003`). ERiC 45.2.6.0 meldet den Schemafehler (`610301200`).
 

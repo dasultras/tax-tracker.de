@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Eric, ERIC, Flag } from "../src/index";
+import { DATENART } from "../../shared/src/steuer/jahreswerte";
+import { Eric, ERIC, Flag, localValidationFlag } from "../src/index";
 
 const sandbox = mkdtempSync(join(tmpdir(), "eric-preview-"));
 const originalCwd = process.cwd();
@@ -11,8 +12,7 @@ process.chdir(sandbox);
 try {
   using eric = new Eric(sandbox);
   const filesBefore = readdirSync(sandbox, { recursive: true }).toSorted();
-  for (const year of [2022, 2023, 2024, 2025]) {
-    const datenartVersion = `ESt_${year}`;
+  for (const [year, datenartVersion] of Object.entries(DATENART)) {
     const datenTeil = `<DatenTeil>
       <Nutzdatenblock>
         <NutzdatenHeader version="11">
@@ -70,11 +70,19 @@ try {
     assert.match(xml, /<TransferHeader version="11">/);
     assert.ok(xml.includes(datenTeil));
 
-    const validation = eric.bearbeiteVorgang(xml, datenartVersion, Flag.VALIDIERE);
+    const flag = localValidationFlag(datenartVersion);
+    if (flag === Flag.VALIDIERE_OHNE_FREIGABEDATUM) {
+      const gated = eric.bearbeiteVorgang(xml, datenartVersion, Flag.VALIDIERE);
+      assert.deepEqual(
+        gated.fehler.map(({ fehlerId }) => fehlerId),
+        ["109000009"],
+      );
+    }
+    const validation = eric.bearbeiteVorgang(xml, datenartVersion, flag);
     assert.equal(validation.code, ERIC.ERIC_OK, `${datenartVersion}: ${validation.codeName} ${validation.rueckgabe}`);
     assert.equal(validation.pdf, undefined);
 
-    const preview = eric.bearbeiteVorgang(xml, datenartVersion, Flag.VALIDIERE | Flag.DRUCKE, {
+    const preview = eric.bearbeiteVorgang(xml, datenartVersion, flag | Flag.DRUCKE, {
       druck: { vorschau: true, fussText: "Tax Tracker" },
     });
     assert.equal(preview.code, ERIC.ERIC_OK, `${datenartVersion}: ${preview.codeName} ${preview.rueckgabe}`);

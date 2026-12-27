@@ -128,7 +128,10 @@ function renderYear(data: YearOverview, valid: unknown, failed = false) {
       row("Werbungskosten", werbungskostenCent),
       row("Pauschbetrag", vorschau.pauschbetragCent),
     );
-    if (vorschau.ueberPauschbetragCent > 0) sums.append(row("Über dem Pauschbetrag", vorschau.ueberPauschbetragCent));
+    if (vorschau.ueberPauschbetragCent > 0)
+      sums.append(
+        row(jahr >= 2026 ? "Zusätzlich zum Pauschbetrag" : "Über dem Pauschbetrag", vorschau.ueberPauschbetragCent),
+      );
     card.append(sums);
   }
   const check = !submission
