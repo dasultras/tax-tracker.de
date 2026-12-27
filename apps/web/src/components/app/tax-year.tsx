@@ -1,4 +1,8 @@
-import { supportedTaxYearSchema, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
+import {
+  DEFAULT_TAX_YEAR,
+  supportedTaxYearSchema,
+  type SupportedTaxYear,
+} from "@tax-tracker/shared/steuer/jahreswerte";
 import { LockKeyhole } from "lucide-react";
 
 export const TAX_YEAR_COOKIE = "tax_year";
@@ -8,9 +12,9 @@ export function parseTaxYear(value: string | string[] | null | undefined): Suppo
   return parsed.success ? parsed.data : undefined;
 }
 
-/** `?jahr=` als Deep-Link vor dem gemerkten Jahr aus dem Cookie, sonst 2025. */
+/** `?jahr=` als Deep-Link vor dem gemerkten Jahr aus dem Cookie, sonst `DEFAULT_TAX_YEAR`. */
 export function selectedTaxYear(query: string | string[] | undefined, cookie: string | undefined): SupportedTaxYear {
-  return parseTaxYear(query) ?? parseTaxYear(cookie) ?? 2025;
+  return parseTaxYear(query) ?? parseTaxYear(cookie) ?? DEFAULT_TAX_YEAR;
 }
 
 export function TransmittedNotice() {

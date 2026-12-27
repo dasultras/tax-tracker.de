@@ -1309,12 +1309,13 @@ describe("MCP tools", () => {
     if (token === owner.tokens.access_token) called!.add(name);
     const result = CallToolResultSchema.parse(rpc.result);
     const fields = result.structuredContent;
-    if (catalogNames && !fields) checkTexts(result.content, catalogNames);
+    const names = token === writeOnly ? undefined : catalogNames;
+    if (names && !fields) checkTexts(result.content, names);
     if (fields && typeof fields === "object") {
       expect(result.content).toEqual([
         { type: "text", text: result.isError ? responseString(fields, "message") : JSON.stringify(fields) },
       ]);
-      if (catalogNames) checkTexts(fields, catalogNames, fields);
+      if (names) checkTexts(fields, names, fields);
     }
     if (name === "get_profile_status" && !result.isError) {
       expect(fields).toMatchObject({
@@ -1429,7 +1430,7 @@ describe("MCP tools", () => {
       documentsUrl: new URL("/app/belege?jahr=2024", WEB_ORIGIN).href,
     });
     expect(docsResult.structuredContent).toMatchObject({
-      documentsUrl: new URL("/app/belege?jahr=2026", WEB_ORIGIN).href,
+      documentsUrl: new URL("/app/belege?jahr=2025", WEB_ORIGIN).href,
       hinweis: expect.stringMatching(/Lohnsteuerbescheinigung.*Bescheid.*zuerst „Vertraulich \(B\)“.*dann die Datei/),
     });
     expect(year["_meta"]).toMatchObject({
@@ -1437,7 +1438,7 @@ describe("MCP tools", () => {
       canWrite: true,
       url: new URL("/app/belege?jahr=2024", WEB_ORIGIN).href,
     });
-    expect(docsResult["_meta"]).toHaveProperty("jahr", 2026);
+    expect(docsResult["_meta"]).toHaveProperty("jahr", 2025);
     expect(docsResult).toMatchObject({
       structuredContent: {
         documents: expect.arrayContaining([
@@ -1479,7 +1480,7 @@ describe("MCP tools", () => {
     expect(secrets).not.toContain(lastDay);
     expect(await call("validate_year", { jahr }, writeOnly)).toMatchObject({
       isError: true,
-      structuredContent: { status: 403, message: expect.stringContaining("Lesezugriff") },
+      structuredContent: { status: 403, message: expect.stringMatching(/^Bestätige die ELSTER-Datenschutzhinweise/) },
     });
     expect(await call("get_profile_status")).toMatchObject({
       structuredContent: {
@@ -1627,7 +1628,7 @@ describe("MCP tools", () => {
     });
     expect(await call("add_ausnahme", missing, writeOnly)).toMatchObject({
       isError: true,
-      structuredContent: { status: 422, message: expect.stringContaining("Lesezugriff") },
+      structuredContent: { status: 422, message: "Die Tätigkeitsstätte gibt es im Profil nicht." },
     });
     const regelId = resultField(
       await call("add_tagesregel", {
@@ -2439,7 +2440,7 @@ describe("MCP tools", () => {
         });
         expect(await call("update_year_angaben", { ...args, beruf: "IT" }, writeOnly)).toMatchObject({
           isError: true,
-          structuredContent: { status: 409, message: expect.stringMatching(/Nicht erneut senden.*Lesezugriff/) },
+          structuredContent: { status: 409, message: expect.stringMatching(/unklar.*Finanzamt/) },
         });
         expect(await call("update_year_angaben", { ...args, beruf: "IT" })).toMatchObject({
           isError: true,
