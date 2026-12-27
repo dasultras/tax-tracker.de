@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { EntrySchema, type Entry } from "../../shared/src/contracts/entry";
+import { defaultAngaben } from "../../shared/src/contracts/tax-year";
 import { berechne, type TaxEntry } from "../../shared/src/steuer/berechne";
 import { buildEst } from "../../shared/src/steuer/build-est";
 import { DATENART, supportedTaxYearSchema } from "../../shared/src/steuer/jahreswerte";
@@ -598,6 +600,97 @@ try {
       const refundResult = eric.bearbeiteVorgang(refundXml, datenart, validationFlag);
       assert.equal(refundResult.code, ERIC.ERIC_OK, `${datenart} ${name} refund: ${refundResult.rueckgabe}`);
       assert.deepEqual(refundResult.fehler, []);
+    }
+
+    const minimal = {
+      lstb: {
+        arbeitgeber_label: "Beispiel",
+        steuerklasse: 1,
+        brutto_cent: 3_000_000,
+        lohnsteuer_cent: 400_000,
+        soli_cent: 0,
+        kist_cent: 36_000,
+        rv_an_cent: 279_000,
+        rv_ag_cent: 279_000,
+        kv_an_cent: 240_000,
+        pv_an_cent: 45_000,
+        av_an_cent: 36_000,
+      },
+      "n.wege": { staette_id: "office", wohnort_id: "home", km: 15, km_pkw: 15, km_sammel: 0, km_oepnv: 0 },
+      "n.homeoffice": {},
+      "n.arbeitsmittel": device.payload,
+      "n.berufsverband": { betrag_cent: 12_000, gewerkschaft: false },
+      "n.fortbildung": { betrag_cent: 35_000 },
+      "n.reise": { tage: 1, fahrtkosten_cent: 6_000 },
+      "n.verpflegung": { tage_8h: 3, tage_anab: 0, tage_24h: 0 },
+      "n.sonstige": { betrag_cent: 1_600, art: "kontofuehrung" },
+      "kap.bescheinigung": {
+        institut_label: "Bank",
+        ertraege_cent: 120_000,
+        aktien_gewinn_cent: 0,
+        verlustbescheinigung_aktien_cent: 0,
+        verlustbescheinigung_sonst_cent: 0,
+        sparer_pb_cent: 80_000,
+        kapest_cent: 10_000,
+        soli_cent: 550,
+        kist_cent: 0,
+      },
+      "kap.ohne_abzug": { quelle_label: "Bank", inland: false, ertraege_cent: 55_000 },
+      "so.veraeusserung": {
+        asset: "BTC",
+        plattform: "Broker",
+        angeschafft_am: `${jahr}-03-01`,
+        veraeussert_am: `${jahr}-05-01`,
+        erloes_cent: 180_000,
+        anschaffung_cent: 40_000,
+        wk_cent: 0,
+      },
+      "so.leistung": { betrag_cent: 40_000, art: "staking" },
+      "sa.kirchensteuer": { betrag_cent: 18_000, richtung: "gezahlt" },
+      "sa.spende": { betrag_cent: 5_000, empfaenger_art: "gemeinnuetzig" },
+      "vor.kv_meldung": { kv_basis_cent: 120_000, pv_cent: 25_000 },
+      "vor.versicherung": { betrag_cent: 8_000, art: "bu" },
+      "est1a.lohnersatz": { betrag_cent: 80_000, ausland: false },
+      offen: {},
+    } satisfies { [E in Entry as E["kind"]]: E["payload"] };
+    for (const [kind, payload] of Object.entries(minimal)) {
+      const entry = {
+        id: kind,
+        ...EntrySchema.parse({
+          ...metadata,
+          kind,
+          payload,
+          ...(kind === "n.arbeitsmittel" && { datum: device.datum }),
+        }),
+      };
+      const details = {
+        ...defaultAngaben,
+        beruf: angaben.beruf,
+        kap: { guenstiger: kind === "kap.bescheinigung", ueberpruefung: false },
+        ...(jahr >= 2026 && kind === "so.veraeusserung" && { krypto_ausserhalb_frist_cent: 0 }),
+      };
+      const single = berechne(
+        jahr,
+        profile,
+        { angaben: details },
+        [entry],
+        entry.kind === "n.arbeitsmittel" ? [entry] : [],
+        kind === "n.wege" || kind === "n.homeoffice" ? kalender : keinKalender,
+      );
+      const label = `${datenart} ${kind}`;
+      assert.deepEqual(single.fehler, [], label);
+      const declaration = buildEst(jahr, single.eingaben, ticket, "validiere");
+      const result = eric.bearbeiteVorgang(declaration.xml, datenart, validationFlag);
+      assert.deepEqual(
+        result.fehler.map(({ fehlerId, feldkennung }) => [fehlerId, feldkennung]),
+        [],
+        label,
+      );
+      assert.equal(result.code, ERIC.ERIC_OK, label);
+      if (jahr >= 2026 && kind === "n.fortbildung") {
+        assert.match(declaration.xml, /<E0206305>0<\/E0206305>/);
+        assert.deepEqual(declaration.trace.E0206305?.ref, { entryIds: [entry.id] });
+      }
     }
 
     assert.deepEqual(readdirSync(sandbox), filesBefore);

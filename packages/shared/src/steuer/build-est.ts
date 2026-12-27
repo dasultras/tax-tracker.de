@@ -486,7 +486,7 @@ export function mapEstFields(jahr: SupportedTaxYear, input: ReturnType<typeof be
       sumBy(refunds, ({ payload }) => payload.zuschuss_cent ?? 0),
       "down",
     );
-    write("fortbildungErstattung", refund * 100, refs(refunds));
+    write("fortbildungErstattung", refund * 100, refs(refunds.length ? refunds : fortbildung), 1, true);
     write("fortbildungSum", (gross - refund) * 100, refs(fortbildung), 1, true);
   } else costs(fortbildung, "fortbildungText", "fortbildungBetrag", "fortbildungSum");
 
