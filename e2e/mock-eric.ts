@@ -63,19 +63,28 @@ function toStnr13(bescheid: string, landesNr: string, bufaNr: string): string | 
   return `${bufaNr}0${match[2]}${match[3]}`;
 }
 
-const pdfObjects = [
-  "<< /Type /Catalog /Pages 2 0 R >>",
-  "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-  "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>",
-];
-let pdf = "%PDF-1.4\n";
-const offsets = pdfObjects.map((content, index) => {
-  const offset = pdf.length;
-  pdf += `${index + 1} 0 obj\n${content}\nendobj\n`;
-  return `${String(offset).padStart(10, "0")} 00000 n \n`;
-});
-pdf += `xref\n0 4\n0000000000 65535 f \n${offsets.join("")}trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`;
-const pdfBase64 = Buffer.from(pdf).toString("base64");
+function mockPdfBase64(datenartVersion: string, ticket?: string): string {
+  const year = datenartVersion.match(/\d{4}$/)?.[0] ?? "";
+  const stream = `BT /F1 36 Tf 54 754 Td (Testvorschau) Tj 0 -48 Td /F1 24 Tf (Steuerjahr ${year}) Tj ET`;
+  const pdfObjects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`,
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = pdfObjects.map((content, index) => {
+    const offset = Buffer.byteLength(pdf);
+    pdf += `${index + 1} 0 obj\n${content}\nendobj\n`;
+    return `${String(offset).padStart(10, "0")} 00000 n \n`;
+  });
+  const size = pdfObjects.length + 1;
+  pdf += `xref\n0 ${size}\n0000000000 65535 f \n${offsets.join("")}trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${Buffer.byteLength(pdf)}\n`;
+  if (ticket) pdf += `% ${ticket}\n`;
+  return Buffer.from(`${pdf}%%EOF\n`).toString("base64");
+}
+
 const PIN = "123456";
 
 const isSealedFixture = ({ pfxEncBase64, pin }: { pfxEncBase64: string; pin: string }) =>
@@ -170,7 +179,7 @@ const server = Bun.serve({
           valid,
           fehler,
           hinweise: [],
-          ...(valid && preview ? { pdfBase64 } : {}),
+          ...(valid && preview ? { pdfBase64: mockPdfBase64(body.data.datenartVersion) } : {}),
         } satisfies ValidationReport);
       },
     },
@@ -215,7 +224,7 @@ const server = Bun.serve({
           hinweise: [],
           telenummer: "T-4711",
           transferticket: `${ticket}${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`,
-          pdfBase64: Buffer.from(pdf.replace("%%EOF", `% ${ticket}\n%%EOF`)).toString("base64"),
+          pdfBase64: mockPdfBase64(body.data.datenartVersion, ticket),
         } satisfies SubmissionReport);
       },
     },
