@@ -1,7 +1,7 @@
 import { documentsCard, listedEntries, savedEntry } from "@tax-tracker/shared/contracts/cards";
 import { DOCUMENT_MAX_BYTES, DOCUMENT_MIME_TYPES } from "@tax-tracker/shared/contracts/document";
 import { entryUpdate } from "./changes";
-import { app, button, el, icon, main, reportChange, success } from "./ui";
+import { app, button, el, icon, main, refreshFailed, reportChange, success } from "./ui";
 
 type Documents = ReturnType<typeof documentsCard.parse>;
 type Failure = { name: string; reason: string };
@@ -105,7 +105,7 @@ export async function showDocuments(initial: Documents, signal: AbortSignal) {
     if (fresh.success) current = fresh.data;
     const docs = renderList(failures, feedback);
     if (host?.serverTools && !fresh.success) {
-      card.append(el("p", "hint sub", "Aktualisierung fehlgeschlagen. Du siehst den letzten Stand."));
+      card.append(el("p", "hint sub", refreshFailed));
       return;
     }
     if (!current["_meta"].canWrite) return;
