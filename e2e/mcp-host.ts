@@ -31,6 +31,7 @@ async function show(name: string, args: Record<string, unknown>, theme: "light" 
   const result = CallToolResultSchema.parse(await rpc("tools/call", { name, arguments: args }));
   window.remountCard = async () => {
     const frame = document.createElement("iframe");
+    frame.allow = "local-network-access *; loopback-network *";
     frame.sandbox.add("allow-scripts", "allow-forms");
     document.body.replaceChildren(frame);
     document.body.style.backgroundColor = theme === "dark" ? "#19171a" : "white";

@@ -83,3 +83,18 @@ export const taskCard = z.union([
     setupUrl: z.optional(z.url({ protocol: /^https?$/ })),
   }),
 ]);
+
+export const documentsCard = z.object({
+  structuredContent: z.object({
+    documents: z.array(
+      z.object({
+        id: z.string(),
+        klasse: z.enum(["B", "C"]),
+        filename: optionalString,
+        linkedSubmission: z.boolean(),
+        linkedEntries: z.array(z.object({ jahr: z.number(), titel: z.string() })),
+      }),
+    ),
+  }),
+  _meta: z.object({ jahr: z.number(), canWrite: z.boolean(), url: z.url({ protocol: /^https?$/ }) }),
+});

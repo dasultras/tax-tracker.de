@@ -36,6 +36,7 @@ Nicht rein gehören Fachregeln (sie stehen im [Datenmodell](../Datenmodell.md)),
 | [0014](0014-belegabruf-mit-vorschau.md)                 | Die App speichert nur ausgewählte Werte aus ELSTER-Bescheinigungen   |
 | [0015](0015-karten-im-chat-mit-mcp-apps.md)             | Karten im Chat verwenden MCP Apps                                    |
 | [0016](0016-einrichtung-und-abruf-im-chat.md)           | Einrichtung und Abruf aus dem Chat brauchen eine Web-Session         |
+| [0017](0017-einmal-adresse-fuer-belege.md)              | Die Belegkarte lädt Dateien über eine Einmal-Adresse hoch            |
 
 ## Vorlage
 

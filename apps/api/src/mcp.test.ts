@@ -640,8 +640,15 @@ describe("MCP OAuth", () => {
     );
     expect(deniedModernWrite.status).toBe(403);
     expect(deniedModernWrite.headers.get("www-authenticate")).toContain(mcpTaxWriteScope);
+    expect(JSON.stringify(readCatalog)).not.toContain("create_document_upload");
+    expect(
+      await rpcResult(
+        await postMcp("tools/call", { name: "list_documents", arguments: {} }, readOnlyTokens.access_token),
+      ),
+    ).toMatchObject({ result: { _meta: { canWrite: false } } });
     const deniedWrites = await Promise.all(
       [
+        "create_document_upload",
         "add_entry",
         "update_entry",
         "delete_entry",
@@ -679,6 +686,7 @@ describe("MCP OAuth", () => {
         tokens.access_token,
       ),
     );
+    expect(initialized).toHaveProperty("result.instructions", expect.stringMatching(/hochladen.*list_documents/i));
     expect(initialized).toMatchObject({
       result: {
         protocolVersion: LATEST_PROTOCOL_VERSION,
@@ -958,8 +966,12 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
     "get_kalender",
     "get_profile_status",
     "get_year_status",
+    "list_documents",
     "update_entry",
   ]);
+  expect(result.tools.find((tool) => tool.name === "create_document_upload")).toMatchObject({
+    _meta: { ui: { visibility: ["app"] } },
+  });
   const uri = cardTools[0]["_meta"].ui.resourceUri;
   expect(uri).toMatch(/^ui:\/\/tax-tracker\/[a-f0-9]+\.html$/);
   for (const tool of cardTools) expect(tool["_meta"].ui.resourceUri).toBe(uri);
@@ -970,8 +982,8 @@ test("isolates account data and keeps Class B plaintext out of every MCP tool re
         {
           uri,
           mimeType: "text/html;profile=mcp-app",
-          text: expect.stringContaining("Content-Security-Policy"),
-          _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] } } },
+          text: expect.stringContaining(`connect-src ${new URL(WEB_ORIGIN).origin}/api/v1/documents/upload;`),
+          _meta: { ui: { csp: { connectDomains: [new URL(WEB_ORIGIN).origin], resourceDomains: [] } } },
         },
       ],
     },
@@ -1279,8 +1291,29 @@ describe("MCP tools", () => {
     });
   });
 
+  test("keeps the single-use address out of model content and logs", async () => {
+    const result = await call("create_document_upload");
+    const url = new URL(responseString(result["_meta"], "uploadUrl"));
+    expect(url.origin).toBe(new URL(WEB_ORIGIN).origin);
+    expect(url.pathname).toBe("/api/v1/documents/upload");
+    expect(url.search).toBe("");
+    expect(url.hash).toMatch(/^#[A-Za-z0-9_-]{43}$/);
+    expect(result.content).toEqual([]);
+    expect(result.structuredContent).toBeUndefined();
+    expect(logOutput(logs)).not.toContain(url.hash.slice(1));
+    expect(await call("create_document_upload", {}, writeOnly)).toHaveProperty("_meta.uploadUrl");
+  });
+
   test("redacts filenames and isolates documents by account", async () => {
     const docsResult = await call("list_documents");
+    const year = await call("list_documents", { jahr: 2024 });
+    expect(year.structuredContent).toEqual(docsResult.structuredContent);
+    expect(year["_meta"]).toMatchObject({
+      jahr: 2024,
+      canWrite: true,
+      url: new URL("/app/belege?jahr=2024", WEB_ORIGIN).href,
+    });
+    expect(docsResult["_meta"]).toHaveProperty("jahr", 2025);
     expect(docsResult).toMatchObject({
       structuredContent: {
         documents: expect.arrayContaining([
