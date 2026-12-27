@@ -21,7 +21,7 @@ const DIENSTE = [
   { name: "Web-App (Next.js)", icon: AppWindow },
   { name: "API & Rechenkern", icon: Calculator },
   { name: "Datenbank & Belege", icon: Database },
-  { name: "ERiC 44.3.6.0", icon: FileCheck2 },
+  { name: "ERiC 45.2.6.0", icon: FileCheck2 },
 ] as const;
 
 function Kante({ icon: Icon, children }: { icon: typeof ArrowDown; children: string }) {

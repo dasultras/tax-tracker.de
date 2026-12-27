@@ -1,3 +1,4 @@
+import { USER_NOT_RECEIVED_ERIC_CODE } from "@tax-tracker/shared/contracts/certificate";
 import {
   CommuteDistanceSchema,
   NonEmptyStringSchema,
@@ -71,19 +72,29 @@ function project({ commute_distances = [], ...profile }: StoredProfile) {
   };
 }
 
-function submissionProfiles(db: Pick<typeof database, "query">, userId: string, yearIds: string[]) {
+function submissionProfiles(
+  db: Pick<typeof database, "query">,
+  userId: string,
+  yearIds: string[],
+  purpose: "year" | "redaction",
+) {
   return db.query.submissions
     .findMany({
       columns: { ticket: true, profileEnc: true },
-      where: (row, { and, eq, inArray, isNotNull }) =>
-        and(inArray(row.taxYearId, yearIds), eq(row.mode, "sende"), isNotNull(row.profileEnc)),
+      where: (row, { and, eq, inArray, isNotNull, ne }) =>
+        and(
+          inArray(row.taxYearId, yearIds),
+          eq(row.mode, "sende"),
+          isNotNull(row.profileEnc),
+          purpose === "year" ? ne(row.ericCode, USER_NOT_RECEIVED_ERIC_CODE) : undefined,
+        ),
     })
     .sync()
     .map(({ ticket, profileEnc }) => decode(profileEnc!, userId, ticket));
 }
 
 export function readProfile(db: Pick<typeof database, "query">, userId: string, yearId?: string) {
-  const submitted = yearId && submissionProfiles(db, userId, [yearId])[0];
+  const submitted = yearId && submissionProfiles(db, userId, [yearId], "year")[0];
   if (submitted) return project(submitted);
   const blob = snapshot(db, userId);
   return blob ? project(decode(blob, userId)) : { profile: null, commuteDistances: [] };
@@ -102,6 +113,7 @@ export function profilesForRedaction(userId: string, db: Pick<typeof database, "
     db,
     userId,
     years.map(({ id }) => id),
+    "redaction",
   );
   const { profile } = readProfile(db, userId);
   return profile ? [profile, ...submitted] : submitted;
@@ -219,6 +231,7 @@ export async function getProfileStatus(userId: string): Promise<ProfileStatus> {
   const missing = profile ? missingProfileBlocks(profile) : new Set<string>();
   const complete = (block: string) => profile !== null && !missing.has(block);
   return {
+    profileComplete: profile !== null && missing.size === 0,
     ...(profile
       ? {
           wohnorte: wohnortZeitraeume(profile.adressen).map((period, index) => ({

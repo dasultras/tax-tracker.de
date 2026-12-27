@@ -22,6 +22,11 @@ Bun monorepo, early development: breaking changes allowed.
 - Never read or edit `.env*` (except `.env.example`), dependencies, build output, or generated files. Let Bun update `bun.lock`.
 - Data classes per `docs/Datenmodell.md`: never expose Class A (certificates, PIN) or raw Class B (tax profile, IDs, IBAN, ERiC errors containing profile values) to MCP. Never keep `eric.log` permanently.
 - The MCP tool catalog in `apps/api/src/__snapshots__/mcp.test.ts.snap` is a public contract. Removing or narrowing a tool or field is breaking (`!`).
+- Start MCP descriptions with the task, card and next action.
+- Give protected links to users. Never ask agents to open them or request private values.
+- Point to a reachable tool or safe link whenever a task continues elsewhere.
+- Keep guidance visible to the model. Keep Class A and raw Class B out of cards too.
+- Separate validation from transmission. Only users submit. Never explain a false certificate status.
 - Record architecture decisions, and only those, as MADRs in `docs/decisions/`.
 
 ## Commands
@@ -37,4 +42,4 @@ Bun monorepo, early development: breaking changes allowed.
 - Keep unfinished work unreachable through navigation and MCP tool registration.
 - Conventional Commits for commits and PR titles; the PR title becomes the squash commit subject. Follow `.github/pull_request_template.md`.
 - Required checks: `verify` (check, test, build), `docker`, `e2e`. `pr-title` lints the title.
-- Capture PR media only from E2E or dev fixtures, never from a checkout with real data: call `capturePrMedia(page, "kebab-case-name")` from `e2e/pr-media.ts`, run `CAPTURE_PR_MEDIA=1 bun run test:e2e`, and attach `test-results/*/pr-media-*.png` plus the sibling `video.webm` with `gh pr create|edit --attach <file>`.
+- Capture PR media only from E2E or dev fixtures, never from a checkout with real data: call `capturePrMedia(page, "kebab-case-name")` from `e2e/pr-media.ts`, run `CAPTURE_PR_MEDIA=1 bun run test:e2e`, and attach `test-results/*/pr-media-*.png` plus the sibling `video.webm` with `gh pr create|edit --attach <file>`. Capturing uses full Chromium, because the headless shell cannot render PDFs: `bun x --no-install playwright install --with-deps chromium`.

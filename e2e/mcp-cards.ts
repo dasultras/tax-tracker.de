@@ -1,0 +1,599 @@
+import { execFileSync } from "node:child_process";
+import { expect, type Page, type Request } from "@playwright/test";
+import { acknowledgeEricNotice } from "./eric-notice";
+import { capturePrMedia } from "./pr-media";
+
+export const cardAccount = "Mika";
+
+export const wage = {
+  arbeitgeber_label: "Playwright GmbH",
+  steuerklasse: 1,
+  brutto_cent: 4_213_725,
+  lohnsteuer_cent: 600_000,
+  soli_cent: 0,
+  kist_cent: 0,
+  rv_an_cent: 0,
+  rv_ag_cent: 0,
+  kv_an_cent: 0,
+  pv_an_cent: 0,
+  av_an_cent: 0,
+};
+
+export async function testCards(
+  page: Page,
+  accessToken: string,
+  readOnly: boolean,
+  callTool: (name: string, args: object) => Promise<unknown>,
+) {
+  const host = execFileSync("bun", ["build", "e2e/mcp-host.ts", "--format=iife", "--minify"], { encoding: "utf8" });
+  await page.route("**/mcp-test-host", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><style>body{margin:0}iframe{display:block;width:100%;border:none}</style>`,
+    }),
+  );
+  let dropReply: string | undefined;
+  await page.route("**/mcp", async (route) => {
+    const request = route.request();
+    const headers = { ...request.headers(), authorization: `Bearer ${accessToken}` };
+    if (!dropReply || request.postDataJSON().params.name !== dropReply) return route.continue({ headers });
+    dropReply = undefined;
+    await route.fetch({ headers });
+    await route.abort("connectionreset");
+  });
+  await page.goto("/mcp-test-host");
+  await page.addScriptTag({ content: host });
+  const frame = page.frameLocator("iframe");
+  const control = (name: string | RegExp) => frame.getByRole("button", { name, exact: true });
+  const jahr = 2025;
+  async function show(name: string, args: Record<string, unknown>, dark = false, tools = true) {
+    await page.evaluate(
+      (params) => window.showCard(params.name, params.args, params.dark ? "dark" : "light", params.tools),
+      { name, args, dark, tools },
+    );
+    await expect(frame.locator("article")).toBeVisible();
+  }
+  async function remount() {
+    await page.evaluate(() => window.remountCard());
+    await expect(frame.locator("article")).toBeVisible();
+  }
+  async function fit(width: number) {
+    await page.mouse.move(0, 0);
+    await page.setViewportSize({ width, height: 800 });
+    await expect.poll(() => frame.locator("body").evaluate((node) => node.scrollWidth)).toBe(width);
+    await expect
+      .poll(() =>
+        frame
+          .locator("body")
+          .evaluate(
+            (node) => node.scrollHeight <= node.clientHeight + 1 && node.scrollHeight <= window.innerHeight + 1,
+          ),
+      )
+      .toBe(true);
+    const height = await page.locator("iframe").evaluate((node) => node.clientHeight);
+    await page.setViewportSize({ width, height });
+  }
+  const toggle = (name: RegExp) => frame.getByRole("switch", { name });
+  const save = control("Speichern");
+  const backToChat = () =>
+    frame.locator("body").evaluate((body) => body.ownerDocument.dispatchEvent(new Event("visibilitychange")));
+  if (readOnly) {
+    await show("list_documents", { jahr });
+    await expect(frame.getByRole("heading", { name: "Belege 2025" })).toBeVisible();
+    await expect(frame.locator("button,input")).toHaveCount(0);
+    await show("get_antraege", { jahr });
+    await expect(toggle(/Sparzulage/)).toBeDisabled();
+    await expect(save).toHaveCount(0);
+    await show("get_kalender", { jahr, monat: 2 }, true);
+    await fit(320);
+    await expect(frame.getByRole("heading", { name: "Februar 2025" })).toBeVisible();
+    await expect(control(/^19\. Februar/)).toBeDisabled();
+    await expect(control("Speichern")).toHaveCount(0);
+    await expect(frame.locator("article")).toHaveCSS("background-color", "rgb(40, 17, 35)");
+    return;
+  }
+  await callTool("add_entry", { jahr: 2023, kind: "offen", titel: "Bürostuhl", herkunft: "beleg", payload: {} });
+  const docs = { jahr: 2023 };
+  await page.context().grantPermissions(["local-network-access"]);
+  await show("list_documents", docs);
+  const files = frame.locator('input[type="file"]');
+  const upload = control("Dateien auswählen");
+  const assign = control("Beleg zuordnen");
+  const receipt = { name: "Rechnung.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7\nStuhl\n%%EOF") };
+  await fit(552);
+  await expect(upload).toBeVisible();
+  await expect(files).toHaveAttribute("accept", "application/pdf,image/jpeg,image/png,image/webp");
+  const calls: string[] = [];
+  const trackTools = (request: Request) => {
+    if (new URL(request.url()).pathname === "/mcp") calls.push(request.postDataJSON().params.name);
+  };
+  page.on("request", trackTools);
+  const hostPage = page.locator("body");
+  await expect(hostPage).not.toHaveAttribute("data-link");
+  await expect(frame.getByText(/Lohnsteuerbescheinigungen und Bescheide.*Vertraulich \(B\)/)).toBeVisible();
+  await control("Belege öffnen").click();
+  await expect(hostPage).toHaveAttribute("data-link", new URL("/app/belege?jahr=2023", page.url()).href);
+  expect(calls).not.toContain("create_document_upload");
+  await hostPage.evaluate((body) => body.removeAttribute("data-link"));
+  await files.evaluate((input) => {
+    const data = new DataTransfer();
+    data.items.add(new File([new Uint8Array(26 * 1024 * 1024)], "Zu groß.pdf", { type: "application/pdf" }));
+    data.items.add(new File([], "Leer.pdf", { type: "application/pdf" }));
+    if (!(input instanceof HTMLInputElement)) throw new Error();
+    input.files = data.files;
+    input.dispatchEvent(new Event("change"));
+  });
+  await expect(frame.getByText(/höchstens 25 MiB/)).toHaveCount(2);
+  await expect(upload).toBeVisible();
+  page.off("request", trackTools);
+  expect(calls).not.toContain("create_document_upload");
+  const chooser = page.waitForEvent("filechooser");
+  await upload.click();
+  await (await chooser).setFiles([{ ...receipt, name: "<b>Fehler.pdf", buffer: Buffer.from("invalid") }, receipt]);
+  await expect(frame.getByText("<b>Fehler.pdf")).toBeVisible();
+  await expect(frame.getByText(/Dateiinhalt passt nicht/)).toBeVisible();
+  await expect(frame.getByText("Rechnung.pdf")).toBeVisible();
+  await expect(frame.getByText("Offen", { exact: true })).toBeVisible();
+  await assign.click();
+  const picker = frame.getByRole("combobox", { name: "Eintrag", exact: true });
+  await expect(picker).toBeVisible();
+  await picker.selectOption({ label: "Bürostuhl" });
+  dropReply = "list_documents";
+  await control("Zuordnen").click();
+  await expect(frame.getByText(/Aktualisierung fehlgeschlagen/)).toBeVisible();
+  await expect(upload).toBeEnabled();
+  await expect(assign).toBeEnabled();
+  await remount();
+  await expect(frame.getByText("Zugeordnet: Bürostuhl")).toBeVisible();
+  await files.setInputFiles({ ...receipt, name: "Quittung.pdf", buffer: Buffer.from("%PDF-1.7\nQuittung\n%%EOF") });
+  await expect(frame.locator("dt")).toHaveText(["Quittung.pdf", "Rechnung.pdf"]);
+  await fit(552);
+  await capturePrMedia(page, "upload-desktop");
+  await fit(390);
+  await capturePrMedia(page, "upload-mobile");
+  await show("list_documents", docs, true);
+  await expect(upload).toBeVisible();
+  const documentsRefresh = Promise.withResolvers<void>();
+  await page.route("**/mcp", (route) => documentsRefresh.promise.then(() => route.fallback()), { times: 1 });
+  try {
+    await Promise.all([page.waitForRequest("**/mcp"), remount()]);
+    await expect(frame.locator("dt")).toHaveText(["Quittung.pdf", "Rechnung.pdf"]);
+    await expect(frame.locator("button,input")).toHaveCount(0);
+  } finally {
+    documentsRefresh.resolve();
+  }
+  await expect(upload).toBeVisible();
+  await fit(320);
+  await capturePrMedia(page, "upload-dark");
+  let attempt = 0;
+  await page.route(
+    "**/api/v1/documents/upload",
+    (route) => (++attempt === 2 ? route.abort("connectionreset") : route.continue()),
+    { times: 5 },
+  );
+  await files.setInputFiles(
+    Array.from({ length: 5 }, (_, i) => ({
+      ...receipt,
+      name: `Beleg ${i}.pdf`,
+      buffer: Buffer.from(`%PDF-1.7\n${i}\n%%EOF`),
+    })),
+  );
+  await expect(frame.locator("dl > div").filter({ hasText: "Beleg 1.pdf" })).toContainText("Upload nicht bestätigt.");
+  await expect(frame.getByText("Beleg 4.pdf")).toBeVisible();
+  await expect(upload).toBeVisible();
+  await expect(frame.getByText(/blockiert/)).toHaveCount(0);
+  await page.route("**/api/v1/documents/upload", (route) => route.abort(), { times: 1 });
+  dropReply = "list_documents";
+  await files.setInputFiles(receipt);
+  await expect(frame.getByText(/Aktualisierung fehlgeschlagen/)).toBeVisible();
+  await expect(frame.locator("dl > div").filter({ hasText: "Rechnung.pdf" })).toContainText("Upload nicht bestätigt.");
+  await expect(upload).toBeVisible();
+  await expect(assign).toBeEnabled();
+  dropReply = "list_documents";
+  await remount();
+  await expect(frame.getByText(/Aktualisierung fehlgeschlagen/)).toBeVisible();
+  await expect(frame.getByText(/blockiert/)).toHaveCount(0);
+  await expect(frame.getByText("Quittung.pdf")).toBeVisible();
+  await expect(upload).toBeEnabled();
+  await expect(assign).toBeEnabled();
+  await remount();
+  await expect(upload).toBeVisible();
+  await expect(frame.getByText("Und 1 weitere")).toBeVisible();
+  await expect(frame.locator("dt")).toHaveCount(5);
+  await expect(frame.getByText("Offen", { exact: true })).toHaveCount(5);
+  await page.route("**/api/v1/documents/upload", (route) => route.abort(), { times: 1 });
+  dropReply = "list_documents";
+  await files.setInputFiles(receipt);
+  await expect(frame.getByText(/Aktualisierung fehlgeschlagen/)).toBeVisible();
+  await expect(frame.getByText(/Upload.*Chat.*blockiert/)).toBeVisible();
+  await expect(upload).toHaveCount(0);
+  await control("Belege in der Web-App öffnen").click();
+  await expect(page.locator("body")).toHaveAttribute("data-link", new URL("/app/belege?jahr=2023", page.url()).href);
+  await show("list_documents", docs, false, false);
+  await expect(frame.getByText("Und 1 weitere")).toBeVisible();
+  await expect(frame.getByText(new URL("/app/belege?jahr=2023", page.url()).href)).toBeVisible();
+  const year = { jahr: 2024 };
+  await show("get_antraege", year);
+  await expect(save).toBeDisabled();
+  expect(await toggle(/Sparzulage/).evaluate((input) => input.clientHeight)).toBeGreaterThanOrEqual(44);
+  await toggle(/Sparzulage/).press("Space");
+  await toggle(/Günstigerprüfung/).click();
+  await backToChat();
+  await expect(toggle(/Sparzulage/)).toBeChecked();
+  await expect(page.locator("body")).not.toHaveAttribute("data-patch");
+  await fit(552);
+  await capturePrMedia(page, "requests-desktop");
+  await fit(390);
+  await capturePrMedia(page, "requests-mobile");
+  await fit(320);
+  await save.click();
+  await expect(frame.getByText("Anträge gespeichert.")).toBeVisible();
+  expect(JSON.parse((await page.locator("body").getAttribute("data-patch"))!)).toEqual({
+    ...year,
+    antraege: { spar_zulage: true },
+    kap: { guenstiger: true },
+  });
+  await expect(page.locator("body")).toHaveAttribute("data-change", /Anträge.*2024/);
+  await remount();
+  await expect(toggle(/Günstigerprüfung/)).toBeChecked();
+  await expect(save).toBeDisabled();
+  await show("get_antraege", year, true);
+  await fit(390);
+  await capturePrMedia(page, "requests-dark");
+  await callTool("update_year_angaben", { ...year, kap: { guenstiger: false, sparer_pb_nicht_erklaert_cent: 500 } });
+  await backToChat();
+  await expect(toggle(/Günstigerprüfung/)).not.toBeChecked();
+  await toggle(/Günstigerprüfung/).click();
+  await save.click();
+  await expect(frame.getByText(/Sparer-Pauschbetrag/)).toBeVisible();
+  const message = "Dieses Steuerjahr wurde übermittelt und ist schreibgeschützt.";
+  const saved = await callTool("get_antraege", year);
+  await page.route(
+    "**/mcp",
+    (route) => {
+      const { id, params } = route.request().postDataJSON();
+      const result =
+        params.name === "update_year_angaben"
+          ? { isError: true, structuredContent: { status: 409, message } }
+          : { structuredContent: saved, _meta: { canWrite: false } };
+      return route.fulfill({ json: { jsonrpc: "2.0", id, result: { content: [], ...result } } });
+    },
+    { times: 2 },
+  );
+  await save.click();
+  await expect(toggle(/Günstigerprüfung/)).toBeDisabled();
+  await expect(toggle(/Günstigerprüfung/)).not.toBeChecked();
+  await expect(save).toHaveCount(0);
+  await expect(frame.getByRole("status")).toHaveText(message);
+  await show("get_antraege", year, true, false);
+  await expect(toggle(/Günstigerprüfung/)).toBeDisabled();
+  await expect(toggle(/Günstigerprüfung/)).not.toBeChecked();
+  await acknowledgeEricNotice(page);
+  const profile = await page.request.put("/api/v1/profile", {
+    data: {
+      person: { name: "Muster", geburtsdatum: "1990-01-21" },
+      adressen: [{ id: "home", strasse: "Musterweg", hausnr: "1", plz: "46535", ort: "Musterort" }],
+      bufa: "5101",
+      stnr13: "5101012345678",
+      bank: { keine: true },
+      religion: [],
+      staetten: [
+        {
+          id: "office",
+          label: "Privater Arbeitsplatz",
+          ki_name: "Büro 1",
+          strasse: "Testweg 1",
+          ort: "Testort",
+          plz: "12345",
+          von: "2025-01-01",
+          bis: "2025-02-25",
+        },
+      ],
+    },
+  });
+  expect(profile.ok()).toBe(true);
+  await show("get_year_status", {});
+  await expect(frame.getByText(String(jahr), { exact: true })).toHaveCount(0);
+  await callTool("add_entry", {
+    jahr,
+    kind: "lstb",
+    titel: "Lohn",
+    herkunft: "beleg",
+    payload: wage,
+    idempotency_key: "card-wage",
+  });
+  await remount();
+  await expect(frame.getByText(String(jahr), { exact: true })).toBeVisible();
+  await show("get_year_status", { jahr });
+  await expect(frame.getByText("1 von 1")).toBeVisible();
+  await callTool("add_entry", {
+    jahr,
+    kind: "n.fortbildung",
+    titel: "Fortbildung",
+    herkunft: "beleg",
+    payload: { betrag_cent: 171700 },
+    idempotency_key: "card-course",
+  });
+  await backToChat();
+  await expect(frame.getByText("2 von 2")).toBeVisible();
+  await callTool("add_entry", {
+    jahr,
+    kind: "offen",
+    titel: "Rechnung",
+    herkunft: "beleg",
+    payload: {},
+    idempotency_key: "card-open",
+  });
+  const refresh = Promise.withResolvers<void>();
+  await page.route("**/mcp", (route) => refresh.promise.then(() => route.fallback()), { times: 1 });
+  try {
+    await Promise.all([page.waitForRequest("**/mcp"), remount()]);
+    await expect(frame.getByText("1 von 1")).toBeVisible();
+  } finally {
+    refresh.resolve();
+  }
+  await expect(frame.getByText("2 von 3")).toBeVisible();
+  await expect(frame.getByText("Noch nicht geprüft")).toBeVisible();
+  await expect(frame.getByText("487,00 €")).toBeVisible();
+  await fit(552);
+  await capturePrMedia(page, "year-desktop");
+  await fit(390);
+  await capturePrMedia(page, "year-mobile");
+  await show("get_year_status", { jahr }, true);
+  await fit(390);
+  await capturePrMedia(page, "year-dark");
+  await show("get_year_status", {});
+  await expect(frame.getByText("Steuerjahre")).toBeVisible();
+  await show("add_entry", {
+    jahr,
+    kind: "n.arbeitsmittel",
+    titel: "Bürostuhl",
+    datum: "2025-02-14",
+    herkunft: "beleg",
+    payload: {
+      betrag_cent: 18900,
+      ust_pct: 19,
+      beruflicher_anteil_pct: 100,
+      ist_computer: false,
+      nutzungsdauer_jahre: 3,
+    },
+  });
+  await expect(control("Bearbeiten")).toBeVisible();
+  await fit(390);
+  await capturePrMedia(page, "entry-mobile");
+  await control("Bearbeiten").press("Enter");
+  await fit(320);
+  await frame.getByLabel("Kaufpreis").fill("199,99");
+  await control("Speichern").click();
+  await expect(frame.getByText("199,99 €")).toBeVisible();
+  await remount();
+  await expect(frame.getByText("199,99 €")).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute("data-change", /Eintrag [\da-f-]+ .*2025.*geändert.*list_entries/);
+  await fit(552);
+  await capturePrMedia(page, "entry-desktop");
+  await control("Löschen").click();
+  await fit(320);
+  await capturePrMedia(page, "confirm-mobile");
+  await control("Abbrechen").click();
+  await expect(control("Bearbeiten")).toBeVisible();
+  await control("Löschen").click();
+  await control("Ja, löschen").click();
+  await expect(frame.getByText("Eintrag gelöscht.")).toBeVisible();
+  await remount();
+  await expect(frame.getByText("Eintrag gelöscht.")).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute("data-change", /Eintrag [\da-f-]+ .*2025.*gelöscht.*list_entries/);
+  await show("add_entry", { jahr, kind: "n.homeoffice", titel: "Homeoffice", herkunft: "nutzer", payload: {} });
+  await expect(frame.getByText("0,00 €")).toBeVisible();
+  await callTool("add_tagesregel", {
+    art: "fahrt",
+    staette_id: "office",
+    wochentage: [1, 2],
+    alle_n_wochen: 1,
+    ab: "2025-02-01",
+    bis: "2025-02-25",
+  });
+  await callTool("add_tagesregel", {
+    art: "homeoffice",
+    wochentage: [3, 5],
+    alle_n_wochen: 1,
+    ab: "2025-02-01",
+    bis: "2025-02-14",
+  });
+  await remount();
+  await expect(frame.getByText("24,00 €")).toBeVisible();
+  await show("get_kalender", { jahr, monat: 1 });
+  await control("Nächster Monat").click();
+  const weekly = frame.getByLabel(/Wöchentlich/);
+  await control(/^18\. Februar/).click();
+  await weekly.check();
+  await control(/^18\. Februar/).click();
+  await control(/^19\. Februar/).click();
+  await expect(weekly).not.toBeChecked();
+  await control(/^21\. Februar/).click();
+  await fit(390);
+  await capturePrMedia(page, "calendar-mobile");
+  await fit(320);
+  await expect(control("Speichern")).toBeVisible();
+  await fit(552);
+  await capturePrMedia(page, "calendar-desktop");
+  await control("Speichern").click();
+  await expect(control("19. Februar, Homeoffice")).toBeVisible();
+  await expect(control("21. Februar, Homeoffice")).toBeVisible();
+  await remount();
+  await control("Nächster Monat").click();
+  await expect(control("19. Februar, Homeoffice")).toBeVisible();
+  await expect(control("21. Februar, Homeoffice")).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute("data-change", /19.02.2025.*21.02.2025.*get_kalender/);
+  async function remove(day: number) {
+    await control(`${day}. Februar, Homeoffice`).click();
+    await control("Ausnahme entfernen").click();
+    await control("Ja, entfernen").click();
+    await expect(frame.getByText("Die Ausnahme wurde entfernt.")).toBeVisible();
+    await expect(page.locator("body")).toHaveAttribute(
+      "data-change",
+      new RegExp(`Ausnahme für ${day}.02.2025 entfernt.*get_kalender`),
+    );
+  }
+  await remove(19);
+  await remove(21);
+  await control(/^22\. Februar/).click();
+  await control(/^26\. Februar/).click();
+  await frame.getByLabel("Tagesart").selectOption({ label: "Fahrt · Büro 1" });
+  await control("Speichern").click();
+  await expect(frame.getByText("Gespeichert: 22.02.2025. Nicht gespeichert: 26.02.2025.")).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute("data-change", /22.02.2025.*26.02.2025.*get_kalender/);
+  await expect(control("22. Februar, Fahrt")).toBeVisible();
+  await expect(control("26. Februar, Frei")).toBeVisible();
+  await control(/^20\. Februar/).click();
+  await weekly.check();
+  await control("Speichern").click();
+  await expect(control("27. Februar, Homeoffice")).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute("data-change", /Wochenregel.*Do.*20.02.2025.*get_kalender/);
+  await control(/^26\. Februar/).click();
+  await weekly.check();
+  dropReply = "add_tagesregel";
+  await save.click();
+  await expect(frame.getByRole("status")).toHaveText(/Nicht bestätigt.*Wochenregel.*Mi.*26\.02\.2025.*Jahresende/);
+  await expect(control("26. Februar, Homeoffice")).toBeVisible();
+  await callTool("add_ausnahme", { art: "urlaub", ab: "2025-03-03", bis: "2025-03-05" });
+  await show("get_kalender", { jahr, monat: 3 });
+  await control(/^4\. März/).click();
+  await control("Ausnahme entfernen").click();
+  dropReply = "delete_ausnahme";
+  await control("Ja, entfernen").click();
+  await expect(frame.getByRole("status")).toHaveText(/Nicht bestätigt.*03\.03\.2025.*05\.03\.2025/);
+  await expect(control("4. März, Frei")).toBeVisible();
+  await show("get_kalender", { jahr, monat: 2 }, false, false);
+  await expect(control(/^19\. Februar/)).toBeDisabled();
+
+  async function openTask(action: string, path: string, width: number) {
+    const url = new URL(path, page.url()).href;
+    await control(action).click();
+    await expect(page.locator("body")).toHaveAttribute("data-link", url);
+    await page.context().clearCookies();
+    const task = await page.context().newPage();
+    await task.setViewportSize({ width, height: 900 });
+    const denied = await task.request.get(url, {
+      headers: { authorization: `Bearer ${accessToken}` },
+      maxRedirects: 0,
+    });
+    expect(denied.status()).toBe(307);
+    await task.goto(url);
+    await expect(task).toHaveURL(/\/login\?/);
+    expect(new URL(task.url()).searchParams.get("callbackURL")).toBe(path);
+    await task.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
+    await task.getByRole("button", { name: cardAccount }).click();
+    await expect(task).toHaveURL(url);
+    await expect(task.getByRole("navigation").filter({ hasNotText: "Impressum" })).toHaveCount(0);
+    return task;
+  }
+  await show("get_profile_status", {});
+  await expect(frame.getByText("Offen")).toHaveCount(2);
+  const setup = await openTask("Einrichtung fortsetzen", "/einrichtung", 390);
+  await setup.setViewportSize({ width: 320, height: 800 });
+  expect(await setup.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await setup.setViewportSize({ width: 390, height: 844 });
+  await setup.getByLabel("Vorname", { exact: true }).fill(cardAccount);
+  await setup.getByRole("button", { name: "Speichern", exact: true }).click();
+  await expect(setup.getByText("Zertifikat hochladen")).toBeVisible();
+  await backToChat();
+  await expect(frame.getByText("Erledigt")).toHaveCount(2);
+  await fit(390);
+  await capturePrMedia(page, "setup-mobile");
+  await fit(552);
+  await capturePrMedia(page, "setup-desktop");
+  await setup.setViewportSize({ width: 1200, height: 900 });
+  await expect(setup.getByText("Profil gespeichert.", { exact: true })).toHaveCount(0);
+  await capturePrMedia(setup, "setup-certificate");
+  await setup.locator('input[type="file"]').setInputFiles({
+    name: "beispiel.pfx",
+    mimeType: "application/x-pkcs12",
+    buffer: Buffer.from("fixture-setup"),
+  });
+  const pin = "123456";
+  await setup.getByLabel("Passwort des Zertifikats").fill(pin);
+  await setup.getByRole("button", { name: "Zertifikat speichern" }).click();
+  await expect(setup.getByText("Fertig", { exact: true })).toBeVisible();
+  expect((await setup.request.get("/bescheinigungen/2027")).status()).toBe(404);
+  await setup.close();
+  await backToChat();
+  await expect(frame.getByText("Erledigt")).toHaveCount(3);
+  await expect(control("Einrichtung fortsetzen")).toHaveCount(0);
+  await expect(hostPage).toHaveAttribute("data-link", new URL("/einrichtung", page.url()).href);
+  await fit(552);
+  await capturePrMedia(page, "setup-complete");
+  await control("Profil ändern").click();
+  const profileUrl = new URL("/app/profil", page.url()).href;
+  await expect(hostPage).toHaveAttribute("data-link", profileUrl);
+  await control("Zertifikate verwalten").click();
+  const certificateUrl = new URL("/app/zertifikate", page.url()).href;
+  await expect(hostPage).toHaveAttribute("data-link", certificateUrl);
+  await show("get_profile_status", {}, false, false);
+  await expect(frame.getByText(profileUrl)).toBeVisible();
+  await expect(frame.getByText(certificateUrl)).toBeVisible();
+  await show("get_profile_status", {}, true);
+  await fit(320);
+  await capturePrMedia(page, "setup-dark");
+
+  const path = "/bescheinigungen/2024";
+  await show("get_bescheinigungen", year, false, false);
+  await expect(frame.getByText(new URL(path, page.url()).href)).toBeVisible();
+  await show("get_bescheinigungen", year);
+  await fit(390);
+  await capturePrMedia(page, "receipts-start-mobile");
+  const receipts = await openTask("Bei ELSTER abrufen", path, 1200);
+  await receipts.getByRole("textbox", { name: /^Steuer-ID/ }).fill("86095742719");
+  await receipts.getByRole("button", { name: "Speichern", exact: true }).click();
+  async function retrieve() {
+    await receipts.getByLabel("Passwort des Zertifikats").fill(pin);
+    await receipts.getByRole("button", { name: "Abrufen", exact: true }).click();
+  }
+  await receipts.getByRole("button", { name: "Abbrechen" }).click();
+  await expect(receipts.getByText("Abruf abgebrochen.")).toBeVisible();
+  await receipts.getByRole("button", { name: "Erneut abrufen" }).click();
+  await retrieve();
+  await receipts.getByRole("button", { name: "Abruf einschalten" }).click();
+  await receipts.getByRole("button", { name: "Schließen" }).click();
+  await receipts.getByRole("button", { name: "Erneut abrufen" }).click();
+  await receipts.setViewportSize({ width: 390, height: 844 });
+  await retrieve();
+  const take = receipts.getByRole("button", { name: "4 übernehmen" });
+  await expect(take).toBeEnabled();
+  await receipts.setViewportSize({ width: 320, height: 800 });
+  expect(await receipts.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await receipts.setViewportSize({ width: 390, height: 844 });
+  await expect(receipts.getByText("Profil gespeichert.", { exact: true })).toHaveCount(0);
+  await capturePrMedia(receipts, "receipts-compare-mobile");
+  await take.click();
+  await expect(receipts.getByText("Fertig", { exact: true })).toBeVisible();
+  await receipts.close();
+  await backToChat();
+  await expect(frame.getByText("4 übernommen")).toBeVisible();
+  await expect(frame.getByText("48.600,75 €")).toBeVisible();
+  await expect(frame.getByText("6.240,00 €")).toBeVisible();
+  await expect(control("Erneut abrufen")).toBeVisible();
+  await fit(390);
+  await capturePrMedia(page, "receipts-mobile");
+  await fit(552);
+  await capturePrMedia(page, "receipts-desktop");
+  await show("get_bescheinigungen", year, true);
+  await fit(320);
+  await capturePrMedia(page, "receipts-dark");
+
+  await callTool("update_year_angaben", { jahr, beruf: "Mockfehler" });
+  await show("get_year_status", { jahr });
+  await expect(frame.getByText("Noch nicht geprüft")).toBeVisible();
+  expect(await callTool("validate_year", { jahr })).toMatchObject({ valid: false });
+  await remount();
+  await expect(frame.getByText("Fehler gefunden")).toBeVisible();
+  dropReply = "get_year_status";
+  await backToChat();
+  await expect(frame.getByText(/Aktualisierung fehlgeschlagen/)).toBeVisible();
+  await expect(frame.getByText("Fehler gefunden")).toBeVisible();
+  await callTool("update_year_angaben", { jahr, beruf: "Softwareentwickler" });
+  await backToChat();
+  await expect(frame.getByText("Nicht mehr aktuell")).toBeVisible();
+  expect(await callTool("validate_year", { jahr })).toMatchObject({ valid: true });
+  await remount();
+  await expect(frame.getByText("Keine Fehler")).toBeVisible();
+}

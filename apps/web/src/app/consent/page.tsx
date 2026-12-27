@@ -5,7 +5,6 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { AuthScreen } from "@/components/auth/auth-screen";
 import { ConsentActions } from "@/components/auth/consent-actions";
 import { loadLegalConfig } from "@/lib/legal";
 
@@ -13,7 +12,10 @@ export const metadata: Metadata = { title: "MCP-Zugriff freigeben", robots: { in
 
 const scopeLabels = new Map([
   [mcpStatusScope, "Serverstatus abrufen"],
-  [mcpTaxReadScope, "Steuerjahre, Einträge, Beleg-Metadaten, Arbeitskalender und Profilstatus lesen"],
+  [
+    mcpTaxReadScope,
+    "Steuerjahre, Einträge, Beleg-Metadaten, Arbeitskalender und Profilstatus lesen, auch ob ein gültiges ELSTER-Zertifikat vorliegt und du die aktuellen Datenschutzhinweise bestätigt hast",
+  ],
   [mcpTaxWriteScope, "Einträge, Jahresangaben und Arbeitskalender bearbeiten sowie Erklärungen mit ELSTER prüfen"],
   ["offline_access", "Die Verbindung ohne erneute Anmeldung verlängern"],
 ]);
@@ -48,7 +50,8 @@ export default async function ConsentPage({
   const legal = await loadLegalConfig();
 
   return (
-    <AuthScreen title="MCP-Zugriff freigeben">
+    <>
+      <h1 className="text-[1.875rem] leading-[1.2] font-bold tracking-[-0.03em]">MCP-Zugriff freigeben</h1>
       {details ? (
         <>
           <p className="mt-2 text-muted-foreground">Diese Anwendung möchte sich mit deinem Tax-Tracker verbinden.</p>
@@ -102,6 +105,6 @@ export default async function ConsentPage({
           Die Anfrage ist ungültig oder nicht mehr verfügbar. Starte die Verbindung in deiner Anwendung erneut.
         </p>
       )}
-    </AuthScreen>
+    </>
   );
 }

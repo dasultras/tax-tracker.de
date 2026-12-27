@@ -1,9 +1,10 @@
-import { SubmitInputSchema } from "@tax-tracker/shared/contracts/certificate";
+import { ResolveTransmissionInputSchema, SubmitInputSchema } from "@tax-tracker/shared/contracts/certificate";
 import { supportedTaxYearSchema, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { Elysia, status } from "elysia";
 import { authMacro } from "../auth";
 import { createDocumentService, type DocumentStorage } from "../services/documents";
 import { getValidation, previewTaxYear, submitTaxYear, validateTaxYear } from "../services/tax-validation";
+import { resolveUnconfirmedTransmission } from "../services/tax-years";
 import { yearParams, yearResponse } from "./tax-years";
 
 export function supportedYearResponse<T>(value: string, action: (jahr: SupportedTaxYear) => Promise<T>) {
@@ -40,5 +41,14 @@ export function createTaxValidationRoutes(storage?: DocumentStorage) {
         return supportedYearResponse(params.jahr, (jahr) => submitTaxYear(user.id, jahr, body, documents));
       },
       { ...options, body: SubmitInputSchema },
+    )
+    .post(
+      "/:jahr/outcome",
+      ({ user, params, body }) =>
+        supportedYearResponse(params.jahr, async (jahr) => {
+          resolveUnconfirmedTransmission(user.id, jahr, body);
+          return status(204);
+        }),
+      { ...options, body: ResolveTransmissionInputSchema },
     );
 }

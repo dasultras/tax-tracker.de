@@ -68,16 +68,16 @@ export function getKalender(userId: string, jahr: number) {
 }
 
 // INVARIANT: the Bundesland behind holidays is Class B, so the KI only sees rules, exceptions and totals.
-export function getKalenderUebersicht(userId: string, jahr: number) {
-  const { regeln, ausnahmen, summe } = getKalender(userId, jahr);
-  return { jahr, regeln, ausnahmen, ...summe };
+export function getKalenderUebersicht(db: KalenderReader, userId: string, jahr: number, snapshot: ProfileSnapshot) {
+  const { regeln, ausnahmen, tage } = tageFuer(db, userId, jahr, snapshot);
+  return { jahr, regeln, ausnahmen, ...kalenderSumme(tage) };
 }
 
 function assertJahreWritable(db: KalenderReader, userId: string, von: number, bis: number): void {
   const years = db.query.taxYears
     .findMany({ columns: { id: true, jahr: true }, where: (row, { eq: equals }) => equals(row.userId, userId) })
     .sync();
-  for (const { id, jahr } of years) if (jahr >= von && jahr <= bis) assertTaxYearWritable(db, id);
+  for (const { id, jahr } of years) if (jahr >= von && jahr <= bis) assertTaxYearWritable(db, id, jahr);
 }
 
 function assertZeitraumWritable(db: KalenderReader, userId: string, ab: string, bis: string | undefined): void {
@@ -87,7 +87,7 @@ function assertZeitraumWritable(db: KalenderReader, userId: string, ab: string, 
 function assertStaette(profile: ProfileDraft | null, staetteId: string | undefined) {
   if (staetteId === undefined) return;
   if (!profile?.staetten.some(({ id }) => id === staetteId)) {
-    throw new TaxYearError(422, "Die Tätigkeitsstätte gibt es im Profil nicht.");
+    throw new TaxYearError(422, "Die Tätigkeitsstätte gibt es im Profil nicht.", "workplace");
   }
 }
 

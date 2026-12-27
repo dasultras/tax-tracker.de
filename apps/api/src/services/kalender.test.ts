@@ -11,7 +11,7 @@ import {
   getKalenderUebersicht,
   replaceAusnahme,
 } from "./kalender";
-import { saveProfile } from "./profile";
+import { readProfile, saveProfile } from "./profile";
 import { insertTaxYear, submittingTaxYears } from "./tax-years";
 
 const owner = "kalender-owner";
@@ -50,11 +50,15 @@ test("derives Fahrtage from rules, NRW holidays and exceptions per user", () => 
   expect(tage.find(({ datum }) => datum === "2025-06-19")?.art).toBe("feiertag");
   const commute = { von: "2025-01-02", bis: "2025-12-31", tage: 251 };
   expect(summe.fahrten).toEqual({ werk: commute });
+  const next = getKalender(owner, 2026);
+  expect(next.feiertage).toContainEqual({ datum: "2026-06-04", name: "Fronleichnam" });
+  expect(next.tage.find(({ datum }) => datum === "2026-04-06")?.art).toBe("feiertag");
+  expect(next.summe.fahrten.werk?.tage).toBe(253);
 
   expect(summe.strecken).toEqual([{ ...commute, staette_id: "werk", wohnort_id: "home" }]);
   const urlaub = addAusnahme(owner, { art: "urlaub", ab: "2025-08-04", bis: "2025-08-15" });
   expect(getKalender(owner, 2025).summe.fahrten.werk?.tage).toBe(241);
-  expect(getKalenderUebersicht(other, 2025)).toEqual({
+  expect(getKalenderUebersicht(database, other, 2025, readProfile(database, other))).toEqual({
     jahr: 2025,
     regeln: [],
     ausnahmen: [],
@@ -107,6 +111,7 @@ test("rejects rules for an unknown Tätigkeitsstätte", () => {
 test("keeps the calendar of a year in transmission read-only", () => {
   const year = insertTaxYear(database, owner, 2024);
   const offen = addRegel(owner, { art: "homeoffice", wochentage: [4], alle_n_wochen: 1, ab: "2024-01-04" });
+  const krank = addAusnahme(owner, { art: "krank", ab: "2024-02-05", bis: "2024-02-05" });
   submittingTaxYears.add(year.id);
   try {
     const locked = "Für dieses Steuerjahr läuft bereits eine Übermittlung.";
@@ -117,6 +122,8 @@ test("keeps the calendar of a year in transmission read-only", () => {
     expect(addRegel(owner, { art: "homeoffice", wochentage: [5], alle_n_wochen: 1, ab: "2025-01-01" }).art).toBe(
       "homeoffice",
     );
+    expect(() => deleteRegel(owner, offen.id)).toThrow(locked);
+    expect(() => deleteAusnahme(owner, krank.id)).toThrow(locked);
     expect(() => endRegel(owner, offen.id, { bis: "2024-06-30" })).toThrow(locked);
     expect(endRegel(owner, offen.id, { bis: "2024-12-31" })).toMatchObject({ bis: "2024-12-31" });
     expect(() => endRegel(owner, offen.id, { bis: "2025-01-31" })).toThrow(

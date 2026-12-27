@@ -2,7 +2,8 @@ import { z } from "zod";
 import { EntrySchema } from "./entry";
 
 export const DOCUMENT_MAX_BYTES = 25 * 1024 * 1024;
-export const DOCUMENT_MIME_TYPES = ["application/pdf", "image/png", "image/jpeg", "image/webp"] as const;
+// UPSTREAM: Safari converts HEIC to the first writable image format, and PNG can exceed the upload limit.
+export const DOCUMENT_MIME_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"] as const;
 export const DocumentKlasseSchema = z.enum(["B", "C"]);
 export type DocumentKlasse = z.infer<typeof DocumentKlasseSchema>;
 

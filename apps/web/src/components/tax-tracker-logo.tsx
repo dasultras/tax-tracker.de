@@ -1,7 +1,7 @@
 import type { SVGProps } from "react";
 
 export type TaxTrackerLogoVariant = "accent" | "primary" | "inverted";
-export type TaxTrackerLogoSize = "sm" | "md" | "lg";
+export type TaxTrackerLogoSize = "sm" | "md" | "lg" | "xl";
 
 const VARIANT_COLORS: Record<TaxTrackerLogoVariant, { fill: string; cutout: string; wordmarkClass: string }> = {
   accent: {
@@ -25,6 +25,11 @@ const LOCKUP_SIZES: Record<TaxTrackerLogoSize, { icon: number; gapClass: string;
   sm: { icon: 24, gapClass: "gap-2", textClass: "text-base" },
   md: { icon: 32, gapClass: "gap-2.5", textClass: "text-xl" },
   lg: { icon: 44, gapClass: "gap-3.5", textClass: "text-4xl sm:text-5xl" },
+  xl: {
+    icon: 76,
+    gapClass: "gap-[0.22em] text-[clamp(2rem,10vw,3rem)] md:text-[clamp(2.625rem,5vw,4.5rem)] [&>svg]:size-[1.06em]",
+    textClass: "leading-[1.05]",
+  },
 };
 
 export interface TaxTrackerMarkProps extends Omit<SVGProps<SVGSVGElement>, "width" | "height"> {

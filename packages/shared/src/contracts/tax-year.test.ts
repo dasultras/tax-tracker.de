@@ -23,6 +23,14 @@ test("accepts year details", () => {
   ).toBe(true);
 });
 
+test("accepts explicit zero but rejects invalid crypto proceeds", () => {
+  for (const value of [0, 12345, -1, 0.1, 100_000_000_000_000]) {
+    expect(YearAngabenSchema.safeParse({ ...angaben, krypto_ausserhalb_frist_cent: value }).success).toBe(
+      value === 0 || value === 12345,
+    );
+  }
+});
+
 test("rejects ergaenzend_text without ergaenzend", () => {
   expect(YearAngabenSchema.safeParse({ ...angaben, ergaenzend_text: "Siehe Anlage" }).success).toBe(false);
 });

@@ -71,6 +71,9 @@ const entryFields = {
 };
 
 export const mcpYearInput = z.strictObject({ jahr });
+export const mcpCalendarInput = mcpYearInput.extend({
+  monat: z.int().min(1).max(12).optional().describe("Startmonat der Karte. Die Antwort umfasst immer das ganze Jahr."),
+});
 export const mcpOptionalYearInput = z.strictObject({ jahr: jahr.optional() });
 export const mcpEntrySchemaInput = z.strictObject({
   kind: entryKind.describe("Eintragsart für das payload-Schema"),
@@ -92,9 +95,14 @@ export const mcpUpdateEntryInput = z.strictObject({
     .optional()
     .describe("updatedAt aus list_entries zur Erkennung paralleler Änderungen"),
 });
-export const mcpDeleteEntryInput = z.strictObject({ jahr, id });
-export const mcpAddTagesregelInput = TagesregelSchema;
-export const mcpAddAusnahmeInput = AusnahmeSchema;
+export const mcpDeleteEntryInput = z.strictObject({
+  jahr,
+  id,
+  expected_updated_at: mcpUpdateEntryInput.shape.expected_updated_at,
+});
+const staette_id = TagesregelSchema.shape.staette_id.describe("Bei Fahrt die ID aus get_profile_status übernehmen.");
+export const mcpAddTagesregelInput = TagesregelSchema.safeExtend({ staette_id });
+export const mcpAddAusnahmeInput = AusnahmeSchema.safeExtend({ staette_id });
 export const mcpKalenderIdInput = z.strictObject({ id: z.string().min(1).describe("ID aus get_kalender") });
 export const mcpUpdateYearAngabenInput = z.strictObject({
   jahr,

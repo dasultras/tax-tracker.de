@@ -8,14 +8,15 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
-import { ElsterSubmission, TransmissionReceipt } from "@/components/app/elster-submission";
+import { ElsterSubmission, timestampFormat, TransmissionReceipt } from "@/components/app/elster-submission";
 import { ScreenHeader, Surface, SurfaceTitle } from "@/components/app/screen";
 import { TransmittedNotice } from "@/components/app/tax-year";
+import { UnconfirmedTransmission } from "@/components/app/unconfirmed-transmission";
 import { FreigrenzeMark } from "@/components/data-marks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getBrowserApi } from "@/lib/api-client";
-import { filingTypeLabel, formatDate, formatEuro } from "@/lib/format";
+import { filingTypeLabel, formatDate, formatEuro, plural } from "@/lib/format";
 
 type YearApi = ReturnType<ReturnType<typeof getBrowserApi>["api"]["v1"]["years"]>;
 export type Validation = NonNullable<Awaited<ReturnType<YearApi["validation"]["get"]>>["data"]>;
@@ -171,11 +172,15 @@ export function ErklaerungView({
   jahr,
   data,
   certificates,
+  name,
+  finanzamt,
   ericNotice,
 }: {
   jahr: SupportedTaxYear;
   data: Validation;
   certificates: Certificate[];
+  name: string;
+  finanzamt?: string;
   ericNotice: ReactNode;
 }) {
   const router = useRouter();
@@ -206,6 +211,8 @@ export function ErklaerungView({
     ).entries(),
   ];
   const hasErrors = messages.some(({ art }) => art === "fehler");
+  const offenCount = serverMeldungen.hinweise.filter(({ code }) => code === "offen").length;
+  const hinweisCount = meldungen.filter(([, { art }]) => art === "hinweis").length - offenCount;
 
   function validate() {
     startTransition(async () => {
@@ -248,14 +255,23 @@ export function ErklaerungView({
           <h3 className="mt-5 font-semibold">Werbungskosten</h3>
           <dl className="mt-1 divide-y text-sm">
             {(Object.keys(KOSTEN) as (keyof typeof KOSTEN)[]).map((key) =>
-              vorschau.werbungskosten[key] > 0 ? (
-                <AmountRow key={key} label={KOSTEN[key]} cent={vorschau.werbungskosten[key]} />
+              vorschau.werbungskosten[key] !== 0 ? (
+                <AmountRow
+                  key={key}
+                  label={
+                    jahr >= 2026 && key === "berufsverbandCent" ? "Berufsverbände und Gewerkschaften" : KOSTEN[key]
+                  }
+                  cent={vorschau.werbungskosten[key]}
+                />
               ) : null,
             )}
             <AmountRow label={<strong>Werbungskosten gesamt</strong>} cent={vorschau.werbungskostenCent} />
             <AmountRow label="Arbeitnehmer-Pauschbetrag" cent={vorschau.pauschbetragCent} />
             {vorschau.ueberPauschbetragCent > 0 ? (
-              <AmountRow label="Über dem Pauschbetrag" cent={vorschau.ueberPauschbetragCent} />
+              <AmountRow
+                label={jahr >= 2026 ? "Zusätzlich zum Pauschbetrag" : "Über dem Pauschbetrag"}
+                cent={vorschau.ueberPauschbetragCent}
+              />
             ) : null}
           </dl>
           {vorschau.mobilitaetspraemie.antrag ? (
@@ -282,8 +298,8 @@ export function ErklaerungView({
               .
             </p>
           ) : null}
-          {submission?.stale ? (
-            <p className="mt-3 text-sm text-muted-foreground">Seit der letzten Prüfung haben sich Angaben geändert.</p>
+          {!locked && submission?.stale ? (
+            <p className="mt-3 text-sm text-muted-foreground">Die letzte ELSTER-Prüfung ist nicht mehr aktuell.</p>
           ) : null}
           <Button
             className="mt-4"
@@ -444,7 +460,7 @@ export function ErklaerungView({
                 : !submission
                   ? "Prüfe die Erklärung zuerst mit ELSTER, bevor du die PDF-Vorschau öffnest."
                   : submission.stale
-                    ? "Du hast Angaben geändert. Prüfe die Erklärung erneut mit ELSTER, um die aktuelle PDF-Vorschau zu sehen."
+                    ? "Prüfe die Erklärung erneut mit ELSTER, um die aktuelle PDF-Vorschau zu sehen."
                     : !submission.valid
                       ? "Die letzte ELSTER-Prüfung war nicht erfolgreich. Prüfe die Erklärung erneut."
                       : null)
@@ -457,6 +473,13 @@ export function ErklaerungView({
           <SurfaceTitle id="receipt-heading">Übermittlungsbeleg</SurfaceTitle>
           <TransmissionReceipt transmission={transmission} title={`Erklärung ${jahr} an ELSTER übermittelt`} />
         </Surface>
+      ) : unconfirmedTransmission ? (
+        <UnconfirmedTransmission jahr={jahr} transmission={unconfirmedTransmission} />
+      ) : data.filingBlocked ? (
+        <Surface aria-labelledby="submission-heading">
+          <SurfaceTitle id="submission-heading">An ELSTER übermitteln</SurfaceTitle>
+          <p className="mt-3 text-sm text-muted-foreground">{data.filingBlocked}</p>
+        </Surface>
       ) : (
         <ElsterSubmission
           key={eingabenSha256}
@@ -464,8 +487,46 @@ export function ErklaerungView({
           eingabenSha256={eingabenSha256}
           certificates={certificates}
           testTransmission={testTransmission}
+          recheckBeforeSend={data.recheckBeforeSend}
+          summary={
+            <>
+              <dl className="mt-3 divide-y border-y text-left text-foreground">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4 py-2">
+                  <dt>Finanzamt</dt>
+                  <dd className="wrap-anywhere">{finanzamt}</dd>
+                </div>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4 py-2">
+                  <dt>Name</dt>
+                  <dd className="wrap-anywhere">{name}</dd>
+                </div>
+                {vorschau.lohn.bruttoCent ? (
+                  <AmountRow label="Bruttoarbeitslohn" cent={vorschau.lohn.bruttoCent} />
+                ) : null}
+                {vorschau.werbungskostenCent ? (
+                  <AmountRow label="Werbungskosten" cent={vorschau.werbungskostenCent} />
+                ) : null}
+                {vorschau.kap.eintraege ? <AmountRow label="Kapitalerträge" cent={vorschau.kap.ertraegeCent} /> : null}
+                {vorschau.so.veraeusserungen.gewinnCent ||
+                (vorschau.so.eintraege && !vorschau.so.leistungen.einkuenfteCent) ? (
+                  <AmountRow label="Krypto-Verkäufe" cent={vorschau.so.veraeusserungen.gewinnCent} />
+                ) : null}
+                {vorschau.so.leistungen.einkuenfteCent ? (
+                  <AmountRow label="Staking, Lending, Airdrops" cent={vorschau.so.leistungen.einkuenfteCent} />
+                ) : null}
+              </dl>
+              {offenCount || hinweisCount ? (
+                <ul className="mt-3 space-y-1 text-left text-foreground">
+                  {offenCount ? (
+                    <li className="font-semibold">
+                      {plural(offenCount, "Eintrag ohne Zuordnung geht", "Einträge ohne Zuordnung gehen")} nicht mit
+                    </li>
+                  ) : null}
+                  {hinweisCount ? <li>{plural(hinweisCount, "offener Hinweis", "offene Hinweise")}</li> : null}
+                </ul>
+              ) : null}
+            </>
+          }
           blocked={
-            unconfirmedTransmission ??
             noticeRequired ??
             (!hasProfile
               ? "Für die Übermittlung brauchst du ein vollständiges Steuerprofil."
@@ -475,6 +536,12 @@ export function ErklaerungView({
           }
         />
       )}
+      {data.releasedTransmissions.map(({ ticket, createdAt }) => (
+        <p key={ticket} className="text-sm text-muted-foreground">
+          Der Versuch vom <time dateTime={createdAt}>{timestampFormat.format(new Date(createdAt))} Uhr</time> ist laut
+          Finanzamt nicht angekommen. Ticket <span className="font-mono wrap-anywhere">{ticket}</span>
+        </p>
+      ))}
     </div>
   );
 }

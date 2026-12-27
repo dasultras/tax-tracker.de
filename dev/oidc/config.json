@@ -37,6 +37,16 @@
         },
         {
           "requestParam": "subject",
+          "match": "mika",
+          "claims": {
+            "sub": "tax-tracker-dev-mika",
+            "name": "Mika Example",
+            "email": "mika@tax-tracker.local",
+            "email_verified": true
+          }
+        },
+        {
+          "requestParam": "subject",
           "match": "mallory",
           "claims": {
             "sub": "tax-tracker-dev-mallory",

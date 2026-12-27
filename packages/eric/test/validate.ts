@@ -101,6 +101,16 @@ try {
   );
 
   report(
+    "Invalid ESt1A namespace despite a plausibility hint",
+    eric.bearbeiteVorgang(
+      xml.replace("<ESt1A>", '<ESt1A xmlns="urn:invalid">'),
+      "ESt_2020",
+      Flag.VALIDIERE | Flag.PRUEFE_HINWEISE,
+    ),
+    "ERIC_IO_READER_SCHEMA_VALIDIERUNGSFEHLER",
+  );
+
+  report(
     "Kein gueltiges Schema",
     eric.bearbeiteVorgang("<kaputt/>", "ESt_2020", Flag.VALIDIERE),
     "ERIC_IO_READER_SCHEMA_VALIDIERUNGSFEHLER",

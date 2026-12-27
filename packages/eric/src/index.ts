@@ -1,5 +1,6 @@
 import { FFIType, JSCallback, ptr, toArrayBuffer, type Pointer } from "bun:ffi";
 import { PIN_PATTERN } from "@tax-tracker/shared/contracts/certificate";
+import { DATENART, steuerjahrAbgeschlossen } from "@tax-tracker/shared/steuer/jahreswerte";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -31,6 +32,12 @@ export const Flag = {
   PRUEFE_HINWEISE: 1 << 7,
   VALIDIERE_OHNE_FREIGABEDATUM: 1 << 8,
 } as const;
+
+export function localValidationFlag(datenart: string): number {
+  return datenart === DATENART[2026] && !steuerjahrAbgeschlossen(2026)
+    ? Flag.VALIDIERE_OHNE_FREIGABEDATUM
+    : Flag.VALIDIERE;
+}
 
 // WHY: these codes blame a single package, everything else is a certificate or ERiC failure
 const UNREADABLE_PACKAGE = new Set<number>([

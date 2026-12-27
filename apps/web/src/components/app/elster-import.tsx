@@ -63,14 +63,16 @@ export function ElsterImport({
   );
 }
 
-function ElsterImportFlow({
+export function ElsterImportFlow({
   jahr,
   certificates,
   onClose,
+  onCancel = onClose,
 }: {
   jahr: SupportedTaxYear;
   certificates: readonly Certificate[];
   onClose: () => void;
+  onCancel?: () => void;
 }) {
   const router = useRouter();
   const [now] = useState(Date.now);
@@ -145,7 +147,7 @@ function ElsterImportFlow({
           error={error}
           actions={
             <>
-              <Button type="button" variant="ghost" size="lg" onClick={onClose}>
+              <Button type="button" variant="ghost" size="lg" onClick={onCancel}>
                 Abbrechen
               </Button>
               <Button type="submit" variant="accent" size="lg" disabled={pending || !pin}>
@@ -186,7 +188,7 @@ function ElsterImportFlow({
         key={step.name}
         actions={
           <>
-            <Button variant="ghost" size="lg" onClick={onClose}>
+            <Button variant="ghost" size="lg" onClick={onCancel}>
               Abbrechen
             </Button>
             <Button variant="accent" size="lg" disabled={pending} onClick={activate}>
@@ -277,7 +279,7 @@ function ElsterImportFlow({
       actions={
         actionable ? (
           <>
-            <Button variant="ghost" size="lg" onClick={onClose}>
+            <Button variant="ghost" size="lg" onClick={onCancel}>
               Abbrechen
             </Button>
             <Button

@@ -1,6 +1,7 @@
 import {
   CERTIFICATE_MAX_BYTES,
   CertificateSchema,
+  isActiveCertificate,
   isCertificateExpired,
   PIN_PATTERN,
 } from "@tax-tracker/shared/contracts/certificate";
@@ -13,12 +14,16 @@ import { TaxYearError } from "./tax-years";
 
 type CertificateRow = typeof certificates.$inferSelect;
 
+function isoExpiry(validUntil: string) {
+  return validUntil.replace(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})Z$/, "$1-$2-$3T$4:$5:$6Z");
+}
+
 function metadata({ id, label, test, validUntil, createdAt }: CertificateRow) {
   return CertificateSchema.parse({
     id,
     label,
     test,
-    validUntil: validUntil.replace(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})Z$/, "$1-$2-$3T$4:$5:$6Z"),
+    validUntil: isoExpiry(validUntil),
     createdAt: createdAt.toISOString(),
   });
 }
@@ -31,6 +36,17 @@ export function listCertificates(userId: string) {
     })
     .sync()
     .map(metadata);
+}
+
+export function hasActiveCertificate(userId: string): boolean {
+  const now = new Date();
+  return database.query.certificates
+    .findMany({
+      columns: { test: true, validUntil: true },
+      where: (row, { eq }) => eq(row.userId, userId),
+    })
+    .sync()
+    .some(({ test, validUntil }) => isActiveCertificate({ test, validUntil: isoExpiry(validUntil) }, now));
 }
 
 function ownedCertificate(userId: string, id: string): CertificateRow {

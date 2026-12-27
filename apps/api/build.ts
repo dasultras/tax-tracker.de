@@ -1,3 +1,4 @@
+import { buildCards } from "./src/cards/bundle";
 import { BLOCKED_HERSTELLER_IDS } from "@tax-tracker/shared/steuer/build-est";
 
 const herstellerId = process.env.BUILD_ERIC_HERSTELLER_ID?.trim() ?? "";
@@ -11,6 +12,7 @@ await Bun.build({
   packages: "external",
   outdir: "dist",
   define: {
+    BAKED_CARDS: JSON.stringify(await buildCards()),
     BAKED_ERIC_HERSTELLER_ID: herstellerId ? JSON.stringify(herstellerId) : "undefined",
   },
 });

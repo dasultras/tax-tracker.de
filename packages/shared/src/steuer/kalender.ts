@@ -3,6 +3,31 @@ import type { Ausnahme, GespeicherteAusnahme, GespeicherteRegel } from "../contr
 
 export type Tagesart = Ausnahme["art"] | "feiertag" | "frei";
 
+export const MONATE = [
+  "Januar",
+  "Februar",
+  "März",
+  "April",
+  "Mai",
+  "Juni",
+  "Juli",
+  "August",
+  "September",
+  "Oktober",
+  "November",
+  "Dezember",
+];
+export const WOCHENTAGE = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+export const ART_LABELS: Record<Tagesart, string> = {
+  fahrt: "Fahrt",
+  homeoffice: "Homeoffice",
+  dienstreise: "Dienstreise",
+  urlaub: "Urlaub",
+  krank: "Krank",
+  feiertag: "Feiertag",
+  frei: "Frei",
+};
+
 export type KalenderTag = {
   datum: string;
   art: Tagesart;

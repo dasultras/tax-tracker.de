@@ -71,10 +71,9 @@ describe("renderEnvTemplate", () => {
   it("renders .env.example into a valid configuration", async () => {
     const env = parseDotenv(
       await renderEnvTemplate(exampleTemplate, {
-        env: { OIDC_CLIENT_SECRET: "client-secret", AUTH_ALLOWED_EMAILS: "Alice@Example.com" },
+        env: { AUTH_ALLOWED_EMAILS: "Alice@Example.com" },
       }),
     );
-    expect(env.OIDC_CLIENT_SECRET).toBe("client-secret");
     const parsed = parseEnv(env);
     expect(parsed.DATA_KEY?.length).toBe(32);
     expect(parsed.BETTER_AUTH_SECRET?.length).toBeGreaterThanOrEqual(32);

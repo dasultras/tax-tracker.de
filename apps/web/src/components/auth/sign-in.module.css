@@ -1,0 +1,255 @@
+.login,
+.overlay {
+  min-height: 100svh;
+  padding: 0 9px 16px;
+  background: var(--background);
+}
+
+.scene {
+  --edge: 4%;
+  --cut: 42px;
+  --tray: calc(206px + (var(--rows) - 1) * 51px);
+  --brand: calc(clamp(2rem, 10vw, 3rem) * 1.06 + 28px);
+  max-width: 466px;
+  margin-inline: auto;
+  padding-top: max(16px, (100svh - var(--tray) - var(--brand)) / 2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.tray {
+  width: 100%;
+}
+
+.slot {
+  position: relative;
+  clip-path: inset(-60px -20px 0);
+  isolation: isolate;
+}
+
+.slot::before,
+.slot::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  inset-inline: calc(var(--edge) - 8px);
+  height: 10px;
+  border-radius: 6px 6px 0 0;
+  background: #10050f;
+}
+
+.slot::after {
+  inset-inline: var(--edge);
+  height: 18px;
+  background: linear-gradient(to top, #220b1e52, transparent);
+  pointer-events: none;
+}
+
+.paper {
+  position: relative;
+  margin-inline: var(--edge);
+  filter: drop-shadow(0 10px 20px #220b1e1e) drop-shadow(0 0 1px #220b1e26);
+}
+
+.paper::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: calc(var(--cut) - 8px);
+  aspect-ratio: 1;
+  background: var(--border);
+  border-top-right-radius: 6px;
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+}
+
+.sheet {
+  position: relative;
+  background: var(--card);
+  clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%);
+  border-radius: 15px 0 15px 15px;
+  padding: 36px clamp(16px, 6vw, 26px) 44px;
+}
+
+.corners {
+  position: absolute;
+  inset: 12px 12px 18px;
+  pointer-events: none;
+}
+
+.corners::before,
+.corners::after,
+.corners i {
+  content: "";
+  position: absolute;
+  left: 0;
+  width: 15px;
+  height: 15px;
+  border: solid var(--accent);
+  border-width: 3px 0 0 3px;
+  border-top-left-radius: 3px;
+}
+
+.corners::after {
+  bottom: 0;
+  transform: rotate(-90deg);
+}
+.corners i {
+  inset: auto 0 0 auto;
+  transform: rotate(180deg);
+}
+
+.sheet [data-variant="outline"] {
+  border-color: var(--input);
+  background: var(--card);
+}
+
+.sheet [data-provider="google"] {
+  font-weight: 500;
+  color: #1f1f1f;
+  border-color: #747775;
+}
+
+.sheet [data-provider="apple"] {
+  font-size: 0.9675rem;
+  font-weight: 500;
+  gap: 5px;
+  border-color: black;
+  color: black;
+}
+
+.sheet [data-variant="outline"]:hover {
+  background: var(--muted);
+}
+
+.feeder {
+  position: relative;
+  height: 18px;
+  border-radius: 6px;
+  background: linear-gradient(var(--primary-raised), var(--primary) 48%, #150512);
+  box-shadow:
+    inset 0 2px 1px #ffffff25,
+    0 10px 22px -8px #220b1e88;
+}
+
+@media (width >= 48rem) {
+  .scene {
+    --edge: 7%;
+    --cut: 52px;
+    --tray: calc(234px + (var(--desktop-rows) - 1) * 53px);
+    --brand: calc(clamp(2.625rem, 5vw, 4.5rem) * 1.06 + 38px);
+    max-width: 804px;
+  }
+  .scene[data-count="1"] {
+    max-width: 566px;
+  }
+  .sheet {
+    padding: 45px 46px 52px;
+  }
+  .feeder {
+    height: 23px;
+  }
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  overflow: hidden;
+  display: none;
+}
+
+.overlay .sheet::after {
+  content: "";
+  display: block;
+  width: 75%;
+  height: 97px;
+  margin-inline: auto;
+  background: repeating-linear-gradient(to bottom, transparent 0 16px, var(--muted) 16px 21px);
+}
+
+.label {
+  position: absolute;
+  inset: 0 0 18%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45em;
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.label svg {
+  width: 1.55em;
+  height: 1.55em;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .overlay {
+    display: block;
+    animation: reveal 640ms both;
+  }
+  .overlay .paper {
+    animation: feed 260ms cubic-bezier(0.42, 0, 0.62, 1) both;
+  }
+  .overlay .label {
+    animation: appear 70ms 185ms ease-out both;
+  }
+  .overlay .slot::after {
+    animation: fade 50ms 180ms both;
+  }
+  .overlay[data-outcome="success"] .feeder,
+  .overlay[data-outcome="success"] .slot::before {
+    animation: fade 100ms 260ms both;
+  }
+  .overlay[data-outcome="failure"] {
+    animation: retry 740ms both;
+  }
+  .overlay + .scene .tray {
+    animation: expand 260ms 480ms ease-out backwards;
+  }
+  .overlay + .scene .paper {
+    animation: feed 260ms 480ms cubic-bezier(0.55, 0, 0.75, 0.9) reverse backwards;
+  }
+}
+
+@keyframes reveal {
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes retry {
+  58% {
+    opacity: 1;
+  }
+  65%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes expand {
+  from {
+    transform: translateY(calc(var(--tray) - 100%));
+  }
+}
+@keyframes feed {
+  to {
+    transform: translateY(calc(100% + 28px));
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fade {
+  to {
+    opacity: 0;
+  }
+}

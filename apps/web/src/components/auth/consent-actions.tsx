@@ -1,11 +1,19 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useSyncExternalStore, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 
+const noSubscription = () => () => undefined;
+
 export function ConsentActions({ oauthQuery, scope }: { oauthQuery: string; scope: string }) {
+  const hydrated = useSyncExternalStore(
+    noSubscription,
+    () => true,
+    () => false,
+  );
   const [failed, setFailed] = useState(false);
   const [pending, startTransition] = useTransition();
+  const disabled = !hydrated || pending;
 
   function decide(accept: boolean) {
     setFailed(false);
@@ -26,7 +34,7 @@ export function ConsentActions({ oauthQuery, scope }: { oauthQuery: string; scop
   }
 
   return (
-    <div aria-busy={pending} className="space-y-3">
+    <div aria-busy={disabled} className="space-y-3">
       {failed && (
         <p role="alert" className="rounded-lg bg-destructive-subtle px-4 py-3 text-sm text-destructive-strong">
           Deine Entscheidung konnte nicht gespeichert werden. Starte die Verbindung in deiner Anwendung erneut.
@@ -37,7 +45,7 @@ export function ConsentActions({ oauthQuery, scope }: { oauthQuery: string; scop
           variant="outline"
           size="xl"
           className="flex-1 rounded-full"
-          disabled={pending}
+          disabled={disabled}
           onClick={() => decide(false)}
         >
           Ablehnen
@@ -46,7 +54,7 @@ export function ConsentActions({ oauthQuery, scope }: { oauthQuery: string; scop
           variant="accent"
           size="xl"
           className="flex-1 rounded-full"
-          disabled={pending}
+          disabled={disabled}
           onClick={() => decide(true)}
         >
           Zugriff erlauben

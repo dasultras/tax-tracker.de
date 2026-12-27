@@ -156,7 +156,9 @@ async function main() {
 
   writeAtomically(out, content);
   console.log(`Wrote ${out} (mode 600).`);
-  console.log("Review the public URLs and AUTH_ALLOWED_EMAILS, then run docker compose up -d.");
+  console.log(
+    "Set up a sign-in provider, review the public URLs and AUTH_ALLOWED_EMAILS, then run docker compose up -d.",
+  );
 }
 
 if (import.meta.main) {

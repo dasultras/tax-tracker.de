@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { capturePrMedia } from "./pr-media";
 
 test("opens the Claude setup with the MCP URL and guides ChatGPT and generic MCP setup", async ({ baseURL, page }) => {
@@ -81,11 +81,40 @@ test("opens the Claude setup with the MCP URL and guides ChatGPT and generic MCP
   await checkAnswer("Wer betreibt den Server?", "Docker Compose");
 });
 
-test("führt aus der leeren Übersicht direkt zur Chat-Verbindung", async ({ page }) => {
+async function login(page: Page) {
   await page.goto("/login");
   await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
   await page.getByRole("button", { name: /^Alice/ }).click();
   await expect(page).toHaveURL("/app");
+}
+
+test("keeps the landing page at the top after a logo click until ChatGPT is selected", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await login(page);
+  await page.mouse.wheel(0, 400);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  const logo = page.getByRole("link", { name: "Tax-Tracker, zur Homepage" });
+  await expect(logo).toBeInViewport();
+  // WHY: locator.click() scrolls the sticky logo into the center before clicking.
+  const box = (await logo.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page).toHaveURL("/");
+  const hero = page.getByRole("region", { name: "Tax-Tracker." });
+  await expect(hero).toBeVisible();
+  const positions = await page.locator("html").evaluate(async (root) => {
+    const nextFrame = () => new Promise<number>((resolve) => requestAnimationFrame(() => resolve(root.scrollTop)));
+    return [root.scrollTop, await nextFrame(), await nextFrame(), await nextFrame()];
+  });
+  await capturePrMedia(page, "landing-logo");
+  expect(positions).toEqual([0, 0, 0, 0]);
+
+  await hero.getByRole("link", { name: "ChatGPT" }).click();
+  await expect(page).toHaveURL("/#verbinden");
+  await expect(page.getByRole("button", { name: "ChatGPT-Anleitung", pressed: true })).toBeInViewport();
+});
+
+test("führt aus der leeren Übersicht direkt zur Chat-Verbindung", async ({ page }) => {
+  await login(page);
   await page.getByRole("link", { name: "Chat verbinden" }).click();
   await expect(page).toHaveURL("/app/chat");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Chat verbinden");

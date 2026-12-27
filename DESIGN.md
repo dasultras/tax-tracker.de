@@ -104,6 +104,9 @@ Fuß- oder Randnotizen weisen darauf hin, dass dies keine Steuerberatung (nach S
 
 - **Kein greller Warnbanner:** Der Hinweis wird nicht als gelbe/rote Alarmbox dargestellt, sondern fügt sich harmonisch ins Design ein.
 
+Auf der Anmeldeseite steht das Logo über einem Blatt mit den verfügbaren Anmeldearten.
+Nach der Anmeldung zieht der Schlitz das Blatt ein. Bei einem Fehler kommt es mit der Meldung zurück.
+
 # Brand & Logo
 
 ![Tax-Tracker Bildmarke](apps/web/src/app/icon.svg)

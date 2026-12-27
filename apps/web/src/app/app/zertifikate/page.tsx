@@ -1,3 +1,4 @@
+import { isActiveCertificate } from "@tax-tracker/shared/contracts/certificate";
 import { cn } from "cn";
 import { ChevronDown } from "lucide-react";
 import type { Metadata } from "next";
@@ -16,7 +17,7 @@ export default async function ZertifikatePage() {
   const [{ data, error }, me] = await Promise.all([api.api.v1.certificates.get(), getMe()]);
   if (error?.status === 401) redirect("/login");
   if (!data) throw new Error("Die Zertifikate konnten nicht geladen werden.");
-  const now = getRequestTime().toISOString();
+  const now = getRequestTime();
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
@@ -42,7 +43,7 @@ export default async function ZertifikatePage() {
             </TableHeader>
             <TableBody>
               {data.certificates.map(({ id, label, test, validUntil, createdAt }) => {
-                const aktiv = validUntil > now;
+                const aktiv = Date.parse(validUntil) > now.getTime();
                 return (
                   <TableRow key={id} className="hover:bg-transparent">
                     <TableCell className="w-full max-w-0 py-3.5 pl-4 whitespace-normal sm:pl-5">
@@ -87,7 +88,7 @@ export default async function ZertifikatePage() {
       ) : null}
 
       {me.ericNoticeAcknowledged ? (
-        <CertificateUpload hasActive={data.certificates.some(({ validUntil, test }) => !test && validUntil > now)} />
+        <CertificateUpload hasActive={data.certificates.some((certificate) => isActiveCertificate(certificate, now))} />
       ) : (
         <EricNotice accountId={me.id} />
       )}

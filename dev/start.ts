@@ -22,6 +22,7 @@ const env: Record<string, string | undefined> = {
   }),
   DEV_OIDC_HOST: oidcHost,
   DEV_OIDC_PORT: oidcPort,
+  OIDC_CLIENT_ID: process.env.OIDC_CLIENT_ID || "tax-tracker-dev",
   OIDC_ISSUER: process.env.OIDC_ISSUER || `http://${oidcHost}:${oidcPort}/dev-oidc`,
   AUTH_ALLOWED_EMAILS: process.env.AUTH_ALLOWED_EMAILS || "alice@tax-tracker.local",
   DATA_KEY: process.env.DATA_KEY || "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",

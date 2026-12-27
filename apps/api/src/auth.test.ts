@@ -1,13 +1,191 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import { generateKeyPairSync, verify } from "node:crypto";
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
 import { createSession as createTestSession, useTestDatabase } from "./test-support";
 import { user } from "@tax-tracker/shared/db/schema";
 import { createAuthEndpoint } from "better-auth/api";
+import { socialProviders } from "better-auth/social-providers";
 import { app } from "./app";
 import { auth, mcpResource, oauthIssuer } from "./auth";
+import { readSignInProviders } from "./auth-providers";
 import { database } from "./db";
 
 useTestDatabase();
+
+test.each(["facebook", "gitlab", "discord"] as const)(
+  "only offers %s if its standard profile can create a user",
+  async (id) => {
+    const email = "alice@tax-tracker.local";
+    using log = spyOn(console, "log").mockImplementation(() => {});
+    const profiles = {
+      facebook: { id: "12345", name: "Alice", email, picture: { data: { url: null } } },
+      gitlab: {
+        id: 42,
+        state: "active",
+        locked: false,
+        username: "alice",
+        name: "Alice",
+        email,
+        confirmed_at: "2026-01-01T00:00:00Z",
+      },
+      discord: { id: "12345", username: "alice", avatar: null, discriminator: "0", email, verified: true },
+    };
+    using fetch = spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected profile request"));
+    if (id === "facebook")
+      fetch.mockResolvedValueOnce(Response.json({ data: { is_valid: true, app_id: "fixture", user_id: "12345" } }));
+    fetch.mockResolvedValueOnce(Response.json(profiles[id]));
+    const provider = socialProviders[id]({ clientId: "fixture", clientSecret: "secret" });
+    const profile = await provider.getUserInfo({ accessToken: "fixture" });
+    expect(profile?.user.email).toBe(email);
+    const { internalAdapter } = await auth.$context;
+    const created = await internalAdapter.createUser(
+      { email, name: "Alice", emailVerified: profile?.user.emailVerified === true },
+      { method: "oauth" },
+    );
+    expect(Boolean(created)).toBe(id === "discord");
+    const prefix = id.toUpperCase();
+    const config = readSignInProviders({ [`${prefix}_CLIENT_ID`]: "fixture", [`${prefix}_CLIENT_SECRET`]: "secret" });
+    expect(id in config.socialProviders).toBe(Boolean(created));
+    expect(log.mock.calls).toHaveLength(created ? 0 : 1);
+  },
+);
+
+test("publishes sign-in methods and logs skipped settings without credentials", async () => {
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "--no-env-file",
+      "-e",
+      `
+        import { app } from "./app";
+        const response = await app.handle(new Request("http://localhost/api/v1/sign-in-methods"));
+        console.log(await response.text());
+      `,
+    ],
+    {
+      cwd: import.meta.dir,
+      env: {
+        DATABASE_PATH: ":memory:",
+        GITHUB_CLIENT_ID: "hidden-id",
+        GITHUB_CLIENT_SECRET: "hidden-secret",
+        DISCORD_CLIENT_ID: "hidden-id",
+        DISCORD_CLIENT_SECRET: "hidden-secret",
+        GOOGLE_CLIENT_ID: "hidden-id",
+        GOOGLE_CLIENT_SECRET: "  ",
+        MICROSOFT_CLIENT_SECRET: "hidden-secret",
+        SPOTIFY_CLIENT_ID: "hidden-id",
+        SPOTIFY_CLIENT_SECRET: "hidden-secret",
+      },
+      stdout: "pipe",
+    },
+  );
+  const output = await new Response(child.stdout).text();
+  expect(await child.exited).toBe(0);
+  expect(output).not.toContain("hidden-");
+  const lines = output.trim().split("\n");
+  expect(JSON.parse(lines.pop()!)).toEqual({
+    providers: [
+      { id: "discord", name: "Discord" },
+      { id: "github", name: "GitHub" },
+    ],
+    passkeyRpId: "localhost",
+    oidcUnavailable: false,
+  });
+  expect(lines).toHaveLength(3);
+  expect(output).toContain("GOOGLE_CLIENT_SECRET");
+  expect(output).toContain("MICROSOFT_CLIENT_ID");
+  expect(output).toContain("spotify");
+});
+
+test("shares OIDC discovery, times out and retries without blocking Google or passkeys", async () => {
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "--no-env-file",
+      "-e",
+      `
+        import { migrateDatabase } from "@tax-tracker/shared/db";
+        const discovery = Promise.withResolvers();
+        let requests = 0;
+        let started;
+        const metadata = () => Response.json({
+          issuer: "https://id.example.com",
+          jwks_uri: "https://id.example.com/jwks",
+          authorization_endpoint: "https://id.example.com/authorize",
+          token_endpoint: "https://id.example.com/token",
+        });
+        globalThis.fetch = async () => {
+          if (++requests === 1) {
+            started = Date.now();
+            return discovery.promise;
+          }
+          if (requests === 2) return new Response(null, { status: 503 });
+          await Bun.sleep(20);
+          return metadata();
+        };
+        const { app } = await import("./app");
+        const { database } = await import("./db");
+        migrateDatabase(database);
+        const request = (path, init) => app.handle(new Request("http://localhost:3000/api/" + path, init));
+        const methods = async () => (await request("v1/sign-in-methods")).json();
+        const signIn = async (provider) => (await request("auth/sign-in/social", {
+          method: "POST",
+          headers: { origin: "http://localhost:3000", "content-type": "application/json" },
+          body: JSON.stringify({ provider }),
+        })).status;
+        const timeout = setTimeout(() => process.exit(1), 15_000);
+        const google = await signIn("google");
+        const passkey = await request("auth/passkey/generate-authenticate-options");
+        const before = await methods();
+        const signIns = () => Promise.all([signIn("oidc"), signIn("oidc")]);
+        const initial = await signIns();
+        const elapsed = Date.now() - started;
+        const unavailable = await signIn("oidc");
+        const failed = await methods();
+        const retried = await signIns();
+        discovery.resolve(metadata());
+        await Bun.sleep(0);
+        clearTimeout(timeout);
+        console.log(JSON.stringify({ google, rpId: (await passkey.json()).rpId, before, initial, elapsed, unavailable, failed, retried, after: await methods(), requests }));
+      `,
+    ],
+    {
+      cwd: import.meta.dir,
+      env: {
+        DATABASE_PATH: ":memory:",
+        GOOGLE_CLIENT_ID: "fixture",
+        GOOGLE_CLIENT_SECRET: "fixture",
+        OIDC_CLIENT_ID: "fixture",
+        OIDC_ISSUER: "https://id.example.com",
+      },
+      stdout: "pipe",
+    },
+  );
+  const output = await new Response(child.stdout).text();
+  expect(await child.exited).toBe(0);
+  const google = { id: "google", name: "Google" };
+  const unavailable = { providers: [google], passkeyRpId: "localhost", oidcUnavailable: true };
+  const { elapsed, ...result } = JSON.parse(output.trim().split("\n").pop()!);
+  expect(elapsed).toBeGreaterThanOrEqual(9900);
+  expect(elapsed).toBeLessThan(15_000);
+  expect(result).toEqual({
+    google: 200,
+    rpId: "localhost",
+    before: unavailable,
+    failed: unavailable,
+    initial: [404, 404],
+    unavailable: 404,
+    retried: [200, 200],
+    requests: 3,
+    after: { ...unavailable, providers: [google, { id: "oidc", name: "Single Sign-on" }], oidcUnavailable: false },
+  });
+}, 30_000);
+
+test("advertises the configured passkey RP ID to signed-in users", async () => {
+  const { cookie } = await createTestSession("alice@tax-tracker.local", "Alice");
+  const response = await app.handle(new Request(new URL("/api/v1/me", oauthIssuer).href, { headers: { cookie } }));
+  expect(await response.json()).toHaveProperty("passkeyRpId", "localhost");
+});
 
 test("enabling DCR does not throttle local OIDC sign-ins", async () => {
   const endpoint = new URL("/api/auth/sign-in/social", oauthIssuer);
@@ -226,6 +404,76 @@ test("disables DCR discovery and registration without disabling CIMD", async () 
   expect(metadata.client_id_metadata_document_supported).toBe(true);
   expect(metadata).not.toHaveProperty("registration_endpoint");
   expect(registrationStatus).toBe(403);
+});
+
+test("limits Apple to HTTPS domains, accepts its form POST and renews the client secret", async () => {
+  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "--no-env-file",
+      "-e",
+      `
+        import { auth, getSignInMethods, oauthIssuer } from "./auth";
+        const { socialProviders } = await auth.$context;
+        const origin = "http://localhost:3000";
+        const request = new Request(new URL("/api/auth/sign-in/social", origin), {
+          method: "POST",
+          headers: { origin, "content-type": "application/json" },
+          body: JSON.stringify({ provider: "apple" }),
+        });
+        const local = await getSignInMethods({ request });
+        const signIn = await auth.handler(request);
+        const callback = await auth.handler(new Request(new URL("/api/auth/callback/apple", oauthIssuer), {
+          method: "POST",
+          headers: {
+            "content-type": "application/x-www-form-urlencoded",
+            origin: "https://appleid.apple.com",
+            cookie: "cf_clearance=1",
+          },
+          body: "code=code&state=state",
+        }));
+        const apple = socialProviders.find(({ id }) => id === "apple");
+        const first = apple.options.clientSecret;
+        const later = Date.now() + 2 * 60 * 60 * 1000;
+        Date.now = () => later;
+        const secret = apple.options.clientSecret;
+        console.log(JSON.stringify({
+          secret, renewed: secret !== first && JSON.parse(Buffer.from(secret.split(".")[1], "base64url")).exp > later / 1000,
+          localProviders: local.providers, localStatus: signIn.status,
+          location: callback.headers.get("location"),
+        }));
+      `,
+    ],
+    {
+      cwd: import.meta.dir,
+      env: {
+        DATABASE_PATH: ":memory:",
+        WEB_ORIGIN: "https://tax.example.com",
+        EXTRA_WEB_ORIGINS: "http://localhost:3000",
+        APPLE_CLIENT_ID: "de.example.web",
+        APPLE_TEAM_ID: "TEAM",
+        APPLE_KEY_ID: "KEY",
+        APPLE_PRIVATE_KEY: privateKey.export({ format: "pem", type: "pkcs8" }).toString(),
+      },
+      stdout: "pipe",
+    },
+  );
+  const { secret, renewed, location, localProviders, localStatus } = JSON.parse(
+    await new Response(child.stdout).text(),
+  );
+  expect(localProviders).toEqual([]);
+  expect(localStatus).toBe(400);
+  expect(renewed).toBe(true);
+  expect(location).toEndWith("/api/auth/callback/apple?code=code&state=state");
+
+  const [header, claims, signature] = secret.split(".");
+  const key = { key: publicKey, dsaEncoding: "ieee-p1363" } as const;
+  expect(verify("sha256", Buffer.from(`${header}.${claims}`), key, Buffer.from(signature, "base64url"))).toBe(true);
+  expect([header, claims].map((part) => JSON.parse(Buffer.from(part, "base64url").toString()))).toMatchObject([
+    { alg: "ES256", kid: "KEY" },
+    { iss: "TEAM", sub: "de.example.web", aud: "https://appleid.apple.com" },
+  ]);
 });
 
 describe("email allowlist", () => {

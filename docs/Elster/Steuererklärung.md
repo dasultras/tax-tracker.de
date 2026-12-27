@@ -126,7 +126,7 @@ Die App richtet sich an alle Arbeitnehmer, deshalb gehört die Mobilitätsprämi
 - [§ 104 EStG](https://www.gesetze-im-internet.de/estg/__104.html): nur auf **Antrag** nach amtlichem Vordruck. Frist: bis zum Ende des vierten Kalenderjahres nach dem Jahr, in dem die Prämie entstanden ist.
 - [§ 105 EStG](https://www.gesetze-im-internet.de/estg/__105.html): Festsetzung im Rahmen der Einkommensteuerveranlagung, **nur wenn mindestens 10 Euro**. Bei Arbeitnehmern gilt der Antrag zugleich als Antrag auf Veranlagung.
 
-**Befristung:** Die Fassung für VZ 2021–2025 galt laut Gesetzesbegründung und Fachliteratur nur für die Jahre 2021 bis 2026. Das **Steueränderungsgesetz 2025** (G. v. 22.12.2025, BGBl. 2025 I Nr. 363) hat § 101 Satz 1 ab 01.01.2026 neu gefasst und die Befristung aufgehoben ([Fassungshistorie bei buzer.de](https://www.buzer.de/101_EStG.htm), [Deubner zum StÄndG 2025](https://www.deubner-steuern.de/themen/aktuelle-steueraenderungen/steueraenderungsgesetz-2025/)). Den Wortlaut der Altfassung habe ich nicht im Original gelesen. Für die App heißt das: die Prämie gibt es für **alle offenen Jahre (2022–2025) und ab 2026 dauerhaft**. Ab 2026 gilt die Entfernungspauschale von 0,38 € schon ab dem ersten Kilometer, die Prämie knüpft aber weiterhin erst an den 21. Kilometer an.
+Das [Steueränderungsgesetz 2025](https://recht.bund.de/bgbl/1/2025/363/VO.html) hat die Befristung der Mobilitätsprämie aufgehoben. Ab 2026 beträgt die [Entfernungspauschale](https://www.gesetze-im-internet.de/estg/__9.html) 0,38 € ab dem ersten Kilometer. Für die Prämie zählen weiterhin nur die Kilometer ab dem 21. Kilometer.
 
 **Verfahren** (amtliche Anleitung 2025):
 
@@ -159,14 +159,18 @@ Grundfreibetrag laut [jahreswerte.ts](../../packages/shared/src/steuer/jahreswer
 
 ## Mehrere Veranlagungsjahre
 
-Unterstützt sind die Jahre 2022–2025. VZ 2021 ist als Antragsveranlagung nach vier Jahren abgelaufen (Frist 31.12.2025). VZ 2022 läuft am 31.12.2026 ab. Den Vordruck 2026 habe ich nicht geprüft.
+Unterstützt sind die Jahre 2022–2026. VZ 2021 ist als Antragsveranlagung nach vier Jahren abgelaufen (Frist 31.12.2025). VZ 2022 läuft am 31.12.2026 ab. Die Erklärung für 2026 lässt sich ab dem 1. Januar 2027 abgeben.
+
+Für 2026 endet die [reguläre Frist](https://www.gesetze-im-internet.de/ao_1977/__149.html) ohne Beratung am 2. August 2027. Der 31. Juli ist ein Samstag, deshalb gilt [§ 108 Abs. 3 AO](https://www.gesetze-im-internet.de/ao_1977/__108.html). Für die freiwillige Abgabe gilt der 31. Dezember 2030 nach [§ 169 AO](https://www.gesetze-im-internet.de/ao_1977/__169.html) und [§ 170 AO](https://www.gesetze-im-internet.de/ao_1977/__170.html).
+
+Der Abgleich mit E10-2026 und die lokale Prüfung mit ERiC 45.2.6.0 betreffen alle von der App genutzten Anlagen. Anlage N trennt Gewerkschaftsbeiträge von anderen Verbandsbeiträgen und weist Fortbildungszuschüsse gesondert aus. Anlage SO verlangt bei Kryptoverkäufen innerhalb der Jahresfrist auch die Verkaufspreise außerhalb der Frist. Wer keine solchen Verkäufe hatte, trägt in den Jahresangaben ausdrücklich 0 € ein.
 
 Empfehlung für die Datenhaltung:
 
 - Die [Feldlandkarte](../Datenmodell.md#3-vollständige-daten---feldlandkarte) ordnet semantische Schlüssel den ERiC-Feldkennungen zu.
-  Die Kennungen sind über 2022–2025 weitgehend stabil.
+  Die Kennungen sind über 2022–2026 weitgehend stabil.
 - Die Zeile je Jahr liefert ERiC selbst in Fehlern und Hinweisen (siehe [Wie ERiC mit Zeilen umgeht](#wie-eric-mit-zeilen-umgeht)). Für Meldungen an den Nutzer ist keine eigene Zeilenpflege nötig.
-- **Fachlich unterscheidet sich zwischen den Jahren wenig:** Religionsänderung ab 2024, Bescheidempfänger nur 2022, Ergänzende Angaben 2025. Der Rest der Stammdaten ist jahresübergreifend identisch und kann einmal erfasst und je Jahr übernommen werden.
+- **Fachlich unterscheidet sich zwischen den Jahren wenig:** Religionsänderung ab 2024, Bescheidempfänger nur 2022, Ergänzende Angaben ab 2025. Der Rest der Stammdaten ist jahresübergreifend identisch und kann einmal erfasst und je Jahr übernommen werden.
 
 ## Religion im Austrittsjahr
 
@@ -191,7 +195,7 @@ Daraus folgt für die App:
 - Die Art der Änderung und die Monatswerte muss die App selbst stimmig halten, weil ERiC Widersprüche dort nicht erkennt.
 - Im XML stehen **Zahlencodes**, nicht die Kürzel des Papiervordrucks: `11` = nicht kirchensteuerpflichtig (Papier: `VD`), `02` = evangelisch, `03` = römisch-katholisch, `04` = altkatholisch, `10` = Sonstige, weitere laut Schema (`Enum_Religionsschluessel_ab_VZ_2014_3`).
 
-**Monatsregel für alle 16 Bundesländer (VZ 2022–2025)**
+**Monatsregel für alle 16 Bundesländer (VZ 2022–2026)**
 
 Der erste chronologische Profileintrag beschreibt den Bestand ab dem angegebenen Monat. Ein späterer Eintritt, Wiedereintritt, Austritt oder Konfessionswechsel wirkt sich ab dem Folgemonat auf die Monatswerte aus. Bei einem im März wirksamen Austritt bleibt die bisherige Religion bis einschließlich März bestehen. Ab April gilt `11`. Bei mehreren Änderungen im März zählt ab April die letzte, sodass ein Wiedereintritt im März keine Lücke erzeugt. Die Daten gehören zur Klasse B.
 
@@ -255,4 +259,3 @@ Der Vordruck verlangt sie nicht, die Implementierung berührt sie aber:
 ## Zu klären
 
 - [ ] Mobilitätsprämie: amtliches Rechenbeispiel (BMF-Schreiben) nicht gefunden. Die Vorschau-Formel beim ersten echten Bescheid gegen die Festsetzung prüfen.
-- [ ] **VZ 2026:** Laut Suchergebnis hat das BMF die Vordruckmuster 2026 mit Schreiben vom 13.08.2026 versandt (Kopie bei bvi.de, beim Abruf 404, daher nicht gelesen). Das SDK 44.3.6.0 (Stand 09.09.2026) enthält `libcheckESt` nur bis 2025. Für 2026 braucht es eine neuere ERiC-Version aus dem Entwicklerbereich. Die Erklärung 2026 kann frühestens 2027 übermittelt werden, das ist also nicht dringend.

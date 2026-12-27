@@ -120,7 +120,12 @@ export function createDocumentService(storage: DocumentStorage = documentStorage
   }
 
   return {
-    async uploadDocument(userId: string, file: File, klasse: DocumentKlasse): Promise<DocumentUploadResponse> {
+    async uploadDocument(
+      userId: string,
+      file: File,
+      klasse: DocumentKlasse,
+      via = "web",
+    ): Promise<DocumentUploadResponse> {
       if (file.size === 0 || file.size > DOCUMENT_MAX_BYTES) {
         throw new TaxYearError(422, "Wähle eine Datei mit Inhalt und höchstens 25 MiB.");
       }
@@ -176,7 +181,7 @@ export function createDocumentService(storage: DocumentStorage = documentStorage
           size: file.size,
           filename: sanitizeFilename(file.name),
           klasse,
-          via: "web",
+          via,
         });
         const target = [documents.userId, documents.sha256];
         row = (

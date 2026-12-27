@@ -1,6 +1,6 @@
 # KI Interface
 
-Ein Client braucht nur die Adresse `https://<deine-domain>/mcp`. Der Server stellt 17 Tools über stateless
+Ein Client braucht nur die Adresse `https://<deine-domain>/mcp`. Der Server stellt 19 Tools über stateless
 Streamable HTTP bereit. Die verfügbaren Tools hängen von den freigegebenen Scopes ab. Das Modell kann alle
 Erfassungsschritte allein mit Tools durchführen. Ein installierter Skill ist dafür nicht erforderlich.
 
@@ -28,12 +28,12 @@ Authorization Code mit S256-PKCE und die Zustimmung unter `/consent`. Der Client
 `Authorization: Bearer <token>`. Die API prüft den Origin und die Kontofreigabe. Die
 [Datenklassen](Datenmodell.md#1-datenklassen--sicherheitsgrenzen) begrenzen den Zugriff auf Steuerdaten.
 
-| Scope            | Zugriff                                                                                       |
-| ---------------- | --------------------------------------------------------------------------------------------- |
-| `mcp:status`     | Für jede Verbindung erforderlich. Erlaubt `get_system_status`.                                |
-| `mcp:tax:read`   | Steuerjahre, Profilstatus, Kalender, Einträge, Belegmetadaten, Jahreswerte und Schemata lesen |
-| `mcp:tax:write`  | Einträge, Kalender und Jahresangaben ändern, Schemata abrufen und mit ERiC prüfen             |
-| `offline_access` | Refresh Token für Clients mit dem Grant `refresh_token`                                       |
+| Scope            | Zugriff                                                                                                                                                                                                             |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mcp:status`     | Für jede Verbindung erforderlich. Erlaubt `get_system_status`.                                                                                                                                                      |
+| `mcp:tax:read`   | Steuerjahre, Profilstatus, Kalender, Einträge, Belegmetadaten, Jahreswerte und Schemata lesen. Dazu gehört, ob ein gültiges ELSTER-Zertifikat vorliegt und die aktuellen ELSTER-Datenschutzhinweise bestätigt sind. |
+| `mcp:tax:write`  | Einträge, Kalender und Jahresangaben ändern, Schemata abrufen und mit ERiC prüfen                                                                                                                                   |
+| `offline_access` | Refresh Token für Clients mit dem Grant `refresh_token`                                                                                                                                                             |
 
 Ohne `scope` gilt bei der Autorisierung immer `mcp:status mcp:tax:read`. Das ist auch die Basis für DCR ohne `scope`.
 Bei einer expliziten Liste ergänzt die Registrierung den erforderlichen Scope `mcp:status`.
@@ -60,7 +60,44 @@ Nachfolger ungültig.
 Claude und Codex haben sich in früheren Live-Tests über CIMD verbunden. Der DCR-Test mit Playwright umfasst
 Registrierung, Anmeldung, Freigabe und Ablehnung. Ein vollständiger Live-Test mit Muse und ChatGPT Web steht aus.
 Für einen Test über einen Tunnel müssen `BETTER_AUTH_URL` und `WEB_ORIGIN` der öffentlichen Origin entsprechen.
-Beim OIDC-Provider muss die zugehörige Callback-URL eingetragen sein.
+Beim Anmeldedienst muss die zugehörige Callback-URL eingetragen sein.
+
+## Karten im Chat
+
+Unterstützt dein Client [MCP Apps](decisions/0015-karten-im-chat-mit-mcp-apps.md), zeigt `get_year_status` die
+Steuerjahre oder die Übersicht für ein Jahr. Die Karte zeigt die letzte ELSTER-Prüfung und startet keine neue.
+
+Nach `add_entry` oder `update_entry` kannst du den Eintrag bearbeiten oder nach Bestätigung löschen.
+Die Karte übergibt bei beiden Aktionen `expected_updated_at`, damit du keine neuere Fassung überschreibst.
+Ohne Leserecht siehst du nur die Speicherbestätigung.
+
+`get_kalender` liefert immer das ganze Jahr. Mit `monat` (1 bis 12) wählst du den Startmonat der Karte.
+Markiere Tage für eine Ausnahme oder wiederhole die gewählten Wochentage bis Jahresende.
+Die Karte markiert nur bundesweite Feiertage. Ist dein Bundesland bekannt, zieht die Jahressumme regionale
+Feiertage von den Fahrt- und Homeoffice-Tagen aus Wochenregeln ab. Deine Ausnahmen haben Vorrang.
+
+Mit `get_antraege(jahr)` wählst du Anträge aus. Erst mit „Speichern“ bestätigst du die Änderungen.
+Bei `get_profile_status` führt „Einrichtung fortsetzen“ zum nächsten offenen Schritt (`setupUrl`).
+„Profil ändern“ (`profileUrl`) und „Zertifikate verwalten“ (`certificateUrl`) bleiben auch danach verfügbar.
+`filled` zeigt ausgefüllte Bereiche. Welche Angaben Pflicht sind, siehst du im Profil.
+Aus `hasCertificate=false` lässt sich kein Grund ableiten.
+
+`get_bescheinigungen(jahr)` zeigt die von ELSTER übernommenen Einträge. Auf der geschützten Seite rufst du
+Bescheinigungen ab, vergleichst die Werte und wählst aus, was du übernehmen möchtest.
+
+Über `list_documents(jahr)` kannst du Rechnungen in der Karte hochladen. Für Lohnsteuerbescheinigungen und
+Bescheide öffnest du selbst `documentsUrl`. Wähle zuerst „Vertraulich (B)“ und dann die Datei.
+Die Dateiauswahl startet den Upload sofort.
+
+Die KI zeigt dir die geschützten Links. Nur du öffnest sie und gibst persönliche Daten ein.
+Die Links erfordern eine Anmeldung in der Web-App. Ohne Link-Unterstützung kannst du die Adresse kopieren.
+Wenn du zum Chat zurückkehrst, laden die Karten den aktuellen Stand, solange du keine ungespeicherte Auswahl hast.
+
+Beim erneuten Öffnen laden auch Eintrag und Kalender den aktuellen Stand. Schlägt das fehl,
+siehst du die gespeicherte Antwort und kannst sie nur lesen. Die Jahresübersicht bleibt auf dem Stand der Anfrage.
+
+Ohne Schreibrecht, bei gesperrtem Jahr oder ohne Tool-Aufrufe aus der Karte kannst du die Daten nur ansehen.
+Clients ohne MCP Apps erhalten die gewohnte Textantwort.
 
 ## Einträge erfassen
 
@@ -93,6 +130,22 @@ steht die reguläre Abgabefrist in `frist`. Anträge und Verzichtserklärungen n
 Clients mit Resource-Support finden den Leitfaden unter `tax-tracker://guide`. Für
 `tax-tracker://reference/{topic}` gibt es `anlage-n`, `anlage-kap`, `anlage-so`, `sonderausgaben-vorsorge` und
 `fristen-verfahren`. Die Prompts `eintrag_erfassen`, `kalender_einrichten` und `jahr_pruefen` führen durch die Abläufe.
+
+## Jahresangaben und Versand
+
+Mit `jahr` liefert `get_year_status` zwei Links. Über `yearUrl` ergänzt du Freitext und ab 2026 auch den
+Verkaufserlös für länger als ein Jahr gehaltene Kryptowerte. Für frühere Jahre brauchst du zuerst einen
+Eintrag oder gespeicherte Jahresangaben. Über `declarationUrl` siehst du die PDF-Vorschau oder ein vorhandenes
+Protokoll. Nur du kannst die Erklärung senden.
+
+`submission` zeigt die letzte Prüfung. Für den Versand zählt `versand.status`.
+
+- `uebermittelt` bedeutet, dass ERiC die Übermittlung bestätigt hat oder du den Eingang bestätigt hast.
+  Das Jahr ist schreibgeschützt.
+- `unklar` bedeutet, dass die Übermittlung noch läuft oder ihr Ausgang offen ist. Sende nicht erneut.
+  Bleibt der Ausgang unklar, kläre den Eingang mit dem Finanzamt und trage das Ergebnis unter „Erklärung“ ein.
+- `offen` gilt auch nach Testversand, Ablehnung oder Freigabe. Dann ist `versand.am` leer (`null`).
+  Sonst steht dort der Zeitpunkt des Versuchs.
 
 ## Quellen prüfen und aktualisieren
 

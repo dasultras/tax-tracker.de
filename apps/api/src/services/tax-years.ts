@@ -1,7 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
+import {
+  UNCONFIRMED_ERIC_CODE,
+  USER_CONFIRMED_ERIC_CODE,
+  USER_NOT_RECEIVED_ERIC_CODE,
+  type ResolveTransmissionInput,
+} from "@tax-tracker/shared/contracts/certificate";
 import { EntrySchema, type Entry } from "@tax-tracker/shared/contracts/entry";
 import { findFahrtStrecke, type KalenderSumme } from "@tax-tracker/shared/steuer/kalender";
-import { YearAngabenSchema, type YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
+import { defaultAngaben, YearAngabenSchema, type YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
 import { entries, taxYears } from "@tax-tracker/shared/db/schema";
 import {
   arbeitsmittelEffect,
@@ -24,13 +30,17 @@ export class TaxYearError extends Error {
   constructor(
     readonly status: 403 | 404 | 409 | 422 | 500 | 502 | 503,
     message: string,
+    readonly reason?: "notice" | "profile" | "workplace" | "krypto-ausserhalb-frist",
   ) {
     super(message);
   }
 }
 
 export class ConflictError extends TaxYearError {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly affectedYear?: number,
+  ) {
     super(409, message);
   }
 }
@@ -40,21 +50,6 @@ type TaxYear = Omit<typeof taxYears.$inferSelect, "jahr" | "createdAt"> & {
   createdAt: string;
 };
 type TaxYearStatus = "entwurf" | "geprueft" | "uebermittelt";
-
-export const defaultAngaben: YearAngaben = {
-  beruf: "Nicht angegeben",
-  antraege: {},
-  elstam_freibetrag: false,
-  ergaenzend: "keine",
-  belege_nachgereicht: false,
-  kap: { guenstiger: false, ueberpruefung: false },
-  verlust: {
-    vortrag_festgestellt: false,
-    verzicht_ruecktrag_gesamt: false,
-    verzicht_ruecktrag_so22: false,
-    verzicht_ruecktrag_so23: false,
-  },
-};
 
 export type YearReader = Pick<typeof database, "query">;
 type YearWriter = Pick<typeof database, "query" | "insert">;
@@ -86,10 +81,9 @@ export function requireTaxYear(db: YearReader, userId: string, jahr: number): Ta
 }
 
 const validEricCodes = [0, 610001003];
-// INVARIANT: native ERiC codes are non-negative.
-export const UNCONFIRMED_ERIC_CODE = -1;
+const sentCodes = [...validEricCodes, USER_CONFIRMED_ERIC_CODE];
 export const UNCONFIRMED_TRANSMISSION_MESSAGE =
-  "Der Ausgang der Übermittlung ist unklar. Kläre mit deinem Finanzamt, ob die Erklärung eingegangen ist.";
+  "Der Ausgang der Übermittlung ist unklar. Kläre mit deinem Finanzamt, ob die Erklärung eingegangen ist, und trage das Ergebnis in der Web-App unter „Erklärung“ ein.";
 
 export function isValidEricCode(code: number): boolean {
   return validEricCodes.includes(code);
@@ -100,7 +94,7 @@ export function wasSent(db: YearReader, yearId: string): boolean {
     .findFirst({
       columns: { id: true },
       where: (row, { and, eq, inArray }) =>
-        and(eq(row.taxYearId, yearId), eq(row.mode, "sende"), inArray(row.ericCode, validEricCodes)),
+        and(eq(row.taxYearId, yearId), eq(row.mode, "sende"), inArray(row.ericCode, sentCodes)),
     })
     .sync();
   return sent !== undefined;
@@ -128,10 +122,14 @@ function readArbeitsmittel(db: YearReader, owner: { userId: string } | { yearId:
 // INVARIANT: one API process owns the SQLite database and its in-flight transmissions.
 export const submittingTaxYears = new Set<string>();
 
-export function assertTaxYearWritable(db: YearReader, yearId: string): void {
+function assertNotSubmitting(yearId: string): void {
   if (submittingTaxYears.has(yearId)) {
     throw new ConflictError("Für dieses Steuerjahr läuft bereits eine Übermittlung.");
   }
+}
+
+export function assertTaxYearWritable(db: YearReader, yearId: string, affectedYear?: number): void {
+  assertNotSubmitting(yearId);
   if (wasSent(db, yearId)) {
     throw new ConflictError("Dieses Steuerjahr wurde übermittelt und ist schreibgeschützt.");
   }
@@ -142,7 +140,7 @@ export function assertTaxYearWritable(db: YearReader, yearId: string): void {
         and(eq(row.taxYearId, yearId), eq(row.mode, "sende"), eq(row.ericCode, UNCONFIRMED_ERIC_CODE)),
     })
     .sync();
-  if (unconfirmed) throw new ConflictError(UNCONFIRMED_TRANSMISSION_MESSAGE);
+  if (unconfirmed) throw new ConflictError(UNCONFIRMED_TRANSMISSION_MESSAGE, affectedYear);
 }
 
 export function assertArbeitsmittelYearsWritable(
@@ -164,7 +162,7 @@ export function assertArbeitsmittelYearsWritable(
     const jahr = parseTaxYear(other.jahr);
     const oldEffects = previous.map((entry) => arbeitsmittelEffect(jahr, entry)).filter(Boolean);
     const newEffects = next.map((entry) => arbeitsmittelEffect(jahr, entry)).filter(Boolean);
-    if (!isDeepStrictEqual(oldEffects, newEffects)) assertTaxYearWritable(db, other.id);
+    if (!isDeepStrictEqual(oldEffects, newEffects)) assertTaxYearWritable(db, other.id, jahr);
   }
 }
 
@@ -184,6 +182,8 @@ export function upsertTaxYear(userId: string, jahr: number, input: unknown): Tax
   const parsed = YearAngabenSchema.safeParse(input);
   if (!parsed.success) throw new TaxYearError(422, "Ungültige Jahresangaben.");
   const angaben = parsed.data;
+  if (jahr < 2026 && angaben.krypto_ausserhalb_frist_cent !== undefined)
+    throw new TaxYearError(422, "Verkaufspreise außerhalb der Jahresfrist sind erst ab 2026 vorgesehen.");
   return database.transaction(
     (tx) => {
       const year = findTaxYear(tx, userId, jahr);
@@ -219,6 +219,11 @@ export function patchTaxYearAngaben(userId: string, jahr: number, patch: TaxYear
         patch.kap && "sparer_pb_nicht_erklaert_cent" in patch.kap
           ? (patch.kap.sparer_pb_nicht_erklaert_cent ?? undefined)
           : current.kap.sparer_pb_nicht_erklaert_cent;
+      if (patch.kap?.guenstiger && sparerPbNicht && patch.kap.sparer_pb_nicht_erklaert_cent === undefined)
+        throw new TaxYearError(
+          422,
+          "Für die Günstigerprüfung musst du alle Kapitalerträge erklären. Prüfe den Sparer-Pauschbetrag für nicht erklärte Erträge in den Jahresangaben.",
+        );
       const merged: YearAngaben = {
         ...current,
         ...(patch.beruf !== undefined ? { beruf: patch.beruf } : {}),
@@ -257,6 +262,31 @@ export function deleteTaxYear(userId: string, jahr: number): void {
       assertArbeitsmittelYearsWritable(tx, year, readArbeitsmittel(tx, { yearId: year.id }));
       database.$client.run("delete from submissions where tax_year_id = ? and mode != 'sende'", [year.id]);
       database.$client.run("delete from tax_years where id = ?", [year.id]);
+    },
+    { behavior: "immediate" },
+  );
+}
+
+export function resolveUnconfirmedTransmission(
+  userId: string,
+  jahr: SupportedTaxYear,
+  { submissionId, received }: ResolveTransmissionInput,
+): void {
+  database.transaction(
+    (tx) => {
+      const year = requireTaxYear(tx, userId, jahr);
+      assertNotSubmitting(year.id);
+      // INVARIANT: match the exact attempt, so an outdated tab cannot release a later one and cause a second filing.
+      const { changes } = database.$client.run(
+        "update submissions set eric_code = ? where id = ? and tax_year_id = ? and mode = 'sende' and eric_code = ?",
+        [
+          received ? USER_CONFIRMED_ERIC_CODE : USER_NOT_RECEIVED_ERIC_CODE,
+          submissionId,
+          year.id,
+          UNCONFIRMED_ERIC_CODE,
+        ],
+      );
+      if (!changes) throw new ConflictError("Diese Übermittlung ist bereits geklärt. Lade die Seite neu.");
     },
     { behavior: "immediate" },
   );
@@ -400,7 +430,7 @@ export function loadYear(
         })
         .sync()
     : [];
-  const transmission = history.find(({ mode, ericCode }) => mode === "sende" && isValidEricCode(ericCode));
+  const transmission = history.find(({ mode, ericCode }) => mode === "sende" && sentCodes.includes(ericCode));
   const validations = history.filter(({ mode }) => mode === "validiere");
   const latestValid = validations.find(
     ({ ericCode, meldungen }) =>

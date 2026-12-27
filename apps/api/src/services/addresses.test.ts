@@ -287,7 +287,11 @@ describe("routing", () => {
       throw new Error(req.url);
     });
     await calculateDistances(jobs);
-    expect(JSON.stringify(log.mock.calls)).not.toMatch(/hauptstra|werkweg|6\.73|51\.56|https|locations|46535/i);
+    for (const [line, ...args] of log.mock.calls) {
+      const entry = JSON.parse(line);
+      delete entry.time;
+      expect(JSON.stringify([entry, ...args])).not.toMatch(/hauptstra|werkweg|6\.73|51\.56|https|locations|46535/i);
+    }
   });
 
   test("rotates failed routes so later valid routes are not starved across saves", async () => {
@@ -322,7 +326,9 @@ describe("routing", () => {
   }, 2000);
 
   test("shares geocodes and limits public starts across saves", async () => {
-    let now = performance.now();
+    const intervalMs = 1000;
+    // WHY: a previous route can reserve the next interval and exhaust the three-second budget
+    let now = Math.ceil(performance.now()) + intervalMs;
     spyOn(performance, "now").mockImplementation(() => now);
     const sleep = Bun.sleep;
     spyOn(Bun, "sleep").mockImplementation(async (ms) => {
@@ -356,7 +362,7 @@ describe("routing", () => {
     expect([...first.values(), ...second.values()]).toEqual([10, 10, 10]);
     expect(gets).toBe(5);
     expect(peak).toBeLessThanOrEqual(5);
-    expect(starts[1]! - starts[0]!).toBeGreaterThanOrEqual(1000);
-    expect(starts[2]! - starts[1]!).toBeGreaterThanOrEqual(1000);
+    expect(starts[1]! - starts[0]!).toBeGreaterThanOrEqual(intervalMs);
+    expect(starts[2]! - starts[1]!).toBeGreaterThanOrEqual(intervalMs);
   });
 });
