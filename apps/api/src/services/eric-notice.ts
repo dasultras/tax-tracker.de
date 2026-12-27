@@ -26,6 +26,6 @@ export function hasAcknowledgedEricNotice(userId: string): boolean {
 
 export function requireEricNotice(userId: string) {
   if (!hasAcknowledgedEricNotice(userId)) {
-    throw new TaxYearError(403, "Bestätige die ELSTER-Datenschutzhinweise in der Web-App unter Profil.");
+    throw new TaxYearError(403, "Bestätige die ELSTER-Datenschutzhinweise in der Web-App unter Profil.", "notice");
   }
 }

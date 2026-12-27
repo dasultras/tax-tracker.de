@@ -108,6 +108,13 @@ export async function testCards(
     if (new URL(request.url()).pathname === "/mcp") calls.push(request.postDataJSON().params.name);
   };
   page.on("request", trackTools);
+  const hostPage = page.locator("body");
+  await expect(hostPage).not.toHaveAttribute("data-link");
+  await expect(frame.getByText(/Lohnsteuerbescheinigungen und Bescheide.*Vertraulich \(B\)/)).toBeVisible();
+  await control("Belege öffnen").click();
+  await expect(hostPage).toHaveAttribute("data-link", new URL("/app/belege?jahr=2023", page.url()).href);
+  expect(calls).not.toContain("create_document_upload");
+  await hostPage.evaluate((body) => body.removeAttribute("data-link"));
   await files.evaluate((input) => {
     const data = new DataTransfer();
     data.items.add(new File([new Uint8Array(26 * 1024 * 1024)], "Zu groß.pdf", { type: "application/pdf" }));
@@ -512,6 +519,18 @@ export async function testCards(
   await backToChat();
   await expect(frame.getByText("Erledigt")).toHaveCount(3);
   await expect(control("Einrichtung fortsetzen")).toHaveCount(0);
+  await expect(hostPage).toHaveAttribute("data-link", new URL("/einrichtung", page.url()).href);
+  await fit(552);
+  await capturePrMedia(page, "setup-complete");
+  await control("Profil ändern").click();
+  const profileUrl = new URL("/app/profil", page.url()).href;
+  await expect(hostPage).toHaveAttribute("data-link", profileUrl);
+  await control("Zertifikate verwalten").click();
+  const certificateUrl = new URL("/app/zertifikate", page.url()).href;
+  await expect(hostPage).toHaveAttribute("data-link", certificateUrl);
+  await show("get_profile_status", {}, false, false);
+  await expect(frame.getByText(profileUrl)).toBeVisible();
+  await expect(frame.getByText(certificateUrl)).toBeVisible();
   await show("get_profile_status", {}, true);
   await fit(320);
   await capturePrMedia(page, "setup-dark");

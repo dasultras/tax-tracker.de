@@ -68,19 +68,22 @@ export const requestValues = z.object({
   }),
   kap: z.object({ guenstiger: z.boolean() }),
 });
+const webUrl = z.url({ protocol: /^https?$/ });
 export const taskCard = z.union([
   z.extend(requestValues, { jahr: z.number() }),
   z.object({
     jahr: z.number(),
     entries: z.array(z.object({ titel: z.string(), amountCent })),
     locked: z.boolean(),
-    url: z.url({ protocol: /^https?$/ }),
+    url: webUrl,
   }),
   z.object({
     profileComplete: z.boolean(),
     hasCertificate: z.boolean(),
     ericNoticeAcknowledged: z.boolean(),
-    setupUrl: z.optional(z.url({ protocol: /^https?$/ })),
+    setupUrl: z.optional(webUrl),
+    profileUrl: z.optional(webUrl),
+    certificateUrl: z.optional(webUrl),
   }),
 ]);
 
@@ -96,5 +99,5 @@ export const documentsCard = z.object({
       }),
     ),
   }),
-  _meta: z.object({ jahr: z.number(), canWrite: z.boolean(), url: z.url({ protocol: /^https?$/ }) }),
+  _meta: z.object({ jahr: z.number(), canWrite: z.boolean(), url: webUrl }),
 });

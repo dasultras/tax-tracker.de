@@ -58,6 +58,17 @@ export function button(text: string, className: string, action: () => void, symb
   return node;
 }
 
+export function externalLink(label: string, url: string, className = "") {
+  const address = el("span", "address", url);
+  if (!app.getHostCapabilities()?.openLinks) return address;
+  const open = button(label, className, async () => {
+    const result = await app.openLink({ url }).catch(() => null);
+    if (!result || result.isError) open.replaceWith(address);
+  });
+  open.append(icon("external"));
+  return open;
+}
+
 export function row(label: string, value: string | number) {
   return el(
     "div",

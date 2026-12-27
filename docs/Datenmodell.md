@@ -25,6 +25,17 @@ Fassung der ELSTER-Datenschutzhinweise bestätigt hast. Für das Zertifikat zäh
 persönliches Zertifikat vorliegt. Fehlt es, ist es abgelaufen oder liegt nur ein Testzertifikat vor, lautet die
 Antwort immer `false` ([ADR 0016](decisions/0016-einrichtung-und-abruf-im-chat.md)).
 
+`filled` zeigt, welche Bereiche ausgefüllt sind. Daraus folgt keine Pflicht zur Angabe.
+`profileUrl` und `certificateUrl` sind immer sichtbar, `setupUrl` nur bei offener Einrichtung.
+Diese Links sowie `documentsUrl`, `yearUrl` und `declarationUrl` stehen in `content` und `structuredContent`.
+Die API bildet sie aus `WEB_ORIGIN`, festen Pfaden und gegebenenfalls dem geprüften Steuerjahr.
+Die Einmal-Adresse für den Upload bleibt in `_meta` der Belegkarte.
+
+`get_year_status(jahr)` liefert in `submission` nur die letzte Prüfung. Für den Versand gibt MCP aus
+`transmission` oder `unconfirmedTransmission` nur `versand.status` und `versand.am` weiter.
+Der Zeitpunkt gehört zum ursprünglichen Versuch, auch wenn du den Eingang später selbst bestätigst.
+Tickets, Telenummer, Protokoll und Dateiname bleiben privat.
+
 **Defense-in-Depth gegen B-Leaks:**
 
 - Jeder ERiC-Meldungstext wird vor Speicherung und Rückgabe über `trace` (B-Ziel oder `null` → Standardtext je `fehlerId`) **und** per `replaceAll` gegen alle String-Werte des Profils bereinigt.

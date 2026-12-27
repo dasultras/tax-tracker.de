@@ -77,7 +77,7 @@ function assertJahreWritable(db: KalenderReader, userId: string, von: number, bi
   const years = db.query.taxYears
     .findMany({ columns: { id: true, jahr: true }, where: (row, { eq: equals }) => equals(row.userId, userId) })
     .sync();
-  for (const { id, jahr } of years) if (jahr >= von && jahr <= bis) assertTaxYearWritable(db, id);
+  for (const { id, jahr } of years) if (jahr >= von && jahr <= bis) assertTaxYearWritable(db, id, jahr);
 }
 
 function assertZeitraumWritable(db: KalenderReader, userId: string, ab: string, bis: string | undefined): void {
@@ -87,7 +87,7 @@ function assertZeitraumWritable(db: KalenderReader, userId: string, ab: string, 
 function assertStaette(profile: ProfileDraft | null, staetteId: string | undefined) {
   if (staetteId === undefined) return;
   if (!profile?.staetten.some(({ id }) => id === staetteId)) {
-    throw new TaxYearError(422, "Die Tätigkeitsstätte gibt es im Profil nicht.");
+    throw new TaxYearError(422, "Die Tätigkeitsstätte gibt es im Profil nicht.", "workplace");
   }
 }
 

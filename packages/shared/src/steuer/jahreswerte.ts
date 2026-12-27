@@ -4,6 +4,8 @@ export const supportedTaxYearSchema = z.literal([2022, 2023, 2024, 2025, 2026]);
 
 export type SupportedTaxYear = z.infer<typeof supportedTaxYearSchema>;
 
+export const DEFAULT_TAX_YEAR: SupportedTaxYear = 2025;
+
 export type Jahreswerte = {
   grundfreibetrag_cent: number;
   an_pauschbetrag_cent: number;

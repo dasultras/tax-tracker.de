@@ -1,7 +1,7 @@
 import { documentsCard, listedEntries, savedEntry } from "@tax-tracker/shared/contracts/cards";
 import { DOCUMENT_MAX_BYTES, DOCUMENT_MIME_TYPES } from "@tax-tracker/shared/contracts/document";
 import { entryUpdate } from "./changes";
-import { app, button, el, icon, main, refreshFailed, reportChange, success } from "./ui";
+import { app, button, el, externalLink, icon, main, refreshFailed, reportChange, success } from "./ui";
 
 type Documents = ReturnType<typeof documentsCard.parse>;
 type Failure = { name: string; reason: string };
@@ -48,17 +48,7 @@ export async function showDocuments(initial: Documents, signal: AbortSignal) {
   await refresh();
 
   function fallback() {
-    const address = el("p", "address", url);
-    const open = button(
-      "Belege in der Web-App öffnen",
-      "primary",
-      async () => {
-        const result = await app.openLink({ url }).catch(() => null);
-        if (!result || result.isError) open.replaceWith(address);
-      },
-      "external",
-    );
-    actions.replaceChildren(host?.openLinks ? open : address);
+    actions.replaceChildren(externalLink("Belege in der Web-App öffnen", url, "primary"));
     card.append(el("p", "notice", "Der Upload ist in diesem Chat blockiert."), actions);
   }
 
@@ -114,7 +104,12 @@ export async function showDocuments(initial: Documents, signal: AbortSignal) {
       if (docs.some((doc) => !doc.linkedEntries.length)) actions.append(assign);
       card.append(
         input,
-        el("p", "hint sub", "Lohnsteuerbescheinigungen und Bescheide bitte in der Web-App hochladen."),
+        el(
+          "p",
+          "hint sub",
+          "Lohnsteuerbescheinigungen und Bescheide nur als „Vertraulich (B)“ in der Web-App hochladen. ",
+          externalLink("Belege öffnen", url, "inline-link"),
+        ),
       );
     }
     card.append(actions);
