@@ -1,4 +1,3 @@
-/** Kann Bun die native Lib laden, initialisieren und Version auslesen? */
 import { Eric, ERIC, codeName } from "../src/index";
 import { libraryPath, resolveLibDir } from "../src/ffi";
 

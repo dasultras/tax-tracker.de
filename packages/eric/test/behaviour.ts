@@ -1,7 +1,3 @@
-/**
- * Verhaltenstests: Lebenszyklus, Wiederverwendung, Nebenlaeufigkeit, Durchsatz.
- * Relevant fuer den Zuschnitt des eric-Service im Backend.
- */
 import { join } from "node:path";
 import { Eric, Flag } from "../src/index";
 import { resolveLibDir } from "../src/ffi";
@@ -14,7 +10,6 @@ const xml = (await Bun.file(join(resolveLibDir(), "..", "Beispiel", "ericdemo-py
   "<HerstellerID>99999</HerstellerID>",
 );
 
-// 1) Initialisierungskosten
 console.log("--- 1. Lebenszyklus ---");
 for (let i = 1; i <= 3; i++) {
   const t0 = performance.now();
@@ -27,7 +22,6 @@ for (let i = 1; i <= 3; i++) {
   console.log(`  Zyklus ${i}: init ${tInit.toFixed(0)}ms, validieren ${tVal.toFixed(0)}ms, ${r.codeName}`);
 }
 
-// 2) Doppeltes close() muss harmlos sein
 console.log("\n--- 2. Idempotentes close() ---");
 {
   const e = new Eric(logDir);
@@ -36,7 +30,6 @@ console.log("\n--- 2. Idempotentes close() ---");
   console.log("  ok  zweimal close() ohne Absturz");
 }
 
-// 3) Durchsatz bei wiederverwendeter Instanz
 console.log("\n--- 3. Durchsatz (eine Instanz, 50 Validierungen) ---");
 {
   const e = new Eric(logDir);
@@ -48,7 +41,6 @@ console.log("\n--- 3. Durchsatz (eine Instanz, 50 Validierungen) ---");
   e.close();
 }
 
-// 4) Nebenlaeufigkeit: FFI-Aufrufe blockieren den Event-Loop
 console.log("\n--- 4. Nebenlaeufigkeit ---");
 {
   const e = new Eric(logDir);
@@ -63,7 +55,6 @@ console.log("\n--- 4. Nebenlaeufigkeit ---");
   e.close();
 }
 
-// 5) Zweite Instanz bei laufender erster
 console.log("\n--- 5. Zwei Instanzen gleichzeitig ---");
 {
   const a = new Eric(logDir);

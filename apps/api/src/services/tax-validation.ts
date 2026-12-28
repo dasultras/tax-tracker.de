@@ -5,6 +5,7 @@ import {
   USER_NOT_RECEIVED_ERIC_CODE,
   type SubmitInput,
 } from "@tax-tracker/shared/contracts/certificate";
+import type { EricMeldung, ValidationReport } from "@tax-tracker/shared/contracts/eric";
 import type { Profile, ProfileDraft } from "@tax-tracker/shared/contracts/profile";
 import { submissions } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
@@ -17,7 +18,7 @@ import { logEvent } from "../logger";
 import { usableCertificate } from "./certificates";
 import type { createDocumentService } from "./documents";
 import { requireEricNotice } from "./eric-notice";
-import { submitXml, validateXml, type EricMeldung } from "./eric";
+import { submitXml, validateXml } from "./eric";
 import { sealSubmissionProfile } from "./profile";
 import {
   assertTaxYearWritable,
@@ -66,7 +67,11 @@ export function profileRedactionValues(profile: ProfileDraft): string[] {
   ].toSorted((a, b) => b.length - a.length);
 }
 
-export function redactMeldungen(meldungen: readonly EricMeldung[], trace: EstTrace, profile: Profile): Meldung[] {
+function redactMeldungen(
+  { fehler, hinweise }: Pick<ValidationReport, "fehler" | "hinweise">,
+  trace: EstTrace,
+  profile: Profile,
+): Meldung[] {
   const values = profileRedactionValues(profile);
   const metadata = (value: string | undefined, format: RegExp) =>
     value &&
@@ -75,7 +80,7 @@ export function redactMeldungen(meldungen: readonly EricMeldung[], trace: EstTra
       ? value
       : undefined;
 
-  return meldungen.map((meldung) => {
+  function redact(meldung: EricMeldung, art: EricMeldung["art"]): Meldung {
     const path = meldung.feldidentifikator;
     const field = path?.match(/\/(E\d{7}|StNr|ID)\[\d+\]$/)?.[1] ?? meldung.feldkennung;
     const target =
@@ -89,9 +94,9 @@ export function redactMeldungen(meldungen: readonly EricMeldung[], trace: EstTra
     const vordruckZeilennummer = metadata(meldung.vordruckZeilennummer, /^\d{1,15}[a-z]?$/);
     const fieldLabel = target?.ref ? target.label : undefined;
     // INVARIANT: raw ERiC free text may contain formatted Class B values even on Class C rules, so never persist or return it.
-    const text = `ELSTER meldet ${meldung.art === "fehler" ? "einen Fehler" : "einen Hinweis"}${fieldLabel ? ` zu „${fieldLabel}“` : ""}${fehlerId ? ` (${fehlerId})` : ""}${vordruckZeilennummer ? ` in Zeile ${vordruckZeilennummer}` : ""}.`;
+    const text = `ELSTER meldet ${art === "fehler" ? "einen Fehler" : "einen Hinweis"}${fieldLabel ? ` zu „${fieldLabel}“` : ""}${fehlerId ? ` (${fehlerId})` : ""}${vordruckZeilennummer ? ` in Zeile ${vordruckZeilennummer}` : ""}.`;
     return {
-      art: meldung.art,
+      art,
       fehlerId,
       feldkennung,
       vordruckZeilennummer,
@@ -99,7 +104,11 @@ export function redactMeldungen(meldungen: readonly EricMeldung[], trace: EstTra
       ref: target?.ref ?? null,
       label: fieldLabel,
     };
-  });
+  }
+  return [
+    ...fehler.map((meldung) => redact(meldung, "fehler")),
+    ...hinweise.map((meldung) => redact(meldung, "hinweis")),
+  ];
 }
 
 function readValidation(userId: string, jahr: SupportedTaxYear) {
@@ -222,14 +231,7 @@ export async function validateTaxYear(userId: string, jahr: SupportedTaxYear) {
   const ticket = randomUUID().replaceAll("-", "");
   const { xml, trace } = buildEst(jahr, { ...eingaben, profile }, ticket, "validiere");
   const result = await runEric(jahr, xml, false);
-  const meldungen = redactMeldungen(
-    [
-      ...result.fehler.map((meldung): EricMeldung => ({ ...meldung, art: "fehler" })),
-      ...result.hinweise.map((meldung): EricMeldung => ({ ...meldung, art: "hinweis" })),
-    ],
-    trace,
-    profile,
-  );
+  const meldungen = redactMeldungen(result, trace, profile);
 
   const row = database.transaction(
     (tx) => {
@@ -418,14 +420,7 @@ export async function submitTaxYear(
     if (mode === "sende" && UNCONFIRMED_TRANSFER_CODES.has(result.code))
       throw new ConflictError(UNCONFIRMED_TRANSMISSION_MESSAGE);
     const valid = isValidEricCode(result.code) && result.fehler.length === 0;
-    const meldungen = redactMeldungen(
-      [
-        ...result.fehler.map((meldung): EricMeldung => ({ ...meldung, art: "fehler" })),
-        ...result.hinweise.map((meldung): EricMeldung => ({ ...meldung, art: "hinweis" })),
-      ],
-      trace,
-      profile,
-    );
+    const meldungen = redactMeldungen(result, trace, profile);
     if (!valid && !result.fehler.length) meldungen.push(transferFailure(result.code, result.returncodeTH));
     // INVARIANT: an accepted send must survive a failure while archiving its protocol.
     const row = {

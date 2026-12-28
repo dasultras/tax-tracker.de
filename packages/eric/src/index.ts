@@ -24,7 +24,7 @@ import {
 export { ERIC, codeName, parseBelegAbholung, parseBelegAnfrage, parseReturncodes, parseVorgangXml };
 export type { BelegVerweis, Meldung, ZertifikatEigenschaften };
 
-/** Bearbeitungsflags aus include/eric_types.h (eric_bearbeitung_flag_t). */
+// UPSTREAM: bit positions must match eric_bearbeitung_flag_t in include/eric_types.h.
 export const Flag = {
   VALIDIERE: 1 << 1,
   SENDE: 1 << 2,
@@ -62,15 +62,11 @@ export interface VorgangResult {
   code: number;
   codeName: string;
   ok: boolean;
-  /** Plausibilitaetspruefung als XML (Fehler/Hinweise), leer wenn fehlerfrei. */
   rueckgabe: string;
-  /** Antwort des ELSTER-Servers, nur bei SENDE befuellt. */
+  // UPSTREAM: only SENDE returns a server response.
   serverantwort: string;
-  /** Telenummer aus <Erfolg>, falls vergeben. */
   telenummer?: string;
-  /** Fehlgeschlagene Plausibilitaetspruefungen, feldgenau. */
   fehler: Meldung[];
-  /** Hinweise (nur mit Flag.PRUEFE_HINWEISE). */
   hinweise: Meldung[];
   pdf?: Uint8Array;
 }
@@ -197,7 +193,6 @@ export class Eric {
     this.close();
   }
 
-  /** Versions- und Plattforminfos als XML. */
   version(): string {
     return this.#withBuffer((buf) => {
       const code = this.#lib.EricVersion(buf);
@@ -206,7 +201,6 @@ export class Eric {
     });
   }
 
-  /** Klartext zu einem Fehlercode. */
   fehlerText(code: number): string {
     return this.#withBuffer((buf) => {
       const rc = this.#lib.EricHoleFehlerText(code, buf);
@@ -345,7 +339,7 @@ export class Eric {
     );
   }
 
-  /** Reine XML-Schemapruefung ohne Plausibilitaeten. */
+  // UPSTREAM: EricCheckXML only checks the schema, plausibility checks require EricBearbeiteVorgang.
   checkXML(xml: string, datenartVersion: string): { code: number; codeName: string; ok: boolean; fehlertext: string } {
     return this.#withBuffer((buf) => {
       const code = this.#lib.EricCheckXML(toCString(xml), toCString(datenartVersion), buf);
@@ -353,12 +347,10 @@ export class Eric {
     });
   }
 
-  /** 11-stellige Steuer-Identifikationsnummer (IdNr). */
   pruefeIdNr(idNr: string): boolean {
     return this.#lib.EricPruefeIdentifikationsMerkmal(toCString(idNr)) === ERIC.ERIC_OK;
   }
 
-  /** 13-stellige Steuernummer im ELSTER-Format. */
   pruefeSteuernummer(stNr: string): boolean {
     return this.#lib.EricPruefeSteuernummer(toCString(stNr)) === ERIC.ERIC_OK;
   }
@@ -371,12 +363,7 @@ export class Eric {
     return this.#lib.EricPruefeBIC(toCString(bic)) === ERIC.ERIC_OK;
   }
 
-  /**
-   * Wandelt eine Steuernummer vom Bescheid-Format in das 13-stellige
-   * ELSTER-Format, inklusive Gueltigkeitspruefung.
-   * @param landesNr 2-stellig, erste zwei Stellen der Bundesfinanzamtsnummer
-   * @param bufaNr   4-stellige Bundesfinanzamtsnummer
-   */
+  // UPSTREAM: landesNr is the two-digit prefix of the four-digit bufaNr.
   makeElsterSteuernummer(steuernummerBescheid: string, landesNr: string, bufaNr: string): string {
     return this.#withBuffer((buf) => {
       const code = this.#lib.EricMakeElsterStnr(
@@ -438,7 +425,7 @@ export class Eric {
     });
   }
 
-  /** Testfinanzaemter als XML (nur mit Testmerker nutzbar). */
+  // UPSTREAM: test tax offices require a Testmerker.
   testFinanzaemter(): string {
     return this.#withBuffer((buf) => {
       const code = this.#lib.EricHoleTestfinanzaemter(buf);

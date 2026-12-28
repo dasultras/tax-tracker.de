@@ -32,7 +32,6 @@ function loadLibrary(dir: string) {
     EricInitialisiere: { args: [cstring, cstring], returns: i32 },
     EricRegistriereLogCallback: { args: [ptr, u32, ptr], returns: i32 },
     EricBeende: { args: [], returns: i32 },
-    EricEntladePlugins: { args: [], returns: i32 },
 
     EricRueckgabepufferErzeugen: { args: [], returns: ptr },
     EricRueckgabepufferInhalt: { args: [ptr], returns: ptr },
@@ -52,7 +51,6 @@ function loadLibrary(dir: string) {
     EricDekodiereDaten: { args: [u32, cstring, cstring, ptr], returns: i32 },
 
     EricVersion: { args: [ptr], returns: i32 },
-    EricSystemCheck: { args: [], returns: i32 },
     EricHoleFehlerText: { args: [i32, ptr], returns: i32 },
 
     EricPruefeIdentifikationsMerkmal: { args: [cstring], returns: i32 },
@@ -66,15 +64,12 @@ function loadLibrary(dir: string) {
       returns: i32,
     },
     EricMakeElsterStnr: { args: [cstring, cstring, cstring, ptr], returns: i32 },
-    EricFormatStNr: { args: [cstring, ptr], returns: i32 },
-    EricCreateUUID: { args: [ptr], returns: i32 },
     EricHoleFinanzamtLandNummern: { args: [ptr], returns: i32 },
     EricHoleFinanzaemter: { args: [cstring, ptr], returns: i32 },
     EricHoleTestfinanzaemter: { args: [ptr], returns: i32 },
     EricGetAuswahlListen: { args: [cstring, cstring, ptr], returns: i32 },
 
     EricEinstellungSetzen: { args: [cstring, cstring], returns: i32 },
-    EricEinstellungLesen: { args: [cstring, ptr], returns: i32 },
   }).symbols;
 }
 
