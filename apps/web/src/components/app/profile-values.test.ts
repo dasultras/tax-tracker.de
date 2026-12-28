@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Profile, ProfileDraft } from "@tax-tracker/shared/contracts/profile";
-import type { YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
+import { defaultAngaben } from "@tax-tracker/shared/contracts/tax-year";
 import { berechne } from "@tax-tracker/shared/steuer/berechne";
 import {
   fromReligionRows,
@@ -14,20 +14,7 @@ import {
   wohnortOptionen,
 } from "./profile-values";
 
-const angaben: YearAngaben = {
-  beruf: "IT",
-  antraege: {},
-  elstam_freibetrag: false,
-  ergaenzend: "keine",
-  belege_nachgereicht: false,
-  kap: { guenstiger: false, ueberpruefung: false },
-  verlust: {
-    vortrag_festgestellt: false,
-    verzicht_ruecktrag_gesamt: false,
-    verzicht_ruecktrag_so22: false,
-    verzicht_ruecktrag_so23: false,
-  },
-};
+const angaben = { ...defaultAngaben, beruf: "IT" };
 const profile: Profile = {
   person: { name: "Muster", vorname: "Alex", geburtsdatum: "1990-01-01" },
   adressen: [{ id: "home", strasse: "Hauptstraße", hausnr: "1", plz: "46535", ort: "Dinslaken" }],

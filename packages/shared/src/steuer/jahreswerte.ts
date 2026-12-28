@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-export const supportedTaxYearSchema = z.literal([2022, 2023, 2024, 2025, 2026]);
+export const SUPPORTED_TAX_YEARS = [2022, 2023, 2024, 2025, 2026] as const;
+export const supportedTaxYearSchema = z.literal(SUPPORTED_TAX_YEARS);
 
 export type SupportedTaxYear = z.infer<typeof supportedTaxYearSchema>;
 

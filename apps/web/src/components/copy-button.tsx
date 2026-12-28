@@ -3,7 +3,6 @@
 import { Check, Copy } from "lucide-react";
 import { useEffect, useState } from "react";
 
-/** Kopiert `text` in die Zwischenablage und bestätigt es zwei Sekunden lang. */
 export function CopyButton({
   text,
   label,

@@ -1,6 +1,3 @@
-/**
- * Formale Einzelpruefungen ohne Vorgang - billig und ohne Zertifikat nutzbar.
- */
 import { Eric } from "../src/index";
 
 const logDir = process.env.ERIC_LOG_DIR;
@@ -21,9 +18,9 @@ try {
   table("Steuer-Identifikationsnummer (IdNr)", [
     ["86095742719", eric.pruefeIdNr("86095742719"), true],
     ["65929970489", eric.pruefeIdNr("65929970489"), true],
-    ["86095742718", eric.pruefeIdNr("86095742718"), false], // Pruefziffer kaputt
+    ["86095742718", eric.pruefeIdNr("86095742718"), false],
     ["07792563183", eric.pruefeIdNr("07792563183"), process.env.ERIC_TEST_ID_ERLAUBT === "true"],
-    ["8609574271", eric.pruefeIdNr("8609574271"), false], // zu kurz
+    ["8609574271", eric.pruefeIdNr("8609574271"), false],
     ["", eric.pruefeIdNr(""), false],
   ]);
 
@@ -45,13 +42,12 @@ try {
   ]);
 
   console.log("\n--- Steuernummer Bescheid-Format -> ELSTER-Format ---");
-  // landesNr = 2-stellig (erste zwei Stellen der Bundesfinanzamtsnummer)
   const faelle = [
     { stnr: "181/815/08155", land: "91", bufa: "9181", erwartet: "9181081508155" },
-    { stnr: "181/815/08155", land: "9", bufa: "9181", erwartet: null }, // Landesnr zu kurz
+    { stnr: "181/815/08155", land: "9", bufa: "9181", erwartet: null },
   ];
   for (const f of faelle) {
-    let ist: string | null = null;
+    let ist: string | null;
     try {
       ist = eric.makeElsterSteuernummer(f.stnr, f.land, f.bufa);
     } catch {

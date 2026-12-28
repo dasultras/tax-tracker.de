@@ -1,26 +1,11 @@
+import type { Entry } from "@tax-tracker/shared/contracts/entry";
 import { cn } from "cn";
-import { Calculator, CircleDashed, FileText, Landmark, UserRound } from "lucide-react";
+import { CircleDashed, FileText, Landmark, UserRound } from "lucide-react";
 import { formatEuro } from "@/lib/format";
-import { HERKUNFT, type Herkunft } from "@/lib/mock/tax-year";
 
-/** Geldbetrag in JetBrains Mono mit Tabellenziffern, damit Zahlenreihen nicht verrutschen. */
 export function Amount({ value, className }: { value: number; className?: string }) {
   return (
     <span className={cn("font-mono font-medium whitespace-nowrap tabular-nums", className)}>{formatEuro(value)}</span>
-  );
-}
-
-/** ERiC-Feldkennung, z. B. `E0204402`. */
-export function FieldCode({ code, className }: { code: string; className?: string }) {
-  return (
-    <code
-      className={cn(
-        "rounded-sm bg-muted px-1.5 py-0.5 font-mono text-xs font-medium whitespace-nowrap text-muted-foreground",
-        className,
-      )}
-    >
-      {code}
-    </code>
   );
 }
 
@@ -44,18 +29,15 @@ export function FreigrenzeMark({
   return <span className={cn("mt-0.5 block text-xs font-medium", tone)}>{text}</span>;
 }
 
-const HERKUNFT_ICON = {
-  beleg: FileText,
-  nutzer: UserRound,
-  geschaetzt: CircleDashed,
-  edaten: Landmark,
-  berechnet: Calculator,
-} as const;
+const sources = {
+  beleg: { icon: FileText, title: "Beleg" },
+  nutzer: { icon: UserRound, title: "Angabe" },
+  geschaetzt: { icon: CircleDashed, title: "Geschätzt" },
+  edaten: { icon: Landmark, title: "ELSTER" },
+};
 
-/** Woher ein Wert stammt: vom Beleg, von dir, geschätzt, von ELSTER oder vom Server berechnet. */
-export function HerkunftMark({ herkunft, className }: { herkunft: Herkunft | "berechnet"; className?: string }) {
-  const Icon = HERKUNFT_ICON[herkunft];
-  const titel = herkunft === "berechnet" ? "Berechnet" : HERKUNFT[herkunft].titel;
+export function HerkunftMark({ herkunft, className }: { herkunft: Entry["herkunft"]; className?: string }) {
+  const { icon: Icon, title } = sources[herkunft];
   return (
     <span
       className={cn(
@@ -65,7 +47,7 @@ export function HerkunftMark({ herkunft, className }: { herkunft: Herkunft | "be
       )}
     >
       <Icon aria-hidden="true" className="size-3.5 shrink-0" />
-      {titel}
+      {title}
     </span>
   );
 }

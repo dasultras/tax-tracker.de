@@ -1,13 +1,6 @@
 import { describe, expect, mock, setSystemTime, test } from "bun:test";
-import {
-  codeName,
-  ERIC,
-  EricError,
-  Flag,
-  type Meldung,
-  type VorgangResult,
-  type ZertifikatEigenschaften,
-} from "@tax-tracker/eric";
+import { codeName, ERIC, EricError, Flag, type Eric, type Meldung, type VorgangResult } from "@tax-tracker/eric";
+import { SealResponseSchema } from "@tax-tracker/shared/contracts/eric";
 import { open } from "@tax-tracker/shared/crypto";
 import { createApp } from "./app";
 
@@ -25,7 +18,7 @@ function mockApp(overrides: Partial<VorgangResult> = {}, key: Uint8Array | null 
     ...overrides,
   };
   const eric = {
-    bearbeiteVorgang: mock((_xml: string, _datenartVersion: string, _flags?: number, _options?: object) => result),
+    bearbeiteVorgang: mock<Eric["bearbeiteVorgang"]>(() => result),
     pruefeIdNr: mock(() => true),
     pruefeIBAN: mock(() => false),
     pruefeBIC: mock(() => true),
@@ -33,17 +26,17 @@ function mockApp(overrides: Partial<VorgangResult> = {}, key: Uint8Array | null 
     makeElsterSteuernummer: mock(() => "9181081508155"),
     finanzamtLandNummern: mock(() => [{ landNr: "51", name: "Nordrhein-Westfalen (51)" }]),
     finanzaemter: mock(() => [{ bufaNr: "5101", name: "Finanzamt Dinslaken" }]),
-    inspectCertificate: mock((_pfx: Uint8Array, _pin: string): ZertifikatEigenschaften => ({
+    inspectCertificate: mock<Eric["inspectCertificate"]>(() => ({
       tokenTyp: "Software",
       registrierertyp: "Person",
       test: true,
       validUntil: "20990101000000Z",
     })),
-    dekodiereBelege: mock((datenpakete: string[], _crypto: { pfx: Uint8Array; pin: string }) =>
+    dekodiereBelege: mock<Eric["dekodiereBelege"]>((datenpakete) =>
       datenpakete.map((datenpaket) => `<Beleg>${datenpaket}</Beleg>`),
     ),
-    getErrormessagesFromXMLAnswer: mock((_serverantwort: string) => ({
-      code: ERIC.ERIC_OK as number,
+    getErrormessagesFromXMLAnswer: mock<Eric["getErrormessagesFromXMLAnswer"]>(() => ({
+      code: ERIC.ERIC_OK,
       transferticket: "et0123456789",
       returncodeTH: "601015001",
       fehlertextTH: "Hersteller-ID unbekannt",
@@ -266,6 +259,7 @@ const abgelehnt = (code: string) =>
 describe("certificates", () => {
   const pin = "Geheim 1!";
   const pfx = Buffer.from("plaintext-pfx-bytes");
+  const wiped = new Uint8Array(pfx.length);
   const userId = "user-1";
   const seal = { pfxBase64: pfx.toString("base64"), pin, userId };
   const absender = { herstellerId: "12345", test: true };
@@ -279,7 +273,7 @@ describe("certificates", () => {
 
   async function sealed(app: ReturnType<typeof mockApp>["app"]) {
     const response = await app.handle(request("/certificates/seal", seal));
-    return (await response.json()) as { pfxEncBase64: string };
+    return SealResponseSchema.parse(await response.json());
   }
 
   test("seals a personal software certificate and wipes the plaintext", async () => {
@@ -288,15 +282,16 @@ describe("certificates", () => {
     const text = await response.text();
     expect(response.status).toBe(200);
     expectNoSecrets(text);
-    const body = JSON.parse(text) as { pfxEncBase64: string; test: boolean; validUntil: string };
+    const body: unknown = JSON.parse(text);
     expect(body).toEqual({ pfxEncBase64: expect.any(String), test: true, validUntil: "20990101000000Z" });
-    expect(
-      Buffer.from(open(Buffer.from(body.pfxEncBase64, "base64"), certKey, `certificates:${userId}`)).toString(),
-    ).toBe("plaintext-pfx-bytes");
-    expect(() => open(Buffer.from(body.pfxEncBase64, "base64"), certKey, "certificates:other")).toThrow();
+    const { pfxEncBase64 } = SealResponseSchema.parse(body);
+    expect(Buffer.from(open(Buffer.from(pfxEncBase64, "base64"), certKey, `certificates:${userId}`)).toString()).toBe(
+      "plaintext-pfx-bytes",
+    );
+    expect(() => open(Buffer.from(pfxEncBase64, "base64"), certKey, "certificates:other")).toThrow();
     const [inspected, inspectedPin] = eric.inspectCertificate.mock.calls[0]!;
     expect(inspectedPin).toBe(pin);
-    expect(inspected.every((byte) => byte === 0)).toBe(true);
+    expect(inspected).toEqual(wiped);
   });
 
   test.each([
@@ -319,7 +314,7 @@ describe("certificates", () => {
     expect(response.status).toBe(422);
     expect(JSON.parse(text)).toEqual({ error });
     expectNoSecrets(text);
-    expect(eric.inspectCertificate.mock.calls[0]![0].every((byte) => byte === 0)).toBe(true);
+    expect(eric.inspectCertificate.mock.calls[0]![0]).toEqual(wiped);
   });
 
   test.each([ERIC.ERIC_CRYPT_E_PIN_WRONG, ERIC.ERIC_CRYPT_E_P12_READ, ERIC.ERIC_CRYPT_E_PIN_LOCKED])(
@@ -432,21 +427,14 @@ describe("certificates", () => {
       pdfBase64: "JVBERi0=",
     });
     expect(eric.getErrormessagesFromXMLAnswer).toHaveBeenCalledWith("<Elster>raw-server-answer</Elster>");
-    const [submittedXml, submittedVersion, flags, options] = eric.bearbeiteVorgang.mock.calls[0]! as [
-      string,
-      string,
-      number,
-      { druck: object; crypto: { pfx: Uint8Array; pin: string } },
-    ];
+    const [submittedXml, submittedVersion, flags, options] = eric.bearbeiteVorgang.mock.calls[0]!;
     expect([submittedXml, submittedVersion, flags]).toEqual([
       xml,
       datenartVersion,
       Flag.VALIDIERE | Flag.SENDE | Flag.DRUCKE,
     ]);
-    expect(options.druck).toEqual({ vorschau: false, fussText: "Tax Tracker" });
-    expect(options.crypto.pin).toBe(pin);
-    expect(options.crypto.pfx.length).toBe(pfx.length);
-    expect(options.crypto.pfx.every((byte) => byte === 0)).toBe(true);
+    expect(options?.druck).toEqual({ vorschau: false, fussText: "Tax Tracker" });
+    expect(options?.crypto).toEqual({ pin, pfx: wiped });
   });
 
   test.each([
@@ -509,11 +497,9 @@ describe("certificates", () => {
     const text = await response.text();
     expect(response.status).toBe(422);
     expectNoSecrets(text);
-    const options = eric.bearbeiteVorgang.mock.calls[0]![3] as unknown as { crypto: { pfx: Uint8Array } };
-    expect(options.crypto.pfx.every((byte) => byte === 0)).toBe(true);
+    expect(eric.bearbeiteVorgang.mock.calls[0]![3]?.crypto?.pfx).toEqual(wiped);
   });
 
-  type Crypto = { pfx: Uint8Array; pin: string };
   async function belegRequest(path: string, antworten: Partial<VorgangResult>[]) {
     const { app, eric, run } = mockApp();
     const { pfxEncBase64 } = await sealed(app);
@@ -535,9 +521,7 @@ describe("certificates", () => {
     expect(run).toHaveBeenCalledTimes(1);
     for (const [, , flags, options] of eric.bearbeiteVorgang.mock.calls) {
       expect(flags).toBe(Flag.VALIDIERE | Flag.SENDE);
-      const { crypto } = options as { crypto: Crypto };
-      expect(crypto.pin).toBe(pin);
-      expect(crypto.pfx.every((byte) => byte === 0)).toBe(true);
+      expect(options?.crypto).toEqual({ pin, pfx: wiped });
     }
     expect(response.status).toBe(200);
     return { body: JSON.parse(text) as unknown, eric };
@@ -569,9 +553,10 @@ describe("certificates", () => {
       { serverantwort: pakete(ids.slice(0, 100)) },
       { serverantwort: pakete(ids.slice(100)) },
     ]);
-    expect((body as { belege: { xml: string | null }[] }).belege.map(({ xml: beleg }) => beleg)).toEqual(
-      ids.map((id) => `<Beleg>${id}</Beleg>`),
-    );
+    expect(body).toEqual({
+      status: "ok",
+      belege: ids.map((id) => ({ id, belegart: "VaSt_LStB", xml: `<Beleg>${id}</Beleg>` })),
+    });
     expect(eric.bearbeiteVorgang.mock.calls.map(([sent]) => sent.split("<Abholung ").length - 1)).toEqual([0, 100, 1]);
   });
 

@@ -1,24 +1,15 @@
-/**
- * Parser fuer das Rueckgabe-XML von EricBearbeiteVorgang.
- * Bewusst regexbasiert: die Struktur ist flach und stabil, das spart eine
- * XML-Abhaengigkeit im Backend.
- */
 import { decodeEntities, findNodes, findText, parseXml } from "@tax-tracker/shared/xml";
 
 export interface Meldung {
   art: "fehler" | "hinweis";
-  /** Ticket aus dem NutzdatenHeader, ordnet die Meldung dem Datensatz zu. */
   nutzdatenticket?: string;
-  /** Pfad zum Feld, z.B. /ESt1A[1]/Allg[1]/A[1]/E0100401[1] */
   feldidentifikator?: string;
-  /** Feldkennung ohne Pfad, z.B. E0100401 - der Anker fuer unser Datenmodell. */
   feldkennung?: string;
   mehrfachzeilenindex?: number;
   lfdNrVordruck?: number;
-  /** Zeilennummer auf dem amtlichen Vordruck (z. B. "12" oder "26a") - direkt anzeigbar. */
+  // UPSTREAM: printed line numbers can contain letters, e.g. "26a".
   vordruckZeilennummer?: string;
   regelName?: string;
-  /** Fachliche ID, z.B. datumFormatFalsch oder 101180001. */
   fehlerId?: string;
   text: string;
 }
@@ -33,13 +24,9 @@ function num(block: string, name: string): number | undefined {
   return v === undefined ? undefined : Number(v);
 }
 
-/** Zieht E-Feldkennung aus einem Feldidentifikator-Pfad. */
-function feldkennung(pfad?: string): string | undefined {
-  return pfad?.match(/\/(E\d+)\[\d+\]$/)?.[1];
-}
-
 function bloecke(xml: string, element: string): string[] {
-  return [...xml.matchAll(new RegExp(`<${element}>([\\s\\S]*?)</${element}>`, "g"))].map((m) => m[1]!);
+  const pattern = new RegExp(`<${element}>([\\s\\S]*?)</${element}>`, "g");
+  return Array.from(xml.matchAll(pattern), (match) => match[1]!);
 }
 
 function meldung(block: string, art: Meldung["art"]): Meldung {
@@ -48,7 +35,7 @@ function meldung(block: string, art: Meldung["art"]): Meldung {
     art,
     nutzdatenticket: tag(block, "Nutzdatenticket"),
     feldidentifikator: pfad,
-    feldkennung: feldkennung(pfad),
+    feldkennung: pfad?.match(/\/(E\d+)\[\d+\]$/)?.[1],
     mehrfachzeilenindex: num(block, "Mehrfachzeilenindex"),
     lfdNrVordruck: num(block, "LfdNrVordruck"),
     vordruckZeilennummer: tag(block, "VordruckZeilennummer"),
@@ -97,7 +84,7 @@ export interface ZertifikatEigenschaften {
   tokenTyp?: string;
   registrierertyp?: string;
   test: boolean;
-  /** Earliest GueltigBis across all certificate blocks, YYYYMMDDhhmmssZ. */
+  // INVARIANT: the earliest GueltigBis across all certificate blocks applies (YYYYMMDDhhmmssZ).
   validUntil?: string;
 }
 

@@ -1,4 +1,5 @@
 import { USER_NOT_RECEIVED_ERIC_CODE } from "@tax-tracker/shared/contracts/certificate";
+import type { EricCheckKind } from "@tax-tracker/shared/contracts/eric";
 import {
   CommuteDistanceSchema,
   NonEmptyStringSchema,
@@ -16,9 +17,9 @@ import { aktuelleAdresse, lastDay, wohnortZeitraeume } from "@tax-tracker/shared
 import { parseEnv } from "@tax-tracker/shared/env";
 import { database } from "../db";
 import { calculateDistances, routingAddress, type Route } from "./addresses";
-import { checkValue, type EricCheckKind } from "./eric";
+import { checkValue } from "./eric";
 
-export type FieldError = { path: string; message: string };
+type FieldError = { path: string; message: string };
 
 const { DATA_KEY } = parseEnv(process.env);
 
@@ -175,10 +176,7 @@ export async function saveWebProfile(userId: string, profile: ProfileDraft) {
   const homes = new Map(profile.adressen.map((row) => [row.id, row]));
   const workplaces = new Map<string, ProfileDraft["staetten"][number] | null>();
   for (const row of profile.staetten) workplaces.set(row.id, workplaces.has(row.id) ? null : row);
-  const pairs = new Map<
-    string,
-    { wohnort_id: string; staette_id: string; fingerprint: string; until: string; route: Route }
-  >();
+  const pairs: { wohnort_id: string; staette_id: string; fingerprint: string; until: string; route: Route }[] = [];
   for (const home of wohnortZeitraeume(profile.adressen)) {
     const from = routingAddress(homes.get(home.id)!);
     if (!from) continue;
@@ -190,27 +188,21 @@ export async function saveWebProfile(userId: string, profile: ProfileDraft) {
       const route: Route = [from, to];
       const fingerprint = "v1:" + Bun.CryptoHasher.hash("sha256", JSON.stringify(route), "hex");
       const until = [home.bis, work.bis].toSorted()[0] ?? lastDay;
-      pairs.set(JSON.stringify([home.id, work.id]), {
-        wohnort_id: home.id,
-        staette_id: work.id,
-        fingerprint,
-        until,
-        route,
-      });
+      pairs.push({ wohnort_id: home.id, staette_id: work.id, fingerprint, until, route });
     }
   }
-  const ordered = [...pairs.values()].toSorted(
+  pairs.sort(
     (a, b) =>
       b.until.localeCompare(a.until) ||
       a.staette_id.localeCompare(b.staette_id) ||
       a.wohnort_id.localeCompare(b.wohnort_id),
   );
   const jobs = new Map<string, Route>();
-  for (const { fingerprint, route } of ordered) {
+  for (const { fingerprint, route } of pairs) {
     if (!known.has(fingerprint)) jobs.set(fingerprint, route);
   }
   const fresh = await calculateDistances(jobs);
-  const commute_distances = ordered.flatMap(({ staette_id, wohnort_id, fingerprint }) => {
+  const commute_distances = pairs.flatMap(({ staette_id, wohnort_id, fingerprint }) => {
     const km = known.get(fingerprint) ?? fresh.get(fingerprint);
     return km === undefined ? [] : [{ staette_id, wohnort_id, fingerprint, km }];
   });
