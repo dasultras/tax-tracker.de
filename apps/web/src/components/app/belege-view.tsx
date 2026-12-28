@@ -37,7 +37,7 @@ import {
 } from "@/components/app/document-upload";
 import { ElsterImport } from "@/components/app/elster-import";
 import { ENTRY_LABELS, SELECT_CLASS, type StaettenOptions } from "@/components/app/entry-fields";
-import { confirmEntryClose, EntryForm, type EntryNav } from "@/components/app/entry-form";
+import { confirmEntryClose, EntryForm } from "@/components/app/entry-form";
 import type { WohnortOption } from "@/components/app/profile-values";
 import { ScreenHeader } from "@/components/app/screen";
 import type { EntryRow } from "@/components/app/tax-year-data";
@@ -53,7 +53,7 @@ import { formatDate, plural } from "@/lib/format";
 import { entryGroupDefaults, isEntryGroup, isNachweisFilter, nachweisFilters, type BelegFilter } from "./entry-filter";
 
 type Row = { entry: EntryRow; document?: undefined } | { entry?: undefined; document: DocumentItem };
-type Editor = { entry?: EntryRow; documentId?: string };
+type Editor = { entry?: EntryRow; documentId?: string; focusField?: string };
 type SortKey = "datum" | "amountCent";
 
 const filters = [
@@ -161,7 +161,7 @@ export function BelegeView({
   const previous = rows[editorIndex - 1];
   const following =
     editorIndex >= 0 ? rows.slice(editorIndex + 1).find((row) => rowId(row) !== editor?.entry?.id) : undefined;
-  const nav: EntryNav | undefined =
+  const nav =
     editorIndex >= 0
       ? {
           position: `${editorIndex + 1} von ${rows.length}`,
@@ -238,11 +238,14 @@ export function BelegeView({
       wohnorte={wohnorte}
       staetten={staetten}
       initialKind={initialKind}
-      nav={nav}
+      hasNext={Boolean(following)}
+      focusField={editor?.focusField}
       onUnsavedChange={setEditorUnsaved}
-      onSaved={(kind, next) => {
-        if (next && following) {
-          setEditor(editorOf(following));
+      onSaved={(kind, nextField) => {
+        if (nextField && following) {
+          const sameKind = kind === (following.entry?.kind ?? initialKind);
+          const focusField = !sameKind && nextField.startsWith("payload.") ? "titel" : nextField;
+          setEditor({ ...editorOf(following), focusField });
         } else {
           setEditor(null);
           if (!isNachweisFilter(filter) && !matchesFilter({ kind, herkunft: "nutzer" }, filter)) {
@@ -529,7 +532,7 @@ export function BelegeView({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  aria-label="Vorheriger Beleg (Alt+↑)"
+                  aria-label="Vorheriger Beleg"
                   disabled={!nav.prev || editorUnsaved}
                   onClick={nav.prev}
                 >
@@ -540,7 +543,7 @@ export function BelegeView({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  aria-label="Nächster Beleg (Alt+↓)"
+                  aria-label="Nächster Beleg"
                   disabled={!nav.next || editorUnsaved}
                   onClick={nav.next}
                 >

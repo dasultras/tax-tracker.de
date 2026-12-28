@@ -145,6 +145,9 @@ test("legt einen Homeoffice-Eintrag für 2022 ohne Tagesfelder an", async ({ pag
 });
 
 test("erfasst Belege am Kalendertag und zeigt sie dort", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" });
+  });
   await signIn(page);
   await page.goto("/app/kalender?jahr=2025");
 
@@ -159,10 +162,14 @@ test("erfasst Belege am Kalendertag und zeigt sie dort", async ({ page }) => {
   expect((await confirmation).type()).toBe("confirm");
   await expect(dialog.getByLabel("Titel", { exact: true })).toHaveValue("Kalenderbeitrag Verband");
   await dialog.getByLabel("Beitrag (€)", { exact: true }).fill("120,00");
+  const save = dialog.getByRole("button", { name: "Eintrag speichern", exact: true });
+  await expect(save.getByText("⌘ Enter")).toBeVisible();
+  await expect(save).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
+  await capturePrMedia(page, "kalender-beleg-speichern", "viewport");
   const saved = page.waitForResponse(
     (response) => response.request().method() === "POST" && /\/api\/v1\/years\/2025\/entries\/?$/.test(response.url()),
   );
-  await dialog.getByRole("button", { name: "Eintrag speichern" }).click();
+  await dialog.getByLabel("Beitrag (€)", { exact: true }).press("Meta+Enter");
   const { id } = (await (await saved).json()) as { id: string };
   try {
     await expect(dialog).toBeHidden();

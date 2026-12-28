@@ -132,6 +132,63 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   expect((await page.request.put("/api/v1/profile", { data: { ...draft, staetten: [] } })).ok()).toBe(true);
 });
 
+test("speichert per Tastenkürzel und fokussiert dasselbe Feld im nächsten Beleg", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
+  await page.getByRole("button", { name: /^Alice/ }).click();
+  await expect(page).toHaveURL("/app");
+  const entries = "/api/v1/years/2023/entries";
+  async function addItem(titel: string, datum: string) {
+    const response = await page.request.post(entries, {
+      data: {
+        kind: "n.arbeitsmittel",
+        titel,
+        datum,
+        herkunft: "nutzer",
+        via: "web",
+        payload: { betrag_cent: 24_900, ust_pct: 19, beruflicher_anteil_pct: 100 },
+      },
+    });
+    expect(response.ok()).toBe(true);
+    return ((await response.json()) as { id: string }).id;
+  }
+  const ids = await Promise.all([addItem("Schreibtisch", "2023-04-02"), addItem("Bürostuhl", "2023-04-01")]);
+  try {
+    await page.goto("/app/belege?jahr=2023&filter=n.arbeitsmittel");
+    await page.getByRole("button", { name: "Schreibtisch bearbeiten" }).click();
+    const dialog = page.getByRole("dialog");
+    const price = dialog.getByLabel("Kaufpreis (brutto)");
+    const save = dialog.getByRole("button", { name: "Eintrag speichern", exact: true });
+    const next = dialog.getByRole("button", { name: "Speichern & weiter", exact: true });
+    await dialog.getByLabel("Umsatzsteuersatz").press("Alt+ArrowDown");
+    await page.keyboard.press("Escape");
+    await expect(dialog.getByRole("heading", { name: "Schreibtisch" })).toBeVisible();
+    await price.fill("259,00");
+    await expect(next.getByText("Strg+Enter")).toBeVisible();
+    await expect(next).toHaveAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
+    await expect(save).not.toHaveAttribute("aria-keyshortcuts");
+    await capturePrMedia(page, "beleg-speichern-weiter", "viewport");
+    await price.press("Control+Enter");
+    await expect(dialog.getByRole("heading", { name: "Bürostuhl" })).toBeVisible();
+    await expect(price).toBeFocused();
+    await expect(save.getByText("Strg+Enter")).toBeVisible();
+    await expect(save).toHaveAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
+    await price.clear();
+    await price.press("Control+Enter");
+    await expect(price).toHaveAttribute("aria-invalid", "true");
+    await price.fill("189,00");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(save.getByText("Strg+Enter")).toBeHidden();
+    await expect(save).toBeInViewport();
+    await price.press("Meta+Enter");
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("row").filter({ hasText: "Schreibtisch" })).toContainText("259,00 €");
+    await expect(page.getByRole("row").filter({ hasText: "Bürostuhl" })).toContainText("189,00 €");
+  } finally {
+    await Promise.all(ids.map((id) => page.request.delete(`${entries}/${id}`)));
+  }
+});
+
 test("zeigt wegen Lohnersatz erst mit Arbeitslohn die Pflichtveranlagung mit Frist", async ({ page }) => {
   await login(page);
   await page.goto("/app/belege?jahr=2022");

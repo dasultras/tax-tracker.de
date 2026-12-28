@@ -13,6 +13,7 @@
   "dependencies": {
     "@elysia/eden": "^1.4.10",
     "@hookform/resolvers": "^7.0.24",
+    "@tanstack/hotkeys": "^1.1.0",
     "@tax-tracker/api": "workspace:*",
     "@tax-tracker/shared": "workspace:*",
     "class-variance-authority": "^0.7.1",

@@ -37,6 +37,7 @@ test("lädt einen Beleg hoch, ordnet ihn im Inspector zu und lädt ihn byte-iden
   await expect(editor.getByLabel("Herkunft")).toHaveValue("beleg");
   await editor.getByLabel("Titel", { exact: true }).fill(title);
   await editor.getByRole("tab", { name: "Bestehendem Eintrag zuordnen" }).click();
+  await page.keyboard.press("Control+Enter");
   await expect(editor.getByRole("checkbox", { name: "Nur ohne Belegdatei" })).toBeChecked();
   await capturePrMedia(page, "inspector-zuordnen");
   await editor.getByRole("tab", { name: "Neuen Eintrag anlegen" }).click();
@@ -84,7 +85,7 @@ test("lädt einen Beleg hoch, ordnet ihn im Inspector zu und lädt ihn byte-iden
   await row.getByRole("button", { name: `${title} bearbeiten` }).click();
   await editor.getByRole("button", { name: "Trennen" }).click();
   await expect(editor.getByRole("heading", { name: "Belegdatei fehlt" })).toBeVisible();
-  await expect(editor.getByRole("button", { name: "Nächster Beleg (Alt+↓)" })).toBeDisabled();
+  await expect(editor.getByRole("button", { name: "Nächster Beleg", exact: true })).toBeDisabled();
   await editor.getByRole("button", { name: "Eintrag speichern" }).click();
   await expect(editor).toBeHidden();
   await expect(row).toContainText("Belegdatei fehlt");
