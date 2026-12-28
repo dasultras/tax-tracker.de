@@ -67,17 +67,17 @@ export async function activateEdaten(userId: string, zugang: EdatenZugang): Prom
     throw rejection(result);
 }
 
-function readBeleg(belegart: string, xml: string | null, idnr: string): Beleg {
-  const unreadable = (grund: string): Beleg => {
+function readBeleg(belegart: string, xml: string | null, idnr: string) {
+  const unreadable = (grund: string) => {
     logEvent("error", "edaten_unreadable");
-    return { titel: belegTitel(belegart), entry: null, grund, nichtUebernommen: [] };
+    return { titel: belegTitel(belegart), entry: null, grund, nichtUebernommen: [] } satisfies Beleg;
   };
   if (xml === null)
     return unreadable("Der Inhalt fehlt oder ist beschädigt. Versuch es später erneut oder trag die Werte selbst ein.");
   try {
     const beleg = mapBeleg(xml, idnr);
-    if (beleg.entry) toEntry(beleg.titel, beleg.entry);
-    return beleg;
+    if (!beleg.entry) return beleg;
+    return { ...beleg, parsed: toEntry(beleg.titel, beleg.entry) };
   } catch {
     return unreadable("Die App kann diese Bescheinigung nicht lesen. Trag die Werte selbst ein.");
   }
@@ -109,13 +109,16 @@ export async function previewEdaten(userId: string, jahr: SupportedTaxYear, zuga
     };
   });
   const abgerufen = new Set(result.belege.map(({ id }) => id));
+  const byBelegart = Map.groupBy(result.belege, ({ belegart }) => belegart);
+  const keinKalender = kalenderSumme([]);
   const previews = result.belege.map(({ id, belegart, xml }) => {
-    const beleg = readBeleg(belegart, xml, idnr);
-    if (!beleg.entry) return { id, ...beleg, status: "nicht_uebernehmbar" as const };
-    const { entry, titel } = beleg;
-    const amountCent = entryAmountCent(toEntry(titel, entry), JAHRESWERTE[jahr], kalenderSumme([]));
+    const item = readBeleg(belegart, xml, idnr);
+    if (!item.entry) return { id, ...item, status: "nicht_uebernehmbar" as const };
+    const { parsed, ...beleg } = item;
+    const { entry } = beleg;
+    const amountCent = entryAmountCent(parsed, JAHRESWERTE[jahr], keinKalender);
     const sameKind = existing.filter((row): row is Existing => row.kind === entry.kind);
-    const unique = sameKind.length === 1 && result.belege.filter((item) => item.belegart === belegart).length === 1;
+    const unique = sameKind.length === 1 && byBelegart.get(belegart)?.length === 1;
     const candidates = sameKind
       .flatMap((row) => {
         const source = edatenIds.get(row.id);
