@@ -41,15 +41,15 @@ import type { ElsterError, loadFieldValidation } from "./tax-year-data";
 
 const ergaenzendOptions = {
   keine: "Keine",
-  nicht_erklaerbar: "Sachverhalt passt in kein Formularfeld",
-  abweichend: "Abweichende Rechtsauffassung",
-  vertieft: "Sachverhalt soll vertieft geprüft werden",
+  nicht_erklaerbar: "Kein passendes Feld",
+  abweichend: "Andere Rechtsauffassung",
+  vertieft: "Vertiefte Prüfung",
   mehrere: "Mehrere Gründe",
 } satisfies Record<YearAngaben["ergaenzend"], string>;
 
 const capital = [
   ["kap.guenstiger", requestLabels.guenstiger, kapHelp.guenstiger],
-  ["kap.ueberpruefung", "Steuerabzug der Bank prüfen lassen", kapHelp.ueberpruefung],
+  ["kap.ueberpruefung", "Steuerabzug prüfen lassen", kapHelp.ueberpruefung],
 ] as const;
 const requests = [
   ["antraege.spar_zulage", requestLabels.spar_zulage, requestHelp.spar_zulage],
@@ -57,21 +57,9 @@ const requests = [
 ] as const;
 const losses = [
   ["antraege.verlustfeststellung", requestLabels.verlustfeststellung, requestHelp.verlustfeststellung],
-  [
-    "verlust.verzicht_ruecktrag_gesamt",
-    "Auf den allgemeinen Verlustrücktrag verzichten",
-    waiverHelp.verzicht_ruecktrag_gesamt,
-  ],
-  [
-    "verlust.verzicht_ruecktrag_so22",
-    "Auf Verlustrücktrag bei Leistungen verzichten",
-    waiverHelp.verzicht_ruecktrag_so22,
-  ],
-  [
-    "verlust.verzicht_ruecktrag_so23",
-    "Auf Verlustrücktrag bei privaten Veräußerungen verzichten",
-    waiverHelp.verzicht_ruecktrag_so23,
-  ],
+  ["verlust.verzicht_ruecktrag_gesamt", "Kein Rücktrag (allgemein)", waiverHelp.verzicht_ruecktrag_gesamt],
+  ["verlust.verzicht_ruecktrag_so22", "Kein Rücktrag (Leistungen)", waiverHelp.verzicht_ruecktrag_so22],
+  ["verlust.verzicht_ruecktrag_so23", "Kein Rücktrag (Verkäufe)", waiverHelp.verzicht_ruecktrag_so23],
 ] as const;
 const decisions = [...capital, ...requests, ...losses];
 
@@ -137,11 +125,13 @@ function YearAmount({
     fieldState,
   } = useController({ control, name });
   const [text, setText] = useState<string>();
-  const message = fieldState.error ? "Gib einen gültigen, nicht negativen Euro-Betrag ein." : error;
+  const message = fieldState.error ? "Gib einen Betrag ab 0 € ein." : error;
   return (
     <Field data-invalid={Boolean(message)} className="mt-1">
       <div className="flex items-start justify-between gap-3 pr-2">
-        <FieldLabel htmlFor={id}>{label}</FieldLabel>
+        <FieldLabel className="text-balance" htmlFor={id}>
+          {label}
+        </FieldLabel>
         <InfoHint label={label}>{children}</InfoHint>
       </div>
       <Input
@@ -348,7 +338,7 @@ export function YearAngabenForm({
         <SurfaceTitle id="jahresangaben-titel">Jahresangaben</SurfaceTitle>
         {!locked && check && (
           <span role="status" className="text-xs font-medium text-muted-foreground tabular-nums">
-            {open.length ? `${open.length} von ${relevant.length} offen` : "Alle Fragen beantwortet"}
+            {open.length ? `${open.length} von ${relevant.length} offen` : "Alles beantwortet"}
           </span>
         )}
       </div>
@@ -362,7 +352,7 @@ export function YearAngabenForm({
           ))}
         </div>
       )}
-      {!check && <FieldDescription>Der Jahrescheck konnte nicht geladen werden.</FieldDescription>}
+      {!check && <FieldDescription>Jahrescheck nicht verfügbar.</FieldDescription>}
       <Accordion type="multiple" value={expanded} onValueChange={setExpanded}>
         {section(
           "beruf",
@@ -409,10 +399,10 @@ export function YearAngabenForm({
             <YearAmount
               control={control}
               name="kap.sparer_pb_nicht_erklaert_cent"
-              label="Genutzter Sparer-Pauschbetrag für nicht erklärte Erträge (€)"
+              label="Pauschbetrag für übrige Erträge (€)"
               error={elsterError("kap.sparer_pb_nicht_erklaert_cent")}
             >
-              Nur den genutzten Betrag für hier nicht erklärte Erträge eintragen. Bei Günstigerprüfung 0 €.
+              Nur den genutzten Sparer-Pauschbetrag für hier nicht erklärte Erträge angeben. Bei Günstigerprüfung 0 €.
             </YearAmount>
             <a
               className="text-xs text-muted-foreground"
@@ -429,13 +419,13 @@ export function YearAngabenForm({
           FileText,
           allowance === null
             ? relevant.includes("elstam_freibetrag")
-              ? "Lohnsteuerbescheinigung erfasst"
+              ? "Lohn erfasst"
               : ""
             : allowance
-              ? "Freibetrag eingetragen"
+              ? "Eingetragen"
               : "Kein Freibetrag",
           <>
-            {fact("elstam_freibetrag", "ELStAM-Freibetrag eingetragen?", check?.hilfen.elstam_freibetrag)}
+            {fact("elstam_freibetrag", "Freibetrag eingetragen?", check?.hilfen.elstam_freibetrag)}
             <a
               className="text-xs text-muted-foreground"
               href="https://www.elster.de/elsterweb/infoseite/elstam_%28privatpersonen%29"
@@ -452,17 +442,13 @@ export function YearAngabenForm({
           carryForward === null
             ? relevant.includes("verlust.vortrag_festgestellt")
               ? `Antrag für ${jahr - 1} erfasst`
-              : "Verlustvortrag und Rücktrag"
+              : "Vor- und Rücktrag"
             : carryForward
-              ? "Verlustvortrag festgestellt"
+              ? "Mit Verlustvortrag"
               : "Kein Verlustvortrag",
           <>
-            {fact(
-              "verlust.vortrag_festgestellt",
-              `Verlustvortrag aus ${jahr - 1} festgestellt?`,
-              check?.hilfen.vortrag_festgestellt,
-            )}
-            <p className="border-t pt-3 font-semibold">Anträge für {jahr}</p>
+            {fact("verlust.vortrag_festgestellt", "Verlustvortrag laut Bescheid?", check?.hilfen.vortrag_festgestellt)}
+            <p className="border-t pt-3 font-semibold">Anträge {jahr}</p>
             {losses.map(choice)}
             <a
               className="text-xs text-muted-foreground"
@@ -474,11 +460,11 @@ export function YearAngabenForm({
             </a>
           </>,
         )}
-        {section("antraege", ListChecks, "Sparzulage und Kirchensteuer", requests.map(choice))}
+        {section("antraege", ListChecks, "Sparzulage, Kirchensteuer", requests.map(choice))}
       </Accordion>
       <fieldset disabled={disabled} className="grid min-w-0 gap-4 border-t pt-4">
         <AngabeCheckbox control={control} name="belege_nachgereicht" error={elsterError("belege_nachgereicht")}>
-          Belege werden nachgereicht
+          Belege nachreichen
         </AngabeCheckbox>
         {jahr >= 2026 ? (
           <div className="grid gap-2 border-t pt-4">
@@ -486,10 +472,10 @@ export function YearAngabenForm({
             <YearAmount
               control={control}
               name="krypto_ausserhalb_frist_cent"
-              label="Summe der Verkaufspreise nach mehr als einem Jahr Haltedauer (€)"
+              label="Verkäufe nach über 1 Jahr (€)"
               error={elsterError("krypto_ausserhalb_frist_cent")}
             >
-              Ohne Verkäufe leer lassen. Bei Verkäufen nur innerhalb der Jahresfrist 0 € eintragen.
+              Addiere die Verkaufspreise. Nur innerhalb der Jahresfrist verkauft? 0 €. Ohne Verkäufe leer lassen.
             </YearAmount>
           </div>
         ) : null}

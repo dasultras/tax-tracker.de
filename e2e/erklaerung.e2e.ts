@@ -72,9 +72,10 @@ const entry = {
 test("prüft 2026 nach der ausdrücklichen Angabe zu länger gehaltenen Kryptowerten", async ({ page }) => {
   await loginWithProfile(page);
   await page.goto("/app?jahr=2025");
-  await expect(page.getByRole("textbox", { name: /Summe der Verkaufspreise/ })).toHaveCount(0);
+  const amount = page.getByRole("textbox", { name: /Verkäufe nach über 1 Jahr/ });
+  await expect(amount).toHaveCount(0);
   await page.goto("/app?jahr=2026");
-  await expect(page.getByRole("textbox", { name: /Summe der Verkaufspreise/ })).toHaveValue("");
+  await expect(amount).toHaveValue("");
   await page.getByLabel("Beruf", { exact: true }).fill("Entwicklung");
   await page.getByRole("button", { name: "Jahresangaben speichern" }).click();
   await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
@@ -104,7 +105,6 @@ test("prüft 2026 nach der ausdrücklichen Angabe zu länger gehaltenen Kryptowe
     await expect(page.getByRole("heading", { name: "Erklärung 2026" })).toBeVisible();
     expect((await page.request.post(`${path}/validate`)).status()).toBe(422);
     await page.getByRole("link", { name: "Zu den Jahresangaben" }).click();
-    const amount = page.getByRole("textbox", { name: /Summe der Verkaufspreise/ });
     await expect(amount).toBeFocused();
     await expect(amount).toHaveValue("");
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
@@ -278,7 +278,7 @@ test("zeigt ELSTER-Fehler mit Feldnamen und direkt am Feld in Profil und Jahresa
     await expect(job).toHaveAttribute("aria-invalid", "false");
 
     await page.goto("/app?jahr=2025&feld=kap.sparer_pb_nicht_erklaert_cent");
-    await expect(page.getByLabel(/^Genutzter Sparer-Pauschbetrag/)).toBeFocused();
+    await expect(page.getByLabel(/^Pauschbetrag für übrige Erträge/)).toBeFocused();
   } finally {
     await page.request.put("/api/v1/profile", { data: profile });
     await page.request.put(path, { data: angaben });

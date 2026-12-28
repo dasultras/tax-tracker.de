@@ -517,7 +517,7 @@ export function berechne<P extends Profile | null>(
   if (jahr >= 2026 && soVerkaeufe.length && year.angaben.krypto_ausserhalb_frist_cent === undefined)
     fehler.push({
       code: "krypto-ausserhalb-frist",
-      text: "Trage in den Jahresangaben die Summe der Kryptoverkäufe nach über einem Jahr Haltedauer ein. Ohne solche Verkäufe 0 €.",
+      text: "Gib die Summe der Kryptoverkäufe nach über einem Jahr Haltedauer an. Sonst 0 €.",
       ref: { angabe: "krypto_ausserhalb_frist_cent" },
     });
   const fremdesJahr = soVerkaeufe.filter(({ payload }) => getYear(parseISO(payload.veraeussert_am)) !== jahr);
@@ -527,19 +527,19 @@ export function berechne<P extends Profile | null>(
   if (bescheinigtCent > 0 && isYearQuestionOpen(year.angaben, "kap"))
     fehler.push({
       code: "kap-antrag",
-      text: "Wähle die Günstigerprüfung oder lass den Steuerabzug der Bank prüfen.",
+      text: "Wähle eine Prüfung für die Anlage KAP.",
       ref: { angabe: "kap" },
     });
   if (year.angaben.kap.ueberpruefung && kapBescheinigungen.length === 0)
     fehler.push({
       code: "kap-ueberpruefung-ohne-bescheinigung",
-      text: "Erfasse für die Prüfung des Steuerabzugs eine Jahressteuerbescheinigung.",
+      text: "Ergänze die Jahressteuerbescheinigung der Bank.",
       ref: { angabe: "kap.ueberpruefung" },
     });
   if (year.angaben.kap.guenstiger && sparerPbNichtErklaertCent > 0)
     fehler.push({
       code: "kap-guenstiger-sppb-nicht-erklaert",
-      text: "Gib für die Günstigerprüfung alle Kapitalerträge an. Der Sparer-Pauschbetrag für nicht erklärte Erträge muss 0 € sein.",
+      text: "Gib für die Günstigerprüfung alle Kapitalerträge an. Setze den Pauschbetrag für übrige Erträge auf 0 €.",
       ref: { angabe: "kap.sparer_pb_nicht_erklaert_cent" },
     });
   if (sparerPbCent > rates.sparer_pauschbetrag_cent)
