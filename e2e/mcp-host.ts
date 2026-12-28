@@ -29,7 +29,7 @@ async function show(name: string, args: Record<string, unknown>, theme: "light" 
   const resource = ReadResourceResultSchema.parse(await rpc("resources/read", { uri })).contents[0];
   if (!resource || !("text" in resource)) throw new Error("Missing HTML");
   const result = CallToolResultSchema.parse(await rpc("tools/call", { name, arguments: args }));
-  window.remountCard = async () => {
+  window.remountCard = async (rejectTool) => {
     const frame = document.createElement("iframe");
     frame.allow = "local-network-access *; loopback-network *";
     frame.sandbox.add("allow-scripts", "allow-forms");
@@ -49,6 +49,10 @@ async function show(name: string, args: Record<string, unknown>, theme: "light" 
       return {};
     };
     bridge.oncalltool = async (params) => {
+      if (params.name === rejectTool) {
+        frame.dataset.rejectedTool = params.name;
+        throw new Error("Tool call blocked by host");
+      }
       if (params.name === "update_year_angaben") document.body.dataset.patch = JSON.stringify(params.arguments);
       return CallToolResultSchema.parse(await rpc("tools/call", params));
     };
@@ -72,7 +76,7 @@ async function show(name: string, args: Record<string, unknown>, theme: "light" 
 declare global {
   interface Window {
     showCard: typeof show;
-    remountCard: () => Promise<void>;
+    remountCard: (rejectTool?: string) => Promise<void>;
   }
 }
 window.showCard = show;
