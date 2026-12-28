@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { expect, type Page, type Request } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { acknowledgeEricNotice } from "./eric-notice";
 import { capturePrMedia } from "./pr-media";
 
@@ -26,24 +26,32 @@ export async function testCards(
   callTool: (name: string, args: object) => Promise<unknown>,
 ) {
   const host = execFileSync("bun", ["build", "e2e/mcp-host.ts", "--format=iife", "--minify"], { encoding: "utf8" });
-  await page.route("**/mcp-test-host", (route) =>
-    route.fulfill({
-      contentType: "text/html",
-      body: `<!doctype html><style>body{margin:0}iframe{display:block;width:100%;border:none}</style>`,
-    }),
-  );
   let dropReply: string | undefined;
-  await page.route("**/mcp", async (route) => {
-    const request = route.request();
-    const headers = { ...request.headers(), authorization: `Bearer ${accessToken}` };
-    if (!dropReply || request.postDataJSON().params.name !== dropReply) return route.continue({ headers });
-    dropReply = undefined;
-    await route.fetch({ headers });
-    await route.abort("connectionreset");
-  });
-  await page.goto("/mcp-test-host");
-  await page.addScriptTag({ content: host });
+  const calls: string[] = [];
+  async function openCardHost(target: Page) {
+    await target.route("**/mcp-test-host", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><style>body{margin:0}iframe{display:block;width:100%;border:none}</style>`,
+      }),
+    );
+    await target.route("**/mcp", async (route) => {
+      const request = route.request();
+      const headers = { ...request.headers(), authorization: `Bearer ${accessToken}` };
+      if (target !== page) return route.continue({ headers });
+      const { method, params } = request.postDataJSON();
+      if (method === "tools/call") calls.push(params.name);
+      if (!dropReply || params.name !== dropReply) return route.continue({ headers });
+      dropReply = undefined;
+      await route.fetch({ headers });
+      await route.abort("connectionreset");
+    });
+    await target.goto("/mcp-test-host");
+    await target.addScriptTag({ content: host });
+  }
+  await openCardHost(page);
   const frame = page.frameLocator("iframe");
+  const refreshFailed = frame.getByText(/Aktualisierung fehlgeschlagen/);
   const control = (name: string | RegExp) => frame.getByRole("button", { name, exact: true });
   const jahr = 2025;
   async function show(name: string, args: Record<string, unknown>, dark = false, tools = true) {
@@ -53,9 +61,13 @@ export async function testCards(
     );
     await expect(frame.locator("article")).toBeVisible();
   }
-  async function remount() {
-    await page.evaluate(() => window.remountCard());
+  async function remount(rejectTool?: string) {
+    const before = calls.length;
+    await page.evaluate((name) => window.remountCard(name), rejectTool);
     await expect(frame.locator("article")).toBeVisible();
+    if (!rejectTool) return;
+    await expect(page.locator("iframe")).toHaveAttribute("data-rejected-tool", rejectTool);
+    expect(calls.slice(before)).toEqual([]);
   }
   async function fit(width: number) {
     await page.mouse.move(0, 0);
@@ -75,8 +87,8 @@ export async function testCards(
   }
   const toggle = (name: RegExp) => frame.getByRole("switch", { name });
   const save = control("Speichern");
-  const backToChat = () =>
-    frame.locator("body").evaluate((body) => body.ownerDocument.dispatchEvent(new Event("visibilitychange")));
+  const backToChat = (card = frame) =>
+    card.locator("article").evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   if (readOnly) {
     await show("list_documents", { jahr });
     await expect(frame.getByRole("heading", { name: "Belege 2025" })).toBeVisible();
@@ -103,11 +115,6 @@ export async function testCards(
   await fit(552);
   await expect(upload).toBeVisible();
   await expect(files).toHaveAttribute("accept", "application/pdf,image/jpeg,image/png,image/webp");
-  const calls: string[] = [];
-  const trackTools = (request: Request) => {
-    if (new URL(request.url()).pathname === "/mcp") calls.push(request.postDataJSON().params.name);
-  };
-  page.on("request", trackTools);
   const hostPage = page.locator("body");
   await expect(hostPage).not.toHaveAttribute("data-link");
   await expect(frame.getByText(/Lohnsteuerbescheinigungen und Bescheide.*Vertraulich \(B\)/)).toBeVisible();
@@ -125,7 +132,6 @@ export async function testCards(
   });
   await expect(frame.getByText(/höchstens 25 MiB/)).toHaveCount(2);
   await expect(upload).toBeVisible();
-  page.off("request", trackTools);
   expect(calls).not.toContain("create_document_upload");
   const chooser = page.waitForEvent("filechooser");
   await upload.click();
@@ -140,7 +146,7 @@ export async function testCards(
   await picker.selectOption({ label: "Bürostuhl" });
   dropReply = "list_documents";
   await control("Zuordnen").click();
-  await expect(frame.getByText(/Aktualisierung fehlgeschlagen/)).toBeVisible();
+  await expect(refreshFailed).toBeVisible();
   await expect(upload).toBeEnabled();
   await expect(assign).toBeEnabled();
   await remount();
@@ -185,26 +191,30 @@ export async function testCards(
   await page.route("**/api/v1/documents/upload", (route) => route.abort(), { times: 1 });
   dropReply = "list_documents";
   await files.setInputFiles(receipt);
-  await expect(frame.getByText(/Aktualisierung fehlgeschlagen/)).toBeVisible();
+  await expect(refreshFailed).toBeVisible();
   await expect(frame.locator("dl > div").filter({ hasText: "Rechnung.pdf" })).toContainText("Upload nicht bestätigt.");
   await expect(upload).toBeVisible();
   await expect(assign).toBeEnabled();
   dropReply = "list_documents";
   await remount();
-  await expect(frame.getByText(/Aktualisierung fehlgeschlagen/)).toBeVisible();
+  await expect(refreshFailed).toBeVisible();
   await expect(frame.getByText(/blockiert/)).toHaveCount(0);
   await expect(frame.getByText("Quittung.pdf")).toBeVisible();
   await expect(upload).toBeEnabled();
   await expect(assign).toBeEnabled();
+  await remount("list_documents");
+  await expect(refreshFailed).toBeVisible();
+  await expect(frame.locator("dt")).toHaveText(["Quittung.pdf", "Rechnung.pdf"]);
   await remount();
   await expect(upload).toBeVisible();
   await expect(frame.getByText("Und 1 weitere")).toBeVisible();
+  await expect(refreshFailed).toHaveCount(0);
   await expect(frame.locator("dt")).toHaveCount(5);
   await expect(frame.getByText("Offen", { exact: true })).toHaveCount(5);
   await page.route("**/api/v1/documents/upload", (route) => route.abort(), { times: 1 });
   dropReply = "list_documents";
   await files.setInputFiles(receipt);
-  await expect(frame.getByText(/Aktualisierung fehlgeschlagen/)).toBeVisible();
+  await expect(refreshFailed).toBeVisible();
   await expect(frame.getByText(/Upload.*Chat.*blockiert/)).toBeVisible();
   await expect(upload).toHaveCount(0);
   await control("Belege in der Web-App öffnen").click();
@@ -234,9 +244,18 @@ export async function testCards(
     kap: { guenstiger: true },
   });
   await expect(page.locator("body")).toHaveAttribute("data-change", /Anträge.*2024/);
+  await remount("get_antraege");
+  await expect(refreshFailed).toBeVisible();
+  await expect(toggle(/Sparzulage/)).not.toBeChecked();
+  await expect(toggle(/Sparzulage/)).toBeDisabled();
+  await expect(toggle(/Günstigerprüfung/)).toBeDisabled();
+  await expect(save).toHaveCount(0);
   await remount();
+  await expect(toggle(/Sparzulage/)).toBeChecked();
+  await expect(toggle(/Sparzulage/)).toBeEnabled();
   await expect(toggle(/Günstigerprüfung/)).toBeChecked();
   await expect(save).toBeDisabled();
+  await expect(refreshFailed).toHaveCount(0);
   await show("get_antraege", year, true);
   await fit(390);
   await capturePrMedia(page, "requests-dark");
@@ -344,6 +363,18 @@ export async function testCards(
   await capturePrMedia(page, "year-dark");
   await show("get_year_status", {});
   await expect(frame.getByText("Steuerjahre")).toBeVisible();
+  const yearPage = await page.context().newPage();
+  await openCardHost(yearPage);
+  await yearPage.evaluate((args) => window.showCard("get_year_status", args, "light"), { jahr });
+  const yearFrame = yearPage.frameLocator("iframe");
+  const amount = (label: string) => yearFrame.locator("dl > div").filter({ hasText: label }).locator("dd");
+  async function expectYear(assigned: string, expenses: string, excess: string) {
+    await backToChat(yearFrame);
+    await expect(yearFrame.getByText(assigned, { exact: true })).toBeVisible();
+    await expect(amount("Werbungskosten")).toHaveText(expenses);
+    await expect(amount("Über dem Pauschbetrag")).toHaveText(excess);
+  }
+  await expectYear("2 von 3", "1.717,00 €", "487,00 €");
   await show("add_entry", {
     jahr,
     kind: "n.arbeitsmittel",
@@ -359,6 +390,7 @@ export async function testCards(
     },
   });
   await expect(control("Bearbeiten")).toBeVisible();
+  await expectYear("3 von 4", "1.906,00 €", "676,00 €");
   await fit(390);
   await capturePrMedia(page, "entry-mobile");
   await control("Bearbeiten").press("Enter");
@@ -366,6 +398,12 @@ export async function testCards(
   await frame.getByLabel("Kaufpreis").fill("199,99");
   await control("Speichern").click();
   await expect(frame.getByText("199,99 €")).toBeVisible();
+  await expectYear("3 von 4", "1.916,99 €", "686,99 €");
+  await remount("list_entries");
+  await expect(frame.getByText("Stand im Chat")).toBeVisible();
+  await expect(frame.getByText("189,00 €")).toBeVisible();
+  await expect(control("Bearbeiten")).toHaveCount(0);
+  await expect(control("Löschen")).toHaveCount(0);
   await remount();
   await expect(frame.getByText("199,99 €")).toBeVisible();
   await expect(page.locator("body")).toHaveAttribute("data-change", /Eintrag [\da-f-]+ .*2025.*geändert.*list_entries/);
@@ -376,9 +414,16 @@ export async function testCards(
   await capturePrMedia(page, "confirm-mobile");
   await control("Abbrechen").click();
   await expect(control("Bearbeiten")).toBeVisible();
+  expect(calls).not.toContain("delete_entry");
+  expect(await callTool("get_year_status", { jahr })).toMatchObject({
+    summary: { entryCount: 4, offenCount: 1, werbungskostenCent: 191_699 },
+    vorschau: { ueberPauschbetragCent: 68_699 },
+  });
   await control("Löschen").click();
   await control("Ja, löschen").click();
   await expect(frame.getByText("Eintrag gelöscht.")).toBeVisible();
+  expect(calls.filter((name) => name === "delete_entry")).toHaveLength(1);
+  await expectYear("2 von 3", "1.717,00 €", "487,00 €");
   await remount();
   await expect(frame.getByText("Eintrag gelöscht.")).toBeVisible();
   await expect(page.locator("body")).toHaveAttribute("data-change", /Eintrag [\da-f-]+ .*2025.*gelöscht.*list_entries/);
@@ -401,6 +446,7 @@ export async function testCards(
   });
   await remount();
   await expect(frame.getByText("24,00 €")).toBeVisible();
+  await expectYear("3 von 4", "1.741,00 €", "511,00 €");
   await show("get_kalender", { jahr, monat: 1 });
   await control("Nächster Monat").click();
   const weekly = frame.getByLabel(/Wöchentlich/);
@@ -419,6 +465,10 @@ export async function testCards(
   await control("Speichern").click();
   await expect(control("19. Februar, Homeoffice")).toBeVisible();
   await expect(control("21. Februar, Homeoffice")).toBeVisible();
+  await expectYear("3 von 4", "1.753,00 €", "523,00 €");
+  await remount("get_kalender");
+  await control("Nächster Monat").click();
+  await expect(control("19. Februar, Frei")).toBeDisabled();
   await remount();
   await control("Nächster Monat").click();
   await expect(control("19. Februar, Homeoffice")).toBeVisible();
@@ -435,7 +485,10 @@ export async function testCards(
     );
   }
   await remove(19);
+  await expectYear("3 von 4", "1.747,00 €", "517,00 €");
   await remove(21);
+  await expectYear("3 von 4", "1.741,00 €", "511,00 €");
+  await yearPage.close();
   await control(/^22\. Februar/).click();
   await control(/^26\. Februar/).click();
   await frame.getByLabel("Tagesart").selectOption({ label: "Fahrt · Büro 1" });
@@ -518,6 +571,12 @@ export async function testCards(
   await setup.close();
   await backToChat();
   await expect(frame.getByText("Erledigt")).toHaveCount(3);
+  await remount("get_profile_status");
+  await expect(refreshFailed).toBeVisible();
+  await expect(frame.getByText("Offen")).toHaveCount(2);
+  await remount();
+  await expect(frame.getByText("Erledigt")).toHaveCount(3);
+  await expect(refreshFailed).toHaveCount(0);
   await expect(control("Einrichtung fortsetzen")).toHaveCount(0);
   await expect(hostPage).toHaveAttribute("data-link", new URL("/einrichtung", page.url()).href);
   await fit(552);
@@ -569,6 +628,12 @@ export async function testCards(
   await receipts.close();
   await backToChat();
   await expect(frame.getByText("4 übernommen")).toBeVisible();
+  await remount("get_bescheinigungen");
+  await expect(refreshFailed).toBeVisible();
+  await expect(control("Bei ELSTER abrufen")).toBeVisible();
+  await remount();
+  await expect(frame.getByText("4 übernommen")).toBeVisible();
+  await expect(refreshFailed).toHaveCount(0);
   await expect(frame.getByText("48.600,75 €")).toBeVisible();
   await expect(frame.getByText("6.240,00 €")).toBeVisible();
   await expect(control("Erneut abrufen")).toBeVisible();
@@ -588,12 +653,16 @@ export async function testCards(
   await expect(frame.getByText("Fehler gefunden")).toBeVisible();
   dropReply = "get_year_status";
   await backToChat();
-  await expect(frame.getByText(/Aktualisierung fehlgeschlagen/)).toBeVisible();
+  await expect(refreshFailed).toBeVisible();
   await expect(frame.getByText("Fehler gefunden")).toBeVisible();
   await callTool("update_year_angaben", { jahr, beruf: "Softwareentwickler" });
   await backToChat();
   await expect(frame.getByText("Nicht mehr aktuell")).toBeVisible();
   expect(await callTool("validate_year", { jahr })).toMatchObject({ valid: true });
+  await remount("get_year_status");
+  await expect(refreshFailed).toBeVisible();
+  await expect(frame.getByText("Noch nicht geprüft")).toBeVisible();
   await remount();
   await expect(frame.getByText("Keine Fehler")).toBeVisible();
+  await expect(refreshFailed).toHaveCount(0);
 }
