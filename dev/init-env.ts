@@ -8,33 +8,23 @@ const REQUIRED_RE = /<required:([A-Za-z_][A-Za-z0-9_]*)>/;
 const ANY_PLACEHOLDER_RE = /<(?:random|required):/;
 const UNSUPPORTED = "unsupported placeholder in .env.example (use <random:base64|hex:N> or <required:NAME>)";
 
-export const USAGE = "usage: bun run init-env [-- [-o|--output PATH] [-f|--force]]";
-
-export type RenderOptions = {
+type RenderOptions = {
   env?: Record<string, string | undefined>;
   promptRequired?: (name: string) => Promise<string>;
   onRequiredSet?: (name: string, length: number) => void;
 };
 
-export function generateRandom(kind: "base64" | "hex", bytes: number): string {
-  return randomBytes(bytes).toString(kind === "hex" ? "hex" : "base64url");
-}
-
 export async function renderEnvTemplate(template: string, options: RenderOptions = {}): Promise<string> {
   const env = options.env ?? {};
-  const lines = template.replace(/\r\n/g, "\n").split("\n");
-  const trailingNewline = lines.at(-1) === "";
-  if (trailingNewline) lines.pop();
-
   const rendered: string[] = [];
-  for (const rawLine of lines) {
+  for (const rawLine of template.split(/\r?\n/)) {
     if (rawLine.trimStart().startsWith("#")) {
       rendered.push(rawLine);
       continue;
     }
 
     let line = rawLine.replace(RANDOM_RE, (_match, kind: "base64" | "hex", size: string) =>
-      generateRandom(kind, Number(size)),
+      randomBytes(Number(size)).toString(kind === "hex" ? "hex" : "base64url"),
     );
 
     const reqMatch = REQUIRED_RE.exec(line);
@@ -62,7 +52,7 @@ export async function renderEnvTemplate(template: string, options: RenderOptions
     rendered.push(line);
   }
 
-  return rendered.join("\n") + (trailingNewline ? "\n" : "");
+  return rendered.join("\n") || "\n";
 }
 
 export function parseArgs(argv: string[], defaultOut: string): { out: string; force: boolean; help: boolean } {
@@ -136,7 +126,7 @@ async function main() {
   const root = resolve(import.meta.dir, "..");
   const { out, force, help } = parseArgs(process.argv.slice(2), resolve(root, ".env"));
   if (help) {
-    console.log(USAGE);
+    console.log("usage: bun run init-env [-- [-o|--output PATH] [-f|--force]]");
     return;
   }
 
