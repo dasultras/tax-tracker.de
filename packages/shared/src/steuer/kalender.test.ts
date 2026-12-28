@@ -81,6 +81,18 @@ test("sums Fahrtage per Stätte with their first and last day, and Homeoffice da
   });
 });
 
+const day = { id: "x", ab: "2025-07-01", bis: "2025-07-01" };
+test.each<[Partial<KalenderEingaben>, true | undefined]>([
+  [{}, true],
+  [{ ausnahmen: [{ ...day, art: "dienstreise" }] }, true],
+  [{ ausnahmen: [{ ...day, art: "urlaub" }] }, undefined],
+  [{ ausnahmen: [{ ...day, art: "krank" }] }, undefined],
+  [{ regeln: [{ ...homeoffice, ab: "2025-02-01" }] }, undefined],
+  [{ regeln: [{ ...homeoffice, bis: "2025-11-30" }] }, undefined],
+])("notes a year of rules without vacation or sick days: %j", (changes, expected) => {
+  expect(kalenderSumme(kalenderTage(2025, { ...eingaben, ...changes })).ohneAbwesenheit).toBe(expected);
+});
+
 test("intersects unsorted moves and employment periods, including leap days", () => {
   const homes = [{ id: "old", bis: "2025-03-31" }, { id: "now" }, { id: "first", bis: "2024-02-29" }];
   expect(wohnortZeitraeume(homes)).toEqual([

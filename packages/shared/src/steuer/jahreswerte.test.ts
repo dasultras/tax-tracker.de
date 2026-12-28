@@ -28,6 +28,8 @@ test("applies the 2026 rates and moves the Saturday filing deadline to Monday", 
   expect(JAHRESWERTE[2026]).toEqual({
     ...JAHRESWERTE[2025],
     grundfreibetrag_cent: 1_234_800,
+    pflicht_lohngrenze_cent: 1_361_400,
+    altersvorsorge_hoechstbetrag_cent: 3_082_600,
     entfernung_bis_20_km_cent: 38,
     frist_pflicht: "2027-08-02",
     frist_antrag: "2030-12-31",

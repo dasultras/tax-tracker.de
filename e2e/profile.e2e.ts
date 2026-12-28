@@ -544,7 +544,7 @@ test("zeigt volle Kilometer am Arbeitsplatz und lässt bei Ausfall die manuelle 
   await page.reload();
   await manualEntry();
   await dialog.getByLabel("Titel", { exact: true }).fill("Arbeitsweg ohne Vorschlag");
-  await dialog.getByLabel("Davon mit dem Pkw (km)").fill("7");
+  await dialog.getByLabel("Davon mit eigenem oder überlassenem Auto (km)").fill("7");
   const saved = page.waitForResponse(
     (response) => response.request().method() === "POST" && /\/api\/v1\/years\/2025\/entries\/?$/.test(response.url()),
   );

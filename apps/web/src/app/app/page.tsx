@@ -92,6 +92,11 @@ export default async function UebersichtPage({
               </span>
             )}
           </p>
+          {!locked && daysLeft < 0 && veranlagung.art === "pflicht" ? (
+            <p className="mt-1 text-sm text-muted-foreground">
+              Für eine verspätete Abgabe kann ein Verspätungszuschlag anfallen.
+            </p>
+          ) : null}
           {veranlagung.gruende.length ? (
             <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
               {veranlagung.gruende.map(({ code, text, norm }) => (
@@ -100,6 +105,13 @@ export default async function UebersichtPage({
                 </li>
               ))}
             </ul>
+          ) : !locked && veranlagung.hinweis ? (
+            <p className="mt-2 text-sm font-medium">
+              {veranlagung.hinweis}{" "}
+              <Link href={belegeHref} className="text-accent underline underline-offset-4">
+                Lohnsteuerbescheinigung erfassen
+              </Link>
+            </p>
           ) : (
             <p className="mt-2 text-sm text-muted-foreground">
               Aus deinen erfassten Angaben ergibt sich keine Abgabepflicht.

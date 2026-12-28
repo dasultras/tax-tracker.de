@@ -4,7 +4,7 @@ import type { Profile } from "@tax-tracker/shared/contracts/profile";
 import { parseEuro } from "@tax-tracker/shared/euro";
 import { useId, useState } from "react";
 import { type Control, type FieldPath, useController } from "react-hook-form";
-import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { formatAmount } from "@/lib/format";
 
@@ -91,22 +91,27 @@ export function EntryField({
   const accessibility = {
     id,
     "aria-invalid": Boolean(error),
-    "aria-describedby": error ? `${id}-error` : undefined,
+    "aria-describedby": [spec.hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(" ") || undefined,
   };
+  const hint = spec.hint ? <FieldDescription id={`${id}-hint`}>{spec.hint}</FieldDescription> : null;
 
   if (spec.type === "checkbox") {
     return (
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          {...input}
-          id={id}
-          type="checkbox"
-          checked={value === true}
-          onChange={(event) => onChange(event.target.checked)}
-          className="size-4 accent-accent"
-        />
-        {spec.label}
-      </label>
+      <div className="flex flex-col justify-center gap-1.5">
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            {...input}
+            id={id}
+            type="checkbox"
+            checked={value === true}
+            onChange={(event) => onChange(event.target.checked)}
+            aria-describedby={hint ? `${id}-hint` : undefined}
+            className="size-4 accent-accent"
+          />
+          {spec.label}
+        </label>
+        {hint}
+      </div>
     );
   }
 
@@ -203,6 +208,7 @@ export function EntryField({
           }}
         />
       )}
+      {hint}
       {error ? (
         <FieldError id={`${id}-error`}>
           {(error.type === "required" && error.message) ||

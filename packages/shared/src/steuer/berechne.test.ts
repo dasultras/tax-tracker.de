@@ -172,6 +172,25 @@ test("excludes Sammelbeförderung, caps non-car km and compares transit costs ag
   ).toEqual({ antrag: false, maximalCent: 0 });
 });
 
+// BMF Entfernungspauschalen Rz. 22, examples 6 and 7 with the 0,38 € rate that applies since 2022
+test.each([
+  [30, 70, 216_000, 700_800, 80_892],
+  [3, 22, 0, 173_800, 5_852],
+  [3, 22, 174_600, 174_600, 5_852],
+])("gives the car the higher rate first: %i km car, %i km train", (km_pkw, km_oepnv, ticket, wegeCent, praemieCent) => {
+  const payload = {
+    ...route.payload,
+    km: km_pkw + km_oepnv,
+    km_pkw,
+    km_sammel: 0,
+    km_oepnv,
+    oepnv_kosten_cent: ticket,
+  };
+  const { vorschau } = calculate(2025, [{ ...route, payload }], [], kalender(2025, 220));
+  expect(vorschau.werbungskosten.wegeCent).toBe(wegeCent);
+  expect(vorschau.mobilitaetspraemie).toEqual({ antrag: true, maximalCent: praemieCent });
+});
+
 test("derives 2022 and 2023+ homeoffice, travel and meal rates", () => {
   const entries = [
     { ...home, payload: { kein_anderer_arbeitsplatz: true } },
@@ -640,10 +659,11 @@ const forWage = (brutto_cent: number) => ({
 });
 
 test.each([
-  [2022, "2026-12-31", "2023-10-02", "2029-12-31", 1_158_300],
+  [2022, "2026-12-31", "2023-10-02", "2029-12-31", 1_315_000],
   [2023, "2027-12-31", "2024-09-02", "2030-12-31", 1_217_400],
   [2024, "2029-01-02", "2025-07-31", "2031-12-31", 1_305_000],
   [2025, "2029-12-31", "2026-07-31", "2032-12-31", 1_336_200],
+  [2026, "2030-12-31", "2027-08-02", "2034-01-02", 1_361_400],
 ] as const)(
   "filing deadlines, Festsetzungsfrist and wage threshold in %i",
   (jahr, antrag, pflicht, pflichtFestsetzungBis, minWage) => {
@@ -693,10 +713,16 @@ test("detects class VI but keeps multiple class I certificates and capital incom
 
 test("checks independent 410-euro thresholds for progressions and taxable SO income", () => {
   expect(
-    calculate(2025, [benefit(20_000), benefit(21_000, true), reward("reward", 30_000), sale("sale", 2025, 99_999)])
-      .vorschau.veranlagung.art,
+    calculate(2025, [
+      salary,
+      benefit(20_000),
+      benefit(21_000, true),
+      reward("reward", 30_000),
+      sale("sale", 2025, 99_999),
+    ]).vorschau.veranlagung.art,
   ).toBe("antrag");
   const mandatory = calculate(2025, [
+    salary,
     benefit(20_000),
     benefit(21_001, true),
     reward("reward", 41_001),
@@ -704,12 +730,49 @@ test("checks independent 410-euro thresholds for progressions and taxable SO inc
   ]);
   expect(mandatory.vorschau.lohnersatzCent).toBe(41_001);
   expect(mandatory.vorschau.veranlagung.gruende.map(({ code }) => code)).toEqual(["lohnersatz", "nebeneinkuenfte"]);
-  expect(calculate(2025, [reward("reward", 41_000)]).vorschau.veranlagung.art).toBe("antrag");
-  expect(calculate(2025, [reward("reward", 41_001)]).vorschau.veranlagung.art).toBe("pflicht");
-  expect(calculate(2025, [sale("sale", 2025, 100_000)]).vorschau.veranlagung.art).toBe("pflicht");
+  expect(calculate(2025, [salary, reward("reward", 41_000)]).vorschau.veranlagung.art).toBe("antrag");
+  expect(calculate(2025, [salary, reward("reward", 41_001)]).vorschau.veranlagung.art).toBe("pflicht");
+  expect(calculate(2025, [salary, sale("sale", 2025, 100_000)]).vorschau.veranlagung.art).toBe("pflicht");
   expect(calculate(2025, [{ ...benefit(1), datum: "2024-12-31" }]).fehler).toMatchObject([
     { code: "lohnersatz-jahr", ref: { entryIds: ["domestic"] } },
   ]);
+});
+
+test("shows the earlier deadline when wages would make filing mandatory", () => {
+  expect(calculate(2025, [sale("sale", 2025, 150_000)]).vorschau.veranlagung).toMatchObject({
+    art: "antrag",
+    frist: "2029-12-31",
+    hinweis: "Noch kein Arbeitslohn erfasst. Mit Arbeitslohn wäre die Abgabe Pflicht, Frist 31.07.2026.",
+  });
+  expect(calculate(2026, [benefit(41_001)]).vorschau.veranlagung).toMatchObject({
+    art: "antrag",
+    hinweis: "Noch kein Arbeitslohn erfasst. Mit Arbeitslohn wäre die Abgabe Pflicht, Frist 02.08.2027.",
+  });
+});
+
+test("omits the wage notice below or at each threshold and when filing is already mandatory", () => {
+  for (const entries of [
+    [],
+    [benefit(41_000)],
+    [reward("reward", 41_000)],
+    [benefit(20_000), reward("reward", 30_000)],
+  ]) {
+    expect(calculate(2025, entries).vorschau.veranlagung).not.toHaveProperty("hinweis");
+  }
+  for (const entries of [[salary, benefit(41_001)], [sale("sale", 2025, 1_500_000)]]) {
+    const { veranlagung } = calculate(2025, entries).vorschau;
+    expect(veranlagung.art).toBe("pflicht");
+    expect(veranlagung).not.toHaveProperty("hinweis");
+  }
+});
+
+test.each([
+  [1_178_400, "antrag", "2029-01-02", []],
+  [1_178_401, "pflicht", "2025-07-31", ["§ 56 Satz 1 Nr. 2 Buchst. a EStDV"]],
+])("uses the Grundfreibetrag instead of the 410-euro thresholds without wages: %i", (cent, art, frist, normen) => {
+  const { veranlagung } = calculate(2024, [benefit(1_200_000), sale("sale", 2024, cent)]).vorschau;
+  expect(veranlagung).toMatchObject({ art, frist });
+  expect(veranlagung.gruende.map(({ norm }) => norm)).toEqual(normen);
 });
 
 const refund = (erstattet_cent: number) => ({ ...health, payload: { ...health.payload, erstattet_cent } });
@@ -918,6 +981,7 @@ test("previews net contributions and flags double counting and a church-tax refu
     kistErstattungsueberhangCent: 1000,
   });
   expect(vorschau.vor).toEqual({
+    altersvorsorgeCent: 0,
     basisKvPvCent: 169_600,
     sonstigeVorsorgeCent: 45_000,
     hoechstbetragCent: 190_000,
@@ -929,6 +993,7 @@ test("previews net contributions and flags double counting and a church-tax refu
       { ...insurance, payload: { betrag_cent: 100_000, art: "unfall_haftpflicht_risiko" } },
     ]).vorschau.vor,
   ).toEqual({
+    altersvorsorgeCent: 0,
     basisKvPvCent: 154_800,
     sonstigeVorsorgeCent: 100_000,
     hoechstbetragCent: 280_000,
@@ -944,6 +1009,45 @@ test("previews net contributions and flags double counting and a church-tax refu
       insurance,
     ]).vorschau.vor.basisKvPvCent,
   ).toBe(169_800);
+});
+
+test.each([
+  [2022, 418_500, 368_280],
+  [2025, 418_500, 418_500],
+  [2022, 1_500_000, 910_066],
+  [2025, 1_500_000, 1_434_400],
+  [2026, 1_600_000, 1_482_600],
+] as const)("previews the deductible pension contributions in %i for a share of %i", (jahr, share, deductible) => {
+  const wages = { ...salary, payload: { ...salary.payload, rv_an_cent: share, rv_ag_cent: share } };
+  expect(calculate(jahr, [wages]).vorschau.vor.altersvorsorgeCent).toBe(deductible);
+});
+
+test.each([
+  [{ kv_basis_cent: 10_000, pv_cent: 0, erstattet_cent: 60_000 }, ["vor-kv-erstattungsueberhang"]],
+  [{ kv_basis_cent: 60_000, pv_cent: 0, erstattet_cent: 10_000 }, []],
+  [{ kv_basis_cent: 0, pv_cent: 0, zuschuss_cent: 10_000 }, []],
+])("flags a health insurance refund surplus only when refunds exceed contributions: %p", (payload, codes) => {
+  expect(calculate(2025, [{ ...health, payload }]).hinweise.map(({ code }) => code)).toEqual(codes);
+});
+
+test.each([
+  [1, []],
+  [2, ["steuerklasse-2"]],
+  [3, ["steuerklasse"]],
+  [5, ["steuerklasse"]],
+])("names what class %i needs beyond a single assessment", (steuerklasse, codes) => {
+  const wages = { ...salary, payload: { ...salary.payload, steuerklasse, kist_cent: 0 } };
+  expect(calculate(2025, [wages]).hinweise.map(({ code }) => code)).toEqual(codes);
+});
+
+test("asks about missing absences without invalidating a checked year", () => {
+  const summe = { ...fahrtKalender, ohneAbwesenheit: true };
+  const result = calculate(2025, [route, home], [], summe);
+  expect(result.fehler).toEqual([]);
+  expect(result.hinweise.map(({ code }) => code)).toEqual(["kalender-ohne-abwesenheit"]);
+  expect(eingabenSha256(2025, profile, angaben, [route], [], summe)).toBe(
+    eingabenSha256(2025, profile, angaben, [route], [], fahrtKalender),
+  );
 });
 
 test("flags existing complementary disclosures that lack the required text", () => {

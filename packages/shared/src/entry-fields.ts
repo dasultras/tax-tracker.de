@@ -30,6 +30,7 @@ export type EntryFieldSpec = {
   label: string;
   nr?: string;
   section?: string;
+  hint?: string;
   optional?: boolean;
   defaultValue?: string | number;
 } & (
@@ -68,7 +69,10 @@ export const ENTRY_FIELDS = {
       },
     ]),
     ...inSection("Lohn & Steuerabzug", [
-      euro("payload.brutto_cent", "Bruttoarbeitslohn", false, "3"),
+      {
+        ...euro("payload.brutto_cent", "Bruttoarbeitslohn", false, "3"),
+        hint: "Für Kurzarbeitergeld, Abfindung und Lohn für mehrere Jahre gibt es noch kein Feld.",
+      },
       euro("payload.lohnsteuer_cent", "Einbehaltene Lohnsteuer", false, "4"),
       euro("payload.soli_cent", "Solidaritätszuschlag", false, "5"),
       euro("payload.kist_cent", "Kirchensteuer", false, "6"),
@@ -98,9 +102,9 @@ export const ENTRY_FIELDS = {
       defaultValue: "hauptstaette",
     },
     number("payload.km", "Einfache Entfernung (km)"),
-    number("payload.km_pkw", "Davon mit dem Pkw (km)", 0),
+    number("payload.km_pkw", "Davon mit eigenem oder überlassenem Auto (km)", 0),
     number("payload.km_sammel", "Davon mit Sammelbeförderung (km)", 0),
-    number("payload.km_oepnv", "Davon mit öffentlichen Verkehrsmitteln oder anders (km)", 0),
+    number("payload.km_oepnv", "Davon mit ÖPNV, Motorrad, Fahrrad, zu Fuß oder als Mitfahrer (km)", 0),
     euro("payload.oepnv_kosten_cent", "Kosten für öffentliche Verkehrsmittel", true),
     {
       name: "payload.ziel",
@@ -114,10 +118,18 @@ export const ENTRY_FIELDS = {
     },
   ],
   "n.homeoffice": [
-    { name: "payload.kein_anderer_arbeitsplatz", label: "Kein anderer Arbeitsplatz verfügbar", type: "checkbox" },
+    {
+      name: "payload.kein_anderer_arbeitsplatz",
+      label: "Kein anderer Arbeitsplatz verfügbar",
+      type: "checkbox",
+      hint: "Tage mit Fahrt zur Arbeit und Homeoffice zählt der Kalender bisher nur als Fahrt.",
+    },
   ],
   "n.arbeitsmittel": [
-    euro("payload.betrag_cent", "Kaufpreis (brutto)"),
+    {
+      ...euro("payload.betrag_cent", "Kaufpreis (brutto)"),
+      hint: "Gilt für Geräte, die du höchstens zu etwa 10\u00a0% privat nutzt. Einen beruflichen Anteil kann Tax-Tracker noch nicht herausrechnen.",
+    },
     {
       name: "payload.ust_pct",
       label: "Umsatzsteuersatz",
@@ -189,7 +201,10 @@ export const ENTRY_FIELDS = {
   "kap.ohne_abzug": [
     { name: "payload.quelle_label", label: "Bank, Broker oder Plattform", type: "text" },
     { name: "payload.inland", label: "Inländische Quelle", type: "checkbox" },
-    euro("payload.ertraege_cent", "Kapitalerträge vor Verlusten"),
+    {
+      ...euro("payload.ertraege_cent", "Kapitalerträge vor Verlusten"),
+      hint: "Ohne Fonds und ETFs. Sie gehören in die Anlage KAP-INV, die Tax-Tracker noch nicht unterstützt.",
+    },
     euro("payload.aktien_gewinn_cent", "Davon Gewinne aus Aktienverkäufen", true),
     euro("payload.verlust_sonst_cent", "Verluste ohne Aktien", true),
     euro("payload.verlust_aktien_cent", "Verluste aus Aktienverkäufen", true),
@@ -198,7 +213,12 @@ export const ENTRY_FIELDS = {
   "so.veraeusserung": [
     { name: "payload.asset", label: "Kryptowert", type: "text" },
     { name: "payload.plattform", label: "Börse oder Anbieter", type: "text" },
-    { name: "payload.angeschafft_am", label: "Angeschafft am", type: "date" },
+    {
+      name: "payload.angeschafft_am",
+      label: "Angeschafft am",
+      type: "date",
+      hint: "Lassen sich mehrere Käufe nicht einzeln zuordnen, gelten je Wallet die ältesten als zuerst verkauft.",
+    },
     { name: "payload.veraeussert_am", label: "Verkauft oder getauscht am", type: "date" },
     euro("payload.erloes_cent", "Veräußerungspreis"),
     euro("payload.anschaffung_cent", "Anschaffungskosten"),

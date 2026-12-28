@@ -316,7 +316,7 @@ test("trennt Pendlerstrecken bei Umzug und späterem Stellenwechsel", async ({ p
     await home.selectOption({ label });
     await work.selectOption("werk");
     await expect(distance).toHaveValue(String(km));
-    const car = dialog.getByLabel("Davon mit dem Pkw (km)");
+    const car = dialog.getByLabel("Davon mit eigenem oder überlassenem Auto (km)");
     await car.fill(String(km));
     if (km === 12) {
       await home.selectOption({ label: "Duisburg" });

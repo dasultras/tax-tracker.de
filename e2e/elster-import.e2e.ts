@@ -128,7 +128,7 @@ test("schaltet den Abruf ein und vergleicht Bescheinigungen mit eigenen Einträg
   await expect(save).toBeDisabled();
   await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(2);
   await expect(dialog.getByText("Nicht übernommen: Rentenbezugsmitteilung, Stammdaten")).toBeVisible();
-  await expect(dialog.getByRole("heading", { name: "Selbst eintragen" })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Das kann Tax-Tracker noch nicht übernehmen" })).toBeVisible();
   await expect(dialog.getByText(/Leistungen mit Progressionsvorbehalt/)).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 1000 });
   await capturePrMedia(page, "elster-abruf-unklar");
@@ -166,7 +166,7 @@ test("schaltet den Abruf ein und vergleicht Bescheinigungen mit eigenen Einträg
   await load();
   await expect(dialog.getByRole("button", { name: /Alles gleich/ })).toHaveCount(3);
   await expect(dialog.getByRole("checkbox")).toHaveCount(0);
-  await expect(dialog.getByText("Selbst eintragen")).toBeVisible();
+  await expect(dialog.getByText("Das kann Tax-Tracker noch nicht übernehmen")).toBeVisible();
   await page.mouse.move(0, 0);
   if (process.env.CAPTURE_PR_MEDIA === "1")
     await expect(page.getByText("2 Bescheinigungen übernommen.")).toBeHidden({ timeout: 8000 });
