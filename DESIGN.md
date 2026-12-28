@@ -140,6 +140,9 @@ Nach der Anmeldung zieht der Schlitz das Blatt ein. Bei einem Fehler kommt es mi
 
 **Lucide** (`lucide-react`)
 
+- ⓘ öffnet die Feldhilfe in der Web-App (`InfoHint`) und in MCP-Karten.
+- ! kennzeichnet Warnungen und Fehler.
+
 # Typography
 
 **Primary Font (UI & Headlines):** `Plus Jakarta Sans` (Fallback: `system-ui`, `-apple-system`, `sans-serif`)
