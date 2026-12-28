@@ -77,10 +77,8 @@ export function EntryForm({
   const travelModeId = useId();
   const [entry] = useState(initialEntry);
   const [requestKey] = useState(() => (entry ? entry.idempotencyKey : randomId()));
-  const [initialTravelMode] = useState<keyof typeof TRAVEL_FIELDS>(
-    entry?.kind === "n.reise" && "km_gefahren" in entry.payload ? "kilometer" : "kosten",
-  );
-  const [travelMode, setTravelMode] = useState(initialTravelMode);
+  const initialTravelMode = entry?.kind === "n.reise" && "km_gefahren" in entry.payload ? "kilometer" : "kosten";
+  const [travelMode, setTravelMode] = useState<keyof typeof TRAVEL_FIELDS>(initialTravelMode);
   const [homeManual, setHomeManual] = useState(false);
   const previousHome = entry?.kind === "n.wege" ? entry.payload.wohnort_id : undefined;
   const [resetKey, setResetKey] = useState(0);
@@ -102,36 +100,31 @@ export function EntryForm({
       ? entry
       : { kind: initialKind, herkunft: documentId ? "beleg" : "nutzer", documentId, datum: initialDatum },
     resolver: (values, context, options) => {
-      const meta = { via: entry?.via ?? "web", idempotencyKey: requestKey };
-      let input: unknown = { ...values, ...meta };
-      if (values.kind === "n.wege") {
+      const input: Entry = { ...values, via: entry?.via ?? "web", idempotencyKey: requestKey };
+      if (input.kind === "n.wege") {
         const id = homeManual
-          ? values.payload?.wohnort_id
+          ? input.payload?.wohnort_id
           : entry?.kind === "n.wege"
             ? previousHome
-            : wohnortAmDatum(wohnorte, values.datum);
+            : wohnortAmDatum(wohnorte, input.datum);
         if (!id && wohnorte.length)
           return {
             values: {},
             errors: { payload: { wohnort_id: { type: "required", message: "Wähle einen Wohnort." } } },
           };
-        input = { ...values, ...meta, payload: { ...values.payload, wohnort_id: id } };
-      } else if (values.kind === "n.arbeitsmittel") {
-        input = { ...values, ...meta, payload: { ...values.payload, beruflicher_anteil_pct: 100 as const } };
-      } else if (values.kind === "n.homeoffice" && jahr === 2022) {
-        const { kein_anderer_arbeitsplatz: _, ...payload } = values.payload ?? {};
-        input = { ...values, ...meta, payload };
-      } else if (values.kind === "n.reise" && values.payload?.firmenwagen) {
-        const { tage, uebernachtung_cent, reisenebenkosten_cent, erstattung_cent } = values.payload;
-        input = {
-          ...values,
-          ...meta,
-          payload: { tage, uebernachtung_cent, reisenebenkosten_cent, erstattung_cent, firmenwagen: true as const },
-        };
-      } else if (values.kind === "offen") {
-        input = { ...values, ...meta, payload: values.payload ?? {} };
+        input.payload = { ...input.payload, wohnort_id: id };
+      } else if (input.kind === "n.arbeitsmittel") {
+        input.payload = { ...input.payload, beruflicher_anteil_pct: 100 };
+      } else if (input.kind === "n.homeoffice" && jahr === 2022) {
+        const { kein_anderer_arbeitsplatz: _, ...payload } = input.payload ?? {};
+        input.payload = payload;
+      } else if (input.kind === "n.reise" && input.payload?.firmenwagen) {
+        const { tage, uebernachtung_cent, reisenebenkosten_cent, erstattung_cent } = input.payload;
+        input.payload = { tage, uebernachtung_cent, reisenebenkosten_cent, erstattung_cent, firmenwagen: true };
+      } else if (input.kind === "offen") {
+        input.payload ??= {};
       }
-      return resolveEntry(input as Entry, context, options);
+      return resolveEntry(input, context, options);
     },
     shouldUnregister: true,
   });
