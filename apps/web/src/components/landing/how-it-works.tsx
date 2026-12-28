@@ -4,14 +4,14 @@ import { cn } from "cn";
 import { ArrowUp, ArrowUpRight, BatteryFull, Plug, Signal, Wifi, Wrench } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { FieldCode, HerkunftMark } from "@/components/data-marks";
+import { HerkunftMark } from "@/components/data-marks";
 import { STEUERJAHR } from "@/lib/mock/tax-year";
 
 const STEP_MS = 4500;
 const STEPS = [
   {
     label: "Arbeitsmittel",
-    frage: "Monitor fürs Büro, nur beruflich. Am 3. März 2025 für 329 € inkl. 19 % USt gekauft.",
+    frage: `Monitor fürs Büro, nur beruflich. Am 3. März ${STEUERJAHR} für 329 € inkl. 19 % USt gekauft.`,
     tools: "get_entry_schema · add_entry",
     detail: "Monitor",
     antwort: "Als Arbeitsmittel erfasst. Die Rechnung kannst du in der Web-App verknüpfen.",
@@ -20,7 +20,7 @@ const STEPS = [
   },
   {
     label: "Homeoffice",
-    frage: "Übernimm die Homeoffice-Tage aus meinem Arbeitskalender für 2025.",
+    frage: `Übernimm die Homeoffice-Tage aus meinem Arbeitskalender für ${STEUERJAHR}.`,
     tools: "get_kalender · get_entry_schema · add_entry",
     detail: "Homeoffice",
     antwort: "Der Eintrag übernimmt die Tage aus dem Kalender.",
@@ -244,7 +244,9 @@ export function HowItWorks() {
                     >
                       <div className="min-w-0">
                         <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                          <FieldCode code={step.feld} />
+                          <code className="rounded-sm bg-muted px-1.5 py-0.5 font-mono text-xs font-medium whitespace-nowrap text-muted-foreground">
+                            {step.feld}
+                          </code>
                           <span className="font-medium">{step.label}</span>
                         </p>
                         <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-muted-foreground">

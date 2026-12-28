@@ -1,7 +1,6 @@
 import { cn } from "cn";
 import type { ComponentProps, ReactNode } from "react";
 
-/** Kopf eines Screens: Titel in headline-lg, darunter ein Satz zum Stand. Rechts optional die Hauptaktion. */
 export function ScreenHeader({
   title,
   subtitle,
@@ -22,7 +21,6 @@ export function ScreenHeader({
   );
 }
 
-/** Fläche für zusammengehörige Inhalte. Nicht verschachteln. */
 export function Surface({ className, ...props }: ComponentProps<"section">) {
   return <section className={cn("rounded-lg border bg-card p-4 sm:p-5", className)} {...props} />;
 }
