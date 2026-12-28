@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { YearAngabenSchema } from "./tax-year";
+import { YearAngabenSchema, type YearFact } from "./tax-year";
 
 const angaben = {
   beruf: "Student",
@@ -21,6 +21,13 @@ test("accepts year details", () => {
   expect(
     YearAngabenSchema.safeParse({ ...angaben, ergaenzend: "vertieft", ergaenzend_text: "Siehe Anlage" }).success,
   ).toBe(true);
+});
+
+test("only records an explicit no for unanswered boolean fields", () => {
+  const confirmedNo: YearFact[] = ["elstam_freibetrag", "verlust.vortrag_festgestellt"];
+  expect(YearAngabenSchema.parse({ ...angaben, confirmedNo }).confirmedNo).toEqual(confirmedNo);
+  expect(YearAngabenSchema.safeParse({ ...angaben, confirmedNo, elstam_freibetrag: true }).success).toBe(false);
+  expect(YearAngabenSchema.safeParse({ ...angaben, confirmedNo: ["kap.guenstiger"] }).success).toBe(false);
 });
 
 test("accepts explicit zero but rejects invalid crypto proceeds", () => {

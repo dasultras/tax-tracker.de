@@ -16,11 +16,16 @@ export const STBERG_HINWEIS =
 export const CRYPTO_PROCEEDS_GUIDANCE =
   "Rufe get_year_status(jahr) auf. Der Nutzer trägt über yearUrl in den Jahresangaben selbst die Summe der Verkaufspreise für länger als ein Jahr gehaltene Kryptowerte ein. Gab es keine solchen Verkäufe, trägt er 0 € ein.";
 
+export const REQUEST_GUIDANCE =
+  "Öffne für Sparzulage, Kirchensteuer auf Kapitalerträge, Günstigerprüfung und Verlustfeststellung die Karte get_antraege. „Speichern“ bestätigt die Auswahl. Nicht erneut schreiben.";
+
+export const YEAR_GUIDANCE = `Frage jahrescheck.offen aus get_year_status(jahr) einzeln und knapp ab. Bei offenem Beruf schlage jahrescheck.beruf aus dem Vorjahr vor. Fehlt der Vorschlag, frage nach dem Beruf und biete auch yearUrl an. Ein Antrag ist kein Bescheid. Übersprungene Felder weglassen, false nur bei ausdrücklichem Nein. Erkläre die Folgen von Anträgen und Verzicht kurz mit hilfen. ${REQUEST_GUIDANCE} Kläre kap.ueberpruefung und Verzicht direkt im Chat. Nenne nur die Änderungen. Erst nach ausdrücklicher Bestätigung im Chat mit update_year_angaben speichern.`;
+
 export const TAX_INSTRUCTIONS = `Tax-Tracker für Steuererklärungen. Profil, Umzug, Zertifikat, Datenschutz → get_profile_status. Geschützte Links nur zeigen. Nie Browser steuern oder Profildaten, Zertifikat oder PIN erfragen. Nur der Nutzer sendet.
 ${STBERG_HINWEIS} Rechtliche Einzelfragen an befugte Personen verweisen.
 - Vor add_entry und update_entry get_entry_schema(kind, jahr) abrufen. Nur fehlende Fakten erfragen. Fiktive Beispiele nie übernehmen. Ganze Cent und JJJJ-MM-TT verwenden. Unbekannte optionale Daten weglassen.
 - Fahrten und Homeoffice über get_kalender, add_tagesregel und add_ausnahme pflegen. staette_id aus get_profile_status übernehmen. Bei mehreren passenden Stätten nachfragen.
-- Anträge über get_antraege bestätigen lassen. Ohne Karte nur nach ausdrücklicher Auswahl update_year_angaben nutzen.
+- ${YEAR_GUIDANCE}
 - Bescheinigungen über get_bescheinigungen abrufen lassen. Für Freitext, Krypto-Jahresangaben, PDF, Versand und Protokoll get_year_status(jahr) aufrufen.
 - Zum Hochladen list_documents aufrufen. Vertrauliche Dateien nur über documentsUrl.
 - Für eine neue ELSTER-Prüfung zuerst validate_year(jahr) aufrufen. Fristen und Jahreswerte mit get_jahreswerte(jahr) prüfen.

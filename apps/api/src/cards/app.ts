@@ -9,6 +9,7 @@ import {
   yearCard,
   yearsCard,
 } from "@tax-tracker/shared/contracts/cards";
+import { yearLabels } from "@tax-tracker/shared/year-help";
 import { renderCalendar } from "./calendar";
 import { showDocuments } from "./documents";
 import { renderEntry } from "./entry";
@@ -134,6 +135,8 @@ function renderYear(data: YearOverview, valid: unknown, failed = false) {
       );
     card.append(sums);
   }
+  if (data.jahrescheck?.offen.length)
+    card.append(el("p", "line", "Noch offen · ", data.jahrescheck.offen.map((key) => yearLabels[key]).join(", ")));
   const check = !submission
     ? "Noch nicht geprüft"
     : submission.stale

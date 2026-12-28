@@ -224,6 +224,15 @@ export async function testCards(
   await expect(frame.getByText(new URL("/app/belege?jahr=2023", page.url()).href)).toBeVisible();
   const year = { jahr: 2024 };
   await show("get_antraege", year);
+  await expect(toggle(/Günstigerprüfung/)).toHaveAccessibleDescription(/persönlicher Steuertarif/);
+  const taxHint = frame.getByText(/persönlicher Steuertarif/);
+  await expect(taxHint).toBeHidden();
+  const details = frame.getByLabel(/Hinweis zu .*Günstigerprüfung/);
+  await details.click();
+  await expect(taxHint).toBeVisible();
+  await expect(toggle(/Günstigerprüfung/)).not.toBeChecked();
+  await details.press("Enter");
+  await expect(taxHint).toBeHidden();
   await expect(save).toBeDisabled();
   expect(await toggle(/Sparzulage/).evaluate((input) => input.clientHeight)).toBeGreaterThanOrEqual(44);
   await toggle(/Sparzulage/).press("Space");
@@ -325,6 +334,7 @@ export async function testCards(
   await expect(frame.getByText(String(jahr), { exact: true })).toBeVisible();
   await show("get_year_status", { jahr });
   await expect(frame.getByText("1 von 1")).toBeVisible();
+  await expect(frame.getByText(/Noch offen .*ELStAM-Freibetrag/)).toBeVisible();
   await callTool("add_entry", {
     jahr,
     kind: "n.fortbildung",

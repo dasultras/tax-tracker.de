@@ -76,7 +76,9 @@ Markiere Tage für eine Ausnahme oder wiederhole die gewählten Wochentage bis J
 Die Karte markiert nur bundesweite Feiertage. Ist dein Bundesland bekannt, zieht die Jahressumme regionale
 Feiertage von den Fahrt- und Homeoffice-Tagen aus Wochenregeln ab. Deine Ausnahmen haben Vorrang.
 
-Mit `get_antraege(jahr)` wählst du Anträge aus. Erst mit „Speichern“ bestätigst du die Änderungen.
+Die Karte `get_antraege(jahr)` zeigt Sparzulage, Kirchensteuer auf Kapitalerträge, Günstigerprüfung und
+Verlustfeststellung. Das Info-Symbol zeigt die Folgen. „Speichern“ bestätigt die Auswahl.
+Die Prüfung des Steuerabzugs der Bank und den Verzicht auf Verlustrücktrag bestätigst du im Chat.
 Bei `get_profile_status` führt „Einrichtung fortsetzen“ zum nächsten offenen Schritt (`setupUrl`).
 „Profil ändern“ (`profileUrl`) und „Zertifikate verwalten“ (`certificateUrl`) bleiben auch danach verfügbar.
 `filled` zeigt ausgefüllte Bereiche. Welche Angaben Pflicht sind, siehst du im Profil.
@@ -133,9 +135,20 @@ Clients mit Resource-Support finden den Leitfaden unter `tax-tracker://guide`. F
 
 ## Jahresangaben und Versand
 
-Mit `jahr` liefert `get_year_status` zwei Links. Über `yearUrl` ergänzt du Freitext und ab 2026 auch den
-Verkaufserlös für länger als ein Jahr gehaltene Kryptowerte. Für frühere Jahre brauchst du zuerst einen
-Eintrag oder gespeicherte Jahresangaben. Über `declarationUrl` siehst du die PDF-Vorschau oder ein vorhandenes
+Mit `jahr` liefert `get_year_status` den Jahrescheck. Der Prompt `jahr_pruefen` geht `jahrescheck.offen`
+Frage für Frage durch. Fehlt dein Beruf, kann `jahrescheck.beruf` den Wert aus dem Vorjahr vorschlagen.
+Geschwärzte Vorschläge entfallen. Über `yearUrl` kannst du den Beruf selbst eintragen.
+Bei einer Lohnsteuerbescheinigung fragt der Chat nach dem ELStAM-Freibetrag, bei bescheinigten
+Kapitalerträgen nach der Anlage KAP. Hast du im Vorjahr die Verlustfeststellung ausgewählt,
+fragt er nach dem Bescheid.
+
+Bei `update_year_angaben` bedeutet `false` für `elstam_freibetrag` und `verlust.vortrag_festgestellt`
+ein ausdrückliches „Nein“. `true` setzt „Ja“, `null` öffnet die Frage erneut. Übersprungene Felder
+weglassen. Anträge und Verzicht vor der Bestätigung erklären. Was du bereits in `get_antraege` gespeichert
+hast, muss der Chat nicht erneut setzen.
+
+Über `yearUrl` ergänzt du Freitext und ab 2026 auch den Verkaufserlös für länger als ein Jahr gehaltene
+Kryptowerte. Über `declarationUrl` siehst du die PDF-Vorschau oder ein vorhandenes
 Protokoll. Nur du kannst die Erklärung senden.
 
 `submission` zeigt die letzte Prüfung. Für den Versand zählt `versand.status`.

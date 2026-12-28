@@ -1,6 +1,7 @@
 import * as z from "zod/mini";
 import { ENTRY_LABELS } from "../entry-fields";
 import { ART_LABELS } from "../steuer/kalender";
+import { yearLabels } from "../year-help";
 
 export const setupPath = "/einrichtung";
 export const receiptsPath = (jahr: number) => `/bescheinigungen/${jahr}`;
@@ -15,6 +16,9 @@ const year = { jahr: z.number(), status: z.enum(["entwurf", "geprueft", "uebermi
 export const yearsCard = z.object({ years: z.array(z.object(year)) });
 export const yearCard = z.object({
   ...year,
+  jahrescheck: z.optional(
+    z.object({ offen: z.array(z.literal(Object.keys(yearLabels) as (keyof typeof yearLabels)[])) }),
+  ),
   vorschau: z.object({ pauschbetragCent: z.number(), ueberPauschbetragCent: z.number() }),
   submission: z.nullable(z.object({ stale: z.boolean() })),
 });

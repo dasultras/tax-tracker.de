@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { defaultAngaben } from "../packages/shared/src/contracts/tax-year";
 import { acknowledgeEricNotice } from "./eric-notice";
 import { capturePrMedia } from "./pr-media";
 
@@ -105,12 +106,34 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   await expect(page.getByText("48.600,75 €")).toBeVisible();
   await expect(page.getByText("881,50 €")).toBeVisible();
   await expect(page.getByText("1.230,00 €")).toBeVisible();
+  await expect(page.getByText("2 von 2 offen")).toBeVisible();
+  await page.getByRole("button", { name: /ELStAM-Freibetrag/ }).click();
+  await page.getByRole("button", { name: /Hinweis zu .*ELStAM-Freibetrag/ }).click();
+  await expect(page.getByText(/Lohnabrechnung 2025.*Werbungskosten.*Kinderfreibeträge/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  const allowance = page.getByRole("group", { name: /ELStAM-Freibetrag/ });
+  const hash = async () => (await (await page.request.get("/api/v1/years/2025/validation")).json()).eingabenSha256;
+  const before = await hash();
+  await allowance.getByLabel("Nein").check();
+  await page.getByRole("button", { name: "Jahresangaben speichern" }).click();
+  await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
+  expect((await (await page.request.get("/api/v1/years/2025")).json()).angaben).toEqual({
+    ...defaultAngaben,
+    confirmedNo: ["elstam_freibetrag"],
+  });
+  expect(await hash()).toBe(before);
+  await page.reload();
   await page.getByLabel("Beruf", { exact: true }).fill("Entwicklerin");
   await page.getByRole("button", { name: "Jahresangaben speichern" }).click();
   await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
 
   await page.reload();
   await expect(page.getByLabel("Beruf", { exact: true })).toHaveValue("Entwicklerin");
+  await expect(page.getByText("Alle Fragen beantwortet")).toBeVisible();
+  await page.getByRole("button", { name: /ELStAM-Freibetrag/ }).click();
+  await expect(allowance.getByLabel("Nein")).toBeChecked();
+  await allowance.getByLabel("Offen").check();
+  await expect(page.getByText("1 von 2 offen")).toBeVisible();
   await page.getByRole("link", { name: "Belege ansehen" }).click();
   await expect(page.getByRole("row").filter({ hasText: "Jahresbescheinigung Example" })).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: "Pendeln zum Büro" })).toBeVisible();
@@ -132,6 +155,98 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   await expect(page.getByText("Für dieses Steuerjahr sind noch keine Belege erfasst.")).toBeVisible();
   expect((await page.request.delete(`/api/v1/kalender/ausnahmen/${fahrtenId}`)).status()).toBe(204);
   expect((await page.request.put("/api/v1/profile", { data: { ...draft, staetten: [] } })).ok()).toBe(true);
+});
+
+test.describe("Jahresangaben auf dem Handy", () => {
+  test.use({ viewport: { width: 360, height: 800 } });
+
+  test("schlägt den Vorjahresberuf vor und erklärt KAP vor der Bestätigung", async ({ page }) => {
+    await page.goto("/login");
+    await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
+    await page.getByRole("button", { name: /^Robin/ }).click();
+    await expect(page).toHaveURL("/app");
+    const saved = await page.request.put("/api/v1/years/2025", {
+      data: { ...defaultAngaben, beruf: "Entwicklung", antraege: { verlustfeststellung: true } },
+    });
+    expect(saved.ok()).toBe(true);
+    await page.goto("/app?jahr=2026");
+    const form = page.getByRole("region", { name: "Jahresangaben" });
+    const showForm = () =>
+      form.evaluate((node) => window.scrollBy({ top: node.getBoundingClientRect().top - 80, behavior: "instant" }));
+    const job = form.getByLabel("Beruf", { exact: true });
+    await expect(job).toHaveValue("");
+    await expect(form.getByText("2 von 2 offen")).toBeVisible();
+    await expect(form.getByText("Antrag für 2025 erfasst")).toBeVisible();
+    await expect(form.getByRole("button", { name: "Jahresangaben speichern" })).toBeDisabled();
+    const entry = await page.request.post("/api/v1/years/2026/entries", {
+      data: {
+        kind: "kap.bescheinigung",
+        titel: "Bankbescheinigung",
+        via: "web",
+        herkunft: "beleg",
+        payload: {
+          institut_label: "Bank",
+          ertraege_cent: 148000,
+          aktien_gewinn_cent: 0,
+          verlustbescheinigung_aktien_cent: 0,
+          verlustbescheinigung_sonst_cent: 0,
+          sparer_pb_cent: 100000,
+          kapest_cent: 12000,
+          soli_cent: 660,
+          kist_cent: 0,
+        },
+      },
+    });
+    expect(entry.ok()).toBe(true);
+    await page.reload();
+    await expect(form.getByText("3 von 3 offen")).toBeVisible();
+    await showForm();
+    await capturePrMedia(page, "jahresangaben-vorjahr", "viewport");
+    await form.getByRole("button", { name: "Übernehmen" }).click();
+    await expect(job).toHaveValue("Entwicklung");
+    await job.clear();
+    await form.getByRole("button", { name: /ELStAM-Freibetrag/ }).click();
+    await form.getByRole("radio", { name: "Nein" }).check();
+    await form.getByRole("button", { name: "Jahresangaben speichern" }).click();
+    await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
+    await page.reload();
+    await expect(job).toHaveValue("");
+    await expect(form.getByRole("button", { name: /Kein Freibetrag/ })).toBeVisible();
+    await job.fill("Softwareentwicklung");
+    await form.getByRole("button", { name: /^Beruf/ }).click();
+    await form.getByRole("button", { name: /Anlage KAP/ }).click();
+    const tax = form.getByRole("checkbox", { name: "Steuerabzug der Bank prüfen lassen" });
+    const hint = page.getByText(/Sparer-Pauschbetrag nicht voll/);
+    await expect(hint).toBeHidden();
+    await form.getByRole("button", { name: /Hinweis zu .*Steuerabzug der Bank/ }).click();
+    await expect(hint).toBeVisible();
+    await expect(tax).not.toBeChecked();
+    const section = form.locator('[data-slot="accordion-content"]:visible');
+    expect(await section.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+    await showForm();
+    await capturePrMedia(page, "jahresangaben-hilfe", "viewport");
+    await page.keyboard.press("Escape");
+    await expect(hint).toBeHidden();
+    await tax.check();
+    await expect(form.getByText("1 von 3 offen")).toBeVisible();
+    await showForm();
+    await capturePrMedia(page, "jahresangaben-kap", "viewport");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+    await form.getByRole("button", { name: "Änderungen prüfen" }).click();
+    const review = page.getByRole("alertdialog", { name: "Anträge 2026" });
+    await expect(review.getByRole("listitem")).toHaveText(["Steuerabzug der Bank prüfen lassen"]);
+    await expect(hint).toBeHidden();
+    await capturePrMedia(page, "jahresangaben-bestaetigen", "viewport");
+    await review.getByRole("button", { name: "Entwurf speichern" }).click();
+    await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
+    await page.reload();
+    await expect(form.getByText("Softwareentwicklung")).toBeVisible();
+    await form.getByRole("button", { name: /Hinweis zu .*Verlustvortrag aus 2025/ }).click();
+    await expect(page.getByText(/Feststellungsbescheid zum 31.12.2025/)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(form.getByRole("radio", { name: "Offen" })).toBeChecked();
+    await expect(form.getByRole("button", { name: "Übernehmen" })).toHaveCount(0);
+  });
 });
 
 test("zeigt wegen Lohnersatz erst mit Arbeitslohn die Pflichtveranlagung mit Frist", async ({ page }) => {
@@ -206,14 +321,34 @@ test("zeigt wegen Lohnersatz erst mit Arbeitslohn die Pflichtveranlagung mit Fri
   await capturePrMedia(page, "uebersicht-abgelaufene-pflichtfrist");
   await page.getByLabel("Ergänzende Angaben").selectOption("vertieft");
   await page.getByLabel("Erläuterung", { exact: true }).fill("Bitte prüfen.");
-  await page.getByLabel("Arbeitnehmer-Sparzulage beantragen").check();
-  await page.getByLabel("Verlustvortrag aus dem Vorjahr wurde festgestellt").check();
-  await page.getByRole("button", { name: "Jahresangaben speichern" }).click();
+  await page.getByRole("button", { name: /Weitere Anträge/ }).click();
+  await page.getByRole("checkbox", { name: /Arbeitnehmer-Sparzulage/ }).check();
+  await page.getByRole("button", { name: /Verluste/ }).click();
+  const assessment = page.getByRole("group", { name: /Verlustvortrag/ });
+  await assessment.getByLabel("Ja").check();
+  await page.getByRole("checkbox", { name: /allgemeinen Verlustrücktrag/ }).check();
+  await page.getByRole("button", { name: "Änderungen prüfen" }).click();
+  const review = page.getByRole("alertdialog");
+  await expect(review.getByText(/Arbeitnehmer-Sparzulage/)).toBeVisible();
+  await expect(review.getByText(/allgemeinen Verlustrücktrag/)).toBeVisible();
+  await review.getByRole("button", { name: "Zurück" }).click();
+  await page.getByRole("checkbox", { name: /allgemeinen Verlustrücktrag/ }).uncheck();
+  await page.getByRole("button", { name: "Änderungen prüfen" }).click();
+  await expect(review.getByText(/allgemeinen Verlustrücktrag/)).toHaveCount(0);
+  await review.getByRole("button", { name: "Entwurf speichern" }).click();
   await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("Erläuterung", { exact: true })).toHaveValue("Bitte prüfen.");
-  await expect(page.getByLabel("Arbeitnehmer-Sparzulage beantragen")).toBeChecked();
-  await expect(page.getByLabel("Verlustvortrag aus dem Vorjahr wurde festgestellt")).toBeChecked();
+  await page.getByRole("button", { name: /Weitere Anträge/ }).click();
+  const allowance = page.getByRole("checkbox", { name: /Arbeitnehmer-Sparzulage/ });
+  await expect(allowance).toBeChecked();
+  await allowance.uncheck();
+  await page.getByRole("button", { name: "Änderungen prüfen" }).click();
+  await expect(review.getByRole("listitem")).toHaveText(/Entfällt.*Arbeitnehmer-Sparzulage/);
+  await review.getByRole("button", { name: "Zurück" }).click();
+  await allowance.check();
+  await page.getByRole("button", { name: /Verluste/ }).click();
+  await expect(assessment.getByLabel("Ja")).toBeChecked();
   await page.getByLabel("Ergänzende Angaben").selectOption("keine");
   await page.getByRole("button", { name: "Jahresangaben speichern" }).click();
   await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();

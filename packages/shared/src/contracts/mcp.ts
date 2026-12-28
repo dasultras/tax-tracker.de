@@ -122,8 +122,9 @@ export const mcpUpdateYearAngabenInput = z.strictObject({
     .optional(),
   elstam_freibetrag: z
     .boolean()
+    .nullable()
     .optional()
-    .describe("Lohnsteuer-Freibetrag in ELStAM (§ 39a EStG; kann Pflichtveranlagung nach § 46 Abs. 2 Nr. 4 auslösen)"),
+    .describe("Lohnsteuer-Freibetrag in ELStAM (§ 39a EStG). false für ausdrückliches Nein, null für wieder offen."),
   belege_nachgereicht: z.boolean().optional().describe("Hinweis, dass Belege gesondert nachgereicht werden"),
   kap: z
     .strictObject({
@@ -149,8 +150,11 @@ export const mcpUpdateYearAngabenInput = z.strictObject({
     .strictObject({
       vortrag_festgestellt: z
         .boolean()
+        .nullable()
         .optional()
-        .describe("Verbleibender Verlustvortrag zum 31.12. des Vorjahres festgestellt (§ 56 S. 2 EStDV -> Pflicht)"),
+        .describe(
+          "Verlustvortrag zum 31.12. des Vorjahres festgestellt. false für ausdrückliches Nein, null für wieder offen.",
+        ),
       verzicht_ruecktrag_gesamt: z.boolean().optional().describe("Verzicht auf Verlustrücktrag (§ 10d Abs. 1 EStG)"),
       verzicht_ruecktrag_so22: z
         .boolean()

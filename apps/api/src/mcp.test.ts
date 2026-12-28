@@ -11,7 +11,7 @@ import {
   USER_CONFIRMED_ERIC_CODE,
   USER_NOT_RECEIVED_ERIC_CODE,
 } from "@tax-tracker/shared/contracts/certificate";
-import { savedEntry } from "@tax-tracker/shared/contracts/cards";
+import { savedEntry, yearCard } from "@tax-tracker/shared/contracts/cards";
 import { EntrySchema } from "@tax-tracker/shared/contracts/entry";
 import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
 import type { Profile, ProfileDraft } from "@tax-tracker/shared/contracts/profile";
@@ -781,6 +781,13 @@ describe("MCP OAuth", () => {
       },
     });
 
+    const check = await rpcResult(
+      await postMcp("prompts/get", { name: "jahr_pruefen", arguments: { jahr: "2025" } }, tokens.access_token),
+    );
+    const prompt = JSON.stringify(check);
+    expect(prompt).toMatch(/jahrescheck\.offen.*einzeln.*frage nach dem Beruf.*yearUrl.*übersprungene/i);
+    expect(prompt).toMatch(/öffne.*get_antraege.*kap\.ueberpruefung.*Bestätigung im Chat.*update_year_angaben/i);
+
     const call = { name: "get_system_status", arguments: {} };
     expect(await rpcResult(await postMcp("tools/call", call, tokens.access_token))).toMatchObject({
       result: { structuredContent: { status: "ok" } },
@@ -1526,6 +1533,51 @@ describe("MCP tools", () => {
     expect(JSON.stringify(await call("get_profile_status"))).not.toMatch(/2099|validUntil|certificateCount|"test"/i);
   });
 
+  test("can reopen a saved year card without a checklist", async () => {
+    const result = await call("get_year_status", { jahr: 2024 }, other.tokens.access_token);
+    const { jahrescheck, ...saved } = yearCard.parse(result.structuredContent);
+    expect(jahrescheck?.offen).toContain("beruf");
+    expect(yearCard.parse(saved)).toEqual(saved);
+  });
+
+  test("suggests the previous occupation without assuming a loss was assessed and preserves explicit answers", async () => {
+    const token = other.tokens.access_token;
+    const args = { jahr: 2024 } as const;
+    const status = () => call("get_year_status", args, token);
+    const update = (patch: object) => call("update_year_angaben", { ...args, ...patch }, token);
+    upsertTaxYear(other.user.id, 2023, {
+      ...defaultAngaben,
+      beruf: "Entwicklung",
+      antraege: { verlustfeststellung: true },
+    });
+    expect(await status()).toMatchObject({
+      structuredContent: {
+        angaben: defaultAngaben,
+        jahrescheck: { beruf: "Entwicklung", offen: ["beruf", "verlust.vortrag_festgestellt"] },
+      },
+    });
+    await update({ verlust: { vortrag_festgestellt: false }, elstam_freibetrag: false });
+    const { eingabenSha256 } = await getValidation(other.user.id, args.jahr);
+    expect(await update({ beruf: "IT" })).toMatchObject({
+      structuredContent: {
+        angaben: { confirmedNo: ["elstam_freibetrag", "verlust.vortrag_festgestellt"] },
+        jahrescheck: { offen: [] },
+      },
+    });
+    expect(await status()).not.toHaveProperty("structuredContent.jahrescheck.beruf");
+    await update({ beruf: defaultAngaben.beruf, verlust: { vortrag_festgestellt: null } });
+    expect(await status()).toMatchObject({
+      structuredContent: {
+        angaben: { confirmedNo: ["elstam_freibetrag"] },
+        jahrescheck: { offen: ["beruf", "verlust.vortrag_festgestellt"] },
+      },
+    });
+    expect((await getValidation(other.user.id, args.jahr)).eingabenSha256).toBe(eingabenSha256);
+    await update({ elstam_freibetrag: true });
+    expect((await getTaxYear(other.user.id, args.jahr)).angaben.confirmedNo ?? []).toEqual([]);
+    expect(await update({ beruf: "[geschwärzt]" })).toMatchObject({ isError: true });
+  });
+
   test("reads requests before a year exists and keeps a stored allowance on conflict", async () => {
     const args = { jahr: 2025 };
     expect(await call("get_antraege", args)).toMatchObject({
@@ -1533,6 +1585,7 @@ describe("MCP tools", () => {
         ...args,
         antraege: { spar_zulage: false, kist_kap: false, verlustfeststellung: false },
         kap: { guenstiger: false },
+        hilfen: { spar_zulage: expect.stringContaining("vermögenswirksame") },
       },
       _meta: { canWrite: true },
     });
@@ -2186,6 +2239,16 @@ describe("MCP tools", () => {
 
   test("redacts prior-year depreciation and limits write-only year updates", async () => {
     const { id, priorDeskId } = await prepareYear();
+    expect(await call("update_year_angaben", { jahr, beruf: profile.person.name })).toHaveProperty(
+      "structuredContent.angaben.beruf",
+      "[geschwärzt]",
+    );
+    const next = await call("get_year_status", { jahr: jahr + 1 });
+    expect(next).toHaveProperty("structuredContent.jahrescheck.offen", expect.arrayContaining(["beruf"]));
+    expect(next).not.toHaveProperty("structuredContent.jahrescheck.beruf");
+    expect(await call("update_year_angaben", { jahr: jahr + 1, elstam_freibetrag: false })).not.toHaveProperty(
+      "structuredContent.jahrescheck.beruf",
+    );
     expect(await call("get_year_status", { jahr })).toMatchObject({
       structuredContent: {
         angaben: { ergaenzend: "vertieft" },
@@ -2333,6 +2396,13 @@ describe("MCP tools", () => {
     const kapStatus = await call("get_year_status", { jahr });
     expect(kapStatus).toMatchObject({
       structuredContent: {
+        jahrescheck: {
+          offen: expect.arrayContaining(["kap"]),
+          hilfen: {
+            guenstiger: expect.stringContaining("persönliche"),
+            ueberpruefung: expect.stringContaining("Sparer-Pauschbetrag"),
+          },
+        },
         summary: { kap: { eintraege: 1, ertraegeCent: 120_000 } },
         vorschau: { kap: { ertraegeCent: 120_000, steuerabzugCent: 5_275 }, so: { eintraege: 0 } },
         serverMeldungen: {

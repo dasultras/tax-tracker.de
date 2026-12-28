@@ -72,9 +72,9 @@ const entry = {
 test("prüft 2026 nach der ausdrücklichen Angabe zu länger gehaltenen Kryptowerten", async ({ page }) => {
   await loginWithProfile(page);
   await page.goto("/app?jahr=2025");
-  await expect(page.getByLabel("Summe der Verkaufspreise")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: /Summe der Verkaufspreise/ })).toHaveCount(0);
   await page.goto("/app?jahr=2026");
-  await expect(page.getByLabel("Summe der Verkaufspreise")).toHaveValue("");
+  await expect(page.getByRole("textbox", { name: /Summe der Verkaufspreise/ })).toHaveValue("");
   await page.getByLabel("Beruf", { exact: true }).fill("Entwicklung");
   await page.getByRole("button", { name: "Jahresangaben speichern" }).click();
   await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
@@ -104,7 +104,7 @@ test("prüft 2026 nach der ausdrücklichen Angabe zu länger gehaltenen Kryptowe
     await expect(page.getByRole("heading", { name: "Erklärung 2026" })).toBeVisible();
     expect((await page.request.post(`${path}/validate`)).status()).toBe(422);
     await page.getByRole("link", { name: "Zu den Jahresangaben" }).click();
-    const amount = page.getByLabel("Summe der Verkaufspreise");
+    const amount = page.getByRole("textbox", { name: /Summe der Verkaufspreise/ });
     await expect(amount).toBeFocused();
     await expect(amount).toHaveValue("");
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
@@ -559,7 +559,7 @@ test("zeigt vor dem Senden die Zusammenfassung und verlangt einen Beruf", async 
   const start = page.getByRole("button", { name: "Verbindlich senden …" });
   await page.getByRole("radio", { name: /Verbindlich an ELSTER senden/ }).check();
   await expect(start).toBeDisabled();
-  const missing = page.getByRole("listitem").filter({ hasText: "Dein Beruf fehlt. Ergänze ihn in den Jahresangaben." });
+  const missing = page.getByRole("listitem").filter({ hasText: "Ergänze deinen Beruf in den Jahresangaben." });
   await capturePrMedia(page, "beruf-fehlt");
   await missing.getByRole("link", { name: "Zu den Jahresangaben" }).click();
   const job = page.getByLabel("Beruf", { exact: true });

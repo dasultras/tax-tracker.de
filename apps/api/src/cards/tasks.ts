@@ -1,4 +1,5 @@
 import { requestValues, taskCard } from "@tax-tracker/shared/contracts/cards";
+import { requestHelp, requestLabels } from "@tax-tracker/shared/year-help";
 import {
   app,
   button,
@@ -86,13 +87,11 @@ export async function showTask(initial: Task, signal: AbortSignal) {
     const save = button("Speichern", "primary", submit);
     save.disabled = true;
     const changes: Partial<typeof antraege & typeof kap> = {};
-    for (const [key, label] of [
-      ["spar_zulage", "Arbeitnehmer-Sparzulage beantragen"],
-      ["kist_kap", "Kirchensteuer auf Kapitalerträge festsetzen lassen"],
-      ["guenstiger", "Günstigerprüfung beantragen"],
-      ["verlustfeststellung", "Verbleibenden Verlustvortrag feststellen lassen"],
-    ] as const) {
+    for (const key of Object.keys(requestLabels) as (keyof typeof requestLabels)[]) {
+      const label = el("label", "", requestLabels[key]);
       const input = el("input");
+      input.id = key;
+      label.htmlFor = key;
       input.type = "checkbox";
       input.role = "switch";
       input.disabled = !editable;
@@ -105,7 +104,23 @@ export async function showTask(initial: Task, signal: AbortSignal) {
         save.disabled = !dirty;
         notice.textContent = "";
       });
-      list.append(el("label", "", label, input));
+      const help = el("small", "sub", requestHelp[key]);
+      help.hidden = true;
+      help.id = `${key}-help`;
+      input.setAttribute("aria-describedby", help.id);
+      const info = button(
+        "",
+        "sub",
+        () => {
+          help.hidden = !help.hidden;
+          info.ariaExpanded = String(!help.hidden);
+        },
+        "info",
+      );
+      info.ariaLabel = `Hinweis zu „${requestLabels[key]}“`;
+      info.ariaExpanded = "false";
+      info.setAttribute("aria-controls", help.id);
+      list.append(el("div", "request", label, info, input, help));
     }
     card.replaceChildren(el("h2", "", `Anträge ${jahr}`), list);
     if (editable) card.append(el("div", "actions", save));

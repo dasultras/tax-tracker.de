@@ -6,12 +6,19 @@ import {
   type SubmitInput,
 } from "@tax-tracker/shared/contracts/certificate";
 import type { Profile, ProfileDraft } from "@tax-tracker/shared/contracts/profile";
+import { isYearQuestionOpen, type YearQuestion } from "@tax-tracker/shared/contracts/tax-year";
 import { submissions } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
 import type { TaxRef } from "@tax-tracker/shared/steuer/berechne";
 import { BLOCKED_HERSTELLER_IDS, buildEst, mapEstFields, type EstTrace } from "@tax-tracker/shared/steuer/build-est";
 import { FELDER } from "@tax-tracker/shared/steuer/felder";
-import { DATENART, steuerjahrAbgeschlossen, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
+import { kapHelp, waiverHelp } from "@tax-tracker/shared/year-help";
+import {
+  DATENART,
+  steuerjahrAbgeschlossen,
+  supportedTaxYearSchema,
+  type SupportedTaxYear,
+} from "@tax-tracker/shared/steuer/jahreswerte";
 import { database } from "../db";
 import { logEvent } from "../logger";
 import { usableCertificate } from "./certificates";
@@ -111,6 +118,13 @@ export function readYearValidation(tx: YearReader, userId: string, jahr: Support
   const { entries, equipment, result, status, history, latest, transmission } = state;
   const hash = state.hash();
   const { eingaben, vorschau, hinweise } = result;
+  const priorYear = supportedTaxYearSchema.safeParse(jahr - 1);
+  const previous = priorYear.success && !transmission ? findTaxYear(tx, userId, priorYear.data)?.angaben : undefined;
+  const relevant: YearQuestion[] = ["beruf"];
+  if (result.bescheinigtCent > 0) relevant.push("kap");
+  if (eingaben.lstb.length) relevant.push("elstam_freibetrag");
+  if (previous?.antraege.verlustfeststellung) relevant.push("verlust.vortrag_festgestellt");
+  const offen = transmission ? [] : relevant.filter((field) => isYearQuestionOpen(eingaben.angaben, field));
   // WHY: a transmitted year can no longer be corrected, so checks added later must not report errors for it.
   const fehler = transmission ? [] : result.fehler;
   const { herleitung } = mapEstFields(jahr, eingaben);
@@ -135,6 +149,19 @@ export function readYearValidation(tx: YearReader, userId: string, jahr: Support
     hash,
     view: {
       status,
+      jahrescheck: {
+        relevant,
+        offen,
+        bescheinigtCent: result.bescheinigtCent,
+        beruf:
+          offen.includes("beruf") && previous && !isYearQuestionOpen(previous, "beruf") ? previous.beruf : undefined,
+        hilfen: {
+          elstam_freibetrag: `Prüfe „Freibetrag“ auf der Lohnabrechnung ${jahr}. Ein Betrag für Werbungskosten kann zur Abgabe verpflichten. Die Zahl der Kinderfreibeträge steht separat.`,
+          vortrag_festgestellt: `Prüfe den Feststellungsbescheid zum 31.12.${jahr - 1}. Der Antrag allein reicht nicht.`,
+          ...(vorschau.kap.eintraege ? kapHelp : {}),
+          ...waiverHelp,
+        },
+      },
       filingBlocked: steuerjahrAbgeschlossen(jahr)
         ? null
         : `Du kannst die Erklärung für ${jahr} ab dem 1. Januar ${jahr + 1} an ELSTER übermitteln. Prüfung und PDF-Vorschau sind schon möglich.`,

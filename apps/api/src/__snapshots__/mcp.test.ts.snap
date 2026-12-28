@@ -145,7 +145,7 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
       "openWorldHint": false,
       "readOnlyHint": true,
     },
-    "description": "Zeigt vier Anträge zur Auswahl. Weise den Nutzer darauf hin, seine Auswahl in der Karte mit „Speichern“ zu bestätigen. Ohne Karte nur nach ausdrücklicher Auswahl per update_year_angaben ändern.",
+    "description": "Öffne für Sparzulage, Kirchensteuer auf Kapitalerträge, Günstigerprüfung und Verlustfeststellung die Karte get_antraege. „Speichern“ bestätigt die Auswahl. Nicht erneut schreiben. Ohne Karte erst nach Bestätigung mit update_year_angaben speichern.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -271,7 +271,7 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
       "openWorldHint": false,
       "readOnlyHint": true,
     },
-    "description": "Die Jahreskarte zeigt Status, Summen, Veranlagungsart, Gründe und Frist. Mit jahr auch Jahresangaben, Profilstatus, Vorschau und Feldherleitung inkl. Vorjahres-AfA. submission zeigt nur die letzte Prüfung. Für den Versand zählt versand. Mit jahr aufrufen für Freitext unter „Ergänzende Angaben“ und Krypto-Jahresangaben (yearUrl) oder PDF, Versand und vorhandenes Protokoll (declarationUrl). Nur der Nutzer öffnet Links und sendet. Nie den Browser steuern.",
+    "description": "Die Jahreskarte zeigt Status und Summen. Mit jahr liefert jahrescheck offene Fragen, Feldhilfen und ggf. den Beruf aus dem Vorjahr als Vorschlag. Nur bestätigte Änderungen mit update_year_angaben speichern. submission zeigt nur die letzte Prüfung. Für den Versand zählt versand. Mit jahr aufrufen für Freitext unter „Ergänzende Angaben“ und Krypto-Jahresangaben (yearUrl) oder PDF, Versand und vorhandenes Protokoll (declarationUrl). Nur der Nutzer öffnet Links und sendet. Nie den Browser steuern.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -839,7 +839,7 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
       "openWorldHint": false,
       "readOnlyHint": false,
     },
-    "description": "Ändert nur angegebene Jahresfelder. Anträge über get_antraege bestätigen lassen. Anträge und Verzicht nur nach ausdrücklicher Bestätigung setzen. ELStAM-Freibetrag und festgestellter Verlustvortrag können die Abgabepflicht ändern. Fristen über get_jahreswerte(jahr) prüfen. Freitext und Krypto-Jahresangaben ergänzt der Nutzer selbst über yearUrl aus get_year_status(jahr).",
+    "description": "Ändert nur angegebene Jahresfelder. Anträge und Verzicht nur nach ausdrücklicher Bestätigung setzen. Für kap.ueberpruefung und Verzicht direkt dieses Tool nutzen. Weitere Anträge über get_antraege. ELStAM-Freibetrag und festgestellter Verlustvortrag können die Abgabepflicht ändern. Fristen über get_jahreswerte(jahr) prüfen. Freitext und Krypto-Jahresangaben ergänzt der Nutzer selbst über yearUrl aus get_year_status(jahr).",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -873,8 +873,11 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
           "type": "string",
         },
         "elstam_freibetrag": {
-          "description": "Lohnsteuer-Freibetrag in ELStAM (§ 39a EStG; kann Pflichtveranlagung nach § 46 Abs. 2 Nr. 4 auslösen)",
-          "type": "boolean",
+          "description": "Lohnsteuer-Freibetrag in ELStAM (§ 39a EStG). false für ausdrückliches Nein, null für wieder offen.",
+          "type": [
+            "boolean",
+            "null",
+          ],
         },
         "jahr": {
           "description": "Steuerjahr als Zahl (2022 bis 2026)",
@@ -929,8 +932,11 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
               "type": "boolean",
             },
             "vortrag_festgestellt": {
-              "description": "Verbleibender Verlustvortrag zum 31.12. des Vorjahres festgestellt (§ 56 S. 2 EStDV -> Pflicht)",
-              "type": "boolean",
+              "description": "Verlustvortrag zum 31.12. des Vorjahres festgestellt. false für ausdrückliches Nein, null für wieder offen.",
+              "type": [
+                "boolean",
+                "null",
+              ],
             },
           },
           "type": "object",

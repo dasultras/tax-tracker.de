@@ -311,6 +311,16 @@ test("takes the commute period and days of a Stätte from the calendar", () => {
 
 test("hashes canonical tax input and invalidates after an ELSTER-relevant profile, year or cross-year equipment change", () => {
   const hash = eingabenSha256(2025, profile, angaben, [route, home], [device], fahrtKalender);
+  expect(
+    eingabenSha256(
+      2025,
+      profile,
+      { ...angaben, confirmedNo: ["elstam_freibetrag"] },
+      [route, home],
+      [device],
+      fahrtKalender,
+    ),
+  ).toBe(hash);
   const { bufa, ...rest } = profile;
   expect(eingabenSha256(2025, { ...rest, bufa }, angaben, [home, route], [device], fahrtKalender)).toBe(hash);
   expect(

@@ -24,7 +24,7 @@ test("merkt sich das Steuerjahr aus der Kopfzeile über alle Bereiche und Reload
   expect(yearBox!.x + yearBox!.width).toBeLessThanOrEqual(pill!.x + pill!.width);
 
   await tabs.getByRole("link", { name: "Belege" }).click();
-  await expect(page.getByText("für 2024")).toBeVisible();
+  await expect(page.getByText(/^\d+ (Eintrag|Einträge) für 2024\b/)).toBeVisible();
   await tabs.getByRole("link", { name: "Erklärung" }).click();
   await expect(page.getByRole("heading", { name: "Erklärung 2024" })).toBeVisible();
   await page.getByRole("button", { name: "Konto von Alice Example" }).click();

@@ -457,11 +457,23 @@ button:enabled:active {
 .steps + .actions {
   margin-top: 18px;
 }
-.steps label {
-  padding-block: 7px;
+.steps .request {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 4px;
+  padding-block: 8px;
+}
+.request label {
+  color: inherit;
   text-wrap: pretty;
 }
-.steps label:has(:enabled) {
+.request button {
+  padding: 0;
+}
+.request small {
+  grid-column: 1 / -1;
+}
+.request:has(input:enabled) :is(label, input) {
   cursor: pointer;
 }
 .steps input {

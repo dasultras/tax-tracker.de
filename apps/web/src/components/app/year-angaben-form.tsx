@@ -1,22 +1,43 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { YearAngabenSchema, type YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
+import {
+  BERUF_PLACEHOLDER,
+  confirmedNoAfter,
+  factAnswer,
+  isYearQuestionOpen,
+  YearAngabenSchema,
+  type YearAngaben,
+  type YearFact,
+} from "@tax-tracker/shared/contracts/tax-year";
 import { parseEuro } from "@tax-tracker/shared/euro";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
+import { kapHelp, requestHelp, requestLabels, waiverHelp, yearLabels } from "@tax-tracker/shared/year-help";
+import { BriefcaseBusiness, Check, FileText, History, Landmark, ListChecks } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useId, useState } from "react";
-import { get, type Control, type UseFormRegisterReturn, useController, useForm, useWatch } from "react-hook-form";
+import { get, type Control, useController, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { getBrowserApi } from "@/lib/api-client";
-import { formatAmount } from "@/lib/format";
+import { formatAmount, formatEuro } from "@/lib/format";
 import { errorMessage } from "./certificate-upload";
 import { SELECT_CLASS } from "./entry-fields";
 import { recheckElster } from "./elster-recheck";
-import type { ElsterError } from "./tax-year-data";
+import { InfoHint } from "./info-hint";
+import { SurfaceTitle } from "./screen";
+import type { ElsterError, loadFieldValidation } from "./tax-year-data";
 
 const ergaenzendOptions = {
   keine: "Keine",
@@ -26,51 +47,72 @@ const ergaenzendOptions = {
   mehrere: "Mehrere Gründe",
 } satisfies Record<YearAngaben["ergaenzend"], string>;
 
-const checkboxGroups = [
-  {
-    title: "Anträge",
-    fields: [
-      ["antraege.spar_zulage", "Arbeitnehmer-Sparzulage beantragen"],
-      ["antraege.kist_kap", "Kirchensteuer auf Kapitalerträge festsetzen lassen"],
-      ["antraege.verlustfeststellung", "Verbleibenden Verlustvortrag feststellen lassen"],
-    ],
-  },
-  {
-    title: "Verluste",
-    fields: [
-      ["verlust.vortrag_festgestellt", "Verlustvortrag aus dem Vorjahr wurde festgestellt"],
-      ["verlust.verzicht_ruecktrag_gesamt", "Auf den allgemeinen Verlustrücktrag verzichten"],
-      ["verlust.verzicht_ruecktrag_so22", "Auf Rücktrag von Verlusten aus Leistungen verzichten (§ 22 Nr. 3 EStG)"],
-      [
-        "verlust.verzicht_ruecktrag_so23",
-        "Auf Rücktrag von Verlusten aus privaten Veräußerungen verzichten (§ 23 EStG)",
-      ],
-    ],
-  },
+const capital = [
+  ["kap.guenstiger", requestLabels.guenstiger, kapHelp.guenstiger],
+  ["kap.ueberpruefung", "Steuerabzug der Bank prüfen lassen", kapHelp.ueberpruefung],
 ] as const;
+const requests = [
+  ["antraege.spar_zulage", requestLabels.spar_zulage, requestHelp.spar_zulage],
+  ["antraege.kist_kap", requestLabels.kist_kap, requestHelp.kist_kap],
+] as const;
+const losses = [
+  ["antraege.verlustfeststellung", requestLabels.verlustfeststellung, requestHelp.verlustfeststellung],
+  [
+    "verlust.verzicht_ruecktrag_gesamt",
+    "Auf den allgemeinen Verlustrücktrag verzichten",
+    waiverHelp.verzicht_ruecktrag_gesamt,
+  ],
+  [
+    "verlust.verzicht_ruecktrag_so22",
+    "Auf Verlustrücktrag bei Leistungen verzichten",
+    waiverHelp.verzicht_ruecktrag_so22,
+  ],
+  [
+    "verlust.verzicht_ruecktrag_so23",
+    "Auf Verlustrücktrag bei privaten Veräußerungen verzichten",
+    waiverHelp.verzicht_ruecktrag_so23,
+  ],
+] as const;
+const decisions = [...capital, ...requests, ...losses];
+
+function sectionFor(field: string) {
+  if (field.startsWith("verlust.") || field === "antraege.verlustfeststellung") return "verlust.vortrag_festgestellt";
+  return field.split(".")[0]!;
+}
 
 function AngabeCheckbox({
-  field,
+  control,
+  name,
   error,
+  help,
   children,
 }: {
-  field: UseFormRegisterReturn;
+  control: Control<YearAngaben>;
+  name: (typeof decisions)[number][0] | "belege_nachgereicht";
   error?: string;
-  children: ReactNode;
+  help?: string;
+  children: string;
 }) {
   const id = useId();
+  const {
+    field: { value, ...field },
+  } = useController({ control, name });
   return (
     <div className="grid gap-1">
-      <label className="flex items-start gap-2 text-sm">
-        <input
-          type="checkbox"
-          className="mt-0.5 size-4 shrink-0 accent-accent"
-          aria-invalid={Boolean(error)}
-          aria-describedby={error ? `${id}-error` : undefined}
-          {...field}
-        />
-        {children}
-      </label>
+      <div className="flex items-start justify-between gap-3 pr-2">
+        <label className="flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={value ?? false}
+            className="mt-0.5 size-4 shrink-0 accent-accent"
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? `${id}-error` : undefined}
+            {...field}
+          />
+          {children}
+        </label>
+        {help && <InfoHint label={children}>{help}</InfoHint>}
+      </div>
       <FieldError id={`${id}-error`}>{error}</FieldError>
     </div>
   );
@@ -87,7 +129,7 @@ function YearAmount({
   name: "kap.sparer_pb_nicht_erklaert_cent" | "krypto_ausserhalb_frist_cent";
   label: string;
   error?: string;
-  children: ReactNode;
+  children: string;
 }) {
   const id = useId();
   const {
@@ -98,7 +140,10 @@ function YearAmount({
   const message = fieldState.error ? "Gib einen gültigen, nicht negativen Euro-Betrag ein." : error;
   return (
     <Field data-invalid={Boolean(message)} className="mt-1">
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <div className="flex items-start justify-between gap-3 pr-2">
+        <FieldLabel htmlFor={id}>{label}</FieldLabel>
+        <InfoHint label={label}>{children}</InfoHint>
+      </div>
       <Input
         id={id}
         ref={ref}
@@ -106,7 +151,7 @@ function YearAmount({
         placeholder={name === "kap.sparer_pb_nicht_erklaert_cent" ? "0,00" : undefined}
         value={text ?? (value === undefined ? "" : formatAmount(value / 100))}
         aria-invalid={Boolean(message)}
-        aria-describedby={message ? `${id}-error` : `${id}-hint`}
+        aria-describedby={message ? `${id}-error` : undefined}
         onBlur={() => {
           onBlur();
           if (value === undefined || value >= 0) setText(undefined);
@@ -121,11 +166,7 @@ function YearAmount({
           }
         }}
       />
-      {message ? (
-        <FieldError id={`${id}-error`}>{message}</FieldError>
-      ) : (
-        <FieldDescription id={`${id}-hint`}>{children}</FieldDescription>
-      )}
+      <FieldError id={`${id}-error`}>{message}</FieldError>
     </Field>
   );
 }
@@ -133,20 +174,25 @@ function YearAmount({
 export function YearAngabenForm({
   jahr,
   angaben,
+  check,
   locked,
   elsterErrors,
   focus,
 }: {
   jahr: SupportedTaxYear;
   angaben: YearAngaben;
+  check: Awaited<ReturnType<typeof loadFieldValidation>>["jahrescheck"];
   locked: boolean;
   elsterErrors: Record<string, ElsterError>;
   focus?: string;
 }) {
   const berufId = useId();
+  const formId = useId();
   const ergaenzendId = useId();
   const ergaenzendTextId = useId();
   const router = useRouter();
+  const [expanded, setExpanded] = useState([focus ? sectionFor(focus) : (check?.offen[0] ?? "beruf")]);
+  const [reviewing, setReviewing] = useState(false);
   const {
     control,
     register,
@@ -154,96 +200,299 @@ export function YearAngabenForm({
     reset,
     unregister,
     setFocus,
-    formState: { errors, dirtyFields, isDirty, isSubmitting },
+    setValue,
+    getValues,
+    formState: { errors, dirtyFields, defaultValues, isDirty, isSubmitting },
   } = useForm({ defaultValues: angaben, resolver: zodResolver(YearAngabenSchema) });
   const elsterError = (name: string): string | undefined =>
     get(dirtyFields, name) ? undefined : elsterErrors[name]?.text;
-  const berufError = errors.beruf ? "Gib deinen Beruf in einer Zeile ein." : elsterError("beruf");
+  const berufError = errors.beruf
+    ? "Gib deinen Beruf in einer Zeile ein."
+    : focus === "beruf" || elsterErrors.beruf?.eric
+      ? elsterError("beruf")
+      : undefined;
   const ergaenzendTextError = errors.ergaenzend_text
     ? "Gib eine Erläuterung in einer Zeile ein."
     : elsterError("ergaenzend_text");
 
-  useEffect(() => {
-    // WHY: KAP group errors reference the section, which has no input of its own
-    if (focus) setFocus((focus === "kap" ? "kap.guenstiger" : focus) as Parameters<typeof setFocus>[0]);
-  }, [focus, setFocus]);
-  const ergaenzend = useWatch({ control, name: "ergaenzend" });
+  useWatch({ control });
+  const current = getValues();
+  const { ergaenzend } = current;
+  const relevant = check?.relevant ?? ["beruf"];
+  const open = relevant.filter((field) => isYearQuestionOpen(current, field));
+  const changes = decisions.filter(([name]) => Boolean(get(current, name)) !== Boolean(get(defaultValues, name)));
+  const occupation = current.beruf === BERUF_PLACEHOLDER ? "" : current.beruf;
+  const suggestion = !occupation && !locked ? check?.beruf : undefined;
+  const disabled = locked || isSubmitting;
 
-  const submit = handleSubmit(async (values) => {
-    const { data, error } = await getBrowserApi().api.v1.years({ jahr }).put(values);
-    if (error || !data) {
-      toast.error(errorMessage(error?.value, "Speichern fehlgeschlagen."));
+  useEffect(() => {
+    if (!focus) return;
+    if (focus === "elstam_freibetrag" || focus === "verlust.vortrag_festgestellt")
+      document.getElementById(focus)?.focus();
+    else setFocus((focus === "kap" ? "kap.guenstiger" : focus) as Parameters<typeof setFocus>[0]);
+  }, [focus, setFocus]);
+
+  const submit = handleSubmit(
+    async (values) => {
+      if (disabled) return;
+      if (changes.length && !reviewing) {
+        setReviewing(true);
+        return;
+      }
+      setReviewing(false);
+      const { data, error } = await getBrowserApi().api.v1.years({ jahr }).put(values);
+      if (error || !data) {
+        toast.error(errorMessage(error?.value, "Speichern fehlgeschlagen."));
+        router.refresh();
+        return;
+      }
+      reset(values);
+      toast.success("Jahresangaben gespeichert.");
+      if (Object.values(elsterErrors).some(({ eric }) => eric)) await recheckElster(jahr);
       router.refresh();
-      return;
-    }
-    reset(values);
-    toast.success("Jahresangaben gespeichert.");
-    if (Object.values(elsterErrors).some(({ eric }) => eric)) await recheckElster(jahr);
-    router.refresh();
-  });
+    },
+    (invalid) => {
+      setExpanded((sections) => [...sections, ...Object.keys(invalid).map(sectionFor)]);
+    },
+  );
+
+  function choice([name, label, help]: (typeof decisions)[number]) {
+    return (
+      <AngabeCheckbox key={name} control={control} name={name} error={elsterError(name)} help={help}>
+        {label}
+      </AngabeCheckbox>
+    );
+  }
+
+  function fact(name: YearFact, question: string, help?: string) {
+    const answer = factAnswer(current, name);
+    return (
+      <fieldset className="grid gap-2">
+        <legend className="mb-2 w-full font-medium">
+          <span className="flex items-start justify-between gap-3 pr-2">
+            {question}
+            {help && <InfoHint label={question}>{help}</InfoHint>}
+          </span>
+        </legend>
+        <div className="grid grid-cols-3 gap-1">
+          {(
+            [
+              [null, "Offen"],
+              [true, "Ja"],
+              [false, "Nein"],
+            ] as const
+          ).map(([value, label]) => (
+            <label
+              key={label}
+              className="flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg border has-checked:border-accent has-checked:bg-accent-subtle has-checked:text-accent-subtle-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring"
+            >
+              <input
+                type="radio"
+                name={name}
+                id={answer === value ? name : undefined}
+                checked={answer === value}
+                className="size-3.5 accent-accent"
+                onChange={() => {
+                  setValue(name, value === true, { shouldDirty: true });
+                  setValue("confirmedNo", confirmedNoAfter(current, { [name]: value }), { shouldDirty: true });
+                }}
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+        <FieldError>{elsterError(name)}</FieldError>
+      </fieldset>
+    );
+  }
+
+  function section(
+    name: keyof typeof yearLabels | "antraege",
+    Icon: typeof Check,
+    detail: string,
+    children: ReactNode,
+  ) {
+    const pending = name !== "antraege" && open.includes(name);
+    const done = name !== "antraege" && relevant.includes(name) && !pending;
+    return (
+      <AccordionItem value={name}>
+        <AccordionTrigger className="items-center gap-3 py-3 hover:no-underline">
+          {done ? (
+            <Check className="size-5 shrink-0 text-accent" />
+          ) : (
+            <Icon className="size-5 shrink-0 text-muted-foreground" />
+          )}
+          <span className="grid min-w-0 flex-1 gap-0.5">
+            <span className="font-semibold">{name === "antraege" ? "Weitere Anträge" : yearLabels[name]}</span>
+            {detail && (
+              <span className="text-xs leading-relaxed font-normal wrap-anywhere text-muted-foreground">{detail}</span>
+            )}
+          </span>
+          {pending && !locked && <span className="text-xs text-accent">Offen</span>}
+        </AccordionTrigger>
+        <AccordionContent forceMount hidden={!expanded.includes(name)} className="pb-4 [&_p:not(:last-child)]:mb-0">
+          <fieldset className="grid min-w-0 gap-4" disabled={disabled}>
+            {children}
+          </fieldset>
+        </AccordionContent>
+      </AccordionItem>
+    );
+  }
+
+  const allowance = factAnswer(current, "elstam_freibetrag");
+  const carryForward = factAnswer(current, "verlust.vortrag_festgestellt");
 
   return (
-    <form onSubmit={submit} noValidate className="mt-4">
-      <fieldset disabled={locked || isSubmitting} className="grid gap-4">
-        <Field data-invalid={Boolean(berufError)}>
-          <FieldLabel htmlFor={berufId}>Beruf</FieldLabel>
-          <Input
-            id={berufId}
-            maxLength={25}
-            aria-invalid={Boolean(berufError)}
-            aria-describedby={berufError ? `${berufId}-error` : undefined}
-            {...register("beruf")}
-          />
-          <FieldError id={`${berufId}-error`}>{berufError}</FieldError>
-        </Field>
-        <AngabeCheckbox field={register("elstam_freibetrag")} error={elsterError("elstam_freibetrag")}>
-          ELStAM-Freibetrag (z. B. für Werbungskosten) eingetragen
-        </AngabeCheckbox>
-        <AngabeCheckbox field={register("belege_nachgereicht")} error={elsterError("belege_nachgereicht")}>
+    <form id={formId} onSubmit={submit} noValidate>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <SurfaceTitle id="jahresangaben-titel">Jahresangaben</SurfaceTitle>
+        {!locked && check && (
+          <span role="status" className="text-xs font-medium text-muted-foreground tabular-nums">
+            {open.length ? `${open.length} von ${relevant.length} offen` : "Alle Fragen beantwortet"}
+          </span>
+        )}
+      </div>
+      {!locked && check && (
+        <div className="mt-3 mb-1 flex gap-1" aria-hidden="true">
+          {relevant.map((field, index) => (
+            <span
+              key={field}
+              className={`h-1 flex-1 rounded-full ${index < relevant.length - open.length ? "bg-accent" : "bg-border"}`}
+            />
+          ))}
+        </div>
+      )}
+      {!check && <FieldDescription>Der Jahrescheck konnte nicht geladen werden.</FieldDescription>}
+      <Accordion type="multiple" value={expanded} onValueChange={setExpanded}>
+        {section(
+          "beruf",
+          BriefcaseBusiness,
+          occupation || (suggestion ? `Vorschlag aus ${jahr - 1}` : ""),
+          <Field data-invalid={Boolean(berufError)}>
+            {suggestion && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-accent-subtle p-2.5 text-accent-subtle-foreground">
+                <strong className="min-w-0 wrap-anywhere">{suggestion}</strong>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setValue("beruf", suggestion, { shouldDirty: true, shouldValidate: true });
+                    setFocus("beruf");
+                  }}
+                >
+                  Übernehmen
+                </Button>
+              </div>
+            )}
+            <FieldLabel className="sr-only" htmlFor={berufId}>
+              Beruf
+            </FieldLabel>
+            <Input
+              id={berufId}
+              value={occupation}
+              placeholder="Beruf eintragen"
+              maxLength={25}
+              aria-invalid={Boolean(berufError)}
+              aria-describedby={berufError ? `${berufId}-error` : undefined}
+              {...register("beruf", { setValueAs: (value: string) => (value.trim() ? value : BERUF_PLACEHOLDER) })}
+            />
+            <FieldError id={`${berufId}-error`}>{berufError}</FieldError>
+          </Field>,
+        )}
+        {section(
+          "kap",
+          Landmark,
+          check?.bescheinigtCent ? `${formatEuro(check.bescheinigtCent / 100)} laut Bank` : "Kapitalerträge",
+          <>
+            <FieldError>{elsterError("kap")}</FieldError>
+            {capital.map(choice)}
+            <YearAmount
+              control={control}
+              name="kap.sparer_pb_nicht_erklaert_cent"
+              label="Genutzter Sparer-Pauschbetrag für nicht erklärte Erträge (€)"
+              error={elsterError("kap.sparer_pb_nicht_erklaert_cent")}
+            >
+              Nur den genutzten Betrag für hier nicht erklärte Erträge eintragen. Bei Günstigerprüfung 0 €.
+            </YearAmount>
+            <a
+              className="text-xs text-muted-foreground"
+              href="https://www.gesetze-im-internet.de/estg/__32d.html"
+              target="_blank"
+              rel="noreferrer"
+            >
+              § 32d Abs. 4 und 6 EStG
+            </a>
+          </>,
+        )}
+        {section(
+          "elstam_freibetrag",
+          FileText,
+          allowance === null
+            ? relevant.includes("elstam_freibetrag")
+              ? "Lohnsteuerbescheinigung erfasst"
+              : ""
+            : allowance
+              ? "Freibetrag eingetragen"
+              : "Kein Freibetrag",
+          <>
+            {fact("elstam_freibetrag", "ELStAM-Freibetrag eingetragen?", check?.hilfen.elstam_freibetrag)}
+            <a
+              className="text-xs text-muted-foreground"
+              href="https://www.elster.de/elsterweb/infoseite/elstam_%28privatpersonen%29"
+              target="_blank"
+              rel="noreferrer"
+            >
+              ELStAM-Hilfe
+            </a>
+          </>,
+        )}
+        {section(
+          "verlust.vortrag_festgestellt",
+          History,
+          carryForward === null
+            ? relevant.includes("verlust.vortrag_festgestellt")
+              ? `Antrag für ${jahr - 1} erfasst`
+              : "Verlustvortrag und Rücktrag"
+            : carryForward
+              ? "Verlustvortrag festgestellt"
+              : "Kein Verlustvortrag",
+          <>
+            {fact(
+              "verlust.vortrag_festgestellt",
+              `Verlustvortrag aus ${jahr - 1} festgestellt?`,
+              check?.hilfen.vortrag_festgestellt,
+            )}
+            <p className="border-t pt-3 font-semibold">Anträge für {jahr}</p>
+            {losses.map(choice)}
+            <a
+              className="text-xs text-muted-foreground"
+              href="https://www.gesetze-im-internet.de/estg/__10d.html"
+              target="_blank"
+              rel="noreferrer"
+            >
+              § 10d EStG
+            </a>
+          </>,
+        )}
+        {section("antraege", ListChecks, "Sparzulage und Kirchensteuer", requests.map(choice))}
+      </Accordion>
+      <fieldset disabled={disabled} className="grid min-w-0 gap-4 border-t pt-4">
+        <AngabeCheckbox control={control} name="belege_nachgereicht" error={elsterError("belege_nachgereicht")}>
           Belege werden nachgereicht
         </AngabeCheckbox>
-        <div className="grid gap-2 border-t pt-4">
-          <p className="text-sm font-semibold">Anlage KAP</p>
-          <FieldError>{elsterError("kap")}</FieldError>
-          <AngabeCheckbox field={register("kap.guenstiger")} error={elsterError("kap.guenstiger")}>
-            Günstigerprüfung beantragen
-          </AngabeCheckbox>
-          <AngabeCheckbox field={register("kap.ueberpruefung")} error={elsterError("kap.ueberpruefung")}>
-            Überprüfung des Steuereinbehalts beantragen
-          </AngabeCheckbox>
-          <YearAmount
-            control={control}
-            name="kap.sparer_pb_nicht_erklaert_cent"
-            label="Genutzter Sparer-Pauschbetrag für nicht erklärte Kapitalerträge (€)"
-            error={elsterError("kap.sparer_pb_nicht_erklaert_cent")}
-          >
-            Nur ausfüllen, wenn Kapitalerträge anderer Banken nicht erklärt werden (bei Günstigerprüfung 0 €).
-          </YearAmount>
-        </div>
         {jahr >= 2026 ? (
           <div className="grid gap-2 border-t pt-4">
             <p className="text-sm font-semibold">Anlage SO · Kryptowerte</p>
             <YearAmount
               control={control}
               name="krypto_ausserhalb_frist_cent"
-              label="Summe der Verkaufspreise für Kryptowerte, die du länger als ein Jahr gehalten hast (€)"
+              label="Summe der Verkaufspreise nach mehr als einem Jahr Haltedauer (€)"
               error={elsterError("krypto_ausserhalb_frist_cent")}
             >
-              Wenn du {jahr} nur kürzer gehaltene Kryptowerte verkauft hast, trage 0 € ein. Ohne Verkäufe kannst du das
-              Feld leer lassen.
+              Ohne Verkäufe leer lassen. Bei Verkäufen nur innerhalb der Jahresfrist 0 € eintragen.
             </YearAmount>
           </div>
         ) : null}
-        {checkboxGroups.map(({ title, fields }) => (
-          <div key={title} role="group" aria-label={title} className="grid gap-2 border-t pt-4">
-            <p className="text-sm font-semibold">{title}</p>
-            {fields.map(([name, label]) => (
-              <AngabeCheckbox key={name} field={register(name)} error={elsterError(name)}>
-                {label}
-              </AngabeCheckbox>
-            ))}
-          </div>
-        ))}
         <div className="grid gap-2 border-t pt-4">
           <Field>
             <FieldLabel htmlFor={ergaenzendId}>Ergänzende Angaben</FieldLabel>
@@ -289,9 +538,30 @@ export function YearAngabenForm({
           disabled={!isDirty || isSubmitting || locked}
           className="justify-self-start"
         >
-          {isSubmitting ? "Wird gespeichert …" : "Jahresangaben speichern"}
+          {isSubmitting ? "Wird gespeichert …" : changes.length ? "Änderungen prüfen" : "Jahresangaben speichern"}
         </Button>
       </fieldset>
+      <AlertDialog open={reviewing} onOpenChange={setReviewing}>
+        <AlertDialogContent size="sm" className="max-h-[90svh] overflow-y-auto">
+          <AlertDialogTitle>Anträge {jahr}</AlertDialogTitle>
+          <AlertDialogDescription asChild>
+            <ul className="grid gap-3 text-foreground">
+              {changes.map(([name, label]) => (
+                <li key={name}>
+                  {!get(current, name) && <strong>Entfällt · </strong>}
+                  {label}
+                </li>
+              ))}
+            </ul>
+          </AlertDialogDescription>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Zurück</AlertDialogCancel>
+            <Button type="submit" form={formId} variant="accent" disabled={disabled}>
+              Entwurf speichern
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </form>
   );
 }

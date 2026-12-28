@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { addMonths, getMonth, getYear, parseISO, startOfMonth } from "date-fns";
 import type { Entry } from "../contracts/entry";
 import { staetteKiName, type Profile } from "../contracts/profile";
-import { BERUF_PLACEHOLDER, type YearAngaben } from "../contracts/tax-year";
+import { isYearQuestionOpen, type YearAngaben } from "../contracts/tax-year";
 import { formatGermanDate } from "../german-date";
 import { bufaPlzHinweis, bundeslandAusBufa, bundeslandAusPlz } from "./bundesland";
 import type { RoundingMode } from "./felder";
@@ -32,7 +32,7 @@ function canonical(value: unknown): unknown {
 export function eingabenSha256(
   jahr: SupportedTaxYear,
   profile: Profile | null,
-  angaben: YearAngaben,
+  { confirmedNo: _confirmedNo, ...angaben }: YearAngaben,
   entries: readonly TaxEntry[],
   allArbeitsmittel: readonly Arbeitsmittel[],
   kalender: KalenderSumme,
@@ -300,10 +300,10 @@ export function berechne<P extends Profile | null>(
       text: "Das Datum der Lohnersatzleistung muss im gewählten Steuerjahr liegen.",
       ref: { entryIds: fremderLohnersatz.map(({ id }) => id) },
     });
-  if (year.angaben.beruf === BERUF_PLACEHOLDER)
+  if (isYearQuestionOpen(year.angaben, "beruf"))
     fehler.push({
       code: "beruf-fehlt",
-      text: "Dein Beruf fehlt. Ergänze ihn in den Jahresangaben.",
+      text: "Ergänze deinen Beruf in den Jahresangaben.",
       ref: { angabe: "beruf" },
     });
   if (year.angaben.ergaenzend !== "keine" && !year.angaben.ergaenzend_text) {
@@ -517,29 +517,29 @@ export function berechne<P extends Profile | null>(
   if (jahr >= 2026 && soVerkaeufe.length && year.angaben.krypto_ausserhalb_frist_cent === undefined)
     fehler.push({
       code: "krypto-ausserhalb-frist",
-      text: "Ergänze in der Web-App unter Jahresangaben die Summe der Verkaufspreise für Kryptowerte, die du länger als ein Jahr gehalten hast. Gab es keine solchen Verkäufe, trage 0 € ein.",
+      text: "Trage in den Jahresangaben die Summe der Kryptoverkäufe nach über einem Jahr Haltedauer ein. Ohne solche Verkäufe 0 €.",
       ref: { angabe: "krypto_ausserhalb_frist_cent" },
     });
   const fremdesJahr = soVerkaeufe.filter(({ payload }) => getYear(parseISO(payload.veraeussert_am)) !== jahr);
   const fremdesLeistungsJahr = soZufluesse.filter(
     ({ datum }) => datum !== undefined && getYear(parseISO(datum)) !== jahr,
   );
-  if (bescheinigtCent > 0 && !year.angaben.kap.guenstiger && !year.angaben.kap.ueberpruefung)
+  if (bescheinigtCent > 0 && isYearQuestionOpen(year.angaben, "kap"))
     fehler.push({
       code: "kap-antrag",
-      text: "Für Kapitalerträge mit Steuerabzug brauchst du die Günstigerprüfung oder die Überprüfung des Steuereinbehalts.",
+      text: "Wähle die Günstigerprüfung oder lass den Steuerabzug der Bank prüfen.",
       ref: { angabe: "kap" },
     });
   if (year.angaben.kap.ueberpruefung && kapBescheinigungen.length === 0)
     fehler.push({
       code: "kap-ueberpruefung-ohne-bescheinigung",
-      text: "Für die Überprüfung des Steuereinbehalts brauchst du mindestens eine Jahressteuerbescheinigung.",
+      text: "Erfasse für die Prüfung des Steuerabzugs eine Jahressteuerbescheinigung.",
       ref: { angabe: "kap.ueberpruefung" },
     });
   if (year.angaben.kap.guenstiger && sparerPbNichtErklaertCent > 0)
     fehler.push({
       code: "kap-guenstiger-sppb-nicht-erklaert",
-      text: "Bei der Günstigerprüfung müssen alle Kapitalerträge erklärt werden – der Sparer-Pauschbetrag für nicht erklärte Kapitalerträge muss 0 € sein.",
+      text: "Gib für die Günstigerprüfung alle Kapitalerträge an. Der Sparer-Pauschbetrag für nicht erklärte Erträge muss 0 € sein.",
       ref: { angabe: "kap.sparer_pb_nicht_erklaert_cent" },
     });
   if (sparerPbCent > rates.sparer_pauschbetrag_cent)
@@ -847,6 +847,7 @@ export function berechne<P extends Profile | null>(
   };
 
   return {
+    bescheinigtCent,
     eingaben: {
       profile,
       angaben: year.angaben,
