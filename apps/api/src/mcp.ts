@@ -32,10 +32,11 @@ import {
   mcpUpdateEntryInput,
   mcpUpdateYearAngabenInput,
   mcpYearInput,
+  TAX_YEAR_RANGE,
 } from "@tax-tracker/shared/contracts/mcp";
-import { defaultAngaben } from "@tax-tracker/shared/contracts/tax-year";
+import { defaultAngaben, type YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
 import { parseEnv } from "@tax-tracker/shared/env";
-import { DEFAULT_TAX_YEAR, JAHRESWERTE, supportedTaxYearSchema } from "@tax-tracker/shared/steuer/jahreswerte";
+import { DEFAULT_TAX_YEAR, JAHRESWERTE } from "@tax-tracker/shared/steuer/jahreswerte";
 import { constantTimeEqual, makeSignature } from "better-auth/crypto";
 import { createInsufficientScopeError } from "better-auth/oauth2";
 import { Elysia } from "elysia";
@@ -104,9 +105,6 @@ const taxWriteTools = new Set([
   "delete_ausnahme",
 ]);
 
-const supportedYears = [...supportedTaxYearSchema.values].toSorted((a, b) => a - b);
-const minYear = supportedYears[0]!;
-const maxYear = supportedYears.at(-1)!;
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const serverCacheHints = {
   "server/discover": { ttlMs: CACHE_TTL_MS, cacheScope: "private" as const },
@@ -126,7 +124,7 @@ type InputIssue = NonNullable<ReturnType<typeof EntrySchema.safeParse>["error"]>
 function issueMessage({ code, path, message }: InputIssue): string {
   const field = path.join(".");
   if (code === "unrecognized_keys") return `Entferne unbekannte Felder aus ${field || "den Tool-Argumenten"}.`;
-  if (field === "jahr") return `Wähle ein Steuerjahr von ${minYear} bis ${maxYear} als Zahl.`;
+  if (field === "jahr") return `Wähle ein Steuerjahr von ${TAX_YEAR_RANGE} als Zahl.`;
   if (field === "kind") return "Wähle eine Eintragsart aus der Liste im Tool-Schema.";
   if (code === "invalid_union" && field === "payload")
     return "Gib für die Reise tage und genau eine Variante an. Entweder firmenwagen=true, km_gefahren mit fahrzeug oder fahrtkosten_cent.";
@@ -311,6 +309,11 @@ const profileMessage = {
   ref: { profile: "profile" },
 };
 
+function redactYearAngaben(year: YearAngaben) {
+  const { ergaenzend_text: _freitext, krypto_ausserhalb_frist_cent: _krypto, ...angaben } = year;
+  return angaben;
+}
+
 function redactSubmission(submission: Awaited<ReturnType<typeof getValidation>>["submission"]) {
   if (!submission) return null;
   const { id, mode, datenart, ericCode, createdAt, meldungen, stale } = submission;
@@ -344,7 +347,7 @@ export function redactServerMeldungen({
   fehler,
   hinweise,
 }: Awaited<ReturnType<typeof getValidation>>["serverMeldungen"]) {
-  // Hide both the number of profile checks and any year fields they target.
+  // INVARIANT: the number of profile checks and their target fields are private.
   const sanitize = (list: typeof fehler) => {
     const visible = list.filter((meldung) => meldung.klasse !== "B" && !("profile" in meldung.ref));
     if (visible.length < list.length) visible.push({ code: "profile", ...profileMessage });
@@ -517,10 +520,9 @@ function registerTaxReadTools(server: McpServer, userId: string, canWrite: boole
           transmission,
           unconfirmedTransmission,
         } = view;
-        const { ergaenzend_text: _freitext, krypto_ausserhalb_frist_cent: _krypto, ...angaben } = eingaben.angaben;
         return {
           jahr,
-          angaben,
+          angaben: redactYearAngaben(eingaben.angaben),
           yearUrl: new URL(`/app?jahr=${jahr}`, WEB_ORIGIN).href,
           declarationUrl: new URL(`/app/erklaerung?jahr=${jahr}`, WEB_ORIGIN).href,
           versand: {
@@ -756,10 +758,9 @@ function registerTaxWriteTools(
           const updated = patchTaxYearAngaben(userId, jahr, patch);
           if (!canReadTax) return { jahr, updated: true };
           const { status, vorschau, serverMeldungen } = await getValidation(userId, jahr);
-          const { ergaenzend_text: _freitext, krypto_ausserhalb_frist_cent: _krypto, ...angaben } = updated.angaben;
           return {
             jahr,
-            angaben,
+            angaben: redactYearAngaben(updated.angaben),
             status,
             vorschau,
             serverMeldungen: redactServerMeldungen(serverMeldungen),

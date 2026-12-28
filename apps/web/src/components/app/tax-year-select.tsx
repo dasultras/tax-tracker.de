@@ -1,6 +1,6 @@
 "use client";
 
-import { supportedTaxYearSchema, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
+import { SUPPORTED_TAX_YEARS, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { ChevronDown } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Select as SelectPrimitive } from "radix-ui";
@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { parseTaxYear, TAX_YEAR_COOKIE } from "@/components/app/tax-year";
 import { Select, SelectContent, SelectItem, SelectValue } from "@/components/ui/select";
 
-const YEARS = Array.from(supportedTaxYearSchema.values).toReversed();
+const YEARS = SUPPORTED_TAX_YEARS.toReversed();
 
 function rememberTaxYear(year: SupportedTaxYear) {
   document.cookie = `${TAX_YEAR_COOKIE}=${year}; Path=/app; Max-Age=31536000; SameSite=Lax`;
