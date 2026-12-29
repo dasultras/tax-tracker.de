@@ -26,15 +26,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getBrowserApi } from "@/lib/api-client";
+import { timestampFormat } from "@/lib/timestamp";
 
 type Transmission = NonNullable<Validation["transmission"]>;
 type Mode = "sende_test" | "sende";
-
-export const timestampFormat = new Intl.DateTimeFormat("de-DE", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: "Europe/Berlin",
-});
 
 export function TransmissionReceipt({ transmission, title }: { transmission: Transmission; title: string }) {
   const { transferticket, telenummer, createdAt, protokollDocumentId, valid, meldungen } = transmission;

@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { toast } from "sonner";
 import { errorMessage } from "@/components/app/certificate-upload";
-import { timestampFormat } from "@/components/app/elster-submission";
 import type { Validation } from "@/components/app/erklaerung-view";
 import { Surface, SurfaceTitle } from "@/components/app/screen";
 import {
@@ -21,6 +20,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { getBrowserApi } from "@/lib/api-client";
+import { timestampFormat } from "@/lib/timestamp";
 
 const OUTCOMES = [
   {

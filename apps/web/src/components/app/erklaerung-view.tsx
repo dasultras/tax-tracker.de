@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
-import { ElsterSubmission, timestampFormat, TransmissionReceipt } from "@/components/app/elster-submission";
+import { ElsterSubmission, TransmissionReceipt } from "@/components/app/elster-submission";
 import { ScreenHeader, Surface, SurfaceTitle } from "@/components/app/screen";
 import { TransmittedNotice } from "@/components/app/tax-year";
 import { UnconfirmedTransmission } from "@/components/app/unconfirmed-transmission";
@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getBrowserApi } from "@/lib/api-client";
 import { filingTypeLabel, formatDate, formatEuro, plural } from "@/lib/format";
+import { timestampFormat } from "@/lib/timestamp";
 
 type YearApi = ReturnType<ReturnType<typeof getBrowserApi>["api"]["v1"]["years"]>;
 export type Validation = NonNullable<Awaited<ReturnType<YearApi["validation"]["get"]>>["data"]>;
