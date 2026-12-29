@@ -104,6 +104,34 @@ test("lädt einen Beleg hoch, ordnet ihn im Inspector zu und lädt ihn byte-iden
   await expect(row).toHaveCount(0);
 });
 
+test("behält den Entwurf, wenn der PDF-Viewer nach einem Deploy fehlt", async ({ page }) => {
+  await login(page);
+  const response = await page.request.post("/api/v1/documents", {
+    multipart: {
+      klasse: "C",
+      file: { name: "Alter-Tab.pdf", buffer: Buffer.from("%PDF-1.7\n%%EOF"), mimeType: "application/pdf" },
+    },
+  });
+  expect(response.ok()).toBe(true);
+  const { id } = (await response.json()).document;
+  try {
+    await page.goto("/app/belege?jahr=2023&filter=ohne-eintrag");
+    const open = page.getByRole("button", { name: "Alter-Tab.pdf ansehen und zuordnen" });
+    await expect(open).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    await page.route("**/_next/static/chunks/**", (route) => route.fulfill({ status: 404 }));
+    await open.click();
+    await expect(page.getByRole("region", { name: "Vorschau von Alter-Tab.pdf" }).getByRole("alert")).toContainText(
+      "herunterladen",
+    );
+    const title = page.getByRole("dialog").getByLabel("Titel", { exact: true });
+    await title.fill("Entwurf");
+    await expect(title).toHaveValue("Entwurf");
+  } finally {
+    await page.request.delete(`/api/v1/documents/${id}`);
+  }
+});
+
 for (const width of [320, 390, 1440]) {
   test.describe(`PDF bei ${width} px`, () => {
     test.use({ viewport: { width, height: width === 320 ? 640 : 900 }, hasTouch: width < 500 });

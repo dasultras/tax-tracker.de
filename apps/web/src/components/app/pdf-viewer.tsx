@@ -1,17 +1,35 @@
 "use client";
 
-import type { LayoutData, ViewerConfig } from "@embedpdf/viewer-react";
+import type { LayoutData, PDFViewerProps, ViewerConfig } from "@embedpdf/viewer-react";
 import dynamic from "next/dynamic";
 import { useState } from "react";
 
-const PDFViewer = dynamic(() => import("@embedpdf/viewer-react").then((module) => module.PDFViewer), {
-  ssr: false,
-  loading: () => (
-    <p role="status" className="p-4">
-      PDF wird geladen …
+const PREVIEW_FAILED = "Die PDF-Vorschau konnte nicht geladen werden.";
+
+function PreviewError({ reason }: { reason: string }) {
+  return (
+    <p role="alert" className="p-4 text-sm">
+      {reason} Du kannst die Datei herunterladen und in einem PDF-Programm öffnen.
     </p>
-  ),
-});
+  );
+}
+
+const PDFViewer = dynamic<PDFViewerProps>(
+  () =>
+    import("@embedpdf/viewer-react").then(
+      (module) => module.PDFViewer,
+      // WHY: A deploy removes this chunk for open tabs, and an uncaught failure would discard the entry draft.
+      () => () => <PreviewError reason={PREVIEW_FAILED} />,
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <p role="status" className="p-4">
+        PDF wird geladen …
+      </p>
+    ),
+  },
+);
 
 const config: ViewerConfig = {
   readOnly: true,
@@ -54,9 +72,7 @@ export function PdfViewer({ src, label, className }: { src: string; label: strin
   return (
     <section aria-label={label} className={className} onKeyDown={(event) => event.stopPropagation()}>
       {error ? (
-        <p role="alert" className="p-4 text-sm">
-          {error} Du kannst die Datei herunterladen und in einem PDF-Programm öffnen.
-        </p>
+        <PreviewError reason={error} />
       ) : (
         <PDFViewer
           {...config}
@@ -64,7 +80,7 @@ export function PdfViewer({ src, label, className }: { src: string; label: strin
           style={{ height: "100%" }}
           onReady={({ documents }) => {
             documents.onLocked(() => setError("Dieses PDF ist passwortgeschützt."));
-            documents.onOpenFailed(() => setError("Die PDF-Vorschau konnte nicht geladen werden."));
+            documents.onOpenFailed(() => setError(PREVIEW_FAILED));
           }}
         />
       )}
