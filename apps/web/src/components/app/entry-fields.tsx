@@ -54,6 +54,14 @@ const CUSTOM_ERRORS: Partial<Record<FieldPath<Entry>, string>> = {
 export const SELECT_CLASS =
   "h-9 w-full min-w-0 rounded-lg border border-input bg-card px-2.5 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive md:text-sm";
 
+export function changeEuro(raw: string, onChange: (value: number | undefined) => void, invalid: number): void {
+  try {
+    onChange(raw.trim() ? parseEuro(raw) : undefined);
+  } catch {
+    onChange(invalid);
+  }
+}
+
 export function EntryField({
   control,
   spec: fieldSpec,
@@ -182,11 +190,7 @@ export function EntryField({
           onChange={(event) => {
             const raw = event.target.value;
             setEuroInput(raw);
-            try {
-              onChange(raw.trim() === "" ? undefined : parseEuro(raw));
-            } catch {
-              onChange(Number.NaN);
-            }
+            changeEuro(raw, onChange, Number.NaN);
           }}
           onBlur={() => {
             field.onBlur();

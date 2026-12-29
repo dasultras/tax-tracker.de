@@ -2,7 +2,6 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { YearAngabenSchema, type YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
-import { parseEuro } from "@tax-tracker/shared/euro";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useId, useState } from "react";
@@ -14,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { getBrowserApi } from "@/lib/api-client";
 import { formatAmount } from "@/lib/format";
 import { errorMessage } from "./certificate-upload";
-import { SELECT_CLASS } from "./entry-fields";
+import { changeEuro, SELECT_CLASS } from "./entry-fields";
 import { recheckElster } from "./elster-recheck";
 import type { ElsterError } from "./tax-year-data";
 
@@ -114,11 +113,7 @@ function YearAmount({
         onChange={(event) => {
           const raw = event.target.value;
           setText(raw);
-          try {
-            onChange(raw.trim() ? parseEuro(raw) : undefined);
-          } catch {
-            onChange(-1);
-          }
+          changeEuro(raw, onChange, -1);
         }}
       />
       {message ? (
