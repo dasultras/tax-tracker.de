@@ -4,6 +4,7 @@ import { mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "../packages/s
 import { acknowledgeEricNotice } from "./eric-notice";
 import { cardAccount, testCards, wage } from "./mcp-cards";
 import { capturePrMedia } from "./pr-media";
+import { rpcData } from "./rpc-data";
 
 const redirectUri = "https://mcp-client.example/callback";
 
@@ -153,12 +154,7 @@ for (const flow of ["cards", "consent", "denial", "read-only default", "read-onl
     async function callTool(name: string, args: object = {}) {
       const result = await toolRequest(name, args);
       expect(result.ok()).toBeTruthy();
-      const body = await result.text();
-      const data =
-        body
-          .split("\n")
-          .find((line) => line.startsWith("data: "))
-          ?.slice(6) ?? body;
+      const data = rpcData(await result.text());
       const rpc = JSON.parse(data);
       expect(rpc.error).toBeUndefined();
       expect(rpc.result?.isError).not.toBe(true);
