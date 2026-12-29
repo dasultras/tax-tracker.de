@@ -1,13 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { login } from "./login";
 import { capturePrMedia } from "./pr-media";
 
 test("lädt einen Beleg hoch, ordnet ihn im Inspector zu und lädt ihn byte-identisch herunter", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/login");
-  await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
-  await page.getByRole("button", { name: /^Alice/ }).click();
-  await expect(page).toHaveURL("/app");
+  await login(page);
   await page.goto("/app/belege?jahr=2023");
 
   const filename = "Beleg für das Testarchiv.pdf";

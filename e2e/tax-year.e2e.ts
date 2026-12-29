@@ -1,12 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { login } from "./login";
 import { capturePrMedia } from "./pr-media";
-
-async function login(page: Page) {
-  await page.goto("/login");
-  await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
-  await page.getByRole("button", { name: /^Alice/ }).click();
-  await expect(page).toHaveURL("/app");
-}
 
 test("merkt sich das Steuerjahr aus der Kopfzeile über alle Bereiche und Reloads", async ({ page }) => {
   await login(page);

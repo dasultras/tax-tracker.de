@@ -1,14 +1,6 @@
-import { expect, type Page, test } from "@playwright/test";
-import { acknowledgeEricNotice } from "./eric-notice";
+import { expect, test } from "@playwright/test";
+import { loginWithNotice as signIn } from "./eric-notice";
 import { capturePrMedia } from "./pr-media";
-
-async function signIn(page: Page) {
-  await page.goto("/login");
-  await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
-  await page.getByRole("button", { name: /^Alice/ }).click();
-  await expect(page).toHaveURL("/app");
-  await acknowledgeEricNotice(page);
-}
 
 test("speichert ein Steuerprofil, zeigt IBAN-Fehler und übernimmt Tätigkeitsstätten", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 744 });

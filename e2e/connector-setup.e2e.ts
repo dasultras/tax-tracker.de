@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { login } from "./login";
 import { capturePrMedia } from "./pr-media";
 
 test("opens the Claude setup with the MCP URL and guides ChatGPT and generic MCP setup", async ({ baseURL, page }) => {
@@ -80,13 +81,6 @@ test("opens the Claude setup with the MCP URL and guides ChatGPT and generic MCP
   await checkAnswer("Welche Formulare kann ich mit ELSTER übermitteln?", "Hersteller-ID");
   await checkAnswer("Wer betreibt den Server?", "Docker Compose");
 });
-
-async function login(page: Page) {
-  await page.goto("/login");
-  await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
-  await page.getByRole("button", { name: /^Alice/ }).click();
-  await expect(page).toHaveURL("/app");
-}
 
 test("keeps the landing page at the top after a logo click until ChatGPT is selected", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 });
