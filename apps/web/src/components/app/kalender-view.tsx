@@ -38,7 +38,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { getBrowserApi } from "@/lib/api-client";
+import { getBrowserApi, hasMessage } from "@/lib/api-client";
 
 type Staette = { id: string; label: string; von?: string; bis?: string };
 type Kalender = {
@@ -140,11 +140,7 @@ export function KalenderView({
       const { error } = await action();
       if (error) {
         const { value } = error;
-        const message =
-          value && typeof value === "object" && "message" in value && typeof value.message === "string"
-            ? value.message
-            : "Der Kalender konnte nicht gespeichert werden.";
-        toast.error(message);
+        toast.error(hasMessage(value) ? value.message : "Der Kalender konnte nicht gespeichert werden.");
         return;
       }
       toast.success(success);

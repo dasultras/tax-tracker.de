@@ -1,13 +1,11 @@
 import { expect, test } from "@playwright/test";
+import { login } from "./login";
 import { capturePrMedia } from "./pr-media";
 
 for (const path of ["/", "/login", "/consent", "/app"]) {
   test(`links to the legal pages from ${path}`, async ({ page }) => {
     if (path === "/app") {
-      await page.goto("/login");
-      await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
-      await page.getByRole("button", { name: /^Alice/ }).click();
-      await expect(page).toHaveURL("/app");
+      await login(page);
     } else {
       await page.goto(path);
     }

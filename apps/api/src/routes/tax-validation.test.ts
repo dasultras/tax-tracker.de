@@ -8,11 +8,12 @@ import {
 import type { Profile } from "@tax-tracker/shared/contracts/profile";
 import { mcpStatusScope, mcpTaxReadScope } from "@tax-tracker/shared/contracts/health";
 import { defaultAngaben } from "@tax-tracker/shared/contracts/tax-year";
-import { certificates, entries, submissions } from "@tax-tracker/shared/db/schema";
+import { entries, submissions } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
 import {
   captureLogs,
   createSession,
+  insertCertificate,
   logOutput,
   mcpAccessToken,
   memoryDocumentStorage,
@@ -410,14 +411,6 @@ async function submit(body: object, headers: Record<string, string> = { cookie }
   );
 }
 
-function insertCertificate(values: Partial<typeof certificates.$inferInsert> = {}) {
-  return database
-    .insert(certificates)
-    .values({ userId, label: "Zertifikat", test: false, validUntil: "20990101000000Z", pfxEnc: sealed, ...values })
-    .returning()
-    .get();
-}
-
 type SubmitReply = { code: number; fehler?: object[]; transferticket?: string; returncodeTH?: string; pdf?: boolean };
 
 function mockSubmit(reply: SubmitReply | ((body: Record<string, unknown>) => Promise<Response>)) {
@@ -453,7 +446,7 @@ async function readyYear() {
 test("blocks both send modes without the current ERiC notice before any submission is recorded", async () => {
   process.env.ERIC_HERSTELLER_ID = "12345";
   await readyYear();
-  const certificate = insertCertificate();
+  const certificate = insertCertificate(userId);
   const requests = mockSubmit({ code: 0 });
   database.$client.run("update eric_notice_acknowledgements set version = ? where user_id = ?", ["previous", userId]);
   try {
@@ -477,7 +470,7 @@ test("blocks both send modes without the current ERiC notice before any submissi
 test("sends a test transmission with the sealed certificate, archives the protocol encrypted and keeps the year writable", async () => {
   process.env.ERIC_HERSTELLER_ID = "12345";
   await readyYear();
-  const certificate = insertCertificate({ test: true });
+  const certificate = insertCertificate(userId, { test: true });
   const requests = mockSubmit({ code: 0, transferticket: "et0123456789", pdf: true });
 
   const response = await submit({ mode: "sende_test", certificateId: certificate.id, pin, confirmed: true });
@@ -545,19 +538,19 @@ test("sends a test transmission with the sealed certificate, archives the protoc
 test("rejects unusable submissions before calling ELSTER", async () => {
   process.env.ERIC_HERSTELLER_ID = "12345";
   const requests = mockSubmit({ code: 0 });
-  const personal = insertCertificate();
+  const personal = insertCertificate(userId);
   const valid = { mode: "sende", certificateId: personal.id, pin, confirmed: true };
   expect((await submit(valid)).status).toBe(422);
 
   await readyYear();
-  const testCertificate = insertCertificate({ test: true });
-  const expired = insertCertificate({ validUntil: "20200101000000Z" });
+  const testCertificate = insertCertificate(userId, { test: true });
+  const expired = insertCertificate(userId, { validUntil: "20200101000000Z" });
   const { internalAdapter } = await auth.$context;
   const email = "alice@tax-tracker.local";
   const existing = (await internalAdapter.findUserByEmail(email))?.user;
   const other =
     existing ?? (await internalAdapter.createUser({ email, name: "Other", emailVerified: true }, { method: "oauth" }));
-  const foreign = insertCertificate({ userId: other!.id });
+  const foreign = insertCertificate(other!.id);
   const cases: Array<[object, number]> = [
     [{ ...valid, certificateId: testCertificate.id }, 422],
     [{ ...valid, certificateId: expired.id }, 422],
@@ -641,7 +634,7 @@ test("attributes amounts and quantities to the ELSTER fields that receive them",
 test("blocks preview and submission without an occupation but never flags a transmitted year", async () => {
   process.env.ERIC_HERSTELLER_ID = "12345";
   await readyYear();
-  const input = { mode: "sende", certificateId: insertCertificate().id, pin, confirmed: true };
+  const input = { mode: "sende", certificateId: insertCertificate(userId).id, pin, confirmed: true };
   removeBeruf();
   const requests = mockSubmit({ code: 0 });
   expect((await yearRequest("/preview.pdf")).status).toBe(422);
@@ -675,7 +668,7 @@ test.each(["validiere", "sende_test"] as const)("requires a fresh check after an
       meldungen: [],
     })
     .run();
-  const input = { mode: "sende", certificateId: insertCertificate().id, pin, confirmed: true };
+  const input = { mode: "sende", certificateId: insertCertificate(userId).id, pin, confirmed: true };
   const requests = mockSubmit({ code: 0 });
   const blocked = await submit(input);
   expect(blocked.status).toBe(409);
@@ -697,7 +690,7 @@ test.each(["validiere", "sende_test"] as const)("requires a fresh check after an
 test("rejects a changed declaration before submitting to ELSTER", async () => {
   process.env.ERIC_HERSTELLER_ID = "12345";
   await readyYear();
-  const certificate = insertCertificate();
+  const certificate = insertCertificate(userId);
   const requests = mockSubmit({ code: 0 });
   const eingabenSha256 = await currentHash();
   expect((await yearRequest("/entries", "POST", equipment)).status).toBe(200);
@@ -710,7 +703,7 @@ test("rejects a changed declaration before submitting to ELSTER", async () => {
 test("maps a wrong PIN to a safe error without storing a submission", async () => {
   process.env.ERIC_HERSTELLER_ID = "12345";
   await readyYear();
-  const certificate = insertCertificate();
+  const certificate = insertCertificate(userId);
   mockSubmit(async () => Response.json({ error: "Invalid certificate or PIN" }, { status: 422 }));
   const response = await submit({ mode: "sende", certificateId: certificate.id, pin: "falsch", confirmed: true });
   expect(response.status).toBe(422);
@@ -737,7 +730,7 @@ test("keeps the submitted commute and private labels after a workplace is remove
     ).toBe(200);
     const hash = await currentHash();
     mockSubmit({ code: 0 });
-    const sent = await submit({ mode: "sende", certificateId: insertCertificate().id, pin, confirmed: true });
+    const sent = await submit({ mode: "sende", certificateId: insertCertificate(userId).id, pin, confirmed: true });
     expect(await sent.json()).toMatchObject({ valid: true });
     saveProfile(userId, { ...profile, staetten: [] });
     expect(await currentHash()).toBe(hash);
@@ -789,7 +782,7 @@ test("keeps the submitted profile when an accepted transmission also reports err
   await readyYear();
   const hash = await currentHash();
   mockSubmit({ code: 0, fehler: [{ art: "fehler", text: "Hinweis" }] });
-  const sent = await submit({ mode: "sende", certificateId: insertCertificate().id, pin, confirmed: true });
+  const sent = await submit({ mode: "sende", certificateId: insertCertificate(userId).id, pin, confirmed: true });
   expect(await sent.json()).toMatchObject({ status: "uebermittelt", valid: false });
   saveProfile(userId, { ...profile, staetten: [] });
   expect(await currentHash()).toBe(hash);
@@ -798,7 +791,7 @@ test("keeps the submitted profile when an accepted transmission also reports err
 test("locks the year only after an accepted real transmission and never from a transfer ticket alone", async () => {
   process.env.ERIC_HERSTELLER_ID = "12345";
   await readyYear();
-  const certificate = insertCertificate();
+  const certificate = insertCertificate(userId);
   const input = { mode: "sende", certificateId: certificate.id, pin, confirmed: true };
   const logs = captureLogs();
   mockSubmit({ code: 610101210, transferticket: "etrejected01", returncodeTH: "601015001" });
@@ -858,7 +851,7 @@ test("keeps an accepted transmission when archiving its protocol fails", async (
   await readyYear();
   mockSubmit({ code: 0, transferticket: "etaccepted01", pdf: true });
   spyOn(storage, "write").mockRejectedValue(new Error("Disk full"));
-  const sent = await submit({ mode: "sende", certificateId: insertCertificate().id, pin, confirmed: true });
+  const sent = await submit({ mode: "sende", certificateId: insertCertificate(userId).id, pin, confirmed: true });
   expect(sent.status).toBe(200);
   expect(await sent.json()).toMatchObject({
     status: "uebermittelt",
@@ -872,7 +865,7 @@ test.each(["connection reset", "unexpected HTTP 422", "ERIC_TRANSFER_COM_ERROR"]
   async (failure) => {
     process.env.ERIC_HERSTELLER_ID = "12345";
     await readyYear();
-    const certificate = insertCertificate();
+    const certificate = insertCertificate(userId);
     const requests = mockSubmit(async () => {
       if (failure === "unexpected HTTP 422") return new Response("<html>Unexpected response</html>", { status: 422 });
       if (failure === "ERIC_TRANSFER_COM_ERROR") return Response.json({ code: 610101200, fehler: [], hinweise: [] });
@@ -904,7 +897,7 @@ async function unconfirmedId(): Promise<string> {
 async function loseConnection() {
   process.env.ERIC_HERSTELLER_ID = "12345";
   await readyYear();
-  const input = { mode: "sende", certificateId: insertCertificate().id, pin, confirmed: true };
+  const input = { mode: "sende", certificateId: insertCertificate(userId).id, pin, confirmed: true };
   mockSubmit({ code: 610101200 });
   expect((await submit(input)).status).toBe(409);
   return input;
@@ -1028,7 +1021,7 @@ test.each([
 test("discards a preview that finishes after the year was transmitted", async () => {
   process.env.ERIC_HERSTELLER_ID = "12345";
   await readyYear();
-  const certificate = insertCertificate();
+  const certificate = insertCertificate(userId);
   const { promise: released, resolve: release } = Promise.withResolvers<void>();
   const { promise: started, resolve: start } = Promise.withResolvers<void>();
   setEricFetcher(async (incoming) => {
@@ -1048,7 +1041,7 @@ test("discards a preview that finishes after the year was transmitted", async ()
 test("discards a validation that finishes after the year was transmitted", async () => {
   process.env.ERIC_HERSTELLER_ID = "12345";
   await readyYear();
-  const certificate = insertCertificate();
+  const certificate = insertCertificate(userId);
   const { promise: released, resolve: release } = Promise.withResolvers<void>();
   const { promise: started, resolve: start } = Promise.withResolvers<void>();
   setEricFetcher(async (incoming) => {
@@ -1074,7 +1067,7 @@ test("discards a validation that finishes after the year was transmitted", async
 test("rejects duplicate sends and year mutations while a transmission is in progress", async () => {
   process.env.ERIC_HERSTELLER_ID = "12345";
   await readyYear();
-  const certificate = insertCertificate({ test: true });
+  const certificate = insertCertificate(userId, { test: true });
   const { promise: released, resolve: release } = Promise.withResolvers<void>();
   const { promise: started, resolve: start } = Promise.withResolvers<void>();
   const requests = mockSubmit(async () => {
@@ -1121,7 +1114,7 @@ async function mcpYear(name: string) {
 test("never persists, logs or returns the PIN, including through MCP", async () => {
   process.env.ERIC_HERSTELLER_ID = "12345";
   await readyYear();
-  const certificate = insertCertificate({ test: true });
+  const certificate = insertCertificate(userId, { test: true });
   const logs = captureLogs();
   mockSubmit({ code: 0, transferticket: "etsecret0001", pdf: true });
   const response = await submit({ mode: "sende_test", certificateId: certificate.id, pin, confirmed: true });

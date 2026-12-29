@@ -1,12 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { acknowledgeEricNotice } from "./eric-notice";
+import { login } from "./login";
 import { capturePrMedia } from "./pr-media";
 
 test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ page }) => {
-  await page.goto("/login");
-  await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
-  await page.getByRole("button", { name: /^Alice/ }).click();
-  await expect(page).toHaveURL("/app");
+  await login(page);
   await page.goto("/app/belege");
 
   const entry = page.getByRole("dialog");
@@ -135,10 +133,7 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
 });
 
 test("zeigt wegen Lohnersatz erst mit Arbeitslohn die Pflichtveranlagung mit Frist", async ({ page }) => {
-  await page.goto("/login");
-  await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
-  await page.getByRole("button", { name: /^Alice/ }).click();
-  await expect(page).toHaveURL("/app");
+  await login(page);
   await page.goto("/app/belege?jahr=2022");
   const filter = page.getByRole("link", { name: "ESt 1 A", exact: true });
   await filter.click();

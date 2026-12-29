@@ -2,8 +2,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, spyOn, test }
 import type { Entry } from "@tax-tracker/shared/contracts/entry";
 import type { BelegAbrufResponse } from "@tax-tracker/shared/contracts/eric";
 import type { Profile } from "@tax-tracker/shared/contracts/profile";
-import { certificates, documents, submissions } from "@tax-tracker/shared/db/schema";
-import { createSession, pin, request, sealed, useTestDatabase } from "../test-support";
+import { documents, submissions } from "@tax-tracker/shared/db/schema";
+import { createSession, insertCertificate, pin, request, sealed, useTestDatabase } from "../test-support";
 import { database } from "../db";
 import { createEntry, listEntries, updateEntry } from "../services/entries";
 import { acknowledgeEricNotice } from "../services/eric-notice";
@@ -28,14 +28,6 @@ let userId: string;
 let cookie: string;
 let certificateId: string;
 
-function insertCertificate(values: Partial<typeof certificates.$inferInsert> = {}) {
-  return database
-    .insert(certificates)
-    .values({ userId, label: "Zertifikat", test: false, validUntil: "20990101000000Z", pfxEnc: sealed, ...values })
-    .returning()
-    .get().id;
-}
-
 beforeAll(async () => {
   const session = await createSession("alice@tax-tracker.local", "Alice");
   userId = session.user.id;
@@ -46,7 +38,7 @@ beforeEach(() => {
   process.env.ERIC_HERSTELLER_ID = "12345";
   acknowledgeEricNotice(userId);
   saveProfile(userId, profile);
-  certificateId = insertCertificate();
+  certificateId = insertCertificate(userId).id;
 });
 
 afterEach(() => mock.restore());
@@ -211,7 +203,7 @@ test.each([
 test.each([{ status: "ok" }, ...["371015224", "371015223", "080070322", "080070320"].map((code) => abgelehnt(code))])(
   "activates the retrieval and accepts an existing permission %#",
   async (reply) => {
-    certificateId = insertCertificate({ test: true });
+    certificateId = insertCertificate(userId, { test: true }).id;
     const requests = mockEric(reply);
     const response = await activate();
     expect(response.status).toBe(204);
@@ -238,7 +230,8 @@ test("rejects unusable requests before calling ELSTER", async () => {
   expect((await post(`${year}/edaten/import`, { vorhandeneIds: [], belege }, {})).status).toBe(401);
   expect((await post("/api/v1/years/2027/edaten", { certificateId, pin })).status).toBe(422);
   expect((await preview({ certificateId: "missing" })).status).toBe(404);
-  expect((await preview({ certificateId: insertCertificate({ validUntil: "20200101000000Z" }) })).status).toBe(422);
+  const expired = insertCertificate(userId, { validUntil: "20200101000000Z" });
+  expect((await preview({ certificateId: expired.id })).status).toBe(422);
   const invalidPin = await preview({ pin: "pinü-geheim" });
   expect(invalidPin.status).toBe(422);
   expect(await invalidPin.text()).not.toContain("pinü-geheim");

@@ -1,5 +1,6 @@
 import { AppBridge, getToolUiResourceUri, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { CallToolResultSchema, ListToolsResultSchema, ReadResourceResultSchema } from "@modelcontextprotocol/core";
+import { rpcData } from "./rpc-data";
 
 async function rpc(method: string, params: object) {
   const response = await fetch("/mcp", {
@@ -11,12 +12,7 @@ async function rpc(method: string, params: object) {
     },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
   });
-  const body = await response.text();
-  const data =
-    body
-      .split("\n")
-      .find((line) => line.startsWith("data: "))
-      ?.slice(6) ?? body;
+  const data = rpcData(await response.text());
   return JSON.parse(data).result;
 }
 

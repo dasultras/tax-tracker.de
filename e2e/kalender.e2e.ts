@@ -1,14 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { acknowledgeEricNotice } from "./eric-notice";
+import { loginWithNotice as signIn } from "./eric-notice";
 import { capturePrMedia } from "./pr-media";
-
-async function signIn(page: Page) {
-  await page.goto("/login");
-  await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
-  await page.getByRole("button", { name: /^Alice/ }).click();
-  await expect(page).toHaveURL("/app");
-  await acknowledgeEricNotice(page);
-}
 
 async function clearKalender(page: Page) {
   const response = await page.request.get("/api/v1/kalender/2025");

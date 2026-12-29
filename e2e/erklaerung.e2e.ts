@@ -1,14 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { acknowledgeEricNotice } from "./eric-notice";
+import { loginWithNotice } from "./eric-notice";
 import { capturePrMedia } from "./pr-media";
 
-async function loginWithProfile(page: Page, user = /^Alice/) {
-  await page.goto("/login");
-  await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
-  await page.getByRole("button", { name: user }).click();
-  await expect(page).toHaveURL("/app");
-  await acknowledgeEricNotice(page);
+async function loginWithProfile(page: Page, user?: RegExp) {
+  await loginWithNotice(page, user);
 
   const savedProfile = await page.request.get("/api/v1/profile");
   expect(savedProfile.ok()).toBe(true);

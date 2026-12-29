@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { login } from "./login";
 import { capturePrMedia } from "./pr-media";
 
 for (const path of [
@@ -12,10 +13,7 @@ for (const path of [
   "/app/zertifikate",
 ]) {
   test(`${path} passt ohne horizontales Scrollen in den Bildschirm`, async ({ page }) => {
-    await page.goto("/login");
-    await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
-    await page.getByRole("button", { name: /^Alice/ }).click();
-    await expect(page).toHaveURL("/app");
+    await login(page);
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
