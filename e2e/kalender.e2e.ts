@@ -163,7 +163,8 @@ test("erfasst Belege am Kalendertag und zeigt sie dort", async ({ page }) => {
   await expect(dialog.getByLabel("Titel", { exact: true })).toHaveValue("Kalenderbeitrag Verband");
   await dialog.getByLabel("Beitrag (€)", { exact: true }).fill("120,00");
   const save = dialog.getByRole("button", { name: "Eintrag speichern", exact: true });
-  await expect(save.getByText("⌘ Enter")).toBeVisible();
+  await expect(save.locator("kbd .lucide-command")).toBeVisible();
+  await expect(save.locator("kbd .lucide-corner-down-left")).toBeVisible();
   await expect(save).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
   await capturePrMedia(page, "kalender-beleg-speichern", "viewport");
   const saved = page.waitForResponse(

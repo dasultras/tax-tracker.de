@@ -7,7 +7,7 @@ import { EntrySchema, HERKUNFT, HERKUNFT_EINGABE, type Entry } from "@tax-tracke
 import type { CommuteDistance } from "@tax-tracker/shared/contracts/profile";
 import { arbeitsmittelGwg, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { cn } from "cn";
-import { CalendarRange, ChevronDown, CircleCheck } from "lucide-react";
+import { CalendarRange, ChevronDown, CircleCheck, Command, CornerDownLeft } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { get, type Resolver, useForm, useWatch } from "react-hook-form";
@@ -40,6 +40,10 @@ const sources = {
 const ENTRY_HEAD_FIELDS = ["kind", "titel", "datum", "herkunft", "documentId"] as const;
 
 const SAVE_HOTKEY = { default: "Mod+Enter", alternates: ["Control+Enter", "Meta+Enter"] } as const;
+const saveKeyIcons: Record<string, ReactNode> = {
+  "⌘": <Command className="size-3" />,
+  "↵": <CornerDownLeft className="size-[13px]" />,
+};
 
 export function confirmEntryClose(unsaved: boolean) {
   return !unsaved || window.confirm("Ungespeicherte Änderungen verwerfen?");
@@ -263,9 +267,16 @@ export function EntryForm({
   );
 
   const shortcut = !isSubmitting && (
-    <kbd aria-hidden="true" className="hidden rounded border border-current/30 px-1 font-mono text-xs sm:inline">
-      {formatForDisplay(SAVE_HOTKEY, { keyLabels: { Control: "Strg", Enter: "Enter" } })}
-    </kbd>
+    <span aria-hidden="true" className="-mr-[3px] ml-0.5 hidden gap-[2.5px] sm:inline-flex">
+      {formatForDisplay(SAVE_HOTKEY, { parts: true, keyLabels: { Control: "Strg" } }).map((key) => (
+        <kbd
+          key={key}
+          className="inline-flex h-[17px] min-w-[18px] items-center justify-center rounded-[4px] bg-current/12 px-1 font-sans text-[11px] leading-none font-semibold inset-shadow-[0_-1px] inset-shadow-current/16 has-[svg]:px-0"
+        >
+          {saveKeyIcons[key] ?? key}
+        </kbd>
+      ))}
+    </span>
   );
   const ariaShortcut = isSubmitting ? undefined : formatForAria(SAVE_HOTKEY);
   return (

@@ -133,10 +133,7 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
 });
 
 test("speichert per Tastenkürzel und fokussiert dasselbe Feld im nächsten Beleg", async ({ page }) => {
-  await page.goto("/login");
-  await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
-  await page.getByRole("button", { name: /^Alice/ }).click();
-  await expect(page).toHaveURL("/app");
+  await login(page);
   const entries = "/api/v1/years/2023/entries";
   async function addItem(titel: string, datum: string) {
     const response = await page.request.post(entries, {
@@ -164,21 +161,23 @@ test("speichert per Tastenkürzel und fokussiert dasselbe Feld im nächsten Bele
     await page.keyboard.press("Escape");
     await expect(dialog.getByRole("heading", { name: "Schreibtisch" })).toBeVisible();
     await price.fill("259,00");
-    await expect(next.getByText("Strg+Enter")).toBeVisible();
+    await expect(next.getByText("Strg", { exact: true })).toBeVisible();
+    await expect(next.locator("kbd .lucide-corner-down-left")).toBeVisible();
+    await expect(save.locator("kbd")).toHaveCount(0);
     await expect(next).toHaveAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
     await expect(save).not.toHaveAttribute("aria-keyshortcuts");
     await capturePrMedia(page, "beleg-speichern-weiter", "viewport");
     await price.press("Control+Enter");
     await expect(dialog.getByRole("heading", { name: "Bürostuhl" })).toBeVisible();
     await expect(price).toBeFocused();
-    await expect(save.getByText("Strg+Enter")).toBeVisible();
+    await expect(save.locator("kbd:visible")).toHaveCount(2);
     await expect(save).toHaveAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
     await price.clear();
     await price.press("Control+Enter");
     await expect(price).toHaveAttribute("aria-invalid", "true");
     await price.fill("189,00");
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(save.getByText("Strg+Enter")).toBeHidden();
+    await expect(save.locator("kbd:visible")).toHaveCount(0);
     await expect(save).toBeInViewport();
     await price.press("Meta+Enter");
     await expect(dialog).toBeHidden();
