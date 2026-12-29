@@ -7,6 +7,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ConsentActions } from "@/components/auth/consent-actions";
 import { loadLegalConfig } from "@/lib/legal";
+import { queryParams, type SearchParams } from "@/lib/query-params";
 
 export const metadata: Metadata = { title: "MCP-Zugriff freigeben", robots: { index: false }, referrer: "no-referrer" };
 
@@ -26,17 +27,8 @@ type ConsentDetails = {
   oauthQuery: string;
 } & ({ registration: "cimd"; origin: string } | { registration: "dcr"; redirectUri: string });
 
-export default async function ConsentPage({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
-  const query = new URLSearchParams();
-  for (const [key, value] of Object.entries(await searchParams)) {
-    for (const item of Array.isArray(value) ? value : [value]) {
-      if (item !== undefined) query.append(key, item);
-    }
-  }
+export default async function ConsentPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const query = queryParams(await searchParams);
 
   const { API_URL } = parseEnv(process.env);
   const endpoint = new URL("/api/v1/mcp/consent", API_URL);
