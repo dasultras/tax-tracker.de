@@ -1,12 +1,13 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { formatForAria, formatForDisplay, matchesKeyboardEvent } from "@tanstack/hotkeys";
 import type { DocumentList } from "@tax-tracker/shared/contracts/document";
 import { EntrySchema, HERKUNFT, HERKUNFT_EINGABE, type Entry } from "@tax-tracker/shared/contracts/entry";
 import type { CommuteDistance } from "@tax-tracker/shared/contracts/profile";
 import { arbeitsmittelGwg, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { cn } from "cn";
-import { CalendarRange, ChevronDown, CircleCheck } from "lucide-react";
+import { ArrowRight, CalendarRange, ChevronDown, CircleCheck, Command, CornerDownLeft, Save } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { get, type Resolver, useForm, useWatch } from "react-hook-form";
@@ -38,7 +39,11 @@ const sources = {
 } satisfies Record<Entry["herkunft"], string>;
 const ENTRY_HEAD_FIELDS = ["kind", "titel", "datum", "herkunft", "documentId"] as const;
 
-export type EntryNav = { position: string; prev?: () => void; next?: () => void };
+const SAVE_HOTKEY = { default: "Mod+Enter", alternates: ["Control+Enter", "Meta+Enter"] } as const;
+const saveKeyIcons: Record<string, ReactNode> = {
+  "⌘": <Command className="size-3" />,
+  "↵": <CornerDownLeft className="size-[13px]" />,
+};
 
 export function confirmEntryClose(unsaved: boolean) {
   return !unsaved || window.confirm("Ungespeicherte Änderungen verwerfen?");
@@ -55,7 +60,8 @@ export function EntryForm({
   staetten,
   initialKind,
   initialDatum,
-  nav,
+  hasNext = false,
+  focusField,
   onSaved,
   onUnsavedChange,
 }: {
@@ -69,11 +75,13 @@ export function EntryForm({
   staetten: StaettenOptions;
   initialKind: Entry["kind"];
   initialDatum?: string;
-  nav?: EntryNav;
-  onSaved: (kind: Entry["kind"], next: boolean) => void;
+  hasNext?: boolean;
+  focusField?: string;
+  onSaved: (kind: Entry["kind"], nextField?: string) => void;
   onUnsavedChange?: (unsaved: boolean) => void;
 }) {
   const router = useRouter();
+  const form = useRef<HTMLFormElement>(null);
   const travelModeId = useId();
   const [entry] = useState(initialEntry);
   const [requestKey] = useState(() => (entry ? entry.idempotencyKey : randomId()));
@@ -88,6 +96,7 @@ export function EntryForm({
     register,
     handleSubmit,
     setError,
+    setFocus,
     setValue,
     clearErrors,
     getValues,
@@ -198,7 +207,15 @@ export function EntryForm({
     setValue("documentId", documentId, { shouldDirty: true });
   }, [entry, documentId, setValue]);
   useEffect(() => onUnsavedChange?.(unsaved), [onUnsavedChange, unsaved]);
-  const submit = (next: boolean) =>
+  useEffect(() => {
+    if (!focusField) return;
+    const input = form.current?.elements.namedItem(focusField);
+    if (!(input instanceof HTMLElement)) return setFocus("titel");
+    const details = input.closest("details");
+    if (details) details.open = true;
+    input.focus();
+  }, [focusField, setFocus]);
+  const submit = (nextField?: string) =>
     handleSubmit(
       async (values) => {
         const route = getBrowserApi().api.v1.years({ jahr }).entries;
@@ -216,8 +233,8 @@ export function EntryForm({
           }
           return;
         }
-        toast.success("Eintrag gespeichert.");
-        onSaved(result.data.kind, next);
+        toast.success("Eintrag gespeichert.", nextField ? { position: "top-center" } : undefined);
+        onSaved(result.data.kind, nextField);
       },
       () => setError("root", { message: "Prüfe die markierten Felder." }),
     );
@@ -249,20 +266,32 @@ export function EntryForm({
     />
   );
 
+  const shortcut = !isSubmitting && (
+    <span aria-hidden="true" className="-mr-[3px] ml-0.5 hidden gap-[2.5px] sm:inline-flex">
+      {formatForDisplay(SAVE_HOTKEY, { parts: true, keyLabels: { Control: "Strg" } }).map((key) => (
+        <kbd
+          key={key}
+          className="inline-flex h-[17px] min-w-[18px] items-center justify-center rounded-[4px] bg-current/12 px-1 font-sans text-[11px] leading-none font-semibold inset-shadow-[0_-1px] inset-shadow-current/16 has-[svg]:px-0"
+        >
+          {saveKeyIcons[key] ?? key}
+        </kbd>
+      ))}
+    </span>
+  );
+  const ariaShortcut = isSubmitting ? undefined : formatForAria(SAVE_HOTKEY);
   return (
     <form
+      ref={form}
       noValidate
-      onSubmit={locked ? (event) => event.preventDefault() : submit(false)}
+      onSubmit={locked || isSubmitting ? (event) => event.preventDefault() : submit()}
       onKeyDown={(event) => {
-        if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
-          const go = event.key === "ArrowUp" ? nav?.prev : nav?.next;
-          if (!go || unsaved) return;
-          event.preventDefault();
-          go();
-        } else if (!locked && event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-          event.preventDefault();
-          void submit(Boolean(nav?.next))();
-        }
+        if (locked || event.defaultPrevented) return;
+        if (!SAVE_HOTKEY.alternates.some((key) => matchesKeyboardEvent(event.nativeEvent, key))) return;
+        event.preventDefault();
+        if (event.repeat || isSubmitting) return;
+        const { target } = event;
+        const name = target instanceof HTMLInputElement || target instanceof HTMLSelectElement ? target.name : "";
+        void submit(hasNext ? name || "titel" : undefined)();
       }}
       className="flex min-h-0 flex-1 flex-col"
     >
@@ -322,6 +351,7 @@ export function EntryForm({
               <FieldLabel htmlFor={travelModeId}>Fahrt erfassen nach</FieldLabel>
               <select
                 id={travelModeId}
+                name="travelMode"
                 className={SELECT_CLASS}
                 value={travelMode}
                 onChange={(event) => {
@@ -401,22 +431,20 @@ export function EntryForm({
       {!locked && (
         <div
           className={cn(
-            "flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-5 py-3 transition-colors",
+            "flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-5 py-3 transition-colors max-[23rem]:px-2",
             unsaved && "border-foreground bg-foreground text-background",
           )}
         >
-          {unsaved ? (
+          {(unsaved || isSubmitting) && (
             <p role="status" className="flex min-w-48 flex-1 items-center gap-2.5 text-sm">
               <span aria-hidden="true" className="size-2 rounded-full bg-accent-subtle" />
-              <span className="font-semibold">{plural(changed, "Feld", "Felder")} geändert</span>
-            </p>
-          ) : (
-            <p className="min-w-48 flex-1 text-xs text-muted-foreground">
-              Speichern · <kbd className="font-mono">Strg+Enter</kbd>
+              <span className="font-semibold">
+                {isSubmitting ? "Wird gespeichert …" : `${plural(changed, "Feld", "Felder")} geändert`}
+              </span>
             </p>
           )}
           <FieldError className="basis-full">{errors.root?.message}</FieldError>
-          <div className="ml-auto flex flex-wrap justify-end gap-2">
+          <div className="ml-auto flex flex-wrap justify-end gap-2 max-[23rem]:gap-1 max-[23rem]:*:px-1.5">
             <Button
               type="button"
               variant="ghost"
@@ -432,27 +460,36 @@ export function EntryForm({
             >
               Verwerfen
             </Button>
-            {nav?.next ? (
+            {hasNext ? (
               <Button
                 type="button"
                 variant="outline"
+                aria-keyshortcuts={ariaShortcut}
                 disabled={isSubmitting}
                 className={cn(
                   unsaved &&
                     "border-background/30 bg-transparent text-background hover:bg-background/15 hover:text-background",
                 )}
-                onClick={submit(true)}
+                onClick={submit("titel")}
               >
-                Speichern &amp; weiter
+                <Save aria-hidden="true" data-icon="inline-start" />
+                Weiter
+                <span className="sr-only"> (speichern und nächsten Beleg öffnen)</span>
+                <ArrowRight aria-hidden="true" className="size-3.5" />
+                {shortcut}
               </Button>
             ) : null}
             <Button
               type="submit"
               variant="accent"
+              aria-keyshortcuts={hasNext ? undefined : ariaShortcut}
               disabled={isSubmitting}
               className={cn(unsaved && "bg-background text-foreground hover:bg-background/90")}
             >
-              {isSubmitting ? "Wird gespeichert …" : "Eintrag speichern"}
+              <Save aria-hidden="true" data-icon="inline-start" />
+              Fertig
+              <span className="sr-only"> (speichern und schließen)</span>
+              {!hasNext && shortcut}
             </Button>
           </div>
         </div>

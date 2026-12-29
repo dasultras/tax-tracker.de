@@ -10,7 +10,7 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   const entry = page.getByRole("dialog");
   const openEditor = () => page.getByRole("button", { name: "Eintrag erfassen" }).click();
   async function saveEntry(title: string) {
-    await entry.getByRole("button", { name: "Eintrag speichern" }).click();
+    await entry.getByRole("button", { name: "Fertig" }).click();
     await expect(entry).toBeHidden();
     await expect(page.getByRole("row").filter({ hasText: title })).toBeVisible();
   }
@@ -42,7 +42,7 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   await expect(entry.getByLabel("Tätigkeitsstätte (ID oder Bezeichnung)")).toHaveValue("hauptstaette");
   await entry.getByLabel("Einfache Entfernung (km)").fill("25");
   await entry.getByLabel("Davon mit eigenem oder überlassenem Auto (km)").fill("24");
-  await entry.getByRole("button", { name: "Eintrag speichern" }).click();
+  await entry.getByRole("button", { name: "Fertig" }).click();
   await expect(entry.getByText("Die Teilstrecken müssen zusammen die einfache Entfernung ergeben.")).toBeVisible();
   await entry.getByLabel("Davon mit eigenem oder überlassenem Auto (km)").fill("25");
   await saveEntry("Pendeln zum Büro");
@@ -77,7 +77,7 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   await entry.getByRole("button", { name: "Verwerfen" }).click();
   await expect(price).toHaveValue("249,50");
   await expect(entry.getByRole("button", { name: "Verwerfen" })).toBeDisabled();
-  await entry.getByRole("button", { name: "Schließen" }).click();
+  await entry.getByRole("button", { name: "Schließen", exact: true }).click();
 
   await acknowledgeEricNotice(page);
   const draft = {
@@ -132,6 +132,62 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   expect((await page.request.put("/api/v1/profile", { data: { ...draft, staetten: [] } })).ok()).toBe(true);
 });
 
+test("speichert per Tastenkürzel und fokussiert dasselbe Feld im nächsten Beleg", async ({ page }) => {
+  await login(page);
+  const entries = "/api/v1/years/2023/entries";
+  async function addItem(titel: string, datum: string) {
+    const response = await page.request.post(entries, {
+      data: {
+        kind: "n.arbeitsmittel",
+        titel,
+        datum,
+        herkunft: "nutzer",
+        via: "web",
+        payload: { betrag_cent: 24_900, ust_pct: 19, beruflicher_anteil_pct: 100 },
+      },
+    });
+    expect(response.ok()).toBe(true);
+    return ((await response.json()) as { id: string }).id;
+  }
+  const ids = await Promise.all([addItem("Schreibtisch", "2023-04-02"), addItem("Bürostuhl", "2023-04-01")]);
+  try {
+    await page.goto("/app/belege?jahr=2023&filter=n.arbeitsmittel");
+    await page.getByRole("button", { name: "Schreibtisch bearbeiten" }).click();
+    const dialog = page.getByRole("dialog");
+    const price = dialog.getByLabel("Kaufpreis (brutto)");
+    const save = dialog.getByRole("button", { name: "Fertig (speichern und schließen)", exact: true });
+    const next = dialog.getByRole("button", { name: "Weiter (speichern und nächsten Beleg öffnen)", exact: true });
+    await dialog.getByLabel("Umsatzsteuersatz").press("Alt+ArrowDown");
+    await page.keyboard.press("Escape");
+    await expect(dialog.getByRole("heading", { name: "Schreibtisch" })).toBeVisible();
+    await price.fill("259,00");
+    await expect(next.getByText("Strg", { exact: true })).toBeVisible();
+    await expect(next.locator("kbd .lucide-corner-down-left")).toBeVisible();
+    await expect(save.locator("kbd")).toHaveCount(0);
+    await expect(next).toHaveAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
+    await expect(save).not.toHaveAttribute("aria-keyshortcuts");
+    await capturePrMedia(page, "beleg-speichern-weiter", "viewport");
+    await price.press("Control+Enter");
+    await expect(dialog.getByRole("heading", { name: "Bürostuhl" })).toBeVisible();
+    await expect(price).toBeFocused();
+    await expect(save.locator("kbd:visible")).toHaveCount(2);
+    await expect(save).toHaveAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
+    await price.clear();
+    await price.press("Control+Enter");
+    await expect(price).toHaveAttribute("aria-invalid", "true");
+    await price.fill("189,00");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(save.locator("kbd:visible")).toHaveCount(0);
+    await expect(save).toBeInViewport();
+    await price.press("Meta+Enter");
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole("row").filter({ hasText: "Schreibtisch" })).toContainText("259,00 €");
+    await expect(page.getByRole("row").filter({ hasText: "Bürostuhl" })).toContainText("189,00 €");
+  } finally {
+    await Promise.all(ids.map((id) => page.request.delete(`${entries}/${id}`)));
+  }
+});
+
 test("zeigt wegen Lohnersatz erst mit Arbeitslohn die Pflichtveranlagung mit Frist", async ({ page }) => {
   await login(page);
   await page.goto("/app/belege?jahr=2022");
@@ -143,7 +199,7 @@ test("zeigt wegen Lohnersatz erst mit Arbeitslohn die Pflichtveranlagung mit Fri
   await expect(entry.getByLabel("Eintragsart")).toHaveValue("est1a.lohnersatz");
   await entry.getByLabel("Titel", { exact: true }).fill("Arbeitslosengeld");
   await entry.getByLabel("Einkommensersatzleistung außerhalb der Lohnsteuerbescheinigung").fill("411,00");
-  await entry.getByRole("button", { name: "Eintrag speichern" }).click();
+  await entry.getByRole("button", { name: "Fertig" }).click();
   await expect(page.getByRole("row").filter({ hasText: "Arbeitslosengeld" })).toBeVisible();
 
   await page.goto("/app?jahr=2022");

@@ -471,7 +471,7 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   await expect(inspector.getByText("Schreibgeschützt")).toBeVisible();
   await expect(inspector.getByLabel("Titel", { exact: true })).toBeDisabled();
   await expect(inspector.locator("input:enabled, select:enabled")).toHaveCount(0);
-  await expect(inspector.getByRole("button", { name: /speichern|Trennen|Verwerfen/i })).toHaveCount(0);
+  await expect(inspector.getByRole("button", { name: /^(Weiter|Fertig|Trennen|Verwerfen)\b/ })).toHaveCount(0);
   await expect(inspector.getByAltText("Vorschau von Bewerbung.png")).toHaveJSProperty("complete", true);
   await expect(inspector.getByLabel("Titel", { exact: true })).toHaveCSS("opacity", "1");
   await expect(inspector.getByLabel("Eintragsart")).toHaveCSS("appearance", "none");
