@@ -25,7 +25,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { getBrowserApi } from "@/lib/api-client";
+import { getBrowserApi, hasMessage } from "@/lib/api-client";
 import { timestampFormat } from "@/lib/timestamp";
 
 type Transmission = NonNullable<Validation["transmission"]>;
@@ -116,10 +116,7 @@ export function ElsterSubmission({
           .submit.post({ mode, certificateId, pin: transientPin, confirmed: true, eingabenSha256 });
         if (!data) {
           const value = error?.value;
-          const message =
-            value && typeof value === "object" && "message" in value && typeof value.message === "string"
-              ? value.message
-              : null;
+          const message = hasMessage(value) ? value.message : null;
           // UPSTREAM: Eden wraps a failed fetch as 503 with the original Error, and the Next.js proxy answers a lost API connection with a plain 500.
           if (error && error.status >= 500 && (value instanceof Error || message === null)) throw error;
           toast.error(message ?? "Die Übermittlung konnte nicht abgeschlossen werden.");

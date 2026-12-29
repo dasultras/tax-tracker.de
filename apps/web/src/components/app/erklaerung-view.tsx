@@ -15,7 +15,7 @@ import { UnconfirmedTransmission } from "@/components/app/unconfirmed-transmissi
 import { FreigrenzeMark } from "@/components/data-marks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { getBrowserApi } from "@/lib/api-client";
+import { getBrowserApi, hasMessage } from "@/lib/api-client";
 import { filingTypeLabel, formatDate, formatEuro, plural } from "@/lib/format";
 import { timestampFormat } from "@/lib/timestamp";
 
@@ -115,11 +115,7 @@ function PdfPreview({ jahr, blocked }: { jahr: SupportedTaxYear; blocked: string
           const body: unknown = await response.json().catch(() => null);
           if (controller.signal.aborted) return;
           setPdfUrl(undefined);
-          setError(
-            body && typeof body === "object" && "message" in body && typeof body.message === "string"
-              ? body.message
-              : PREVIEW_FAILED,
-          );
+          setError(hasMessage(body) ? body.message : PREVIEW_FAILED);
           return;
         }
         const pdf = await response.blob();
@@ -220,12 +216,8 @@ export function ErklaerungView({
       try {
         const { data: result, error } = await getBrowserApi().api.v1.years({ jahr }).validate.post();
         if (!result) {
-          const message = error?.value;
-          toast.error(
-            message && typeof message === "object" && "message" in message && typeof message.message === "string"
-              ? message.message
-              : "Die Prüfung konnte nicht abgeschlossen werden.",
-          );
+          const value = error?.value;
+          toast.error(hasMessage(value) ? value.message : "Die Prüfung konnte nicht abgeschlossen werden.");
           return;
         }
         if (result.submission.stale) toast.info("Die Angaben wurden während der Prüfung geändert. Prüfe erneut.");
