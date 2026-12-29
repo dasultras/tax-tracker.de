@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn } from "bun:test";
 import { mcpStatusScope } from "@tax-tracker/shared/contracts/health";
 import { migrateDatabase } from "@tax-tracker/shared/db";
-import { oauthClient, oauthClientResource, oauthResource } from "@tax-tracker/shared/db/schema";
+import { certificates, oauthClient, oauthClientResource, oauthResource } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
 import { makeSignature } from "better-auth/crypto";
 import { app } from "./app";
@@ -12,6 +12,14 @@ import type { DocumentStorage } from "./services/documents";
 const { API_URL, DATABASE_PATH } = parseEnv(process.env);
 export const pin = "Geheim 123!";
 export const sealed = Buffer.from("sealed certificate bytes");
+
+export function insertCertificate(userId: string, values: Partial<typeof certificates.$inferInsert> = {}) {
+  return database
+    .insert(certificates)
+    .values({ userId, label: "Zertifikat", test: false, validUntil: "20990101000000Z", pfxEnc: sealed, ...values })
+    .returning()
+    .get();
+}
 
 export function useTestDatabase() {
   beforeAll(async () => {
