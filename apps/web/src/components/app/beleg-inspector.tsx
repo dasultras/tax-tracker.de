@@ -291,9 +291,7 @@ export function AssignList({
       ) : (
         <p className="text-sm text-muted-foreground">Kein Eintrag passt zu deiner Auswahl.</p>
       )}
-      <p className="text-xs text-muted-foreground">
-        Öffne einen Eintrag und bestätige die Zuordnung mit „Eintrag speichern“.
-      </p>
+      <p className="text-xs text-muted-foreground">Öffne einen Eintrag und speichere die Zuordnung mit „Fertig“.</p>
     </div>
   );
 }

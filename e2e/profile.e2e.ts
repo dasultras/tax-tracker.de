@@ -540,7 +540,7 @@ test("zeigt volle Kilometer am Arbeitsplatz und lässt bei Ausfall die manuelle 
   const saved = page.waitForResponse(
     (response) => response.request().method() === "POST" && /\/api\/v1\/years\/2025\/entries\/?$/.test(response.url()),
   );
-  await dialog.getByRole("button", { name: "Eintrag speichern" }).click();
+  await dialog.getByRole("button", { name: "Fertig" }).click();
   const entry = await (await saved).json();
   try {
     expect(entry.payload.km).toBe(7);

@@ -43,7 +43,7 @@ test("lädt einen Beleg hoch, ordnet ihn im Inspector zu und lädt ihn byte-iden
   await editor.getByRole("tab", { name: "Neuen Eintrag anlegen" }).click();
   await expect(editor.getByLabel("Titel", { exact: true })).toHaveValue(title);
   await capturePrMedia(page, "inspector-neuer-eintrag");
-  await editor.getByRole("button", { name: "Eintrag speichern" }).click();
+  await editor.getByRole("button", { name: "Fertig" }).click();
   await expect(editor).toBeHidden();
   await expect(page).toHaveURL("/app/belege?jahr=2023&filter=ohne-eintrag");
   await expect(looseRow).toHaveCount(0);
@@ -60,7 +60,7 @@ test("lädt einen Beleg hoch, ordnet ihn im Inspector zu und lädt ihn byte-iden
   const download = await downloadEvent;
   expect(download.suggestedFilename()).toBe(filename);
   expect(await readFile(await download.path())).toEqual(pdf);
-  await editor.getByRole("button", { name: "Schließen" }).click();
+  await editor.getByRole("button", { name: "Schließen", exact: true }).click();
 
   await upload();
   const duplicate = page.getByRole("status").filter({ hasText: "Diese Datei ist bereits" });
@@ -74,7 +74,7 @@ test("lädt einen Beleg hoch, ordnet ihn im Inspector zu und lädt ihn byte-iden
   await capturePrMedia(page, "inspector-beleg-wiederverwenden");
   await reuse.click();
   await editor.getByLabel("Titel", { exact: true }).fill("Zweiter Eintrag");
-  await editor.getByRole("button", { name: "Eintrag speichern" }).click();
+  await editor.getByRole("button", { name: "Fertig" }).click();
   await expect(editor).toBeHidden();
   await expect(looseRow).toHaveCount(2);
   await expect(row).toContainText(filename);
@@ -86,7 +86,7 @@ test("lädt einen Beleg hoch, ordnet ihn im Inspector zu und lädt ihn byte-iden
   await editor.getByRole("button", { name: "Trennen" }).click();
   await expect(editor.getByRole("heading", { name: "Belegdatei fehlt" })).toBeVisible();
   await expect(editor.getByRole("button", { name: "Nächster Beleg", exact: true })).toBeDisabled();
-  await editor.getByRole("button", { name: "Eintrag speichern" }).click();
+  await editor.getByRole("button", { name: "Fertig" }).click();
   await expect(editor).toBeHidden();
   await expect(row).toContainText("Belegdatei fehlt");
   await page.getByRole("link", { name: /^Belegdatei fehlt \(\d+\)$/ }).click();

@@ -10,7 +10,7 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   const entry = page.getByRole("dialog");
   const openEditor = () => page.getByRole("button", { name: "Eintrag erfassen" }).click();
   async function saveEntry(title: string) {
-    await entry.getByRole("button", { name: "Eintrag speichern" }).click();
+    await entry.getByRole("button", { name: "Fertig" }).click();
     await expect(entry).toBeHidden();
     await expect(page.getByRole("row").filter({ hasText: title })).toBeVisible();
   }
@@ -42,7 +42,7 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   await expect(entry.getByLabel("Tätigkeitsstätte (ID oder Bezeichnung)")).toHaveValue("hauptstaette");
   await entry.getByLabel("Einfache Entfernung (km)").fill("25");
   await entry.getByLabel("Davon mit eigenem oder überlassenem Auto (km)").fill("24");
-  await entry.getByRole("button", { name: "Eintrag speichern" }).click();
+  await entry.getByRole("button", { name: "Fertig" }).click();
   await expect(entry.getByText("Die Teilstrecken müssen zusammen die einfache Entfernung ergeben.")).toBeVisible();
   await entry.getByLabel("Davon mit eigenem oder überlassenem Auto (km)").fill("25");
   await saveEntry("Pendeln zum Büro");
@@ -77,7 +77,7 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   await entry.getByRole("button", { name: "Verwerfen" }).click();
   await expect(price).toHaveValue("249,50");
   await expect(entry.getByRole("button", { name: "Verwerfen" })).toBeDisabled();
-  await entry.getByRole("button", { name: "Schließen" }).click();
+  await entry.getByRole("button", { name: "Schließen", exact: true }).click();
 
   await acknowledgeEricNotice(page);
   const draft = {
@@ -155,8 +155,8 @@ test("speichert per Tastenkürzel und fokussiert dasselbe Feld im nächsten Bele
     await page.getByRole("button", { name: "Schreibtisch bearbeiten" }).click();
     const dialog = page.getByRole("dialog");
     const price = dialog.getByLabel("Kaufpreis (brutto)");
-    const save = dialog.getByRole("button", { name: "Eintrag speichern", exact: true });
-    const next = dialog.getByRole("button", { name: "Speichern & weiter", exact: true });
+    const save = dialog.getByRole("button", { name: "Fertig (speichern und schließen)", exact: true });
+    const next = dialog.getByRole("button", { name: "Weiter (speichern und nächsten Beleg öffnen)", exact: true });
     await dialog.getByLabel("Umsatzsteuersatz").press("Alt+ArrowDown");
     await page.keyboard.press("Escape");
     await expect(dialog.getByRole("heading", { name: "Schreibtisch" })).toBeVisible();
@@ -199,7 +199,7 @@ test("zeigt wegen Lohnersatz erst mit Arbeitslohn die Pflichtveranlagung mit Fri
   await expect(entry.getByLabel("Eintragsart")).toHaveValue("est1a.lohnersatz");
   await entry.getByLabel("Titel", { exact: true }).fill("Arbeitslosengeld");
   await entry.getByLabel("Einkommensersatzleistung außerhalb der Lohnsteuerbescheinigung").fill("411,00");
-  await entry.getByRole("button", { name: "Eintrag speichern" }).click();
+  await entry.getByRole("button", { name: "Fertig" }).click();
   await expect(page.getByRole("row").filter({ hasText: "Arbeitslosengeld" })).toBeVisible();
 
   await page.goto("/app?jahr=2022");

@@ -7,7 +7,7 @@ import { EntrySchema, HERKUNFT, HERKUNFT_EINGABE, type Entry } from "@tax-tracke
 import type { CommuteDistance } from "@tax-tracker/shared/contracts/profile";
 import { arbeitsmittelGwg, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { cn } from "cn";
-import { CalendarRange, ChevronDown, CircleCheck, Command, CornerDownLeft } from "lucide-react";
+import { ArrowRight, CalendarRange, ChevronDown, CircleCheck, Command, CornerDownLeft, Save } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { get, type Resolver, useForm, useWatch } from "react-hook-form";
@@ -431,18 +431,20 @@ export function EntryForm({
       {!locked && (
         <div
           className={cn(
-            "flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-5 py-3 transition-colors",
+            "flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-5 py-3 transition-colors max-[23rem]:px-2",
             unsaved && "border-foreground bg-foreground text-background",
           )}
         >
-          {unsaved && (
+          {(unsaved || isSubmitting) && (
             <p role="status" className="flex min-w-48 flex-1 items-center gap-2.5 text-sm">
               <span aria-hidden="true" className="size-2 rounded-full bg-accent-subtle" />
-              <span className="font-semibold">{plural(changed, "Feld", "Felder")} geändert</span>
+              <span className="font-semibold">
+                {isSubmitting ? "Wird gespeichert …" : `${plural(changed, "Feld", "Felder")} geändert`}
+              </span>
             </p>
           )}
           <FieldError className="basis-full">{errors.root?.message}</FieldError>
-          <div className="ml-auto flex flex-wrap justify-end gap-2">
+          <div className="ml-auto flex flex-wrap justify-end gap-2 max-[23rem]:gap-1 max-[23rem]:*:px-1.5">
             <Button
               type="button"
               variant="ghost"
@@ -470,7 +472,11 @@ export function EntryForm({
                 )}
                 onClick={submit("titel")}
               >
-                Speichern &amp; weiter {shortcut}
+                <Save aria-hidden="true" data-icon="inline-start" />
+                Weiter
+                <span className="sr-only"> (speichern und nächsten Beleg öffnen)</span>
+                <ArrowRight aria-hidden="true" className="size-3.5" />
+                {shortcut}
               </Button>
             ) : null}
             <Button
@@ -480,7 +486,9 @@ export function EntryForm({
               disabled={isSubmitting}
               className={cn(unsaved && "bg-background text-foreground hover:bg-background/90")}
             >
-              {isSubmitting ? "Wird gespeichert …" : "Eintrag speichern"}
+              <Save aria-hidden="true" data-icon="inline-start" />
+              Fertig
+              <span className="sr-only"> (speichern und schließen)</span>
               {!hasNext && shortcut}
             </Button>
           </div>
