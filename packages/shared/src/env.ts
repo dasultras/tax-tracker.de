@@ -4,6 +4,7 @@ export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
 const portSchema = z.coerce.number().int().min(1).max(65535);
+const flagSchema = z.enum(["true", "false"]).transform((value) => value === "true");
 export const httpUrlSchema = z.url({ protocol: /^https?$/ });
 
 export function isHttpsDomain(url: URL): boolean {
@@ -59,14 +60,8 @@ const envSchema = z
     BETTER_AUTH_URL: httpUrlSchema.optional(),
     AUTH_ACCESS_MODE: z.enum(["allowlist", "oidc"]).default("allowlist"),
     AUTH_ALLOWED_EMAILS: emailListSchema.default([]),
-    MCP_ALLOW_DCR: z
-      .enum(["true", "false"])
-      .default("true")
-      .transform((value) => value === "true"),
-    PUBLIC_HOMEPAGE: z
-      .enum(["true", "false"])
-      .default("false")
-      .transform((value) => value === "true"),
+    MCP_ALLOW_DCR: flagSchema.default(true),
+    PUBLIC_HOMEPAGE: flagSchema.default(false),
     DATA_KEY: keySchema.optional(),
     CERT_KEY: emptyAsUnset(keySchema),
     ERIC_HERSTELLER_ID: emptyAsUnset(z.string().regex(/^\d{5}$/)),
@@ -139,15 +134,10 @@ const legalEnvFields = z.object({
   LEGAL_PHONE: singleLine
     .max(40)
     .transform((display) => ({ display, href: display.replace(/\(0\)|[ ()./-]/g, "") }))
-    .refine(({ href }) => /^\+[1-9]\d{6,14}$/.test(href))
+    .refine(({ href }) => z.regexes.e164.test(href))
     .optional(),
   LEGAL_HOSTER: legalLabel.optional(),
-  LEGAL_CLOUDFLARE: z
-    .string()
-    .trim()
-    .pipe(z.enum(["true", "false"]))
-    .transform((value) => value === "true")
-    .default(false),
+  LEGAL_CLOUDFLARE: z.string().trim().pipe(flagSchema).default(false),
   LEGAL_OIDC_PROVIDER: legalLabel.optional(),
 });
 
