@@ -34,7 +34,6 @@ export default defineConfig({
     baseURL: "http://localhost:3000",
     // WHY: ELSTER returns transfer details even for synthetic declarations.
     trace: live ? "off" : "retain-on-failure",
-    channel: captureMedia ? "chromium" : undefined,
     video: captureMedia ? "on" : "off",
   },
   projects: [{ name: "chromium", use: devices["Desktop Chrome"] }],

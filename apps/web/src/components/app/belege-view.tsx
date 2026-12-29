@@ -521,7 +521,7 @@ export function BelegeView({
             {nav ? (
               <div
                 role="group"
-                aria-label="Blättern"
+                aria-label="Beleg wechseln"
                 title={editorUnsaved ? "Erst speichern oder verwerfen" : undefined}
                 className="inline-flex items-center rounded-lg border"
               >
@@ -535,7 +535,7 @@ export function BelegeView({
                 >
                   <ChevronLeft aria-hidden="true" />
                 </Button>
-                <span className="px-1 font-mono text-sm font-semibold tabular-nums">{nav.position}</span>
+                <span className="px-1 font-mono text-sm font-semibold tabular-nums">Beleg {nav.position}</span>
                 <Button
                   type="button"
                   variant="ghost"
@@ -548,7 +548,7 @@ export function BelegeView({
                 </Button>
               </div>
             ) : null}
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1.5">
+            <div className="flex min-w-0 flex-1 basis-40 flex-wrap items-center gap-x-3 gap-y-1.5">
               <DialogTitle
                 className={cn(
                   "text-lg leading-tight font-bold tracking-tight wrap-anywhere",
@@ -607,7 +607,7 @@ export function BelegeView({
               </TabsContent>
               <TabsContent
                 value="zuordnen"
-                className="grid min-h-0 overflow-y-auto lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:overflow-hidden"
+                className="grid min-h-0 overflow-y-auto max-lg:[container-type:size] lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:overflow-hidden"
               >
                 <div className="flex flex-col border-b lg:border-r lg:border-b-0">
                   <DocumentPreview documentId={editor.documentId} document={editorDocument} />
