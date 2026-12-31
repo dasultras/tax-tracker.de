@@ -520,7 +520,7 @@ export function BelegeView({
             editorTrigger.current.focus();
           }}
         >
-          <DialogHeader className="flex-row flex-wrap items-center gap-x-4 gap-y-3 border-b px-5 py-3.5 pr-14">
+          <DialogHeader className="flex-row flex-wrap items-center gap-x-4 gap-y-1.5 border-b py-2 pr-14 pl-3 sm:gap-y-3 sm:py-3.5 sm:pl-5">
             {nav ? (
               <div
                 role="group"
@@ -554,7 +554,7 @@ export function BelegeView({
             <div className="flex min-w-0 flex-1 basis-40 flex-wrap items-center gap-x-3 gap-y-1.5">
               <DialogTitle
                 className={cn(
-                  "text-lg leading-tight font-bold tracking-tight wrap-anywhere",
+                  "leading-tight font-bold tracking-tight wrap-anywhere sm:text-lg",
                   !editor?.entry && editorDocument && "font-mono",
                 )}
               >
@@ -579,7 +579,7 @@ export function BelegeView({
                       <span className="font-medium">· {viaLabel(editor.entry.via)}</span>
                     </span>
                   ) : editorDocument ? (
-                    <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-accent-subtle px-3 text-xs font-bold text-accent-subtle-foreground">
+                    <span className="inline-flex min-h-7 items-center gap-1.5 rounded-full bg-accent-subtle px-3 py-1 text-xs font-bold text-accent-subtle-foreground">
                       <Upload aria-hidden="true" className="size-3.5" />
                       Hochgeladen
                       <span className="font-medium">
@@ -599,10 +599,12 @@ export function BelegeView({
             <Tabs defaultValue="anlegen" className="min-h-0 flex-1 gap-0">
               <TabsList variant="line" className="h-11 w-full justify-start border-b px-4">
                 <TabsTrigger value="anlegen" className="flex-none px-3">
-                  Neuen Eintrag anlegen
+                  <span className="sm:hidden">Neu anlegen</span>
+                  <span className="hidden sm:inline">Neuen Eintrag anlegen</span>
                 </TabsTrigger>
                 <TabsTrigger value="zuordnen" className="flex-none px-3">
-                  Bestehendem Eintrag zuordnen
+                  <span className="sm:hidden">Zuordnen</span>
+                  <span className="hidden sm:inline">Bestehendem Eintrag zuordnen</span>
                 </TabsTrigger>
               </TabsList>
               <TabsContent forceMount value="anlegen" className="flex min-h-0 flex-col data-[state=inactive]:hidden">
@@ -610,7 +612,7 @@ export function BelegeView({
               </TabsContent>
               <TabsContent
                 value="zuordnen"
-                className="grid min-h-0 overflow-y-auto max-lg:[container-type:size] lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:overflow-hidden"
+                className="grid min-h-0 grid-cols-1 overflow-y-auto max-lg:[container-type:size] lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:overflow-hidden"
               >
                 <div className="flex flex-col border-b lg:border-r lg:border-b-0">
                   <DocumentPreview documentId={editor.documentId} document={editorDocument} />

@@ -295,8 +295,8 @@ export function EntryForm({
       }}
       className="flex min-h-0 flex-1 flex-col"
     >
-      <div className="grid min-h-0 flex-1 overflow-y-auto max-lg:[container-type:size] lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:overflow-hidden">
-        <div className="order-last flex flex-col border-t lg:order-first lg:overflow-y-auto lg:border-t-0 lg:border-r">
+      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto max-lg:[container-type:size] lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:overflow-hidden">
+        <div className="order-last flex min-w-0 flex-col border-t lg:order-first lg:overflow-y-auto lg:border-t-0 lg:border-r">
           <DocumentPane
             documentId={currentDocumentId}
             documents={documents}
@@ -431,12 +431,12 @@ export function EntryForm({
       {!locked && (
         <div
           className={cn(
-            "flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-5 py-3 transition-colors max-[23rem]:px-2",
+            "flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-2 py-2 transition-colors sm:gap-y-2 sm:px-5 sm:py-3",
             unsaved && "border-foreground bg-foreground text-background",
           )}
         >
           {(unsaved || isSubmitting) && (
-            <p role="status" className="flex min-w-48 flex-1 items-center gap-2.5 text-sm">
+            <p role="status" className="flex flex-1 items-center gap-2.5 text-sm whitespace-nowrap sm:min-w-48">
               <span aria-hidden="true" className="size-2 rounded-full bg-accent-subtle" />
               <span className="font-semibold">
                 {isSubmitting ? "Wird gespeichert …" : `${plural(changed, "Feld", "Felder")} geändert`}
