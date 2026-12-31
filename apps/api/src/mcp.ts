@@ -513,7 +513,7 @@ function registerTaxReadTools(server: McpServer, userId: string, canWrite: boole
       _meta: { ui: cardUi },
       title: "Steuerjahr, Vorschau und Versandstatus",
       description:
-        "Die Jahreskarte zeigt Status und Summen. Mit jahr liefert jahrescheck offene Fragen, Feldhilfen und ggf. den Beruf aus dem Vorjahr als Vorschlag. Nur bestätigte Änderungen mit update_year_angaben speichern. submission zeigt nur die letzte Prüfung. Für den Versand zählt versand. Mit jahr aufrufen für Freitext unter „Ergänzende Angaben“ und Krypto-Jahresangaben (yearUrl) oder PDF, Versand und vorhandenes Protokoll (declarationUrl). Nur der Nutzer öffnet Links und sendet. Nie den Browser steuern.",
+        "Öffne mit jahr die Jahreskarte. Unter „Offene Angaben klären“ kann der Nutzer Beruf, Freibetrag, Verlustvortrag und Anträge prüfen und als Entwurf speichern. Nicht erneut schreiben. Ohne Karte nutze jahrescheck und nach Bestätigung update_year_angaben. submission zeigt die Prüfung, versand den Versandstatus. Für Freitext und Krypto-Jahresangaben zeige yearUrl, für PDF, Versand und Protokoll declarationUrl. Nur der Nutzer öffnet Links und sendet. Nie den Browser steuern.",
       inputSchema: mcpInput(mcpOptionalYearInput),
       annotations: readOnly,
     },
@@ -524,7 +524,7 @@ function registerTaxReadTools(server: McpServer, userId: string, canWrite: boole
           return { years: years.map(({ jahr: year, status, summary }) => ({ jahr: year, status, summary })) };
         });
       return readToolResult(userId, (tx) => {
-        const { eingaben, entries, view } = readYearValidation(tx, userId, jahr);
+        const { eingaben, entries, view, locked } = readYearValidation(tx, userId, jahr);
         const {
           status,
           hasProfile,
@@ -552,7 +552,11 @@ function registerTaxReadTools(server: McpServer, userId: string, canWrite: boole
           herleitung,
           serverMeldungen: redactServerMeldungen(serverMeldungen),
           submission: redactSubmission(submission),
-          _meta: { valid: submission?.valid },
+          _meta: {
+            valid: submission?.valid,
+            canWrite: canWrite && !locked,
+            hasKapCertificate: entries.some(({ kind }) => kind === "kap.bescheinigung"),
+          },
         };
       });
     },
@@ -763,7 +767,7 @@ function registerTaxWriteTools(
     {
       title: "Jahresangaben aktualisieren",
       description:
-        "Ändert nur angegebene Jahresfelder. Anträge und Verzicht nur nach ausdrücklicher Bestätigung setzen. Für kap.ueberpruefung und Verzicht direkt dieses Tool nutzen. Weitere Anträge über get_antraege. ELStAM-Freibetrag und festgestellter Verlustvortrag können die Abgabepflicht ändern. Fristen über get_jahreswerte(jahr) prüfen. Freitext und Krypto-Jahresangaben ergänzt der Nutzer selbst über yearUrl aus get_year_status(jahr).",
+        "Speichere nur ausdrücklich bestätigte Änderungen. Nutze für Jahresangaben die Karte get_year_status(jahr), für einzelne Anträge get_antraege. Verzicht auf Verlustrücktrag direkt im Chat bestätigen lassen. ELStAM-Freibetrag und festgestellter Verlustvortrag können die Abgabepflicht ändern. Fristen über get_jahreswerte(jahr) prüfen. Freitext und Krypto-Jahresangaben ergänzt der Nutzer selbst über yearUrl aus get_year_status(jahr).",
       inputSchema: mcpInput(mcpUpdateYearAngabenInput),
       annotations: destructive,
     },
@@ -929,7 +933,7 @@ function registerPrompts(server: McpServer) {
               "1. Rufe get_year_status, get_jahreswerte, list_entries, list_documents und get_kalender für dieses Jahr auf.",
               YEAR_GUIDANCE,
               "Rufe bei Bedarf get_bescheinigungen oder get_profile_status auf. Zeige mir den Link. Ich öffne ihn selbst.",
-              "2. Fasse Veranlagungsart (Pflicht/Antrag samt Gründen und Frist), offene Einträge (kind='offen'), unverknüpfte Belege, fehlende Jahresangaben (update_year_angaben) und serverMeldungen übersichtlich zusammen.",
+              "2. Fasse Veranlagungsart (Pflicht/Antrag samt Gründen und Frist), offene Einträge (kind='offen'), unverknüpfte Belege, offene Jahresangaben (jahrescheck.offen) und serverMeldungen übersichtlich zusammen.",
               "3. Frage vor einer ELSTER-Prüfung (validate_year) nach, ob fehlende Angaben zuerst ergänzt werden sollen. Frage keine Stammdaten ab und steuere keinen Browser. Für Freitext, PDF und Versand zeige mir den passenden Link aus get_year_status(jahr).",
               STBERG_HINWEIS,
             ].join("\n"),

@@ -59,7 +59,10 @@ export function confirmedNoAfter(current: YearAngaben, patch: Partial<Record<Yea
   return fields.length ? fields : undefined;
 }
 
-export function factAnswer(angaben: YearAngaben, field: YearFact) {
+export function factAnswer(
+  angaben: Pick<YearAngaben, "elstam_freibetrag" | "verlust" | "confirmedNo">,
+  field: YearFact,
+) {
   const yes = field === "elstam_freibetrag" ? angaben.elstam_freibetrag : angaben.verlust.vortrag_festgestellt;
   return yes || (angaben.confirmedNo?.includes(field) ? false : null);
 }

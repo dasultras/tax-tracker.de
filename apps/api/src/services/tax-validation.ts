@@ -152,6 +152,7 @@ export function readYearValidation(tx: YearReader, userId: string, jahr: Support
     eingaben,
     entries,
     hash,
+    locked: Boolean(locked),
     view: {
       status,
       kirchensteuer: locked ? undefined : result.kirchensteuer,

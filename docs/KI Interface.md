@@ -65,7 +65,12 @@ Beim Anmeldedienst muss die zugehörige Callback-URL eingetragen sein.
 ## Karten im Chat
 
 Unterstützt dein Client [MCP Apps](decisions/0015-karten-im-chat-mit-mcp-apps.md), zeigt `get_year_status` die
-Steuerjahre oder die Übersicht für ein Jahr. Die Karte zeigt die letzte ELSTER-Prüfung und startet keine neue.
+Steuerjahre oder die Übersicht für ein Jahr. Mit Schreibrecht kannst du in einem offenen Jahr
+„Offene Angaben klären“ oder „Jahresangaben bearbeiten“ wählen. Den Beruf aus dem Vorjahr übernimmst du
+per Klick. Für ELStAM-Freibetrag und Verlustvortrag wählst du „Offen“, „Ja“ oder „Nein“.
+Unter „Anträge“ kannst du bei einer Bankbescheinigung auch den Steuerabzug prüfen lassen.
+„Änderungen prüfen“ zeigt nur deine Änderungen. „Entwurf speichern“ speichert sie zusammen.
+Die Karte zeigt die letzte ELSTER-Prüfung und startet keine neue.
 
 Nach `add_entry` oder `update_entry` kannst du den Eintrag bearbeiten oder nach Bestätigung löschen.
 Die Karte übergibt bei beiden Aktionen `expected_updated_at`, damit du keine neuere Fassung überschreibst.
@@ -83,7 +88,7 @@ Hast du im Vorjahr die Sparzulage beantragt und die Erklärung nachweislich abge
 Die Frage entfällt nach deiner Entscheidung. Der Abgleich mit Religion und Bankbescheinigungen
 sowie der Hinweis aus einer VL-Bescheinigung bleiben in der Web-App.
 
-Die Prüfung des Steuerabzugs der Bank und den Verzicht auf Verlustrücktrag bestätigst du im Chat.
+Den Verzicht auf Verlustrücktrag bestätigst du im Chat.
 Bei `get_profile_status` führt „Einrichtung fortsetzen“ zum nächsten offenen Schritt (`setupUrl`).
 „Profil ändern“ (`profileUrl`) und „Zertifikate verwalten“ (`certificateUrl`) bleiben auch danach verfügbar.
 `filled` zeigt ausgefüllte Bereiche. Welche Angaben Pflicht sind, siehst du im Profil.
@@ -140,8 +145,8 @@ Clients mit Resource-Support finden den Leitfaden unter `tax-tracker://guide`. F
 
 ## Jahresangaben und Versand
 
-Mit `jahr` liefert `get_year_status` den Jahrescheck. Der Prompt `jahr_pruefen` geht `jahrescheck.offen`
-Frage für Frage durch. Fehlt dein Beruf, kann `jahrescheck.beruf` den Wert aus dem Vorjahr vorschlagen.
+Mit `jahr` liefert `get_year_status` den Jahrescheck. Ohne Karte geht der Prompt `jahr_pruefen`
+`jahrescheck.offen` Frage für Frage durch. Fehlt dein Beruf, kann `jahrescheck.beruf` den Wert aus dem Vorjahr vorschlagen.
 Geschwärzte Vorschläge entfallen. Über `yearUrl` kannst du den Beruf selbst eintragen.
 Bei einer Lohnsteuerbescheinigung fragt der Chat nach dem ELStAM-Freibetrag, bei bescheinigten
 Kapitalerträgen nach der Anlage KAP. Hast du im Vorjahr die Verlustfeststellung ausgewählt,
@@ -149,7 +154,7 @@ fragt er nach dem Bescheid.
 
 Bei `update_year_angaben` bedeutet `false` für `elstam_freibetrag` und `verlust.vortrag_festgestellt`
 ein ausdrückliches „Nein“. `true` setzt „Ja“, `null` öffnet die Frage erneut. Übersprungene Felder
-weglassen. Anträge und Verzicht vor der Bestätigung erklären. Was du bereits in `get_antraege` gespeichert
+weglassen. Anträge und Verzicht vor der Bestätigung erklären. Was du auf einer Karte gespeichert
 hast, muss der Chat nicht erneut setzen.
 
 Über `yearUrl` ergänzt du Freitext und ab 2026 auch den Verkaufserlös für länger als ein Jahr gehaltene

@@ -271,7 +271,7 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
       "openWorldHint": false,
       "readOnlyHint": true,
     },
-    "description": "Die Jahreskarte zeigt Status und Summen. Mit jahr liefert jahrescheck offene Fragen, Feldhilfen und ggf. den Beruf aus dem Vorjahr als Vorschlag. Nur bestätigte Änderungen mit update_year_angaben speichern. submission zeigt nur die letzte Prüfung. Für den Versand zählt versand. Mit jahr aufrufen für Freitext unter „Ergänzende Angaben“ und Krypto-Jahresangaben (yearUrl) oder PDF, Versand und vorhandenes Protokoll (declarationUrl). Nur der Nutzer öffnet Links und sendet. Nie den Browser steuern.",
+    "description": "Öffne mit jahr die Jahreskarte. Unter „Offene Angaben klären“ kann der Nutzer Beruf, Freibetrag, Verlustvortrag und Anträge prüfen und als Entwurf speichern. Nicht erneut schreiben. Ohne Karte nutze jahrescheck und nach Bestätigung update_year_angaben. submission zeigt die Prüfung, versand den Versandstatus. Für Freitext und Krypto-Jahresangaben zeige yearUrl, für PDF, Versand und Protokoll declarationUrl. Nur der Nutzer öffnet Links und sendet. Nie den Browser steuern.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -839,7 +839,7 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
       "openWorldHint": false,
       "readOnlyHint": false,
     },
-    "description": "Ändert nur angegebene Jahresfelder. Anträge und Verzicht nur nach ausdrücklicher Bestätigung setzen. Für kap.ueberpruefung und Verzicht direkt dieses Tool nutzen. Weitere Anträge über get_antraege. ELStAM-Freibetrag und festgestellter Verlustvortrag können die Abgabepflicht ändern. Fristen über get_jahreswerte(jahr) prüfen. Freitext und Krypto-Jahresangaben ergänzt der Nutzer selbst über yearUrl aus get_year_status(jahr).",
+    "description": "Speichere nur ausdrücklich bestätigte Änderungen. Nutze für Jahresangaben die Karte get_year_status(jahr), für einzelne Anträge get_antraege. Verzicht auf Verlustrücktrag direkt im Chat bestätigen lassen. ELStAM-Freibetrag und festgestellter Verlustvortrag können die Abgabepflicht ändern. Fristen über get_jahreswerte(jahr) prüfen. Freitext und Krypto-Jahresangaben ergänzt der Nutzer selbst über yearUrl aus get_year_status(jahr).",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,

@@ -428,6 +428,55 @@ button:enabled:active {
   flex-shrink: 0;
   accent-color: var(--berry);
 }
+.annual {
+  margin-top: 16px;
+}
+.annual button {
+  padding: 0;
+}
+.annual button:not(.sub) {
+  color: var(--berry);
+}
+.annual [hidden] {
+  display: none;
+}
+.answers {
+  display: flex;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--soft);
+}
+.answers label {
+  flex: 1;
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  margin: 0;
+  cursor: pointer;
+  border-radius: 8px;
+}
+.answers input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.answers label:has(:checked) {
+  background: var(--surface);
+  color: var(--berry);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1px var(--berry);
+}
+.answers label:has(:focus-visible) {
+  outline: 2px solid var(--berry);
+  outline-offset: 1px;
+}
+.annual + h3 + .steps {
+  margin-top: 0;
+}
 .steps {
   margin-top: 12px;
   gap: 0;
@@ -554,6 +603,9 @@ button:enabled:active {
   white-space: nowrap;
 }
 @media (forced-colors: active) {
+  .answers label:has(:checked) {
+    outline: 2px solid Highlight;
+  }
   .steps input {
     appearance: auto;
   }

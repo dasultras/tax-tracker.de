@@ -785,8 +785,9 @@ describe("MCP OAuth", () => {
       await postMcp("prompts/get", { name: "jahr_pruefen", arguments: { jahr: "2025" } }, tokens.access_token),
     );
     const prompt = JSON.stringify(check);
+    expect(prompt).toMatch(/Jahreskarte.*get_year_status.*Entwurf speichern.*nicht erneut/i);
     expect(prompt).toMatch(/jahrescheck\.offen.*einzeln.*frage nach dem Beruf.*yearUrl.*übersprungene/i);
-    expect(prompt).toMatch(/öffne.*get_antraege.*kap\.ueberpruefung.*Bestätigung im Chat.*update_year_angaben/i);
+    expect(prompt).toMatch(/kap\.ueberpruefung.*öffne.*get_antraege.*Bestätigung im Chat.*update_year_angaben/i);
 
     const call = { name: "get_system_status", arguments: {} };
     expect(await rpcResult(await postMcp("tools/call", call, tokens.access_token))).toMatchObject({
@@ -1558,6 +1559,7 @@ describe("MCP tools", () => {
       antraege: { verlustfeststellung: true },
     });
     expect(await status()).toMatchObject({
+      _meta: { canWrite: true },
       structuredContent: {
         angaben: defaultAngaben,
         jahrescheck: { beruf: "Entwicklung", offen: ["beruf", "verlust.vortrag_festgestellt"] },
@@ -1840,6 +1842,7 @@ describe("MCP tools", () => {
       submittingTaxYears.add(year.id);
       expect(await calendar("5101")).toHaveProperty("_meta.canWrite", false);
       expect(await call("get_antraege", { jahr: 2025 }, token)).toHaveProperty("_meta.canWrite", false);
+      expect(await call("get_year_status", { jahr: 2025 }, token)).toHaveProperty("_meta.canWrite", false);
       expect(await call("get_bescheinigungen", { jahr: 2025 }, token)).toHaveProperty("structuredContent.locked", true);
       expect(await call("list_entries", { jahr: 2025 }, token)).toHaveProperty("_meta.canWrite", false);
     } finally {
@@ -2543,6 +2546,7 @@ describe("MCP tools", () => {
       .run();
     try {
       const result = await call("get_year_status", args);
+      expect(result).toHaveProperty("_meta.canWrite", status === "offen");
       expect(result.structuredContent).toMatchObject({
         submission: {
           mode: "validiere",

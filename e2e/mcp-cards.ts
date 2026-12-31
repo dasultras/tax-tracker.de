@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { expect, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { acknowledgeEricNotice } from "./eric-notice";
 import { capturePrMedia } from "./pr-media";
 
@@ -87,9 +87,13 @@ export async function testCards(
   }
   const toggle = (name: RegExp) => frame.getByRole("switch", { name });
   const save = control("Speichern");
+  const editYear = control(/Offene Angaben klären|Jahresangaben bearbeiten/);
   const backToChat = (card = frame) =>
     card.locator("article").evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   if (readOnly) {
+    await show("get_year_status", { jahr });
+    await expect(frame.getByRole("heading", { name: "Steuerjahr 2025" })).toBeVisible();
+    await expect(editYear).toHaveCount(0);
     await show("list_documents", { jahr });
     await expect(frame.getByRole("heading", { name: "Belege 2025" })).toBeVisible();
     await expect(frame.locator("button,input")).toHaveCount(0);
@@ -671,8 +675,127 @@ export async function testCards(
   expect(await callTool("validate_year", { jahr })).toMatchObject({ valid: true });
   await remount("get_year_status");
   await expect(refreshFailed).toBeVisible();
+  await expect(editYear).toHaveCount(0);
   await expect(frame.getByText("Noch nicht geprüft")).toBeVisible();
   await remount();
   await expect(frame.getByText("Keine Fehler")).toBeVisible();
   await expect(refreshFailed).toHaveCount(0);
+
+  await test.step("Review and save only selected annual answers", async () => {
+    const target = { jahr: 2023 };
+    const before = calls.length;
+    await callTool("update_year_angaben", {
+      jahr: target.jahr - 1,
+      beruf: "Entwicklung",
+      antraege: { verlustfeststellung: true },
+    });
+    await callTool("add_entry", { ...target, kind: "lstb", titel: "Lohn", herkunft: "beleg", payload: wage });
+    await callTool("add_entry", {
+      ...target,
+      kind: "kap.ohne_abzug",
+      titel: "Zinsen",
+      herkunft: "beleg",
+      payload: { quelle_label: "Broker", inland: false, ertraege_cent: 5000 },
+    });
+    await show("get_year_status", target);
+    await control("Offene Angaben klären").click();
+    const job = frame.getByRole("textbox", { name: "Beruf" });
+    const allowance = frame.getByRole("group", { name: /ELStAM/ });
+    const loss = frame.getByRole("group", { name: /Verlustvortrag/ });
+    await expect(job).toHaveValue("");
+    await expect(allowance.getByLabel("Offen")).toBeChecked();
+    await expect(loss.getByLabel("Offen")).toBeChecked();
+    await expect(control("Änderungen prüfen")).toBeDisabled();
+    const taxReview = toggle(/Steuerabzug prüfen/);
+    await expect(taxReview).toHaveCount(0);
+    await fit(320);
+    await capturePrMedia(page, "year-questions");
+    const info = frame.getByRole("button", { name: /Hinweis zu .*ELStAM/ });
+    await info.click();
+    await expect(frame.getByText(/Prüfe .*Lohnabrechnung/)).toBeVisible();
+    await expect(allowance.getByLabel("Offen")).toBeChecked();
+    await info.click();
+    await control("Übernehmen").click();
+    await expect(job).toHaveValue("Entwicklung");
+    await allowance.getByLabel("Nein").check();
+    await loss.getByLabel("Ja").check();
+    await toggle(/Sparzulage/).click();
+    await backToChat();
+    await control("Änderungen prüfen").click();
+    await expect(frame.getByText("Entwicklung")).toBeVisible();
+    await expect(frame.getByText("Arbeitnehmer-Sparzulage")).toBeVisible();
+    await control("Zurück").click();
+    await expect(job).toHaveValue("Entwicklung");
+    await loss.getByLabel("Offen").check();
+    await control("Änderungen prüfen").click();
+    await expect(frame.getByText(/Verlustvortrag/)).toHaveCount(0);
+    expect(calls.slice(before)).not.toContain("update_year_angaben");
+    await fit(320);
+    await capturePrMedia(page, "year-confirm");
+    await control("Entwurf speichern").click();
+    await expect(frame.getByRole("status")).toHaveText("Jahresangaben gespeichert.");
+    await expect(page.locator("body")).toHaveAttribute("data-change", /Jahresangaben.*get_year_status/);
+    await expect(page.locator("body")).not.toHaveAttribute("data-change", /Entwicklung/);
+    expect(calls.slice(before).filter((name) => name === "update_year_angaben")).toHaveLength(1);
+    expect(JSON.parse((await page.locator("body").getAttribute("data-patch"))!)).toEqual({
+      ...target,
+      beruf: "Entwicklung",
+      elstam_freibetrag: false,
+      antraege: { spar_zulage: true },
+    });
+    await expect(frame.getByText("Noch offen · Verluste")).toBeVisible();
+    await show("get_year_status", target, true);
+    await editYear.click();
+    await fit(390);
+    await capturePrMedia(page, "year-questions-dark");
+    await expect(allowance.getByLabel("Nein")).toBeChecked();
+    await expect(toggle(/Sparzulage/)).toBeChecked();
+    await loss.getByLabel("Nein").check();
+    await allowance.getByLabel("Offen").check();
+    await control("Änderungen prüfen").click();
+    await control("Entwurf speichern").click();
+    await expect(frame.getByText(/Noch offen .*ELStAM-Freibetrag/)).toBeVisible();
+    expect(JSON.parse((await page.locator("body").getAttribute("data-patch"))!)).toEqual({
+      ...target,
+      elstam_freibetrag: null,
+      verlust: { vortrag_festgestellt: false },
+    });
+    await editYear.click();
+    await job.fill("Buchhaltung");
+    await control("Abbrechen").click();
+    await editYear.click();
+    await expect(job).toHaveValue("Entwicklung");
+    await expect(loss.getByLabel("Nein")).toBeChecked();
+    await callTool("add_entry", {
+      ...target,
+      kind: "kap.bescheinigung",
+      titel: "Jahressteuerbescheinigung",
+      herkunft: "beleg",
+      payload: {
+        institut_label: "Bank",
+        ertraege_cent: 120_000,
+        aktien_gewinn_cent: 0,
+        verlustbescheinigung_aktien_cent: 0,
+        verlustbescheinigung_sonst_cent: 0,
+        sparer_pb_cent: 100_000,
+        kapest_cent: 5_000,
+        soli_cent: 275,
+        kist_cent: 0,
+      },
+    });
+    await show("get_year_status", target);
+    await editYear.click();
+    await taxReview.click();
+    await allowance.getByLabel("Nein").check();
+    await control("Änderungen prüfen").click();
+    await control("Entwurf speichern").click();
+    await expect(control("Jahresangaben bearbeiten")).toBeVisible();
+    expect(JSON.parse((await page.locator("body").getAttribute("data-patch"))!)).toEqual({
+      ...target,
+      elstam_freibetrag: false,
+      kap: { ueberpruefung: true },
+    });
+    await show("get_year_status", target, false, false);
+    await expect(editYear).toHaveCount(0);
+  });
 }

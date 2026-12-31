@@ -1,5 +1,13 @@
 import type { YearQuestion } from "./contracts/tax-year";
 
+export const yearAnswers = [
+  [null, "Offen"],
+  [true, "Ja"],
+  [false, "Nein"],
+] as const;
+
+export const kapReviewLabel = "Steuerabzug prüfen lassen";
+
 export const yearLabels = {
   beruf: "Beruf",
   kap: "Anlage KAP",

@@ -2,6 +2,7 @@ import * as z from "zod/mini";
 import { ENTRY_LABELS } from "../entry-fields";
 import { ART_LABELS } from "../steuer/kalender";
 import { yearLabels } from "../year-help";
+import { YearAngabenSchema } from "./tax-year";
 
 export const setupPath = "/einrichtung";
 export const receiptsPath = (jahr: number) => `/bescheinigungen/${jahr}`;
@@ -13,12 +14,11 @@ const summary = z.object({
   werbungskostenCent: z.number(),
 });
 const year = { jahr: z.number(), status: z.enum(["entwurf", "geprueft", "uebermittelt"]), summary };
+const openQuestions = z.array(z.literal(Object.keys(yearLabels) as (keyof typeof yearLabels)[]));
 export const yearsCard = z.object({ years: z.array(z.object(year)) });
 export const yearCard = z.object({
   ...year,
-  jahrescheck: z.optional(
-    z.object({ offen: z.array(z.literal(Object.keys(yearLabels) as (keyof typeof yearLabels)[])) }),
-  ),
+  jahrescheck: z.optional(z.object({ offen: openQuestions })),
   vorschau: z.object({ pauschbetragCent: z.number(), ueberPauschbetragCent: z.number() }),
   submission: z.nullable(z.object({ stale: z.boolean() })),
 });
@@ -64,13 +64,23 @@ export const calendarCard = z.object({
 });
 export type SavedEntry = z.infer<typeof savedEntry>;
 
+const { antraege, kap, elstam_freibetrag, confirmedNo, verlust } = YearAngabenSchema.shape;
 export const requestValues = z.object({
-  antraege: z.object({
-    spar_zulage: z.optional(z.boolean()),
-    kist_kap: z.optional(z.boolean()),
-    verlustfeststellung: z.optional(z.boolean()),
+  antraege,
+  kap: z.object({ guenstiger: kap.shape.guenstiger }),
+});
+export const yearEditor = z.object({
+  jahr: z.number(),
+  angaben: z.object({ beruf: z.string(), antraege, kap, elstam_freibetrag, confirmedNo, verlust }),
+  jahrescheck: z.object({
+    offen: openQuestions,
+    beruf: optionalString,
+    sparzulageHinweis: optionalString,
+    hilfen: z.object({
+      elstam_freibetrag: z.string(),
+      vortrag_festgestellt: z.string(),
+    }),
   }),
-  kap: z.object({ guenstiger: z.boolean() }),
 });
 const webUrl = z.url({ protocol: /^https?$/ });
 export const taskCard = z.union([

@@ -11,7 +11,15 @@ import {
   type YearFact,
 } from "@tax-tracker/shared/contracts/tax-year";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
-import { kapHelp, requestHelp, requestLabels, waiverHelp, yearLabels } from "@tax-tracker/shared/year-help";
+import {
+  kapHelp,
+  kapReviewLabel,
+  requestHelp,
+  requestLabels,
+  waiverHelp,
+  yearAnswers,
+  yearLabels,
+} from "@tax-tracker/shared/year-help";
 import { BriefcaseBusiness, Check, FileText, History, Landmark, ListChecks } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useId, useState } from "react";
@@ -48,7 +56,7 @@ const ergaenzendOptions = {
 
 const capital = [
   ["kap.guenstiger", requestLabels.guenstiger, kapHelp.guenstiger],
-  ["kap.ueberpruefung", "Steuerabzug prüfen lassen", kapHelp.ueberpruefung],
+  ["kap.ueberpruefung", kapReviewLabel, kapHelp.ueberpruefung],
 ] as const;
 const requests = [
   ["antraege.spar_zulage", requestLabels.spar_zulage, requestHelp.spar_zulage],
@@ -293,13 +301,7 @@ export function YearAngabenForm({
           </span>
         </legend>
         <div className="grid grid-cols-3 gap-1">
-          {(
-            [
-              [null, "Offen"],
-              [true, "Ja"],
-              [false, "Nein"],
-            ] as const
-          ).map(([value, label]) => (
+          {yearAnswers.map(([value, label]) => (
             <label
               key={label}
               className="flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg border has-checked:border-accent has-checked:bg-accent-subtle has-checked:text-accent-subtle-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring"
