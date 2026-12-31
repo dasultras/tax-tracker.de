@@ -12,13 +12,14 @@ import {
   kapHelp,
   kapReviewLabel,
   progressLabel,
+  progressTitle,
   requestHelp,
   requestLabels,
   skipLabel,
   yearAnswers,
   yearLabels,
 } from "@tax-tracker/shared/year-help";
-import { app, button, el, externalLink, reportChange, row, success } from "./ui";
+import { app, button, el, externalLink, icon, reportChange, row } from "./ui";
 
 type Requests = Extract<ReturnType<typeof taskCard.parse>, { antraege: object }>;
 type Editor = ReturnType<typeof yearEditor.parse> & { hasKapCertificate: boolean };
@@ -142,8 +143,9 @@ export function annualForm(
   const extra = editor && yearFields(editor, changed);
   const form = el("div");
   const title = el("h2", "", `${editor ? "Jahresangaben" : "Anträge"} ${jahr}`);
-  const progress = el("p", "sub");
-  progress.ariaLive = "polite";
+  const progress = el("span", "sub");
+  progress.role = "status";
+  progress.ariaLabel = progressTitle;
   const groups = new Map<YearQuestion, { fields: HTMLElement; state: HTMLElement; action: HTMLButtonElement }>();
   const declined = new Set<YearQuestion>();
   if (editor && extra) {
@@ -153,10 +155,10 @@ export function annualForm(
       "Auch der Sparer-Pauschbetrag und die drei Optionen zum Verlustrücktrag zählen. „Trifft nicht zu“ gilt nur für offene Felder.",
     );
     help.append(" ", externalLink("Alle Felder anzeigen", `${editor.yearUrl}#jahresangaben-titel`, "inline-link"));
-    form.append(el("div", "row", title, info), progress, help, extra.fields);
+    form.append(el("div", "row", title, el("div", "inline annual-progress", progress, info)), help, extra.fields);
     const loss = "verlust.vortrag_festgestellt";
     for (const key of [loss, "antraege", "kap"] as const) {
-      const state = el("span", "sub");
+      const state = el("span", "inline sub annual-status");
       const fields = el("div", "steps");
       const action = button("", "dismiss", () => {
         if (declined.has(key)) declined.delete(key);
@@ -253,13 +255,11 @@ export function annualForm(
         action.hidden = !remaining;
         action.textContent = skipped ? "Wieder öffnen" : skipLabel(beantwortet);
         action.ariaLabel = `${yearLabels[key]} · ${action.textContent}`;
-        state.replaceChildren(
-          skipped || beantwortet === gesamt
-            ? success("Erledigt")
-            : beantwortet
-              ? `${beantwortet} von ${gesamt}`
-              : "Offen",
-        );
+        const done = skipped || beantwortet === gesamt;
+        state.classList.toggle("ok", done);
+        state.role = done ? "img" : null;
+        state.ariaLabel = done ? "Erledigt" : null;
+        state.replaceChildren(done ? icon("selected") : beantwortet ? `${beantwortet} von ${gesamt}` : "Offen");
       }
       const carry = patch.verlust?.vortrag_festgestellt;
       if (carry !== undefined && carry !== factAnswer(original, "verlust.vortrag_festgestellt"))

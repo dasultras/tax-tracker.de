@@ -7,9 +7,10 @@ export const yearAnswers = [
 ] as const;
 
 export const kapReviewLabel = "Steuerabzug prüfen lassen";
+export const progressTitle = "Beantwortete Bereiche";
 
 export function progressLabel(open: readonly YearQuestion[]) {
-  return `${yearQuestions.length - open.length} von ${yearQuestions.length} erledigt`;
+  return `${yearQuestions.length - open.length} von ${yearQuestions.length}`;
 }
 
 export function skipLabel(answered: number) {

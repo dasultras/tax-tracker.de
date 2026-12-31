@@ -17,6 +17,7 @@ import {
   kapHelp,
   kapReviewLabel,
   progressLabel,
+  progressTitle,
   requestHelp,
   requestLabels,
   skipLabel,
@@ -375,29 +376,25 @@ export function YearAngabenForm({
       done && gesamt > 1 && (declined.length > 0 || confirmedNo.some((field) => sectionFor(field) === name));
     return (
       <AccordionItem value={name}>
-        <AccordionTrigger className="items-center gap-2 py-3 hover:no-underline sm:gap-3">
-          {done ? (
-            <Check className="size-5 shrink-0 text-accent" />
-          ) : (
-            <Icon className="size-5 shrink-0 text-muted-foreground" />
-          )}
-          <span className="grid min-w-0 flex-1 grid-cols-[1fr_auto] items-center gap-x-2 gap-y-0.5">
+        <AccordionTrigger className="items-center gap-1 py-3 hover:no-underline min-[22rem]:gap-2 sm:gap-3">
+          <Icon className="size-5 shrink-0 text-muted-foreground" />
+          <span className="grid min-w-0 flex-1 gap-0.5">
             <span className="font-semibold">{yearLabels[name]}</span>
-            {done ? (
-              <span className="sr-only">Erledigt</span>
-            ) : (
-              !locked && (
-                <span className="text-xs text-accent tabular-nums">
-                  {beantwortet ? `${beantwortet} von ${gesamt}` : "Offen"}
-                </span>
-              )
-            )}
             {detail && (
-              <span className="col-span-2 text-xs leading-relaxed font-normal wrap-anywhere text-muted-foreground">
-                {detail}
-              </span>
+              <span className="text-xs leading-relaxed font-normal wrap-anywhere text-muted-foreground">{detail}</span>
             )}
           </span>
+          {(done || !locked) && (
+            <span className="flex w-10 shrink-0 justify-center text-xs whitespace-nowrap text-accent tabular-nums">
+              {done ? (
+                <Check role="img" aria-label="Erledigt" className="size-5" />
+              ) : beantwortet ? (
+                `${beantwortet} von ${gesamt}`
+              ) : (
+                "Offen"
+              )}
+            </span>
+          )}
         </AccordionTrigger>
         <AccordionContent forceMount hidden={!expanded.includes(name)} className="pb-4 [&_p:not(:last-child)]:mb-0">
           <fieldset className="grid min-w-0 gap-4" disabled={disabled}>
@@ -437,7 +434,11 @@ export function YearAngabenForm({
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <SurfaceTitle id="jahresangaben-titel">Jahresangaben</SurfaceTitle>
         {!locked && check && (
-          <span role="status" className="text-xs font-medium text-muted-foreground tabular-nums">
+          <span
+            role="status"
+            aria-label={progressTitle}
+            className="text-xs font-medium text-muted-foreground tabular-nums"
+          >
             {progressLabel(offen)}
           </span>
         )}

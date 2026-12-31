@@ -431,6 +431,15 @@ button:enabled:active {
 .annual {
   margin-top: 16px;
 }
+.annual-progress {
+  flex-shrink: 0;
+  gap: 0;
+  white-space: nowrap;
+}
+.annual-status {
+  flex: 0 0 3.25rem;
+  white-space: nowrap;
+}
 .annual button {
   padding: 0;
 }

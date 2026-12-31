@@ -19,6 +19,10 @@ export const wage = {
   av_an_cent: 0,
 };
 
+function fitsOneLine(node: Element) {
+  return node.clientHeight <= Math.ceil(parseFloat(getComputedStyle(node).lineHeight));
+}
+
 export async function testCards(
   page: Page,
   accessToken: string,
@@ -699,7 +703,7 @@ export async function testCards(
       payload: { quelle_label: "Broker", inland: false, ertraege_cent: 5000 },
     });
     await show("get_year_status", target);
-    await expect(frame.getByText("0 von 5 erledigt")).toBeVisible();
+    await expect(frame.getByText("0 von 5", { exact: true })).toBeVisible();
     await control("Offene Angaben klären").click();
     const job = frame.getByRole("textbox", { name: "Beruf" });
     const allowance = frame.getByRole("group", { name: /ELStAM/ });
@@ -711,6 +715,11 @@ export async function testCards(
     const taxReview = toggle(/Steuerabzug prüfen/);
     await expect(taxReview).toHaveCount(0);
     await fit(320);
+    const header = frame.getByRole("heading", { name: "Jahresangaben 2023" });
+    const progress = frame.getByRole("status", { name: "Beantwortete Bereiche" });
+    await expect(progress).toHaveText("0 von 5");
+    expect(await header.evaluate(fitsOneLine)).toBe(true);
+    expect(await progress.evaluate(fitsOneLine)).toBe(true);
     await capturePrMedia(page, "year-questions");
     const progressHelp = control(/Hinweis zu .*Fortschritt/);
     await progressHelp.click();
@@ -731,12 +740,13 @@ export async function testCards(
     await allowance.getByLabel("Nein").check();
     await loss.getByLabel("Ja").check();
     await toggle(/Sparzulage/).click();
-    await expect(frame.getByText("2 von 5 erledigt")).toBeVisible();
+    await expect(progress).toHaveText("2 von 5");
     await control(/Weitere Anträge.*Rest trifft nicht zu/).click();
-    await expect(frame.getByText("3 von 5 erledigt")).toBeVisible();
+    await expect(progress).toHaveText("3 von 5");
+    await expect(frame.getByRole("img", { name: "Erledigt" })).toBeVisible();
     await expect(toggle(/Sparzulage/)).toBeChecked();
     await control(/Weitere Anträge.*Wieder öffnen/).click();
-    await expect(frame.getByText("2 von 5 erledigt")).toBeVisible();
+    await expect(progress).toHaveText("2 von 5");
     await backToChat();
     await control("Änderungen prüfen").click();
     await expect(frame.getByText("Entwicklung")).toBeVisible();
@@ -761,7 +771,7 @@ export async function testCards(
       antraege: { spar_zulage: true },
     });
     await expect(frame.getByText(/Noch offen .*Verluste/)).toBeVisible();
-    await expect(frame.getByText("2 von 5 erledigt")).toBeVisible();
+    await expect(frame.getByText("2 von 5", { exact: true })).toBeVisible();
     await show("get_year_status", target, true);
     await editYear.click();
     await fit(390);
@@ -786,7 +796,7 @@ export async function testCards(
     await expect(loss.getByLabel("Nein")).toBeChecked();
     await toggle(/Kirchensteuer/).click();
     await toggle(/Kirchensteuer/).click();
-    await expect(frame.getByText("2 von 5 erledigt")).toBeVisible();
+    await expect(progress).toHaveText("2 von 5");
     await control("Änderungen prüfen").click();
     await expect(frame.getByText("Kirchensteuer (KAP)")).toBeVisible();
     await expect(frame.getByText("Nein")).toBeVisible();
@@ -825,12 +835,15 @@ export async function testCards(
     await control(/Anlage KAP.*Rest trifft nicht zu/).click();
     await control(/Verluste.*Rest trifft nicht zu/).click();
     await control(/Weitere Anträge.*Rest trifft nicht zu/).click();
-    await expect(frame.getByText("5 von 5 erledigt")).toBeVisible();
+    await expect(progress).toHaveText("5 von 5");
+    await expect(frame.getByRole("img", { name: "Erledigt" })).toHaveCount(3);
+    await fit(320);
+    await capturePrMedia(page, "year-answers");
     await control("Änderungen prüfen").click();
     await expect(frame.getByText("Rest trifft nicht zu")).toHaveCount(3);
     await control("Entwurf speichern").click();
     await expect(control("Jahresangaben bearbeiten")).toBeVisible();
-    await expect(frame.getByText("5 von 5 erledigt")).toBeVisible();
+    await expect(frame.getByText("5 von 5", { exact: true })).toBeVisible();
     await expect(frame.getByText(/Noch offen/)).toHaveCount(0);
     await fit(320);
     await capturePrMedia(page, "year-complete");
