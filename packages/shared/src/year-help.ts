@@ -1,4 +1,4 @@
-import type { YearQuestion } from "./contracts/tax-year";
+import { yearQuestions, type YearQuestion } from "./contracts/tax-year";
 
 export const yearAnswers = [
   [null, "Offen"],
@@ -8,11 +8,20 @@ export const yearAnswers = [
 
 export const kapReviewLabel = "Steuerabzug prüfen lassen";
 
+export function progressLabel(open: readonly YearQuestion[]) {
+  return `${yearQuestions.length - open.length} von ${yearQuestions.length} erledigt`;
+}
+
+export function skipLabel(answered: number) {
+  return answered ? "Rest trifft nicht zu" : "Trifft nicht zu";
+}
+
 export const yearLabels = {
   beruf: "Beruf",
   kap: "Anlage KAP",
   elstam_freibetrag: "ELStAM-Freibetrag",
   "verlust.vortrag_festgestellt": "Verluste",
+  antraege: "Weitere Anträge",
 } satisfies Record<YearQuestion, string>;
 
 export const requestLabels = {

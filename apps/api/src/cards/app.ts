@@ -10,7 +10,7 @@ import {
   yearEditor,
   yearsCard,
 } from "@tax-tracker/shared/contracts/cards";
-import { yearLabels } from "@tax-tracker/shared/year-help";
+import { progressLabel, yearLabels } from "@tax-tracker/shared/year-help";
 import { annualForm } from "./annual";
 import { renderCalendar } from "./calendar";
 import { showDocuments } from "./documents";
@@ -160,8 +160,18 @@ function renderYear(data: YearOverview, valid: unknown, failed = false) {
       );
     card.append(sums);
   }
-  if (data.jahrescheck?.offen.length)
-    card.append(el("p", "line", "Noch offen · ", data.jahrescheck.offen.map((key) => yearLabels[key]).join(", ")));
+  if (data.jahrescheck && status !== "uebermittelt") {
+    const { offen, abschnitte } = data.jahrescheck;
+    if (abschnitte)
+      card.append(el("div", "row line", el("h3", "", "Jahresangaben"), el("span", "sub", progressLabel(offen))));
+    if (offen.length) {
+      const names = offen.map((key) => {
+        const section = abschnitte?.[key];
+        return section?.beantwortet ? `${yearLabels[key]} (${section.beantwortet}/${section.gesamt})` : yearLabels[key];
+      });
+      card.append(el("p", "hint sub", "Noch offen · ", names.join(", ")));
+    }
+  }
   const check = !submission
     ? "Noch nicht geprüft"
     : submission.stale

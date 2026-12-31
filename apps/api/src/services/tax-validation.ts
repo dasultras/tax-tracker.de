@@ -7,7 +7,7 @@ import {
 } from "@tax-tracker/shared/contracts/certificate";
 import type { EricMeldung, ValidationReport } from "@tax-tracker/shared/contracts/eric";
 import type { Profile, ProfileDraft } from "@tax-tracker/shared/contracts/profile";
-import { isYearQuestionOpen, type YearQuestion } from "@tax-tracker/shared/contracts/tax-year";
+import { isYearQuestionOpen, yearProgress, type YearQuestion } from "@tax-tracker/shared/contracts/tax-year";
 import { submissions } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
 import type { TaxRef } from "@tax-tracker/shared/steuer/berechne";
@@ -128,7 +128,8 @@ export function readYearValidation(tx: YearReader, userId: string, jahr: Support
   if (result.bescheinigtCent > 0) relevant.push("kap");
   if (eingaben.lstb.length) relevant.push("elstam_freibetrag");
   if (previous?.antraege.verlustfeststellung) relevant.push("verlust.vortrag_festgestellt");
-  const offen = transmission ? [] : relevant.filter((field) => isYearQuestionOpen(eingaben.angaben, field));
+  const progress = yearProgress(eingaben.angaben, relevant);
+  const offen = transmission ? [] : progress.offen;
   // WHY: a transmitted year can no longer be corrected, so checks added later must not report errors for it.
   const fehler = transmission ? [] : result.fehler;
   const { herleitung } = mapEstFields(jahr, eingaben);
@@ -159,6 +160,7 @@ export function readYearValidation(tx: YearReader, userId: string, jahr: Support
       jahrescheck: {
         relevant,
         offen,
+        abschnitte: progress.abschnitte,
         sparzulageHinweis: locked ? undefined : sparzulageHinweis,
         bescheinigtCent: result.bescheinigtCent,
         beruf:

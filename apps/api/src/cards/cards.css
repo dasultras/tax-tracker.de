@@ -474,8 +474,16 @@ button:enabled:active {
   outline: 2px solid var(--berry);
   outline-offset: 1px;
 }
-.annual + h3 + .steps {
+.line + .steps {
   margin-top: 0;
+}
+.dismiss {
+  color: var(--berry);
+  padding: 0;
+  font-size: 14px;
+}
+.dismiss[hidden] {
+  display: none;
 }
 .steps {
   margin-top: 12px;

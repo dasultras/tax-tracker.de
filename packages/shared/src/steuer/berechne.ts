@@ -32,7 +32,7 @@ function canonical(value: unknown): unknown {
 export function eingabenSha256(
   jahr: SupportedTaxYear,
   profile: Profile | null,
-  { confirmedNo: _confirmedNo, ...angaben }: YearAngaben,
+  { confirmedNo: _confirmedNo, antraege, ...answers }: YearAngaben,
   entries: readonly TaxEntry[],
   allArbeitsmittel: readonly Arbeitsmittel[],
   kalender: KalenderSumme,
@@ -56,6 +56,8 @@ export function eingabenSha256(
       staetten: profile.staetten.map(({ ki_name: _kiName, von: _von, bis: _bis, ...staette }) => staette),
     };
   const { ohneAbwesenheit: _ohneAbwesenheit, ...elsterKalender } = kalender;
+  // INVARIANT: Declining an optional request leaves the ELSTER input unchanged.
+  const angaben = { ...answers, antraege: Object.fromEntries(Object.entries(antraege).filter(([, active]) => active)) };
   return createHash("sha256")
     .update(
       JSON.stringify(

@@ -1,15 +1,24 @@
 import { requestValues, type taskCard, type yearEditor } from "@tax-tracker/shared/contracts/cards";
 import type { TaxYearAngabenPatch } from "@tax-tracker/shared/contracts/mcp";
-import { BERUF_PLACEHOLDER, factAnswer } from "@tax-tracker/shared/contracts/tax-year";
+import {
+  BERUF_PLACEHOLDER,
+  defaultAngaben,
+  factAnswer,
+  mergeYearAnswers,
+  yearProgress,
+  type YearQuestion,
+} from "@tax-tracker/shared/contracts/tax-year";
 import {
   kapHelp,
   kapReviewLabel,
+  progressLabel,
   requestHelp,
   requestLabels,
+  skipLabel,
   yearAnswers,
   yearLabels,
 } from "@tax-tracker/shared/year-help";
-import { app, button, el, reportChange, row } from "./ui";
+import { app, button, el, externalLink, reportChange, row, success } from "./ui";
 
 type Requests = Extract<ReturnType<typeof taskCard.parse>, { antraege: object }>;
 type Editor = ReturnType<typeof yearEditor.parse> & { hasKapCertificate: boolean };
@@ -66,11 +75,13 @@ function yearFields(editor: Editor, changed: () => void) {
     let answer = initial;
     const { info, help } = hint(key, label, jahrescheck.hilfen[key]);
     const options = el("div", "answers");
+    const radios = new Map<boolean | null, HTMLInputElement>();
     options.role = "group";
     options.ariaLabel = label;
     options.setAttribute("aria-describedby", help.id);
     for (const [value, text] of answers) {
       const radio = el("input");
+      radios.set(value, radio);
       radio.type = "radio";
       radio.name = key;
       radio.checked = value === answer;
@@ -80,8 +91,14 @@ function yearFields(editor: Editor, changed: () => void) {
       });
       options.append(el("label", "", radio, text));
     }
-    fields.append(el("div", "row", el("span", "", label), info), help, options);
-    return () => (answer === initial ? undefined : answer);
+    const field = el("div", "annual", el("div", "row", el("span", "", label), info), help, options);
+    return {
+      field,
+      change: () => (answer === initial ? undefined : answer),
+      showDeclined: (declined: boolean) => {
+        if (answer === null) radios.get(declined ? false : null)!.checked = true;
+      },
+    };
   }
   const allowance = fact("elstam_freibetrag", `${yearLabels.elstam_freibetrag} eingetragen?`);
   const loss = fact("vortrag_festgestellt", lossLabel);
@@ -91,18 +108,16 @@ function yearFields(editor: Editor, changed: () => void) {
       patch.beruf = beruf || BERUF_PLACEHOLDER;
       rows.push(row(yearLabels.beruf, beruf || "Offen"));
     }
-    const elstam = allowance();
+    const elstam = allowance.change();
     if (elstam !== undefined) {
       patch.elstam_freibetrag = elstam;
       rows.push(row(yearLabels.elstam_freibetrag, answers.get(elstam)!));
     }
-    const carry = loss();
-    if (carry !== undefined) {
-      patch.verlust = { vortrag_festgestellt: carry };
-      rows.push(row(`Verlustvortrag ${jahr - 1}`, answers.get(carry)!));
-    }
+    const carry = loss.change();
+    if (carry !== undefined) patch.verlust = { vortrag_festgestellt: carry };
   }
-  return { fields, changes };
+  fields.append(allowance.field);
+  return { fields, loss, changes };
 }
 
 export function annualForm(
@@ -125,10 +140,45 @@ export function annualForm(
   const next = editor ? button("Änderungen prüfen", "primary", review) : save;
   next.disabled = true;
   const extra = editor && yearFields(editor, changed);
+  const form = el("div");
+  const title = el("h2", "", `${editor ? "Jahresangaben" : "Anträge"} ${jahr}`);
+  const progress = el("p", "sub");
+  progress.ariaLive = "polite";
+  const groups = new Map<YearQuestion, { fields: HTMLElement; state: HTMLElement; action: HTMLButtonElement }>();
+  const declined = new Set<YearQuestion>();
+  if (editor && extra) {
+    const { info, help } = hint(
+      "progress",
+      "Fortschritt",
+      "Auch der Sparer-Pauschbetrag und die drei Optionen zum Verlustrücktrag zählen. „Trifft nicht zu“ gilt nur für offene Felder.",
+    );
+    help.append(" ", externalLink("Alle Felder anzeigen", `${editor.yearUrl}#jahresangaben-titel`, "inline-link"));
+    form.append(el("div", "row", title, info), progress, help, extra.fields);
+    const loss = "verlust.vortrag_festgestellt";
+    for (const key of [loss, "antraege", "kap"] as const) {
+      const state = el("span", "sub");
+      const fields = el("div", "steps");
+      const action = button("", "dismiss", () => {
+        if (declined.has(key)) declined.delete(key);
+        else declined.add(key);
+        changed();
+      });
+      form.append(el("div", "row line", el("h3", "", yearLabels[key]), state));
+      if (key === loss) {
+        form.append(extra.loss.field);
+        extra.loss.field.addEventListener("change", () => declined.delete(key), { capture: true });
+      }
+      form.append(fields, action);
+      groups.set(key, { fields, state, action });
+    }
+  } else form.append(title, list);
   const switches = new Map<keyof typeof labels, boolean>();
   for (const key of Object.keys(labels) as (keyof typeof labels)[]) {
     const saved = values[key] ?? false;
     if (key === "ueberpruefung" && !saved && !editor?.hasKapCertificate) continue;
+    const capital = key === "guenstiger" || key === "ueberpruefung";
+    const answered =
+      !editor || (capital ? saved || editor.angaben.confirmedNo?.includes(`kap.${key}`) : values[key] !== undefined);
     const label = el("label", "", labels[key]);
     const input = el("input");
     input.id = key;
@@ -144,7 +194,7 @@ export function annualForm(
         prompt.remove();
         input.setAttribute("aria-describedby", help.id);
       }
-      if (!prompt && input.checked === saved) switches.delete(key);
+      if (!prompt && answered && input.checked === saved) switches.delete(key);
       else switches.set(key, input.checked);
       changed();
     }
@@ -162,11 +212,9 @@ export function annualForm(
     input.setAttribute("aria-describedby", prompt ? `${prompt.id} ${help.id}` : help.id);
     const request = el("div", "request", label, info, input, help);
     if (prompt) request.append(prompt);
-    list.append(request);
+    const section = capital ? "kap" : key === "verlustfeststellung" ? "verlust.vortrag_festgestellt" : "antraege";
+    (groups.get(section)?.fields ?? list).append(request);
   }
-  const form = el("div", "", el("h2", "", `${editor ? "Jahresangaben" : "Anträge"} ${jahr}`));
-  if (extra) form.append(extra.fields, el("h3", "line", "Anträge"));
-  form.append(list);
   if (editable) {
     const actions = el("div", "actions", next);
     if (editor) actions.prepend(button("Abbrechen", "", () => finish("")));
@@ -175,6 +223,7 @@ export function annualForm(
   card.replaceChildren(form, notice);
   let patch: TaxYearAngabenPatch = {};
   let rows: HTMLElement[] = [];
+  if (editor) changed();
   return () => !next.disabled;
 
   function changed() {
@@ -185,6 +234,37 @@ export function annualForm(
       if (key === "guenstiger" || key === "ueberpruefung") (patch.kap ??= {})[key] = value;
       else (patch.antraege ??= {})[key] = value;
       rows.push(row(labels[key], value ? "Ja" : "Nein"));
+    }
+    if (editor && extra) {
+      const original = { ...defaultAngaben, ...editor.angaben };
+      const draft = yearProgress(mergeYearAnswers(original, patch), editor.jahrescheck.relevant);
+      for (const [key, { action, state }] of groups) {
+        const remaining = draft.skip[key];
+        const { beantwortet, gesamt } = draft.abschnitte[key];
+        if (!remaining) declined.delete(key);
+        const skipped = declined.has(key);
+        if (key === "verlust.vortrag_festgestellt") extra.loss.showDeclined(skipped);
+        if (skipped && remaining) {
+          if (remaining.kap) patch.kap = { ...patch.kap, ...remaining.kap };
+          if (remaining.verlust) patch.verlust = { ...patch.verlust, ...remaining.verlust };
+          if (remaining.antraege) patch.antraege = { ...patch.antraege, ...remaining.antraege };
+          rows.push(row(yearLabels[key], skipLabel(beantwortet)));
+        }
+        action.hidden = !remaining;
+        action.textContent = skipped ? "Wieder öffnen" : skipLabel(beantwortet);
+        action.ariaLabel = `${yearLabels[key]} · ${action.textContent}`;
+        state.replaceChildren(
+          skipped || beantwortet === gesamt
+            ? success("Erledigt")
+            : beantwortet
+              ? `${beantwortet} von ${gesamt}`
+              : "Offen",
+        );
+      }
+      const carry = patch.verlust?.vortrag_festgestellt;
+      if (carry !== undefined && carry !== factAnswer(original, "verlust.vortrag_festgestellt"))
+        rows.push(row(`Verlustvortrag ${jahr - 1}`, answers.get(carry)!));
+      progress.textContent = progressLabel(draft.offen.filter((key) => !declined.has(key)));
     }
     next.disabled = !rows.length;
     notice.textContent = "";

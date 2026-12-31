@@ -687,6 +687,7 @@ export async function testCards(
     await callTool("update_year_angaben", {
       jahr: target.jahr - 1,
       beruf: "Entwicklung",
+      verlust: { vortrag_festgestellt: true },
       antraege: { verlustfeststellung: true },
     });
     await callTool("add_entry", { ...target, kind: "lstb", titel: "Lohn", herkunft: "beleg", payload: wage });
@@ -698,6 +699,7 @@ export async function testCards(
       payload: { quelle_label: "Broker", inland: false, ertraege_cent: 5000 },
     });
     await show("get_year_status", target);
+    await expect(frame.getByText("0 von 5 erledigt")).toBeVisible();
     await control("Offene Angaben klären").click();
     const job = frame.getByRole("textbox", { name: "Beruf" });
     const allowance = frame.getByRole("group", { name: /ELStAM/ });
@@ -710,6 +712,15 @@ export async function testCards(
     await expect(taxReview).toHaveCount(0);
     await fit(320);
     await capturePrMedia(page, "year-questions");
+    const progressHelp = control(/Hinweis zu .*Fortschritt/);
+    await progressHelp.click();
+    await expect(frame.getByText(/drei Optionen zum Verlustrücktrag/)).toBeVisible();
+    await control("Alle Felder anzeigen").click();
+    await expect(page.locator("body")).toHaveAttribute(
+      "data-link",
+      new URL("/app?jahr=2023#jahresangaben-titel", page.url()).href,
+    );
+    await progressHelp.click();
     const info = frame.getByRole("button", { name: /Hinweis zu .*ELStAM/ });
     await info.click();
     await expect(frame.getByText(/Prüfe .*Lohnabrechnung/)).toBeVisible();
@@ -720,6 +731,12 @@ export async function testCards(
     await allowance.getByLabel("Nein").check();
     await loss.getByLabel("Ja").check();
     await toggle(/Sparzulage/).click();
+    await expect(frame.getByText("2 von 5 erledigt")).toBeVisible();
+    await control(/Weitere Anträge.*Rest trifft nicht zu/).click();
+    await expect(frame.getByText("3 von 5 erledigt")).toBeVisible();
+    await expect(toggle(/Sparzulage/)).toBeChecked();
+    await control(/Weitere Anträge.*Wieder öffnen/).click();
+    await expect(frame.getByText("2 von 5 erledigt")).toBeVisible();
     await backToChat();
     await control("Änderungen prüfen").click();
     await expect(frame.getByText("Entwicklung")).toBeVisible();
@@ -743,7 +760,8 @@ export async function testCards(
       elstam_freibetrag: false,
       antraege: { spar_zulage: true },
     });
-    await expect(frame.getByText("Noch offen · Verluste")).toBeVisible();
+    await expect(frame.getByText(/Noch offen .*Verluste/)).toBeVisible();
+    await expect(frame.getByText("2 von 5 erledigt")).toBeVisible();
     await show("get_year_status", target, true);
     await editYear.click();
     await fit(390);
@@ -766,6 +784,14 @@ export async function testCards(
     await editYear.click();
     await expect(job).toHaveValue("Entwicklung");
     await expect(loss.getByLabel("Nein")).toBeChecked();
+    await toggle(/Kirchensteuer/).click();
+    await toggle(/Kirchensteuer/).click();
+    await expect(frame.getByText("2 von 5 erledigt")).toBeVisible();
+    await control("Änderungen prüfen").click();
+    await expect(frame.getByText("Kirchensteuer (KAP)")).toBeVisible();
+    await expect(frame.getByText("Nein")).toBeVisible();
+    await control("Zurück").click();
+    await control("Abbrechen").click();
     await callTool("add_entry", {
       ...target,
       kind: "kap.bescheinigung",
@@ -789,13 +815,45 @@ export async function testCards(
     await allowance.getByLabel("Nein").check();
     await control("Änderungen prüfen").click();
     await control("Entwurf speichern").click();
-    await expect(control("Jahresangaben bearbeiten")).toBeVisible();
+    await expect(control("Offene Angaben klären")).toBeVisible();
     expect(JSON.parse((await page.locator("body").getAttribute("data-patch"))!)).toEqual({
       ...target,
       elstam_freibetrag: false,
       kap: { ueberpruefung: true },
     });
+    await editYear.click();
+    await control(/Anlage KAP.*Rest trifft nicht zu/).click();
+    await control(/Verluste.*Rest trifft nicht zu/).click();
+    await control(/Weitere Anträge.*Rest trifft nicht zu/).click();
+    await expect(frame.getByText("5 von 5 erledigt")).toBeVisible();
+    await control("Änderungen prüfen").click();
+    await expect(frame.getByText("Rest trifft nicht zu")).toHaveCount(3);
+    await control("Entwurf speichern").click();
+    await expect(control("Jahresangaben bearbeiten")).toBeVisible();
+    await expect(frame.getByText("5 von 5 erledigt")).toBeVisible();
+    await expect(frame.getByText(/Noch offen/)).toHaveCount(0);
+    await fit(320);
+    await capturePrMedia(page, "year-complete");
+    expect(await callTool("get_year_status", target)).toMatchObject({
+      jahrescheck: { offen: [] },
+      angaben: { antraege: { spar_zulage: true, kist_kap: false }, kap: { ueberpruefung: true } },
+    });
     await show("get_year_status", target, false, false);
     await expect(editYear).toHaveCount(0);
+
+    await show("get_year_status", { jahr: target.jahr - 1 });
+    await editYear.click();
+    await expect(loss.getByLabel("Ja")).toBeChecked();
+    await loss.getByLabel("Offen").check();
+    await control(/Verluste.*Rest trifft nicht zu/).click();
+    await expect(loss.getByLabel("Nein")).toBeChecked();
+    await control("Änderungen prüfen").click();
+    await expect(frame.getByText("Nein", { exact: true })).toBeVisible();
+    await expect(frame.getByText("Offen", { exact: true })).toHaveCount(0);
+    await control("Entwurf speichern").click();
+    await expect(frame.getByRole("status")).toHaveText("Jahresangaben gespeichert.");
+    expect(JSON.parse((await page.locator("body").getAttribute("data-patch"))!)).toMatchObject({
+      verlust: { vortrag_festgestellt: false },
+    });
   });
 }

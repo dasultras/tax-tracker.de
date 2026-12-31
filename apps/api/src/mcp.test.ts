@@ -1548,6 +1548,46 @@ describe("MCP tools", () => {
     expect(yearCard.parse(saved)).toEqual(saved);
   });
 
+  test("counts all five sections and keeps unanswered fields open across MCP updates", async () => {
+    const args = { jahr: 2024 } as const;
+    const token = other.tokens.access_token;
+    const update = (patch: object) => call("update_year_angaben", { ...args, ...patch }, token);
+    expect(await update({ beruf: "IT" })).toMatchObject({
+      structuredContent: {
+        jahrescheck: { offen: ["kap", "elstam_freibetrag", "verlust.vortrag_festgestellt", "antraege"] },
+      },
+    });
+    const before = await getValidation(other.user.id, args.jahr);
+    await update({ kap: { guenstiger: false }, antraege: { spar_zulage: false } });
+    expect(await call("get_year_status", args, token)).toMatchObject({
+      structuredContent: {
+        jahrescheck: {
+          abschnitte: { kap: { beantwortet: 1, gesamt: 3 }, antraege: { beantwortet: 1, gesamt: 2 } },
+        },
+      },
+    });
+    await update({
+      kap: { ueberpruefung: false, sparer_pb_nicht_erklaert_cent: null },
+      elstam_freibetrag: false,
+      verlust: {
+        vortrag_festgestellt: false,
+        verzicht_ruecktrag_gesamt: false,
+        verzicht_ruecktrag_so22: false,
+        verzicht_ruecktrag_so23: false,
+      },
+      antraege: { verlustfeststellung: false, kist_kap: false },
+    });
+    expect(await call("get_year_status", args, token)).toMatchObject({
+      structuredContent: { jahrescheck: { offen: [] } },
+    });
+    expect((await getValidation(other.user.id, args.jahr)).eingabenSha256).toBe(before.eingabenSha256);
+    expect(await update({ verlust: { vortrag_festgestellt: null } })).toMatchObject({
+      structuredContent: { jahrescheck: { offen: ["verlust.vortrag_festgestellt"] } },
+    });
+    await update({ antraege: { spar_zulage: true } });
+    expect((await getValidation(other.user.id, args.jahr)).eingabenSha256).not.toBe(before.eingabenSha256);
+  });
+
   test("suggests the previous occupation without assuming a loss was assessed and preserves explicit answers", async () => {
     const token = other.tokens.access_token;
     const args = { jahr: 2024 } as const;
@@ -1562,7 +1602,7 @@ describe("MCP tools", () => {
       _meta: { canWrite: true },
       structuredContent: {
         angaben: defaultAngaben,
-        jahrescheck: { beruf: "Entwicklung", offen: ["beruf", "verlust.vortrag_festgestellt"] },
+        jahrescheck: { beruf: "Entwicklung", offen: expect.arrayContaining(["beruf", "verlust.vortrag_festgestellt"]) },
       },
     });
     await update({ verlust: { vortrag_festgestellt: false }, elstam_freibetrag: false });
@@ -1570,7 +1610,7 @@ describe("MCP tools", () => {
     expect(await update({ beruf: "IT" })).toMatchObject({
       structuredContent: {
         angaben: { confirmedNo: ["elstam_freibetrag", "verlust.vortrag_festgestellt"] },
-        jahrescheck: { offen: [] },
+        jahrescheck: { offen: ["kap", "verlust.vortrag_festgestellt", "antraege"] },
       },
     });
     expect(await status()).not.toHaveProperty("structuredContent.jahrescheck.beruf");
@@ -1578,7 +1618,7 @@ describe("MCP tools", () => {
     expect(await status()).toMatchObject({
       structuredContent: {
         angaben: { confirmedNo: ["elstam_freibetrag"] },
-        jahrescheck: { offen: ["beruf", "verlust.vortrag_festgestellt"] },
+        jahrescheck: { offen: expect.arrayContaining(["beruf", "verlust.vortrag_festgestellt"]) },
       },
     });
     expect((await getValidation(other.user.id, args.jahr)).eingabenSha256).toBe(eingabenSha256);
@@ -1616,7 +1656,9 @@ describe("MCP tools", () => {
         structuredContent: { sparzulageHinweis: hint, antraege: { spar_zulage: false } },
       });
       expect(await call("get_year_status", args)).toMatchObject({
-        structuredContent: { jahrescheck: { sparzulageHinweis: hint, offen: ["beruf"] } },
+        structuredContent: {
+          jahrescheck: { sparzulageHinweis: hint, offen: expect.arrayContaining(["beruf", "antraege"]) },
+        },
       });
       expect(await call("get_antraege", args, other.tokens.access_token)).not.toHaveProperty(
         "structuredContent.sparzulageHinweis",

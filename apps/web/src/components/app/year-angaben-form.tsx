@@ -5,7 +5,9 @@ import {
   BERUF_PLACEHOLDER,
   confirmedNoAfter,
   factAnswer,
-  isYearQuestionOpen,
+  mergeYearAnswers,
+  yearProgress,
+  yearQuestions,
   YearAngabenSchema,
   type YearAngaben,
   type YearFact,
@@ -14,13 +16,15 @@ import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import {
   kapHelp,
   kapReviewLabel,
+  progressLabel,
   requestHelp,
   requestLabels,
+  skipLabel,
   waiverHelp,
   yearAnswers,
   yearLabels,
 } from "@tax-tracker/shared/year-help";
-import { BriefcaseBusiness, Check, FileText, History, Landmark, ListChecks } from "lucide-react";
+import { BriefcaseBusiness, Check, FileText, History, Landmark, ListChecks, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { get, type Control, useController, useForm, useWatch } from "react-hook-form";
@@ -82,6 +86,8 @@ function AngabeCheckbox({
   error,
   help,
   hint,
+  onAnswer,
+  declined,
   children,
 }: {
   control: Control<YearAngaben>;
@@ -89,6 +95,8 @@ function AngabeCheckbox({
   error?: string;
   help?: string;
   hint?: RequestHint;
+  onAnswer?: (checked: boolean) => void;
+  declined?: boolean;
   children: string;
 }) {
   const id = useId();
@@ -99,15 +107,25 @@ function AngabeCheckbox({
     <div className="grid gap-1">
       <div className="flex items-start justify-between gap-3 pr-2">
         <label className="flex items-start gap-2 text-sm">
-          <input
-            id={id}
-            type="checkbox"
-            checked={value ?? false}
-            className="mt-0.5 size-4 shrink-0 accent-accent"
-            aria-invalid={Boolean(error)}
-            aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
-            {...field}
-          />
+          <span className="relative mt-0.5 size-4 shrink-0" title={declined ? "Nein" : undefined}>
+            <input
+              id={id}
+              type="checkbox"
+              checked={value ?? false}
+              className="block size-4 accent-accent"
+              aria-description={declined ? "Nein" : undefined}
+              aria-invalid={Boolean(error)}
+              aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
+              {...field}
+              onChange={(event) => {
+                field.onChange(event);
+                onAnswer?.(event.target.checked);
+              }}
+            />
+            {declined && (
+              <X aria-hidden className="pointer-events-none absolute inset-0.5 size-3 text-muted-foreground" />
+            )}
+          </span>
           {children}
         </label>
         {help && <InfoHint label={children}>{help}</InfoHint>}
@@ -142,11 +160,13 @@ function YearAmount({
   name,
   label,
   error,
+  clearExclusion,
   children,
 }: {
   control: Control<YearAngaben>;
   name: "kap.sparer_pb_nicht_erklaert_cent" | "krypto_ausserhalb_frist_cent";
   label: string;
+  clearExclusion?: () => void;
   error?: string;
   children: string;
 }) {
@@ -169,7 +189,9 @@ function YearAmount({
         id={id}
         ref={ref}
         inputMode="decimal"
-        placeholder={name === "kap.sparer_pb_nicht_erklaert_cent" ? "0,00" : undefined}
+        placeholder={
+          clearExclusion ? "Trifft nicht zu" : name === "kap.sparer_pb_nicht_erklaert_cent" ? "0,00" : undefined
+        }
         value={text ?? (value === undefined ? "" : formatAmount(value / 100))}
         aria-invalid={Boolean(message)}
         aria-describedby={message ? `${id}-error` : undefined}
@@ -179,6 +201,7 @@ function YearAmount({
         }}
         onChange={(event) => {
           const raw = event.target.value;
+          clearExclusion?.();
           setText(raw);
           changeEuro(raw, onChange, -1);
         }}
@@ -208,7 +231,8 @@ export function YearAngabenForm({
   const ergaenzendId = useId();
   const ergaenzendTextId = useId();
   const router = useRouter();
-  const [expanded, setExpanded] = useState([focus ? sectionFor(focus) : (check?.offen[0] ?? "beruf")]);
+  const priority = check?.relevant.find((key) => !check.abschnitte[key].beantwortet);
+  const [expanded, setExpanded] = useState([focus ? sectionFor(focus) : (priority ?? check?.offen[0] ?? "beruf")]);
   const [reviewing, setReviewing] = useState(false);
   const {
     control,
@@ -235,8 +259,9 @@ export function YearAngabenForm({
   useWatch({ control });
   const current = getValues();
   const { ergaenzend } = current;
-  const relevant = check?.relevant ?? ["beruf"];
-  const open = relevant.filter((field) => isYearQuestionOpen(current, field));
+  const relevant = check?.relevant ?? [];
+  const { abschnitte, offen, skip } = yearProgress(current, relevant);
+  const confirmedNo = current.confirmedNo ?? [];
   const changes = decisions.filter(([name]) => Boolean(get(current, name)) !== Boolean(get(defaultValues, name)));
   const occupation = current.beruf === BERUF_PLACEHOLDER ? "" : current.beruf;
   const suggestion = !occupation && !locked ? check?.beruf : undefined;
@@ -284,7 +309,20 @@ export function YearAngabenForm({
 
   function choice([name, label, help]: (typeof decisions)[number]) {
     return (
-      <AngabeCheckbox key={name} control={control} name={name} error={elsterError(name)} help={help} hint={hints[name]}>
+      <AngabeCheckbox
+        key={name}
+        control={control}
+        name={name}
+        error={elsterError(name)}
+        help={help}
+        hint={hints[name]}
+        declined={
+          name.startsWith("antraege.") ? get(current, name) === false : current.confirmedNo?.some((key) => key === name)
+        }
+        onAnswer={(checked) =>
+          setValue("confirmedNo", confirmedNoAfter(current, { [name]: checked }), { shouldDirty: true })
+        }
+      >
         {label}
       </AngabeCheckbox>
     );
@@ -326,33 +364,65 @@ export function YearAngabenForm({
     );
   }
 
-  function section(
-    name: keyof typeof yearLabels | "antraege",
-    Icon: typeof Check,
-    detail: string,
-    children: ReactNode,
-  ) {
-    const pending = name !== "antraege" && open.includes(name);
-    const done = name !== "antraege" && relevant.includes(name) && !pending;
+  function section(name: keyof typeof yearLabels, Icon: typeof Check, detail: string, children: ReactNode) {
+    const { beantwortet, gesamt } = abschnitte[name];
+    const done = beantwortet === gesamt;
+    const patch = skip[name];
+    const declined = (Object.keys(current.antraege) as (keyof YearAngaben["antraege"])[]).filter(
+      (key) => current.antraege[key] === false && sectionFor(`antraege.${key}`) === name,
+    );
+    const canReopen =
+      done && gesamt > 1 && (declined.length > 0 || confirmedNo.some((field) => sectionFor(field) === name));
     return (
       <AccordionItem value={name}>
-        <AccordionTrigger className="items-center gap-3 py-3 hover:no-underline">
+        <AccordionTrigger className="items-center gap-2 py-3 hover:no-underline sm:gap-3">
           {done ? (
             <Check className="size-5 shrink-0 text-accent" />
           ) : (
             <Icon className="size-5 shrink-0 text-muted-foreground" />
           )}
-          <span className="grid min-w-0 flex-1 gap-0.5">
-            <span className="font-semibold">{name === "antraege" ? "Weitere Anträge" : yearLabels[name]}</span>
+          <span className="grid min-w-0 flex-1 grid-cols-[1fr_auto] items-center gap-x-2 gap-y-0.5">
+            <span className="font-semibold">{yearLabels[name]}</span>
+            {done ? (
+              <span className="sr-only">Erledigt</span>
+            ) : (
+              !locked && (
+                <span className="text-xs text-accent tabular-nums">
+                  {beantwortet ? `${beantwortet} von ${gesamt}` : "Offen"}
+                </span>
+              )
+            )}
             {detail && (
-              <span className="text-xs leading-relaxed font-normal wrap-anywhere text-muted-foreground">{detail}</span>
+              <span className="col-span-2 text-xs leading-relaxed font-normal wrap-anywhere text-muted-foreground">
+                {detail}
+              </span>
             )}
           </span>
-          {pending && !locked && <span className="text-xs text-accent">Offen</span>}
         </AccordionTrigger>
         <AccordionContent forceMount hidden={!expanded.includes(name)} className="pb-4 [&_p:not(:last-child)]:mb-0">
           <fieldset className="grid min-w-0 gap-4" disabled={disabled}>
             {children}
+            {!locked && (patch || canReopen) && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  if (!patch) {
+                    for (const key of declined) setValue(`antraege.${key}`, undefined, { shouldDirty: true });
+                    const rest = confirmedNo.filter((field) => sectionFor(field) !== name);
+                    setValue("confirmedNo", rest.length ? rest : undefined, { shouldDirty: true });
+                    return;
+                  }
+                  const next = mergeYearAnswers(current, patch);
+                  setValue("confirmedNo", next.confirmedNo, { shouldDirty: true });
+                  if (patch.antraege) setValue("antraege", next.antraege, { shouldDirty: true });
+                  if (patch.verlust) setValue("verlust", next.verlust, { shouldDirty: true });
+                }}
+              >
+                {patch ? skipLabel(beantwortet) : "Wieder öffnen"}
+              </Button>
+            )}
           </fieldset>
         </AccordionContent>
       </AccordionItem>
@@ -368,16 +438,16 @@ export function YearAngabenForm({
         <SurfaceTitle id="jahresangaben-titel">Jahresangaben</SurfaceTitle>
         {!locked && check && (
           <span role="status" className="text-xs font-medium text-muted-foreground tabular-nums">
-            {open.length ? `${open.length} von ${relevant.length} offen` : "Alles beantwortet"}
+            {progressLabel(offen)}
           </span>
         )}
       </div>
       {!locked && check && (
         <div className="mt-3 mb-1 flex gap-1" aria-hidden="true">
-          {relevant.map((field, index) => (
+          {yearQuestions.map((field) => (
             <span
               key={field}
-              className={`h-1 flex-1 rounded-full ${index < relevant.length - open.length ? "bg-accent" : "bg-border"}`}
+              className={`h-1 flex-1 rounded-full ${offen.includes(field) ? "bg-border" : "bg-accent"}`}
             />
           ))}
         </div>
@@ -430,6 +500,14 @@ export function YearAngabenForm({
               control={control}
               name="kap.sparer_pb_nicht_erklaert_cent"
               label="Pauschbetrag für übrige Erträge (€)"
+              clearExclusion={
+                confirmedNo.includes("kap.sparer_pb_nicht_erklaert_cent")
+                  ? () => {
+                      const rest = confirmedNo.filter((field) => field !== "kap.sparer_pb_nicht_erklaert_cent");
+                      setValue("confirmedNo", rest.length ? rest : undefined, { shouldDirty: true });
+                    }
+                  : undefined
+              }
               error={elsterError("kap.sparer_pb_nicht_erklaert_cent")}
             >
               Nur den genutzten Sparer-Pauschbetrag für hier nicht erklärte Erträge angeben. Bei Günstigerprüfung 0 €.

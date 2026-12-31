@@ -68,7 +68,9 @@ Unterstützt dein Client [MCP Apps](decisions/0015-karten-im-chat-mit-mcp-apps.m
 Steuerjahre oder die Übersicht für ein Jahr. Mit Schreibrecht kannst du in einem offenen Jahr
 „Offene Angaben klären“ oder „Jahresangaben bearbeiten“ wählen. Den Beruf aus dem Vorjahr übernimmst du
 per Klick. Für ELStAM-Freibetrag und Verlustvortrag wählst du „Offen“, „Ja“ oder „Nein“.
-Unter „Anträge“ kannst du bei einer Bankbescheinigung auch den Steuerabzug prüfen lassen.
+Unter „Anlage KAP“ kannst du bei einer Bankbescheinigung auch den Steuerabzug prüfen lassen.
+Web und Chat zählen dieselben fünf Bereiche. „Trifft nicht zu“ schließt nur offene Felder.
+Ein Betrag von 0 € und ein ausdrückliches „Nein“ zählen als Antworten.
 „Änderungen prüfen“ zeigt nur deine Änderungen. „Entwurf speichern“ speichert sie zusammen.
 Die Karte zeigt die letzte ELSTER-Prüfung und startet keine neue.
 
@@ -145,8 +147,10 @@ Clients mit Resource-Support finden den Leitfaden unter `tax-tracker://guide`. F
 
 ## Jahresangaben und Versand
 
-Mit `jahr` liefert `get_year_status` den Jahrescheck. Ohne Karte geht der Prompt `jahr_pruefen`
-`jahrescheck.offen` Frage für Frage durch. Fehlt dein Beruf, kann `jahrescheck.beruf` den Wert aus dem Vorjahr vorschlagen.
+Mit `jahr` liefert `get_year_status` den Jahrescheck. `jahrescheck.abschnitte` zeigt je Bereich
+`beantwortet` und `gesamt`. `jahrescheck.offen` enthält alle unvollständigen Bereiche, auch optionale.
+Ohne Karte geht der Prompt `jahr_pruefen` zuerst die offenen Fragen aus `jahrescheck.relevant` durch.
+Fehlt dein Beruf, kann `jahrescheck.beruf` den Wert aus dem Vorjahr vorschlagen.
 Geschwärzte Vorschläge entfallen. Über `yearUrl` kannst du den Beruf selbst eintragen.
 Bei einer Lohnsteuerbescheinigung fragt der Chat nach dem ELStAM-Freibetrag, bei bescheinigten
 Kapitalerträgen nach der Anlage KAP. Hast du im Vorjahr die Verlustfeststellung ausgewählt,

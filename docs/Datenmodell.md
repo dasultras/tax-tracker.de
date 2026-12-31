@@ -119,13 +119,17 @@ Für die Bescheiddaten entfallen `AdresseRueckuebermittlung` und `SchluesselRuec
 
 ### 3.2 Veranlagungsjahr (`tax_years.angaben`, Klasse C, 1× je User × Jahr)
 
-`confirmedNo` speichert optional die Feldnamen `elstam_freibetrag` und `verlust.vortrag_festgestellt`,
-wenn der Nutzer ausdrücklich mit „Nein“ geantwortet hat. Ein `false` ohne diesen Vermerk bleibt offen,
-auch in bestehenden Jahren. Bei „Ja“ und „Offen“ entfällt der Vermerk.
-Die Liste fließt weder in das ELSTER-XML noch in `eingabenSha256` ein.
+`yearProgress` zählt für Web und Chat die Antworten in fünf Bereichen. Nur vollständige Bereiche
+bekommen einen Haken. Aufklappen, Vorschläge und Hinweise ändern den Stand nicht.
+„Trifft nicht zu“ beantwortet ausschließlich die noch offenen Felder eines optionalen Bereichs.
 
-Bei `antraege.spar_zulage` und `antraege.kist_kap` bedeutet ein fehlender Wert „noch nicht entschieden“.
-„Kein Antrag“ speichert `false`. Hinweise ändern weder die Auswahl noch die Zahl der offenen Fragen.
+Bei `antraege` bedeutet ein fehlender Wert „offen“ und `false` „kein Antrag“.
+Bei Feldern mit dem Standardwert `false` hält `confirmedNo` ein ausdrückliches „Nein“ fest.
+Das gilt für ELStAM, Verlustvortrag, Rücktragsverzicht und die beiden KAP-Anträge.
+Beim Sparer-Pauschbetrag unterscheidet der Vermerk „trifft nicht zu“ von einem leeren Feld.
+Ein eingetragener Betrag zählt auch bei 0 €. Die Vermerke und abgelehnte Anträge ändern
+weder das ELSTER-XML noch `eingabenSha256`.
+
 Eine Nachfrage zur Sparzulage erscheint, wenn die bestätigte Vorjahreserklärung den Antrag enthält.
 Die [Abrufvorschau](decisions/0014-belegabruf-mit-vorschau.md) verlinkt den Antrag bei einer VL-Bescheinigung
 (`VaSt_VWL`) nur, wenn Person und Meldejahr übereinstimmen. Sie erzeugt keinen Eintrag.

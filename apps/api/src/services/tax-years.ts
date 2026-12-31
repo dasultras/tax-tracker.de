@@ -9,7 +9,7 @@ import { EntrySchema, type Entry } from "@tax-tracker/shared/contracts/entry";
 import type { TaxYearAngabenPatch } from "@tax-tracker/shared/contracts/mcp";
 import { findFahrtStrecke, type KalenderSumme } from "@tax-tracker/shared/steuer/kalender";
 import {
-  confirmedNoAfter,
+  mergeYearAnswers,
   defaultAngaben,
   YearAngabenSchema,
   type YearAngaben,
@@ -215,34 +215,16 @@ export function patchTaxYearAngaben(userId: string, jahr: number, patch: TaxYear
       const existing = findTaxYear(tx, userId, jahr);
       if (existing) assertTaxYearWritable(tx, existing.id);
       const current = existing?.angaben ?? defaultAngaben;
-      const sparerPbNicht =
-        patch.kap && "sparer_pb_nicht_erklaert_cent" in patch.kap
-          ? (patch.kap.sparer_pb_nicht_erklaert_cent ?? undefined)
-          : current.kap.sparer_pb_nicht_erklaert_cent;
-      if (patch.kap?.guenstiger && sparerPbNicht && patch.kap.sparer_pb_nicht_erklaert_cent === undefined)
+      const merged = mergeYearAnswers(current, patch);
+      if (
+        patch.kap?.guenstiger &&
+        merged.kap.sparer_pb_nicht_erklaert_cent &&
+        patch.kap.sparer_pb_nicht_erklaert_cent === undefined
+      )
         throw new TaxYearError(
           422,
           "Gib für die Günstigerprüfung alle Kapitalerträge an. Prüfe den Sparer-Pauschbetrag in den Jahresangaben.",
         );
-      const { elstam_freibetrag = current.elstam_freibetrag } = patch;
-      const { vortrag_festgestellt = current.verlust.vortrag_festgestellt } = patch.verlust ?? {};
-      const merged: YearAngaben = {
-        ...current,
-        beruf: patch.beruf ?? current.beruf,
-        elstam_freibetrag: elstam_freibetrag ?? false,
-        confirmedNo: confirmedNoAfter(current, {
-          elstam_freibetrag: patch.elstam_freibetrag,
-          "verlust.vortrag_festgestellt": patch.verlust?.vortrag_festgestellt,
-        }),
-        belege_nachgereicht: patch.belege_nachgereicht ?? current.belege_nachgereicht,
-        antraege: { ...current.antraege, ...patch.antraege },
-        kap: {
-          guenstiger: patch.kap?.guenstiger ?? current.kap.guenstiger,
-          ueberpruefung: patch.kap?.ueberpruefung ?? current.kap.ueberpruefung,
-          ...(sparerPbNicht !== undefined ? { sparer_pb_nicht_erklaert_cent: sparerPbNicht } : {}),
-        },
-        verlust: { ...current.verlust, ...patch.verlust, vortrag_festgestellt: vortrag_festgestellt ?? false },
-      };
       const parsed = YearAngabenSchema.safeParse(merged);
       if (!parsed.success) throw new TaxYearError(422, "Ungültige Jahresangaben.");
       if (!existing) return insertTaxYear(tx, userId, jahr, parsed.data);

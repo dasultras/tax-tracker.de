@@ -1,8 +1,7 @@
 import * as z from "zod/mini";
 import { ENTRY_LABELS } from "../entry-fields";
 import { ART_LABELS } from "../steuer/kalender";
-import { yearLabels } from "../year-help";
-import { YearAngabenSchema } from "./tax-year";
+import { YearAngabenSchema, yearQuestions } from "./tax-year";
 
 export const setupPath = "/einrichtung";
 export const receiptsPath = (jahr: number) => `/bescheinigungen/${jahr}`;
@@ -14,11 +13,12 @@ const summary = z.object({
   werbungskostenCent: z.number(),
 });
 const year = { jahr: z.number(), status: z.enum(["entwurf", "geprueft", "uebermittelt"]), summary };
-const openQuestions = z.array(z.literal(Object.keys(yearLabels) as (keyof typeof yearLabels)[]));
+const openQuestions = z.array(z.literal(yearQuestions));
+const sectionCounts = z.record(z.enum(yearQuestions), z.object({ beantwortet: z.number(), gesamt: z.number() }));
 export const yearsCard = z.object({ years: z.array(z.object(year)) });
 export const yearCard = z.object({
   ...year,
-  jahrescheck: z.optional(z.object({ offen: openQuestions })),
+  jahrescheck: z.optional(z.object({ offen: openQuestions, abschnitte: z.optional(sectionCounts) })),
   vorschau: z.object({ pauschbetragCent: z.number(), ueberPauschbetragCent: z.number() }),
   submission: z.nullable(z.object({ stale: z.boolean() })),
 });
@@ -65,15 +65,18 @@ export const calendarCard = z.object({
 export type SavedEntry = z.infer<typeof savedEntry>;
 
 const { antraege, kap, elstam_freibetrag, confirmedNo, verlust } = YearAngabenSchema.shape;
+const webUrl = z.url({ protocol: /^https?$/ });
 export const requestValues = z.object({
   antraege,
   kap: z.object({ guenstiger: kap.shape.guenstiger }),
 });
 export const yearEditor = z.object({
   jahr: z.number(),
+  yearUrl: webUrl,
   angaben: z.object({ beruf: z.string(), antraege, kap, elstam_freibetrag, confirmedNo, verlust }),
   jahrescheck: z.object({
     offen: openQuestions,
+    relevant: openQuestions,
     beruf: optionalString,
     sparzulageHinweis: optionalString,
     hilfen: z.object({
@@ -82,7 +85,6 @@ export const yearEditor = z.object({
     }),
   }),
 });
-const webUrl = z.url({ protocol: /^https?$/ });
 export const taskCard = z.union([
   z.extend(requestValues, { jahr: z.number(), sparzulageHinweis: optionalString }),
   z.object({
