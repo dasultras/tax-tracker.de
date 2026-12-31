@@ -7,7 +7,6 @@ import {
   defaultAngaben,
   factAnswer,
   mergeYearAnswers,
-  openRequests,
   requestFields,
   SPARER_PB,
   yearFields,
@@ -173,7 +172,7 @@ export function annualForm(
   data: Requests | Editor,
   editable: boolean,
   signal: AbortSignal,
-  finish: (text: string, saved?: Requests) => void,
+  finish: (text: string) => void,
   feedback = "",
 ) {
   const { jahr } = data;
@@ -367,16 +366,8 @@ export function annualForm(
       finish("Jahresangaben gespeichert.");
       return;
     }
-    const { antraege, kap } = updated.data;
-    const unanswered = openRequests(updated.data);
-    finish("Anträge gespeichert.", {
-      jahr,
-      antraege,
-      kap,
-      offen: unanswered,
-      sparzulageHinweis: unanswered.includes("antraege.spar_zulage") ? sparzulageHinweis : undefined,
-    });
     const summary = Array.from(draft, ([field, answer]) => `${answerLabels[field]}: ${answerText(field, answer)}`);
     reportChange(`Anträge für ${jahr} gespeichert (${summary.join(", ")}).`);
+    finish("Anträge gespeichert.");
   }
 }

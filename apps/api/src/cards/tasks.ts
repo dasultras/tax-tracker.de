@@ -30,12 +30,7 @@ export async function showTask(initial: Task, signal: AbortSignal) {
     const card = el("article");
     if ("antraege" in current) {
       const editable = fresh.success && result?.["_meta"]?.canWrite === true;
-      dirty = annualForm(card, current, editable, signal, finish, feedback);
-      function finish(text: string, saved?: Extract<Task, { antraege: object }>) {
-        if (!saved) return refresh(text);
-        current = saved;
-        dirty = annualForm(card, saved, true, signal, finish, text);
-      }
+      dirty = annualForm(card, current, editable, signal, refresh, feedback);
     } else if ("entries" in current) {
       const { entries, jahr, url, locked } = current;
       card.append(el("h2", "", `Bescheinigungen ${jahr}`));

@@ -1727,6 +1727,8 @@ describe("MCP tools", () => {
       expect(saved).toHaveProperty("structuredContent.angaben.antraege.spar_zulage", spar_zulage);
       expect(saved).not.toHaveProperty("structuredContent.jahrescheck.sparzulageHinweis");
       expect(await requests()).not.toHaveProperty("structuredContent.sparzulageHinweis");
+      await call("update_year_angaben", { ...args, zuruecknehmen: ["antraege.spar_zulage"] });
+      expect(await requests()).toHaveProperty("structuredContent.sparzulageHinweis", hint);
     },
   );
 

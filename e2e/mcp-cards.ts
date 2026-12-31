@@ -309,6 +309,25 @@ export async function testCards(
   }
   await answerChurchTax("Offen", "Nein", { antraege: { kist_kap: false } });
   await answerChurchTax("Nein", "Offen", { zuruecknehmen: ["antraege.kist_kap"] });
+  await undoSavings.click();
+  await check.click();
+  const savingsHint = "Hattest du 2024 wieder vermögenswirksame Leistungen?";
+  await page.route(
+    "**/mcp",
+    async (route) => {
+      const { id, params } = route.request().postDataJSON();
+      if (params.name !== "get_antraege") return route.fallback();
+      const structuredContent = Object.assign({}, await callTool("get_antraege", year), {
+        sparzulageHinweis: savingsHint,
+      });
+      const result = { content: [], structuredContent, _meta: { canWrite: true } };
+      return route.fulfill({ json: { jsonrpc: "2.0", id, result } });
+    },
+    { times: 2 },
+  );
+  await save.click();
+  await expect(frame.getByText(savingsHint)).toBeVisible();
+  await expect(question(/Sparzulage/).getByRole("radio", { checked: true })).toHaveCount(0);
   await show("get_antraege", year, true);
   await fit(390);
   await capturePrMedia(page, "requests-dark");
