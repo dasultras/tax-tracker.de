@@ -89,7 +89,8 @@ In der Tool-Antwort nennt `offen` die unbeantworteten Felder. Bei diesen Feldern
 Standardwert. Erst wenn das Feld in `offen` fehlt, bedeutet `false` „Nein“.
 Hast du im Vorjahr die Sparzulage beantragt und die Erklärung nachweislich abgegeben, fragen
 `get_antraege` und der Jahrescheck über `sparzulageHinweis` nach vermögenswirksamen Leistungen.
-Die Frage entfällt nach deiner Entscheidung. Der Abgleich mit Religion und Bankbescheinigungen
+Die Frage entfällt nach deiner Entscheidung. Nimmst du die Antwort zurück und speicherst,
+zeigt die Karte die Frage wieder. Der Abgleich mit Religion und Bankbescheinigungen
 sowie der Hinweis aus einer VL-Bescheinigung bleiben in der Web-App.
 
 Den Verzicht auf Verlustrücktrag bestätigst du im Chat.
@@ -151,6 +152,9 @@ Clients mit Resource-Support finden den Leitfaden unter `tax-tracker://guide`. F
 
 Mit `jahr` liefert `get_year_status` den Jahrescheck. `jahrescheck.abschnitte` zeigt je Bereich
 `beantwortet` und `gesamt`. `jahrescheck.offen` enthält alle unvollständigen Bereiche, auch optionale.
+Die Anlage KAP kann trotz drei Antworten offen bleiben. Web und Chat zeigen den Grund am Formular.
+Ohne KAP-Eintrag fehlt der Antrag auf Günstigerprüfung im XML. Darauf weist auch
+`get_antraege` mit `guenstigerHinweis` hin. Fehler und Hinweise stehen in `serverMeldungen`.
 Ohne Karte geht der Prompt `jahr_pruefen` zuerst die offenen Fragen aus `jahrescheck.relevant` durch.
 Fehlt dein Beruf, kann `jahrescheck.beruf` den Wert aus dem Vorjahr vorschlagen.
 Geschwärzte Vorschläge entfallen. Über `yearUrl` kannst du den Beruf selbst eintragen.

@@ -132,6 +132,10 @@ Ein eingetragener Betrag zählt auch bei 0 €. Eine Rücknahme setzt nur das ge
 Ausgangswert zurück und entfernt dessen Vermerk. Bei `antraege` entfällt der jeweilige Schlüssel.
 Die Vermerke und abgelehnte Anträge ändern weder das ELSTER-XML noch `eingabenSha256`.
 
+Beim Speichern sendet die Web-App den geladenen Stand als `expected` mit. Fehlt er, gilt der leere
+Entwurf als Ausgangspunkt. Die API vergleicht alle Jahresangaben einschließlich `confirmedNo` in
+derselben Transaktion und antwortet bei Abweichungen mit `409`. Der gespeicherte Stand bleibt erhalten.
+
 Eine Nachfrage zur Sparzulage erscheint, wenn die bestätigte Vorjahreserklärung den Antrag enthält.
 Die [Abrufvorschau](decisions/0014-belegabruf-mit-vorschau.md) verlinkt den Antrag bei einer VL-Bescheinigung
 (`VaSt_VWL`) nur, wenn Person und Meldejahr übereinstimmen. Sie erzeugt keinen Eintrag.
