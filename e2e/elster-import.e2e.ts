@@ -203,6 +203,7 @@ test("schaltet den Abruf ein und vergleicht Bescheinigungen mit eigenen Einträg
   await expect(side).toBeChecked();
   await dialog.getByRole("button", { name: "1 übernehmen" }).click();
   await expect(page.getByText("1 Bescheinigung übernommen.")).toBeVisible();
+  await expect(dialog).toHaveCount(0);
   await expect(job).toContainText("6.240,00 €");
   await expect(job).toContainText("ELSTER");
   if (process.env.CAPTURE_PR_MEDIA === "1")
