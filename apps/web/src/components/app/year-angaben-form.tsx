@@ -28,10 +28,11 @@ import {
   progressLabel,
   progressTitle,
   skipLabel,
+  undoAnswerLabel,
   yearAnswers,
   yearLabels,
 } from "@tax-tracker/shared/year-help";
-import { BriefcaseBusiness, Check, CircleAlert, FileText, History, Landmark, ListChecks } from "lucide-react";
+import { BriefcaseBusiness, Check, CircleAlert, FileText, History, Landmark, ListChecks, Undo2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { get, type Control, useController, useForm, useWatch } from "react-hook-form";
@@ -109,7 +110,7 @@ function Question({
           {label}
         </Label>
         {help && (
-          <span className="mr-1 flex">
+          <span className="mr-2.5 flex @min-[480px]:mr-1">
             <InfoHint label={label}>{help}</InfoHint>
           </span>
         )}
@@ -324,29 +325,46 @@ export function YearAngabenForm({
         hint={hints[field]}
         error={error}
       >
-        <div
-          role="radiogroup"
-          aria-labelledby={`frage-${field}-label`}
-          aria-describedby={error ? `frage-${field}-error` : hints[field] ? `frage-${field}-hint` : undefined}
-          aria-invalid={Boolean(error)}
-          className="grid grid-cols-3 gap-1"
-        >
-          {yearAnswers.map(([value, label]) => (
-            <label
-              key={label}
-              className="flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-lg border has-checked:border-accent has-checked:bg-accent-subtle has-checked:font-semibold has-checked:text-accent-subtle-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring has-disabled:cursor-default"
+        <div className="grid grid-cols-[minmax(0,1fr)_2.75rem] items-center gap-2">
+          <div
+            role="radiogroup"
+            aria-labelledby={`frage-${field}-label`}
+            aria-describedby={error ? `frage-${field}-error` : hints[field] ? `frage-${field}-hint` : undefined}
+            aria-invalid={Boolean(error)}
+            className="grid grid-cols-2 gap-1"
+          >
+            {yearAnswers.map(([value, label]) => (
+              <label
+                key={label}
+                className="flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-lg border has-checked:border-accent has-checked:bg-accent-subtle has-checked:font-semibold has-checked:text-accent-subtle-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring has-disabled:cursor-default"
+              >
+                <input
+                  type="radio"
+                  name={field}
+                  id={(selected ?? true) === value ? field : undefined}
+                  checked={selected === value}
+                  className="size-3.5 accent-accent outline-none"
+                  onChange={() => answer([[field, value]])}
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+          {!locked && selected !== null && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-11 text-muted-foreground hover:text-accent"
+              aria-label={undoAnswerLabel(field)}
+              onClick={() => {
+                document.getElementById(field)?.focus();
+                answer([[field, null]]);
+              }}
             >
-              <input
-                type="radio"
-                name={field}
-                id={selected === value ? field : undefined}
-                checked={selected === value}
-                className="size-3.5 accent-accent outline-none"
-                onChange={() => answer([[field, value]])}
-              />
-              {label}
-            </label>
-          ))}
+              <Undo2 aria-hidden="true" className="size-4.5" />
+            </Button>
+          )}
         </div>
       </Question>
     );

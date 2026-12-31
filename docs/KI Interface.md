@@ -67,7 +67,7 @@ Beim Anmeldedienst muss die zugehörige Callback-URL eingetragen sein.
 Unterstützt dein Client [MCP Apps](decisions/0015-karten-im-chat-mit-mcp-apps.md), zeigt `get_year_status` die
 Steuerjahre oder die Übersicht für ein Jahr. Mit Schreibrecht kannst du in einem offenen Jahr
 „Offene Angaben klären“ oder „Jahresangaben bearbeiten“ wählen. Den Beruf aus dem Vorjahr übernimmst du
-per Klick. Für jede Ja/Nein-Frage kannst du mit „Offen“ die einzelne Antwort zurücknehmen.
+per Klick. Nach „Ja“ oder „Nein“ erscheint rechts ein Pfeil. Damit nimmst du nur diese Antwort zurück.
 „Rest trifft nicht zu“ füllt nur die offenen Felder im jeweiligen Bereich aus.
 Unter „Anlage KAP“ kannst du bei einer Bankbescheinigung auch den Steuerabzug prüfen lassen.
 Web und Chat zählen dieselben fünf Bereiche. 0 € und „Nein“ zählen als Antworten.

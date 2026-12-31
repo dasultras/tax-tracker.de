@@ -141,6 +141,7 @@ Nach der Anmeldung zieht der Schlitz das Blatt ein. Bei einem Fehler kommt es mi
 **Lucide** (`lucide-react`)
 
 - ⓘ öffnet die Feldhilfe in der Web-App (`InfoHint`) und in MCP-Karten.
+- Bei Jahresfragen erscheint `Undo2` erst nach „Ja“ oder „Nein“. Der Pfeil setzt nur diese Antwort zurück. Die 44 × 44 px rechts neben den Antworten bleiben mit 8 px Abstand reserviert.
 - ! kennzeichnet Warnungen und Fehler.
 
 # Typography

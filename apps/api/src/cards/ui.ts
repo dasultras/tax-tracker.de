@@ -36,6 +36,7 @@ const paths = {
   homeoffice: "M3 10l9-8 9 8v10q0 1-1 1h-5V13H9v8H4q-1 0-1-1z",
   fahrt: "M3 16v-4l2-2 2-5h10l2 5 2 2v5H3z M5 10h14 M5 17v2 M19 17v2 M7 14h.1 M17 14h.1",
   selected: "M5 12l4 4L19 6",
+  undo: "M9 14 4 9l5-5 M4 9h10.5a5.5 5.5 0 0 1 0 11H11",
   previous: "m15 6-6 6 6 6",
   next: "m9 6 6 6-6 6",
   other: "M5 12h14",

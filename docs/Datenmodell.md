@@ -128,7 +128,7 @@ Bei `antraege` bedeutet ein fehlender Wert „offen“ und `false` „kein Antra
 Bei Feldern mit dem Standardwert `false` hält `confirmedNo` ein ausdrückliches „Nein“ fest.
 Das gilt für ELStAM, Verlustvortrag, Rücktragsverzicht und die beiden KAP-Anträge.
 Beim Sparer-Pauschbetrag unterscheidet der Vermerk „Trifft nicht zu“ von einem leeren Feld.
-Ein eingetragener Betrag zählt auch bei 0 €. „Offen“ setzt nur das gewählte Feld auf seinen
+Ein eingetragener Betrag zählt auch bei 0 €. Eine Rücknahme setzt nur das gewählte Feld auf seinen
 Ausgangswert zurück und entfernt dessen Vermerk. Bei `antraege` entfällt der jeweilige Schlüssel.
 Die Vermerke und abgelehnte Anträge ändern weder das ELSTER-XML noch `eingabenSha256`.
 

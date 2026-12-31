@@ -3,39 +3,11 @@ import { defaultAngaben } from "../packages/shared/src/contracts/tax-year";
 import { acknowledgeEricNotice } from "./eric-notice";
 import { login } from "./login";
 import { capturePrMedia } from "./pr-media";
-import { saveYear } from "./save-year";
+import { expectAlignedAnswers, saveYear } from "./save-year";
 
-type Answer = "Offen" | "Ja" | "Nein";
+type Answer = "Ja" | "Nein";
 const option = (scope: Locator, name: RegExp, answer: Answer) =>
   scope.getByRole("radiogroup", { name }).getByRole("radio", { name: answer, exact: true });
-
-async function expectAlignedAnswers(form: Locator, wide: boolean) {
-  const groups = await form.getByRole("radiogroup").evaluateAll((nodes) =>
-    nodes.map((node) => {
-      const box = node.getBoundingClientRect();
-      const label = node.previousElementSibling!.getBoundingClientRect();
-      const options = Array.from(node.children, (child) => child.getBoundingClientRect());
-      return {
-        edges: `${Math.round(box.left)}-${Math.round(box.right)}`,
-        width: Math.round(box.width),
-        beside: label.right <= box.left,
-        sameEdges: Math.abs(label.left - box.left) < 1,
-        height: Math.min(...options.map(({ height }) => height)),
-        spread: Math.max(...options.map(({ width }) => width)) - Math.min(...options.map(({ width }) => width)),
-      };
-    }),
-  );
-  expect(groups.length).toBeGreaterThan(0);
-  expect(new Set(groups.map(({ edges }) => edges)).size).toBe(1);
-  for (const { width, beside, sameEdges, height, spread } of groups) {
-    expect(beside).toBe(wide);
-    expect(sameEdges).toBe(!wide);
-    if (wide) expect(width).toBe(248);
-    expect(height).toBeGreaterThanOrEqual(44);
-    expect(spread).toBeLessThan(1);
-  }
-  expect(await form.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
-}
 
 test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ page }) => {
   await login(page);
@@ -162,7 +134,7 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   await expect(progress).toHaveText("2 von 5");
   await page.getByRole("button", { name: /^ELStAM-Freibetrag/ }).click();
   await expect(allowance.getByLabel("Nein")).toBeChecked();
-  await allowance.getByLabel("Offen").check();
+  await page.getByRole("button", { name: /Antwort zurücknehmen.*ELStAM/ }).click();
   await expect(progress).toHaveText("1 von 5");
   await page.getByRole("link", { name: "Belege ansehen" }).click();
   await expect(page.getByRole("row").filter({ hasText: "Jahresbescheinigung Example" })).toBeVisible();
@@ -205,6 +177,18 @@ test.describe("Jahresangaben auf dem Handy", () => {
     await expect(section("Verluste")).toContainText("Offen");
     await expect(status).toHaveText("1 von 5");
     await section("ELStAM").click();
+    const undoAllowance = form.getByRole("button", { name: /Antwort zurücknehmen.*ELStAM/ });
+    await expect(form.getByRole("radio")).toHaveCount(2);
+    await expect(undoAllowance).toHaveCount(0);
+    await form.getByRole("radio", { name: "Nein" }).check();
+    await expect(undoAllowance).toHaveText("");
+    await expect(undoAllowance.locator("svg")).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(undoAllowance).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(undoAllowance).toHaveCount(0);
+    await expect(form.getByRole("radio", { checked: true })).toHaveCount(0);
+    await expect(form.getByRole("radio", { name: "Nein" })).toBeFocused();
     await form.getByRole("radio", { name: "Nein" }).check();
     await section("ELStAM").click();
     await section("Anlage KAP").click();
@@ -252,7 +236,7 @@ test.describe("Jahresangaben auf dem Handy", () => {
     const review = form.getByRole("button", { name: "Änderungen prüfen" });
     await expect(review).toBeDisabled();
     await section("Weitere Anträge").click();
-    await option(form, /Sparzulage/, "Offen").check();
+    await form.getByRole("button", { name: /Antwort zurücknehmen.*Sparzulage/ }).click();
     await expect(status).toHaveText("4 von 5");
     await expect(section("Weitere Anträge")).toContainText("1 von 2");
     await expect(option(form, /Kirchensteuer/, "Nein")).toBeChecked();
@@ -282,13 +266,18 @@ test.describe("Jahresangaben auf dem Handy", () => {
     await expect(section("Anlage KAP")).toContainText("2 von 3");
     const questions = form.getByRole("radiogroup");
     await expect(questions).toHaveCount(10);
+    await expect(form.getByRole("radio")).toHaveCount(20);
     await option(form, /Günstigerprüfung/, "Nein").press("ArrowLeft");
     await expect(option(form, /Günstigerprüfung/, "Ja")).toBeChecked();
-    const offen = form.getByRole("radio", { name: "Offen" });
-    await offen.evaluateAll((radios) => radios.forEach((radio) => radio instanceof HTMLElement && radio.click()));
-    await expect(form.getByRole("radio", { name: "Offen", checked: true })).toHaveCount(10);
+    const undo = form.getByRole("button", { name: /Antwort zurücknehmen/ });
+    await expect(undo).toHaveCount(10);
+    await expectAlignedAnswers(form, false);
+    await undo.evaluateAll((buttons) => buttons.forEach((button) => button instanceof HTMLElement && button.click()));
+    await expect(undo).toHaveCount(0);
+    await expect(form.getByRole("radio", { checked: false })).toHaveCount(20);
     await expect(status).toHaveText("1 von 5");
     await expectAlignedAnswers(form, false);
+    expect(await form.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
     await capturePrMedia(page, "jahresangaben-offen-320");
     await saveYear(page);
     expect(await stored()).toEqual({ ...defaultAngaben, beruf: "Entwicklung" });
@@ -342,7 +331,7 @@ test.describe("Jahresangaben auf dem Handy", () => {
     await expect(form.getByRole("status")).toHaveText("0 von 5");
     await section.click();
     await expect(kist).toHaveAccessibleDescription(/0 € Kirchensteuer/);
-    await expect(answer("Offen")).toBeChecked();
+    await expect(kist.getByRole("radio", { checked: true })).toHaveCount(0);
     await expect(form.getByRole("button", { name: "Änderungen prüfen" })).toBeDisabled();
     await form.getByRole("button", { name: /^Beruf/ }).click();
     await form.evaluate((node) => window.scrollBy({ top: node.getBoundingClientRect().top - 72, behavior: "instant" }));
@@ -416,7 +405,7 @@ test.describe("Jahresangaben auf dem Handy", () => {
     await expect(hint).toBeHidden();
     await form.getByRole("button", { name: /Hinweis zu .*Steuerabzug/ }).click();
     await expect(hint).toBeVisible();
-    await expect(tax("Offen")).toBeChecked();
+    await expect(form.getByRole("radio", { checked: true })).toHaveCount(0);
     const section = form.locator('[data-slot="accordion-content"]:visible');
     expect(await section.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
     await showForm();
@@ -427,7 +416,7 @@ test.describe("Jahresangaben auf dem Handy", () => {
     await tax("Nein").check();
     await expect(kap).toContainText("2 von 3");
     await expect(form.getByRole("button", { name: "Rest trifft nicht zu" })).toHaveCount(0);
-    await tax("Offen").check();
+    await form.getByRole("button", { name: /Antwort zurücknehmen.*Steuerabzug/ }).click();
     await expect(kap).toContainText("1 von 3");
     await expect(cheaper("Ja")).toBeChecked();
     await tax("Nein").check();
@@ -438,7 +427,7 @@ test.describe("Jahresangaben auf dem Handy", () => {
     await expect(progress).toHaveText("2 von 5");
     await showForm();
     await capturePrMedia(page, "jahresangaben-kap-pruefung-fehlt", "viewport");
-    await cheaper("Offen").check();
+    await form.getByRole("button", { name: /Antwort zurücknehmen.*Günstigerprüfung/ }).click();
     await form.getByRole("button", { name: /^Pauschbetrag.*Trifft nicht zu/ }).click();
     await tax("Ja").check();
     await expect(form.getByRole("alert")).toHaveCount(0);
@@ -462,7 +451,9 @@ test.describe("Jahresangaben auf dem Handy", () => {
     await form.getByRole("button", { name: /Hinweis zu .*Verlustvortrag laut Bescheid/ }).click();
     await expect(page.getByText(/Feststellungsbescheid zum 31.12.2025/)).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(option(form, /Verlustvortrag laut/, "Offen")).toBeChecked();
+    await expect(
+      form.getByRole("radiogroup", { name: /Verlustvortrag laut/ }).getByRole("radio", { checked: true }),
+    ).toHaveCount(0);
     await expect(form.getByRole("button", { name: "Übernehmen" })).toHaveCount(0);
 
     await page.setViewportSize({ width: 320, height: 800 });
@@ -620,7 +611,7 @@ test("zeigt wegen Lohnersatz erst mit Arbeitslohn die Pflichtveranlagung mit Fri
   await expect(review.getByText(/Arbeitnehmer-Sparzulage/)).toBeVisible();
   await expect(review.getByText("Rücktragsverzicht (allgemein)")).toBeVisible();
   await review.getByRole("button", { name: "Zurück" }).click();
-  await waiver("Offen").check();
+  await form.getByRole("button", { name: /Antwort zurücknehmen.*Rücktragsverzicht.*allgemein/ }).click();
   await page.getByRole("button", { name: "Änderungen prüfen" }).click();
   await expect(review.getByText(/Verzicht/)).toHaveCount(0);
   await review.getByRole("button", { name: "Entwurf speichern" }).click();
@@ -629,7 +620,7 @@ test("zeigt wegen Lohnersatz erst mit Arbeitslohn die Pflichtveranlagung mit Fri
   await expect(page.getByLabel("Erläuterung", { exact: true })).toHaveValue("Bitte prüfen.");
   await page.getByRole("button", { name: /Weitere Anträge/ }).click();
   await expect(allowance("Ja")).toBeChecked();
-  await allowance("Offen").check();
+  await form.getByRole("button", { name: /Antwort zurücknehmen.*Sparzulage/ }).click();
   await page.getByRole("button", { name: "Änderungen prüfen" }).click();
   await expect(review.getByRole("listitem")).toHaveText("Arbeitnehmer-SparzulageJa → Offen");
   await review.getByRole("button", { name: "Zurück" }).click();

@@ -28,6 +28,7 @@ import {
   progressLabel,
   progressTitle,
   skipLabel,
+  undoAnswerLabel,
   yearAnswers,
   yearLabels,
 } from "@tax-tracker/shared/year-help";
@@ -97,23 +98,36 @@ function choices(field: YearChoice, editable: boolean, allowYes: boolean, answer
   group.role = "radiogroup";
   group.setAttribute("aria-labelledby", `${field}-label`);
   group.setAttribute("aria-describedby", `${field}-help`);
-  const radios = new Map<YearAnswer, HTMLInputElement>();
+  const radios = new Map<boolean, HTMLInputElement>();
+  const focus = () => group.querySelector<HTMLInputElement>(":checked")?.focus();
+  const undo = button(
+    "",
+    "sub",
+    () => {
+      focus();
+      show(null);
+      answer(null);
+    },
+    "undo",
+  );
+  undo.ariaLabel = undoAnswerLabel(field);
   for (const [value, text] of yearAnswers) {
     const radio = el("input");
     radio.type = "radio";
     radio.name = field;
     radio.disabled = !editable || (value === true && !allowYes);
-    radio.addEventListener("change", () => answer(value));
+    radio.addEventListener("change", () => {
+      undo.hidden = false;
+      answer(value);
+    });
     radios.set(value, radio);
     group.append(el("label", "", radio, text));
   }
-  return {
-    nodes: [group],
-    show: (value) => {
-      radios.get(value)!.checked = true;
-    },
-    focus: () => group.querySelector<HTMLInputElement>(":checked")?.focus(),
-  };
+  function show(value: YearAnswer) {
+    for (const [choice, radio] of radios) radio.checked = value === choice;
+    undo.hidden = !editable || value === null;
+  }
+  return { nodes: [el("div", "answer-row", group, undo)], show, focus };
 }
 
 function amount(answer: Answer): Control {
@@ -247,7 +261,7 @@ export function annualForm(
     controls.set(field, control);
     const node = el("div", "question", el("div", "row", name, info), ...control.nodes, help);
     if (field === "antraege.spar_zulage" && sparzulageHinweis) {
-      control.nodes[0]!.setAttribute("aria-describedby", `${savingsHint.id} ${help.id}`);
+      node.querySelector('[role="radiogroup"]')!.setAttribute("aria-describedby", `${savingsHint.id} ${help.id}`);
       node.append(savingsHint);
     }
     return node;

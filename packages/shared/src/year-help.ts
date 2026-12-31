@@ -1,8 +1,14 @@
-import { SPARER_PB, yearQuestions, type YearAnswer, type YearField, type YearQuestion } from "./contracts/tax-year";
+import {
+  SPARER_PB,
+  yearQuestions,
+  type YearAnswer,
+  type YearChoice,
+  type YearField,
+  type YearQuestion,
+} from "./contracts/tax-year";
 import { formatEuro } from "./euro";
 
 export const yearAnswers = [
-  [null, "Offen"],
   [true, "Ja"],
   [false, "Nein"],
 ] as const;
@@ -10,7 +16,11 @@ export const yearAnswers = [
 export function answerText(field: YearField, answer: YearAnswer) {
   if (typeof answer === "number") return formatEuro(answer / 100);
   if (answer === false && field === SPARER_PB) return "Trifft nicht zu";
-  return yearAnswers.find(([value]) => value === answer)![1];
+  return yearAnswers.find(([value]) => value === answer)?.[1] ?? "Offen";
+}
+
+export function undoAnswerLabel(field: YearChoice) {
+  return `Antwort zurücknehmen · ${answerLabels[field]}`;
 }
 
 export const amountError = "Gib einen Betrag ab 0 € ein.";
