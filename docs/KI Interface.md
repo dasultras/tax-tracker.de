@@ -78,6 +78,11 @@ Feiertage von den Fahrt- und Homeoffice-Tagen aus Wochenregeln ab. Deine Ausnahm
 
 Die Karte `get_antraege(jahr)` zeigt Sparzulage, Kirchensteuer auf Kapitalerträge, Günstigerprüfung und
 Verlustfeststellung. Das Info-Symbol zeigt die Folgen. „Speichern“ bestätigt die Auswahl.
+Hast du im Vorjahr die Sparzulage beantragt und die Erklärung nachweislich abgegeben, fragen
+`get_antraege` und der Jahrescheck über `sparzulageHinweis` nach vermögenswirksamen Leistungen.
+Die Frage entfällt nach deiner Entscheidung. Der Abgleich mit Religion und Bankbescheinigungen
+sowie der Hinweis aus einer VL-Bescheinigung bleiben in der Web-App.
+
 Die Prüfung des Steuerabzugs der Bank und den Verzicht auf Verlustrücktrag bestätigst du im Chat.
 Bei `get_profile_status` führt „Einrichtung fortsetzen“ zum nächsten offenen Schritt (`setupUrl`).
 „Profil ändern“ (`profileUrl`) und „Zertifikate verwalten“ (`certificateUrl`) bleiben auch danach verfügbar.

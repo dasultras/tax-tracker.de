@@ -97,17 +97,33 @@ export async function showTask(initial: Task, signal: AbortSignal) {
       input.disabled = !editable;
       const saved = key === "guenstiger" ? kap[key] : (antraege[key] ?? false);
       input.checked = saved;
-      input.addEventListener("change", () => {
-        if (input.checked === saved) delete changes[key];
+      const help = el("small", "sub", requestHelp[key]);
+      help.hidden = true;
+      help.id = `${key}-help`;
+      const hint = key === "spar_zulage" && data.sparzulageHinweis ? el("p", "sub", data.sparzulageHinweis) : null;
+      function change() {
+        if (hint) {
+          hint.remove();
+          input.setAttribute("aria-describedby", help.id);
+        }
+        if (!hint && input.checked === saved) delete changes[key];
         else changes[key] = input.checked;
         dirty = Object.keys(changes).length > 0;
         save.disabled = !dirty;
         notice.textContent = "";
-      });
-      const help = el("small", "sub", requestHelp[key]);
-      help.hidden = true;
-      help.id = `${key}-help`;
-      input.setAttribute("aria-describedby", help.id);
+      }
+      input.addEventListener("change", change);
+      if (hint) {
+        hint.id = `${key}-hint`;
+        if (editable)
+          hint.append(
+            button("Kein Antrag", "", () => {
+              change();
+              input.focus();
+            }),
+          );
+      }
+      input.setAttribute("aria-describedby", hint ? `${hint.id} ${help.id}` : help.id);
       const info = button(
         "",
         "sub",
@@ -120,7 +136,9 @@ export async function showTask(initial: Task, signal: AbortSignal) {
       info.ariaLabel = `Hinweis zu „${requestLabels[key]}“`;
       info.ariaExpanded = "false";
       info.setAttribute("aria-controls", help.id);
-      list.append(el("div", "request", label, info, input, help));
+      const request = el("div", "request", label, info, input, help);
+      if (hint) request.append(hint);
+      list.append(request);
     }
     card.replaceChildren(el("h2", "", `Anträge ${jahr}`), list);
     if (editable) card.append(el("div", "actions", save));
@@ -165,7 +183,11 @@ export async function showTask(initial: Task, signal: AbortSignal) {
         return;
       }
       dirty = false;
-      current = { jahr, ...updated.data };
+      current = {
+        jahr,
+        ...updated.data,
+        sparzulageHinweis: updated.data.antraege.spar_zulage === undefined ? data.sparzulageHinweis : undefined,
+      };
       requests(card, current, true, "Anträge gespeichert.");
       const summary = Object.entries(changes).map(([field, checked]) => `${field} ${checked ? "an" : "aus"}`);
       reportChange(`Anträge für ${jahr} gespeichert (${summary.join(", ")}).`);

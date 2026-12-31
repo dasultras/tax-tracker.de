@@ -74,7 +74,7 @@ export const requestValues = z.object({
 });
 const webUrl = z.url({ protocol: /^https?$/ });
 export const taskCard = z.union([
-  z.extend(requestValues, { jahr: z.number() }),
+  z.extend(requestValues, { jahr: z.number(), sparzulageHinweis: optionalString }),
   z.object({
     jahr: z.number(),
     entries: z.array(z.object({ titel: z.string(), amountCent })),

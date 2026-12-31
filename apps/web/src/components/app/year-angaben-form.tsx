@@ -30,7 +30,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { getBrowserApi } from "@/lib/api-client";
-import { formatAmount, formatEuro } from "@/lib/format";
+import { formatAmount, formatEuro, plural } from "@/lib/format";
 import { errorMessage } from "./certificate-upload";
 import { changeEuro, SELECT_CLASS } from "./entry-fields";
 import { recheckElster } from "./elster-recheck";
@@ -61,6 +61,7 @@ const losses = [
   ["verlust.verzicht_ruecktrag_so23", "Kein Rücktrag (Verkäufe)", waiverHelp.verzicht_ruecktrag_so23],
 ] as const;
 const decisions = [...capital, ...requests, ...losses];
+type RequestHint = { text: string; optional: boolean };
 
 function sectionFor(field: string) {
   if (field.startsWith("verlust.") || field === "antraege.verlustfeststellung") return "verlust.vortrag_festgestellt";
@@ -72,12 +73,14 @@ function AngabeCheckbox({
   name,
   error,
   help,
+  hint,
   children,
 }: {
   control: Control<YearAngaben>;
   name: (typeof decisions)[number][0] | "belege_nachgereicht";
   error?: string;
   help?: string;
+  hint?: RequestHint;
   children: string;
 }) {
   const id = useId();
@@ -89,17 +92,38 @@ function AngabeCheckbox({
       <div className="flex items-start justify-between gap-3 pr-2">
         <label className="flex items-start gap-2 text-sm">
           <input
+            id={id}
             type="checkbox"
             checked={value ?? false}
             className="mt-0.5 size-4 shrink-0 accent-accent"
             aria-invalid={Boolean(error)}
-            aria-describedby={error ? `${id}-error` : undefined}
+            aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
             {...field}
           />
           {children}
         </label>
         {help && <InfoHint label={children}>{help}</InfoHint>}
       </div>
+      {hint && (
+        <div className="grid gap-1 text-sm text-muted-foreground">
+          <p id={`${id}-hint`}>{hint.text}</p>
+          {hint.optional && (
+            <Button
+              type="button"
+              size="sm"
+              variant="link"
+              className="justify-self-start px-0 text-accent"
+              aria-label={`Kein Antrag für ${children}`}
+              onClick={() => {
+                field.onChange(false);
+                document.getElementById(id)?.focus();
+              }}
+            >
+              Kein Antrag
+            </Button>
+          )}
+        </div>
+      )}
       <FieldError id={`${id}-error`}>{error}</FieldError>
     </div>
   );
@@ -187,7 +211,7 @@ export function YearAngabenForm({
     setFocus,
     setValue,
     getValues,
-    formState: { errors, dirtyFields, defaultValues, isDirty, isSubmitting },
+    formState: { errors, dirtyFields, defaultValues, isSubmitting },
   } = useForm({ defaultValues: angaben, resolver: zodResolver(YearAngabenSchema) });
   const elsterError = (name: string): string | undefined =>
     get(dirtyFields, name) ? undefined : elsterErrors[name]?.text;
@@ -209,6 +233,15 @@ export function YearAngabenForm({
   const occupation = current.beruf === BERUF_PLACEHOLDER ? "" : current.beruf;
   const suggestion = !occupation && !locked ? check?.beruf : undefined;
   const disabled = locked || isSubmitting;
+  const hints: Partial<Record<(typeof decisions)[number][0], RequestHint>> = {};
+  const { spar_zulage, kist_kap } = current.antraege;
+  if (spar_zulage === undefined && check?.sparzulageHinweis)
+    hints["antraege.spar_zulage"] = { text: check.sparzulageHinweis, optional: true };
+  const { antragKonflikt, bankKonflikt, ohneAbzug } = check?.kirchensteuer ?? {};
+  const conflict = kist_kap ? antragKonflikt : bankKonflikt;
+  if (conflict) hints["antraege.kist_kap"] = { text: conflict, optional: false };
+  else if (kist_kap === undefined && ohneAbzug) hints["antraege.kist_kap"] = { text: ohneAbzug, optional: true };
+  const hintCount = Object.keys(hints).length;
 
   useEffect(() => {
     if (!focus) return;
@@ -243,7 +276,7 @@ export function YearAngabenForm({
 
   function choice([name, label, help]: (typeof decisions)[number]) {
     return (
-      <AngabeCheckbox key={name} control={control} name={name} error={elsterError(name)} help={help}>
+      <AngabeCheckbox key={name} control={control} name={name} error={elsterError(name)} help={help} hint={hints[name]}>
         {label}
       </AngabeCheckbox>
     );
@@ -455,7 +488,12 @@ export function YearAngabenForm({
             </a>
           </>,
         )}
-        {section("antraege", ListChecks, "Sparzulage, Kirchensteuer", requests.map(choice))}
+        {section(
+          "antraege",
+          ListChecks,
+          hintCount ? plural(hintCount, "Hinweis", "Hinweise") : "Sparzulage, Kirchensteuer",
+          requests.map(choice),
+        )}
       </Accordion>
       <fieldset disabled={disabled} className="grid min-w-0 gap-4 border-t pt-4">
         <AngabeCheckbox control={control} name="belege_nachgereicht" error={elsterError("belege_nachgereicht")}>
@@ -516,7 +554,7 @@ export function YearAngabenForm({
         <Button
           type="submit"
           variant="outline"
-          disabled={!isDirty || isSubmitting || locked}
+          disabled={disabled || !Object.keys(dirtyFields).length}
           className="justify-self-start"
         >
           {isSubmitting ? "Wird gespeichert …" : changes.length ? "Änderungen prüfen" : "Jahresangaben speichern"}

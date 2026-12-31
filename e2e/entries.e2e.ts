@@ -158,6 +158,85 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
 test.describe("Jahresangaben auf dem Handy", () => {
   test.use({ viewport: { width: 360, height: 800 } });
 
+  const bank = {
+    kind: "kap.bescheinigung",
+    titel: "Bankbescheinigung",
+    via: "web",
+    herkunft: "beleg",
+    payload: {
+      institut_label: "Bank",
+      ertraege_cent: 148000,
+      aktien_gewinn_cent: 0,
+      verlustbescheinigung_aktien_cent: 0,
+      verlustbescheinigung_sonst_cent: 0,
+      sparer_pb_cent: 100000,
+      kapest_cent: 12000,
+      soli_cent: 660,
+      kist_cent: 0,
+    },
+  };
+
+  test("zeigt Kirchensteuerhinweise nur am passenden Antrag und wahrt die Antragsfrist", async ({ page }) => {
+    await login(page, /^Kim/);
+    await acknowledgeEricNotice(page);
+    const profile = {
+      person: { name: "Muster", vorname: "Kim", geburtsdatum: "1990-01-01" },
+      adressen: [{ id: "home", strasse: "Musterstraße", hausnr: "1", plz: "46535", ort: "Dinslaken" }],
+      bufa: "5101",
+      bank: { keine: true },
+      staetten: [],
+    };
+    const setReligion = async (code: string) => {
+      const data = { ...profile, religion: [{ ab: "2020-01-01", code }] };
+      expect((await page.request.put("/api/v1/profile", { data })).ok()).toBe(true);
+    };
+    await setReligion("03");
+    expect((await page.request.post("/api/v1/years/2026/entries", { data: bank })).ok()).toBe(true);
+    await page.goto("/app?jahr=2026");
+    const form = page.getByRole("region", { name: "Jahresangaben" });
+    const section = form.getByRole("button", { name: /^Weitere Anträge/ });
+    const kist = form.getByRole("checkbox", { name: "Kirchensteuer (KAP)" });
+    const status = page.getByRole("region", { name: "Veranlagung" });
+    await expect(status).toContainText("31.12.2030");
+    await expect(status).not.toContainText("keine Abgabepflicht");
+    await expect(section).toContainText("1 Hinweis");
+    await expect(form.getByText("2 von 2 offen")).toBeVisible();
+    await section.click();
+    await expect(kist).toHaveAccessibleDescription(/0 € Kirchensteuer/);
+    await expect(kist).not.toBeChecked();
+    await expect(form.getByRole("button", { name: "Jahresangaben speichern" })).toBeDisabled();
+    await form.getByRole("button", { name: /^Beruf/ }).click();
+    await form.evaluate((node) => window.scrollBy({ top: node.getBoundingClientRect().top - 72, behavior: "instant" }));
+    await capturePrMedia(page, "jahresangaben-hinweise", "viewport");
+    await page.setViewportSize({ width: 320, height: 800 });
+    expect(await form.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+    await form.getByRole("button", { name: /Hinweis zu .*Kirchensteuer/ }).click();
+    await expect(page.getByText(/Hat die Bank Kirchensteuer/)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await form.getByRole("button", { name: /Kein Antrag/ }).click();
+    await expect(kist).toBeFocused();
+    await expect(section).not.toContainText("Hinweis");
+    await form.getByRole("button", { name: "Jahresangaben speichern" }).click();
+    await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
+    await page.goto("/app?jahr=2026&feld=antraege.kist_kap");
+    await expect(kist).toBeFocused();
+    await expect(section).not.toContainText("Hinweis");
+    await setReligion("11");
+    await page.reload();
+    await expect(section).not.toContainText("Hinweis");
+    await kist.check();
+    await expect(kist).toHaveAccessibleDescription(/Religionsangaben und den Antrag/);
+    await form.getByRole("button", { name: "Änderungen prüfen" }).click();
+    await page.getByRole("button", { name: "Entwurf speichern" }).click();
+    await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
+    await page.reload();
+    await expect(status).toContainText("31.12.2030");
+    await expect(kist).toBeChecked();
+    await expect(kist).toHaveAccessibleDescription(/Religionsangaben und den Antrag/);
+    await kist.uncheck();
+    await expect(section).not.toContainText("Hinweis");
+  });
+
   test("schlägt den Vorjahresberuf vor und erklärt KAP vor der Bestätigung", async ({ page }) => {
     await login(page, /^Robin/);
     const saved = await page.request.put("/api/v1/years/2025", {
@@ -173,25 +252,7 @@ test.describe("Jahresangaben auf dem Handy", () => {
     await expect(form.getByText("2 von 2 offen")).toBeVisible();
     await expect(form.getByText("Antrag für 2025 erfasst")).toBeVisible();
     await expect(form.getByRole("button", { name: "Jahresangaben speichern" })).toBeDisabled();
-    const entry = await page.request.post("/api/v1/years/2026/entries", {
-      data: {
-        kind: "kap.bescheinigung",
-        titel: "Bankbescheinigung",
-        via: "web",
-        herkunft: "beleg",
-        payload: {
-          institut_label: "Bank",
-          ertraege_cent: 148000,
-          aktien_gewinn_cent: 0,
-          verlustbescheinigung_aktien_cent: 0,
-          verlustbescheinigung_sonst_cent: 0,
-          sparer_pb_cent: 100000,
-          kapest_cent: 12000,
-          soli_cent: 660,
-          kist_cent: 0,
-        },
-      },
-    });
+    const entry = await page.request.post("/api/v1/years/2026/entries", { data: bank });
     expect(entry.ok()).toBe(true);
     await page.reload();
     await expect(form.getByText("3 von 3 offen")).toBeVisible();

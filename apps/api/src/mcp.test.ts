@@ -947,9 +947,16 @@ test("collapses Class B errors and hints independently, including year field ref
     });
     const response = await postMcp("tools/call", { name: "get_year_status", arguments: { jahr } }, tokens.access_token);
     const generic = [{ code: "profile", ref: { profile: "profile" } }];
-    expect(await rpcResult(response)).toMatchObject({
-      result: { structuredContent: { serverMeldungen: { fehler: generic, hinweise: generic } } },
+    const result = await rpcResult(response);
+    expect(result).toMatchObject({
+      result: {
+        structuredContent: {
+          serverMeldungen: { fehler: generic, hinweise: generic },
+          summary: { veranlagung: { art: "antrag", frist: "2029-12-31" } },
+        },
+      },
     });
+    expect(JSON.stringify(result)).not.toMatch(/kirchensteuer|Religionsangaben|kist-kap/i);
   } finally {
     database.$client.run("delete from tax_years where user_id = ? and jahr = ?", [user.id, jahr]);
     database.$client.run("delete from profiles where user_id = ?", [user.id]);
@@ -1577,6 +1584,47 @@ describe("MCP tools", () => {
     expect((await getTaxYear(other.user.id, args.jahr)).angaben.confirmedNo ?? []).toEqual([]);
     expect(await update({ beruf: "[geschwärzt]" })).toMatchObject({ isError: true });
   });
+
+  test.each([false, true])(
+    "only suggests the previous savings allowance until spar_zulage=%p is saved",
+    async (spar_zulage) => {
+      const args = { jahr: 2025 };
+      const requests = () => call("get_antraege", args);
+      const previous = upsertTaxYear(owner.user.id, 2024, { ...defaultAngaben, antraege: { spar_zulage: true } });
+      expect(await requests()).not.toHaveProperty("structuredContent.sparzulageHinweis");
+      const attempt = {
+        taxYearId: previous.id,
+        datenart: "ESt_2024",
+        eingabenSha256: "test",
+        ticket: "test",
+        ericCode: 0,
+        meldungen: [],
+      };
+      database
+        .insert(submissions)
+        .values({ ...attempt, mode: "sende_test" })
+        .run();
+      expect(await requests()).not.toHaveProperty("structuredContent.sparzulageHinweis");
+      database
+        .insert(submissions)
+        .values({ ...attempt, mode: "sende", ericCode: USER_CONFIRMED_ERIC_CODE })
+        .run();
+      const hint = expect.stringContaining("vermögenswirksame Leistungen");
+      expect(await requests()).toMatchObject({
+        structuredContent: { sparzulageHinweis: hint, antraege: { spar_zulage: false } },
+      });
+      expect(await call("get_year_status", args)).toMatchObject({
+        structuredContent: { jahrescheck: { sparzulageHinweis: hint, offen: ["beruf"] } },
+      });
+      expect(await call("get_antraege", args, other.tokens.access_token)).not.toHaveProperty(
+        "structuredContent.sparzulageHinweis",
+      );
+      const saved = await call("update_year_angaben", { ...args, antraege: { spar_zulage } });
+      expect(saved).toHaveProperty("structuredContent.angaben.antraege.spar_zulage", spar_zulage);
+      expect(saved).not.toHaveProperty("structuredContent.jahrescheck.sparzulageHinweis");
+      expect(await requests()).not.toHaveProperty("structuredContent.sparzulageHinweis");
+    },
+  );
 
   test("reads requests before a year exists and keeps a stored allowance on conflict", async () => {
     const args = { jahr: 2025 };
@@ -2411,7 +2459,10 @@ describe("MCP tools", () => {
         },
       },
     });
-    expect(JSON.stringify(kapStatus)).not.toMatch(/kap-kist-antrag|kist_kap|Kirchensteuer/);
+    expect(JSON.stringify(kapStatus)).not.toMatch(/kap-kist-antrag|kist_kap|Kirchensteuer|Bankbescheinigung/);
+    expect(JSON.stringify(await call("get_antraege", { jahr }))).not.toMatch(
+      /kap-kist-antrag|Bankbescheinigung|Religionsangaben/,
+    );
     expect(
       await call("update_year_angaben", { jahr, beruf: "Softwareentwickler", kap: { guenstiger: true } }),
     ).toMatchObject({

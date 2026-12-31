@@ -20,9 +20,10 @@ export const kapHelp = {
 };
 
 export const requestHelp = {
-  spar_zulage: "Das Finanzamt prüft deinen Anspruch auf eine Zulage für vermögenswirksame Leistungen.",
+  spar_zulage:
+    "Für vermögenswirksame Leistungen zählen Anlageform und zu versteuerndes Einkommen. Prüfe, ob du der Datenübermittlung beim Anbieter zugestimmt hast.",
   kist_kap:
-    "Fehlt der Abzug der Bank trotz Kirchensteuerpflicht, setzt das Finanzamt die Kirchensteuer auf Kapitalerträge fest.",
+    "Fehlt die fällige Kirchensteuer, gib die einbehaltene Kapitalertragsteuer an. Hat die Bank Kirchensteuer abgezogen, ist der Antrag freiwillig.",
   verlustfeststellung: "Das Finanzamt stellt den verbleibenden Verlust für spätere Jahre fest.",
   guenstiger: kapHelp.guenstiger,
 } satisfies Record<keyof typeof requestLabels, string>;

@@ -470,8 +470,13 @@ button:enabled:active {
 .request button {
   padding: 0;
 }
-.request small {
+.request small,
+.request p {
   grid-column: 1 / -1;
+}
+.request p button {
+  display: flex;
+  color: var(--berry);
 }
 .request:has(input:enabled) :is(label, input) {
   cursor: pointer;

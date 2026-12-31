@@ -42,5 +42,5 @@ export async function loadFieldValidation(jahr: SupportedTaxYear, fieldOf: (ref:
         }
       : { text: meldung.text, summary, eric };
   }
-  return { errors, jahrescheck: data.jahrescheck };
+  return { errors, jahrescheck: { ...data.jahrescheck, kirchensteuer: data.kirchensteuer } };
 }

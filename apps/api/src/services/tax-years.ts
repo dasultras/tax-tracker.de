@@ -106,6 +106,16 @@ export function wasSent(db: YearReader, yearId: string): boolean {
   return sent !== undefined;
 }
 
+export function previousYearContext(db: YearReader, userId: string, jahr: number, angaben: YearAngaben) {
+  const prior = supportedTaxYearSchema.safeParse(jahr - 1);
+  const previous = prior.success ? findTaxYear(db, userId, prior.data) : undefined;
+  const sparzulageHinweis =
+    angaben.antraege.spar_zulage === undefined && previous?.angaben.antraege.spar_zulage && wasSent(db, previous.id)
+      ? `Hattest du ${jahr} wieder vermögenswirksame Leistungen?`
+      : undefined;
+  return { previous: previous?.angaben, sparzulageHinweis };
+}
+
 function readArbeitsmittel(db: YearReader, owner: { userId: string } | { yearId: string }) {
   return db.query.entries
     .findMany({

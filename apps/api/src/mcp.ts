@@ -82,6 +82,7 @@ import {
   findTaxYear,
   listTaxYears,
   patchTaxYearAngaben,
+  previousYearContext,
   readYearEntries,
   TaxYearError,
   yearSummary,
@@ -419,9 +420,12 @@ function registerTaxReadTools(server: McpServer, userId: string, canWrite: boole
     ({ jahr }) =>
       readToolResult(userId, (tx) => {
         const year = findTaxYear(tx, userId, jahr);
-        const { antraege, kap } = year?.angaben ?? defaultAngaben;
+        const angaben = year?.angaben ?? defaultAngaben;
+        const { antraege, kap } = angaben;
+        const writable = cardWritable(tx, year?.id, true);
         return {
           jahr,
+          sparzulageHinweis: writable ? previousYearContext(tx, userId, jahr, angaben).sparzulageHinweis : undefined,
           antraege: {
             spar_zulage: antraege.spar_zulage ?? false,
             kist_kap: antraege.kist_kap ?? false,
@@ -429,7 +433,7 @@ function registerTaxReadTools(server: McpServer, userId: string, canWrite: boole
           },
           kap: { guenstiger: kap.guenstiger },
           hilfen: requestHelp,
-          _meta: { canWrite: cardWritable(tx, year?.id, canWrite) },
+          _meta: { canWrite: canWrite && writable },
         };
       }),
   );

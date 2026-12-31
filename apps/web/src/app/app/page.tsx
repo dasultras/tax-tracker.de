@@ -113,6 +113,10 @@ export default async function UebersichtPage({
                 Lohnsteuerbescheinigung erfassen
               </Link>
             </p>
+          ) : !locked && (jahrescheck?.kirchensteuer?.ohneAbzug || year?.angaben.antraege.kist_kap) ? (
+            <p className="mt-2 text-sm text-muted-foreground">
+              Für die Kirchensteuer auf Kapitalerträge kann eine eigene Erklärungspflicht gelten.
+            </p>
           ) : (
             <p className="mt-2 text-sm text-muted-foreground">
               Aus deinen erfassten Angaben ergibt sich keine Abgabepflicht.

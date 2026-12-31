@@ -14,12 +14,7 @@ import type { TaxRef } from "@tax-tracker/shared/steuer/berechne";
 import { BLOCKED_HERSTELLER_IDS, buildEst, mapEstFields, type EstTrace } from "@tax-tracker/shared/steuer/build-est";
 import { FELDER } from "@tax-tracker/shared/steuer/felder";
 import { kapHelp, waiverHelp } from "@tax-tracker/shared/year-help";
-import {
-  DATENART,
-  steuerjahrAbgeschlossen,
-  supportedTaxYearSchema,
-  type SupportedTaxYear,
-} from "@tax-tracker/shared/steuer/jahreswerte";
+import { DATENART, steuerjahrAbgeschlossen, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { database } from "../db";
 import { logEvent } from "../logger";
 import { usableCertificate } from "./certificates";
@@ -34,6 +29,7 @@ import {
   findTaxYear,
   isValidEricCode,
   loadYear,
+  previousYearContext,
   submittingTaxYears,
   TaxYearError,
   UNCONFIRMED_TRANSMISSION_MESSAGE,
@@ -127,8 +123,7 @@ export function readYearValidation(tx: YearReader, userId: string, jahr: Support
   const { entries, equipment, result, status, history, latest, transmission } = state;
   const hash = state.hash();
   const { eingaben, vorschau, hinweise } = result;
-  const priorYear = supportedTaxYearSchema.safeParse(jahr - 1);
-  const previous = priorYear.success && !transmission ? findTaxYear(tx, userId, priorYear.data)?.angaben : undefined;
+  const { previous, sparzulageHinweis } = transmission ? {} : previousYearContext(tx, userId, jahr, eingaben.angaben);
   const relevant: YearQuestion[] = ["beruf"];
   if (result.bescheinigtCent > 0) relevant.push("kap");
   if (eingaben.lstb.length) relevant.push("elstam_freibetrag");
@@ -143,6 +138,7 @@ export function readYearValidation(tx: YearReader, userId: string, jahr: Support
   const unconfirmedTransmission = history.find(
     ({ mode, ericCode }) => mode === "sende" && ericCode === UNCONFIRMED_ERIC_CODE,
   );
+  const locked = transmission || unconfirmedTransmission || (state.year && submittingTaxYears.has(state.year.id));
   const submission = latest ? serializeSubmission(latest, hash) : null;
   const refs = [...fehler, ...hinweise, ...(submission?.stale === false ? submission.meldungen : [])];
   const referenced = new Set(refs.flatMap(({ ref }) => (ref && "entryIds" in ref ? ref.entryIds : [])));
@@ -158,9 +154,11 @@ export function readYearValidation(tx: YearReader, userId: string, jahr: Support
     hash,
     view: {
       status,
+      kirchensteuer: locked ? undefined : result.kirchensteuer,
       jahrescheck: {
         relevant,
         offen,
+        sparzulageHinweis: locked ? undefined : sparzulageHinweis,
         bescheinigtCent: result.bescheinigtCent,
         beruf:
           offen.includes("beruf") && previous && !isYearQuestionOpen(previous, "beruf") ? previous.beruf : undefined,

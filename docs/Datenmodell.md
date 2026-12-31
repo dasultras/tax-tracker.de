@@ -124,6 +124,17 @@ wenn der Nutzer ausdrücklich mit „Nein“ geantwortet hat. Ein `false` ohne d
 auch in bestehenden Jahren. Bei „Ja“ und „Offen“ entfällt der Vermerk.
 Die Liste fließt weder in das ELSTER-XML noch in `eingabenSha256` ein.
 
+Bei `antraege.spar_zulage` und `antraege.kist_kap` bedeutet ein fehlender Wert „noch nicht entschieden“.
+„Kein Antrag“ speichert `false`. Hinweise ändern weder die Auswahl noch die Zahl der offenen Fragen.
+Eine Nachfrage zur Sparzulage erscheint, wenn die bestätigte Vorjahreserklärung den Antrag enthält.
+Die [Abrufvorschau](decisions/0014-belegabruf-mit-vorschau.md) verlinkt den Antrag bei einer VL-Bescheinigung
+(`VaSt_VWL`) nur, wenn Person und Meldejahr übereinstimmen. Sie erzeugt keinen Eintrag.
+
+Der Antrag auf Festsetzung der Kirchensteuer ändert weder Veranlagungsart noch Frist.
+Hat die Bank Kirchensteuer einbehalten, ist der Antrag freiwillig. Fehlt ein erforderlicher Abzug,
+gilt eine eigene Erklärungspflicht ([§ 51a Abs. 2d EStG](https://www.gesetze-im-internet.de/estg/__51a.html)).
+Aus einem erfassten Nullbetrag allein lässt sich diese Pflicht nicht ableiten.
+
 | Schlüssel                                                                                                  | ERiC-Anker & Pfad (live verifiziert)                                                                                                     | Format / Regel                                                                                                                                                                                                                        |
 | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `beruf`                                                                                                    | `ESt1A/Allg/A/E0100403`                                                                                                                  | `TXT(25)`, aus Vorjahr vorbelegbar                                                                                                                                                                                                    |
