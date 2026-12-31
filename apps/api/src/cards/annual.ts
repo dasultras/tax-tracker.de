@@ -23,7 +23,6 @@ import {
   answerHelp,
   answerLabels,
   answerText,
-  kapCheckHint,
   progressLabel,
   progressTitle,
   skipLabel,
@@ -34,7 +33,7 @@ import {
 import { app, button, el, icon, reportChange, row } from "./ui";
 
 type Requests = Extract<ReturnType<typeof taskCard.parse>, { antraege: object }>;
-type Editor = ReturnType<typeof yearEditor.parse> & { hasKapCertificate: boolean };
+type Editor = ReturnType<typeof yearEditor.parse>;
 type Control = { nodes: HTMLElement[]; show: (answer: YearAnswer) => void; focus: () => void };
 type Answer = (answer: YearAnswer) => void;
 
@@ -204,6 +203,8 @@ export function annualForm(
   savingsHint.id = "savings-hint";
   const kapError = el("p", "error");
   kapError.role = "alert";
+  const kapHint = el("p", "sub");
+  kapHint.role = "status";
   const groups = new Map<YearQuestion, { state: HTMLElement; action: HTMLButtonElement }>();
   const form = el("div", "annual-form");
   if (editor && job) {
@@ -243,7 +244,7 @@ export function annualForm(
 
   function question(field: YearField) {
     const label = answerLabels[field];
-    const needsCertificate = field === "kap.ueberpruefung" && !editor?.hasKapCertificate;
+    const needsCertificate = field === "kap.ueberpruefung" && !editor?.jahrescheck.hasKapCertificate;
     const text = `${helps[field] ?? ""}${needsCertificate ? " Dafür brauchst du eine Jahressteuerbescheinigung." : ""}`;
     const { info, help } = hint(field, label, text);
     const name = el("span", "", label);
@@ -259,6 +260,7 @@ export function annualForm(
     control.show(saved(field));
     controls.set(field, control);
     const node = el("div", "question", el("div", "row", name, info), ...control.nodes, help);
+    if (field === "kap.guenstiger") node.append(kapHint);
     if (field === "antraege.spar_zulage" && sparzulageHinweis) {
       node.querySelector('[role="radiogroup"]')!.setAttribute("aria-describedby", `${savingsHint.id} ${help.id}`);
       node.append(savingsHint);
@@ -271,8 +273,13 @@ export function annualForm(
     else draft.set(field, answer);
   }
 
+  function current(field: YearField) {
+    const answer = draft.get(field);
+    return answer === undefined ? saved(field) : answer;
+  }
+
   function yearDraft({ angaben, jahrescheck }: Editor) {
-    return yearProgress(mergeYearAnswers({ ...defaultAngaben, ...angaben }, patch), jahrescheck.relevant);
+    return yearProgress(mergeYearAnswers({ ...defaultAngaben, ...angaben }, patch), jahrescheck.relevant, jahrescheck);
   }
 
   function pending(key: YearQuestion) {
@@ -287,13 +294,13 @@ export function annualForm(
       if (answer !== undefined)
         rows.push(row(answerLabels[field], `${answerText(field, saved(field))} → ${answerText(field, answer)}`));
     }
-    const requested = draft.get("antraege.spar_zulage");
-    savingsHint.hidden = (requested === undefined ? saved("antraege.spar_zulage") : requested) !== null;
+    savingsHint.hidden = current("antraege.spar_zulage") !== null;
+    let hintText = "";
     if (editor) {
-      const { abschnitte, skip, kapCheckMissing, ...year } = yearDraft(editor);
+      const { abschnitte, skip, kapProblem, kapErrors, kapHint: entryHint, offen } = yearDraft(editor);
       for (const [key, { action, state }] of groups) {
         const { beantwortet, gesamt } = abschnitte[key];
-        const failed = key === "kap" && kapCheckMissing;
+        const failed = key === "kap" && !!kapProblem;
         const done = !failed && beantwortet === gesamt;
         action.hidden = !skip[key];
         action.textContent = skipLabel(beantwortet);
@@ -301,15 +308,20 @@ export function annualForm(
         state.classList.toggle("ok", done);
         state.classList.toggle("error", failed);
         state.role = done || failed ? "img" : null;
-        state.ariaLabel = done ? "Erledigt" : failed ? "Prüfung fehlt" : null;
+        state.ariaLabel = done ? "Erledigt" : failed ? "Angaben prüfen" : null;
         state.replaceChildren(
           done || failed ? icon(done ? "selected" : "alert") : beantwortet ? `${beantwortet} von ${gesamt}` : "Offen",
         );
       }
-      const missing = kapCheckMissing ? kapCheckHint : "";
+      const missing = kapErrors.map(({ text }) => text).join(" ");
       if (kapError.textContent !== missing) kapError.textContent = missing;
-      progress.textContent = progressLabel(year.offen);
+      hintText = entryHint ?? "";
+      progress.textContent = progressLabel(offen);
+    } else if ("guenstigerHinweis" in data && current("kap.guenstiger")) {
+      hintText = data.guenstigerHinweis ?? "";
     }
+    if (kapHint.textContent !== hintText) kapHint.textContent = hintText;
+    kapHint.hidden = !hintText;
     const allowance = draft.get(SPARER_PB);
     next.disabled = !rows.length || (typeof allowance === "number" && allowance < 0);
     notice.textContent = "";

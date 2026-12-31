@@ -263,6 +263,7 @@ export async function testCards(
   await option(/Sparzulage/, "Nein").press("ArrowLeft");
   await expect(option(/Sparzulage/, "Ja")).toBeChecked();
   await option(/Günstigerprüfung/, "Ja").check();
+  await expect(frame.getByText(/sonst fehlt die Günstigerprüfung/)).toBeVisible();
   await backToChat();
   await expect(option(/Sparzulage/, "Ja")).toBeChecked();
   await fit(552);
@@ -917,7 +918,7 @@ export async function testCards(
     await tax("Nein").check();
     await option(/Günstigerprüfung/, "Nein").check();
     await excluded.click();
-    await expect(frame.getByRole("img", { name: "Prüfung fehlt" })).toBeVisible();
+    await expect(frame.getByRole("img", { name: "Angaben prüfen" })).toBeVisible();
     await expect(frame.getByText("Wähle eine Prüfung für die Anlage KAP.")).toBeVisible();
     await fit(320);
     await capturePrMedia(page, "year-kap-check-missing");
@@ -937,6 +938,14 @@ export async function testCards(
     await expect(tax("Ja")).toBeChecked();
     await expect(progress).toHaveText("5 von 5");
     await expect(done).toHaveCount(4);
+    await option(/Günstigerprüfung/, "Ja").check();
+    await unusedAllowance.fill("100");
+    await expect(progress).toHaveText("4 von 5");
+    await expect(done).toHaveCount(3);
+    await expect(frame.getByText(/Bei Günstigerprüfung muss/)).toBeVisible();
+    await excluded.click();
+    await option(/Günstigerprüfung/, "Nein").check();
+    await expect(progress).toHaveText("5 von 5");
     await fit(320);
     await capturePrMedia(page, "year-answers");
     await check.click();

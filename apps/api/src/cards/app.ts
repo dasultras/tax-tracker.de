@@ -93,12 +93,11 @@ app.ontoolresult = async (result) => {
     if (!updated || response?.["_meta"]?.canWrite !== true) return;
     const editor = yearEditor.safeParse(response.structuredContent);
     if (!editor.success) return;
-    const formData = { ...editor.data, hasKapCertificate: response["_meta"]?.hasKapCertificate === true };
     const label = editor.data.jahrescheck.offen.length ? "Offene Angaben klären" : "Jahresangaben bearbeiten";
     const edit = button(label, "primary", () => {
       if (busy || !card) return;
       busy = true;
-      annualForm(card, formData, true, signal, (text) => {
+      annualForm(card, editor.data, true, signal, (text) => {
         busy = false;
         void refresh(text);
       });
@@ -169,7 +168,7 @@ function renderYear(data: YearOverview, valid: unknown, failed = false) {
         const section = abschnitte?.[key];
         if (!section?.beantwortet) return yearLabels[key];
         const { beantwortet, gesamt } = section;
-        return `${yearLabels[key]} (${beantwortet === gesamt ? "Prüfung wählen" : `${beantwortet}/${gesamt}`})`;
+        return `${yearLabels[key]} (${beantwortet === gesamt ? "prüfen" : `${beantwortet}/${gesamt}`})`;
       });
       card.append(el("p", "hint sub", "Noch offen · ", names.join(", ")));
     }

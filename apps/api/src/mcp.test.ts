@@ -1581,6 +1581,13 @@ describe("MCP tools", () => {
       structuredContent: { jahrescheck: { offen: [] } },
     });
     expect((await getValidation(other.user.id, args.jahr)).eingabenSha256).toBe(before.eingabenSha256);
+    expect(await update({ kap: { guenstiger: true } })).toMatchObject({
+      structuredContent: {
+        jahrescheck: { offen: ["kap"] },
+        serverMeldungen: { fehler: [], hinweise: [{ code: "kap-guenstiger-ohne-eintraege" }] },
+      },
+    });
+    await update({ kap: { guenstiger: false } });
     expect(await update({ verlust: { vortrag_festgestellt: null } })).toMatchObject({
       structuredContent: { jahrescheck: { offen: ["verlust.vortrag_festgestellt"] } },
     });

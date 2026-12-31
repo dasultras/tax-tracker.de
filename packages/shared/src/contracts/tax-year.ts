@@ -160,10 +160,45 @@ export function isYearQuestionOpen(angaben: YearAngaben, field: "beruf" | "kap")
   return !angaben.kap.guenstiger && !angaben.kap.ueberpruefung;
 }
 
-export function yearProgress(angaben: YearAngaben, relevant: readonly YearQuestion[]) {
-  const needsKap = relevant.includes("kap") && isYearQuestionOpen(angaben, "kap");
-  const kapCheckMissing =
-    needsKap && factAnswer(angaben, "kap.guenstiger") === false && factAnswer(angaben, "kap.ueberpruefung") === false;
+type KapContext = { hasKapCertificate: boolean; hasKapEntries: boolean };
+
+export const kapEntryHint = "Erfasse Kapitalerträge, sonst fehlt die Günstigerprüfung.";
+
+export function kapChecks(angaben: YearAngaben, required: boolean, context: KapContext | null) {
+  const { kap } = angaben;
+  const needsKap = required && isYearQuestionOpen(angaben, "kap");
+  const fehler: { code: string; text: string; ref: { angabe: "kap" | (typeof answerSections.kap)[number] } }[] = [];
+  if (needsKap)
+    fehler.push({
+      code: "kap-antrag",
+      text: "Wähle eine Prüfung für die Anlage KAP.",
+      ref: { angabe: "kap" },
+    });
+  if (kap.ueberpruefung && context?.hasKapCertificate === false)
+    fehler.push({
+      code: "kap-ueberpruefung-ohne-bescheinigung",
+      text: "Ergänze die Jahressteuerbescheinigung der Bank.",
+      ref: { angabe: "kap.ueberpruefung" },
+    });
+  if (kap.guenstiger && (kap.sparer_pb_nicht_erklaert_cent ?? 0) > 0)
+    fehler.push({
+      code: "kap-guenstiger-sppb-nicht-erklaert",
+      text: "Bei Günstigerprüfung muss der Pauschbetrag für übrige Erträge 0 € sein.",
+      ref: { angabe: SPARER_PB },
+    });
+  const hinweis =
+    kap.guenstiger && context?.hasKapEntries === false
+      ? { code: "kap-guenstiger-ohne-eintraege", text: kapEntryHint, ref: { angabe: "kap.guenstiger" } }
+      : undefined;
+  return { fehler, hinweis, needsKap };
+}
+
+export function yearProgress(angaben: YearAngaben, relevant: readonly YearQuestion[], context: KapContext | null) {
+  const { fehler, hinweis, needsKap } = kapChecks(angaben, relevant.includes("kap"), context);
+  const bothDeclined =
+    factAnswer(angaben, "kap.guenstiger") === false && factAnswer(angaben, "kap.ueberpruefung") === false;
+  const kapErrors = needsKap && !bothDeclined ? [] : fehler;
+  const kapProblem = kapErrors[0] ?? hinweis;
   const offen: YearQuestion[] = [];
   const skip: Partial<Record<YearQuestion, YearField[]>> = {};
   const abschnitte = {} as Record<YearQuestion, { beantwortet: number; gesamt: number }>;
@@ -180,13 +215,13 @@ export function yearProgress(angaben: YearAngaben, relevant: readonly YearQuesti
       return answer === null || (typeof answer === "number" && answer < 0);
     });
     abschnitte[key] = { beantwortet: fields.length - pending.length, gesamt: fields.length };
-    if (pending.length || (key === "kap" && kapCheckMissing)) offen.push(key);
+    if (pending.length || (key === "kap" && kapProblem)) offen.push(key);
     if (!pending.length || key === "elstam_freibetrag" || (pending.length === 1 && pending[0] === SPARER_PB)) continue;
     if (key === "kap" && (needsKap || (angaben.kap.sparer_pb_nicht_erklaert_cent ?? 0) < 0)) continue;
     if (key === "verlust.vortrag_festgestellt" && relevant.includes(key) && pending.includes(key)) continue;
     skip[key] = pending;
   }
-  return { abschnitte, offen, skip, kapCheckMissing };
+  return { abschnitte, offen, skip, kapProblem, kapErrors, kapHint: hinweis?.text };
 }
 
 export const defaultAngaben: YearAngaben = {

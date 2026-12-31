@@ -24,7 +24,6 @@ export function undoAnswerLabel(field: YearChoice) {
 }
 
 export const amountError = "Gib einen Betrag ab 0 € ein.";
-export const kapCheckHint = "Wähle eine Prüfung für die Anlage KAP.";
 export const progressTitle = "Beantwortete Bereiche";
 
 export function progressLabel(open: readonly YearQuestion[]) {

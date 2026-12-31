@@ -34,7 +34,7 @@ import {
   mcpYearInput,
   TAX_YEAR_RANGE,
 } from "@tax-tracker/shared/contracts/mcp";
-import { defaultAngaben, openRequests, type YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
+import { kapEntryHint, openRequests, type YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
 import { parseEnv } from "@tax-tracker/shared/env";
 import { DEFAULT_TAX_YEAR, JAHRESWERTE } from "@tax-tracker/shared/steuer/jahreswerte";
 import { requestHelp } from "@tax-tracker/shared/year-help";
@@ -82,7 +82,6 @@ import {
   findTaxYear,
   listTaxYears,
   patchTaxYearAngaben,
-  previousYearContext,
   readYearEntries,
   TaxYearError,
   yearSummary,
@@ -419,13 +418,16 @@ function registerTaxReadTools(server: McpServer, userId: string, canWrite: boole
     },
     ({ jahr }) =>
       readToolResult(userId, (tx) => {
-        const year = findTaxYear(tx, userId, jahr);
-        const angaben = year?.angaben ?? defaultAngaben;
+        const {
+          eingaben: { angaben },
+          view: { jahrescheck },
+          locked,
+        } = readYearValidation(tx, userId, jahr);
         const { antraege, kap } = angaben;
-        const writable = cardWritable(tx, year?.id, true);
         return {
           jahr,
-          sparzulageHinweis: writable ? previousYearContext(tx, userId, jahr, angaben).sparzulageHinweis : undefined,
+          sparzulageHinweis: jahrescheck.sparzulageHinweis,
+          guenstigerHinweis: locked || jahrescheck.hasKapEntries ? undefined : kapEntryHint,
           antraege: {
             spar_zulage: antraege.spar_zulage ?? false,
             kist_kap: antraege.kist_kap ?? false,
@@ -434,7 +436,7 @@ function registerTaxReadTools(server: McpServer, userId: string, canWrite: boole
           kap: { guenstiger: kap.guenstiger },
           offen: openRequests(angaben),
           hilfen: requestHelp,
-          _meta: { canWrite: canWrite && writable },
+          _meta: { canWrite: canWrite && !locked },
         };
       }),
   );
@@ -556,7 +558,7 @@ function registerTaxReadTools(server: McpServer, userId: string, canWrite: boole
           _meta: {
             valid: submission?.valid,
             canWrite: canWrite && !locked,
-            hasKapCertificate: entries.some(({ kind }) => kind === "kap.bescheinigung"),
+            hasKapCertificate: view.jahrescheck.hasKapCertificate,
           },
         };
       });

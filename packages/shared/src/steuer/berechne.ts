@@ -2,9 +2,8 @@ import { createHash } from "node:crypto";
 import { addMonths, differenceInCalendarMonths, getYear, parseISO, startOfMonth } from "date-fns";
 import type { Entry } from "../contracts/entry";
 import { staetteKiName, type Profile } from "../contracts/profile";
-import { isYearQuestionOpen, type YearAngaben } from "../contracts/tax-year";
+import { isYearQuestionOpen, kapChecks, type YearAngaben } from "../contracts/tax-year";
 import { formatGermanDate } from "../german-date";
-import { kapCheckHint } from "../year-help";
 import { bufaPlzHinweis, bundeslandAusBufa, bundeslandAusPlz } from "./bundesland";
 import type { RoundingMode } from "./felder";
 import { arbeitsmittelGwg, JAHRESWERTE, type Jahreswerte, type SupportedTaxYear } from "./jahreswerte";
@@ -531,24 +530,13 @@ export function berechne<P extends Profile | null>(
   const fremdesLeistungsJahr = soZufluesse.filter(
     ({ datum }) => datum !== undefined && getYear(parseISO(datum)) !== jahr,
   );
-  if (bescheinigtCent > 0 && isYearQuestionOpen(year.angaben, "kap"))
-    fehler.push({
-      code: "kap-antrag",
-      text: kapCheckHint,
-      ref: { angabe: "kap" },
-    });
-  if (year.angaben.kap.ueberpruefung && kapBescheinigungen.length === 0)
-    fehler.push({
-      code: "kap-ueberpruefung-ohne-bescheinigung",
-      text: "Ergänze die Jahressteuerbescheinigung der Bank.",
-      ref: { angabe: "kap.ueberpruefung" },
-    });
-  if (year.angaben.kap.guenstiger && sparerPbNichtErklaertCent > 0)
-    fehler.push({
-      code: "kap-guenstiger-sppb-nicht-erklaert",
-      text: "Gib für die Günstigerprüfung alle Kapitalerträge an. Setze den Pauschbetrag für übrige Erträge auf 0 €.",
-      ref: { angabe: "kap.sparer_pb_nicht_erklaert_cent" },
-    });
+  const kapContext = {
+    hasKapCertificate: kapBescheinigungen.length > 0,
+    hasKapEntries: kapBescheinigungen.length + kapOhneAbzug.length > 0,
+  };
+  const kapCheck = kapChecks(year.angaben, bescheinigtCent > 0, kapContext);
+  fehler.push(...kapCheck.fehler);
+  if (kapCheck.hinweis) hinweise.push(kapCheck.hinweis);
   if (sparerPbCent > rates.sparer_pauschbetrag_cent)
     hinweise.push({
       code: "sparer-pauschbetrag",
@@ -849,6 +837,7 @@ export function berechne<P extends Profile | null>(
 
   return {
     bescheinigtCent,
+    kapContext,
     kirchensteuer,
     eingaben: {
       profile,

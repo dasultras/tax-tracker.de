@@ -522,6 +522,16 @@ const foreign = (id: string, payload: Partial<TaxEntry<"kap.ohne_abzug">["payloa
   payload: { quelle_label: id, inland: false, ertraege_cent: 0, ...payload },
 });
 
+test("warns when the selected rate check would be omitted from the return", () => {
+  const year = { angaben: { ...angaben, kap: { guenstiger: true, ueberpruefung: false } } };
+  const check = (entries: TaxEntry[]) => berechne(2025, profile, year, entries, [], keinKalender);
+  expect(check([]).hinweise).toMatchObject([
+    { code: "kap-guenstiger-ohne-eintraege", ref: { angabe: "kap.guenstiger" } },
+  ]);
+  expect(check([certificate("bank", { ertraege_cent: 0 })]).hinweise).toEqual([]);
+  expect(check([foreign("broker", { ertraege_cent: 500 })]).hinweise).toEqual([]);
+});
+
 test("sums KAP across banks and flags Sparer-Pauschbetrag, foreign tax share and a missing Antrag", () => {
   const rows = [
     certificate("tr", { ertraege_cent: 60_000, sparer_pb_cent: 45_000, kapest_cent: 3_000, soli_cent: 165 }),

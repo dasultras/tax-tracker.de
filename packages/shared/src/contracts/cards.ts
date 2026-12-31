@@ -77,6 +77,8 @@ export const yearEditor = z.object({
   jahrescheck: z.object({
     offen: openQuestions,
     relevant: openQuestions,
+    hasKapCertificate: z.boolean(),
+    hasKapEntries: z.boolean(),
     beruf: optionalString,
     sparzulageHinweis: optionalString,
     hilfen: z.object({
@@ -89,6 +91,7 @@ export const taskCard = z.union([
   z.extend(requestValues, {
     jahr: z.number(),
     sparzulageHinweis: optionalString,
+    guenstigerHinweis: optionalString,
     offen: z.optional(z.array(z.literal(requestFields))),
   }),
   z.object({

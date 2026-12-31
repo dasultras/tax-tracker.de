@@ -128,7 +128,7 @@ export function readYearValidation(tx: YearReader, userId: string, jahr: Support
   if (result.bescheinigtCent > 0) relevant.push("kap");
   if (eingaben.lstb.length) relevant.push("elstam_freibetrag");
   if (previous?.antraege.verlustfeststellung) relevant.push("verlust.vortrag_festgestellt");
-  const progress = yearProgress(eingaben.angaben, relevant);
+  const progress = yearProgress(eingaben.angaben, relevant, result.kapContext);
   const offen = transmission ? [] : progress.offen;
   // WHY: a transmitted year can no longer be corrected, so checks added later must not report errors for it.
   const fehler = transmission ? [] : result.fehler;
@@ -161,6 +161,7 @@ export function readYearValidation(tx: YearReader, userId: string, jahr: Support
         relevant,
         offen,
         abschnitte: progress.abschnitte,
+        ...result.kapContext,
         sparzulageHinweis: locked ? undefined : sparzulageHinweis,
         bescheinigtCent: result.bescheinigtCent,
         beruf:

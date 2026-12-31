@@ -24,7 +24,6 @@ import {
   answerHelp,
   answerLabels,
   answerText,
-  kapCheckHint,
   progressLabel,
   progressTitle,
   skipLabel,
@@ -237,8 +236,17 @@ export function YearAngabenForm({
     getValues,
     formState: { errors, dirtyFields, defaultValues, isSubmitting },
   } = useForm({ defaultValues: angaben, resolver: zodResolver(YearAngabenSchema) });
-  const elsterError = (name: string): string | undefined =>
-    get(dirtyFields, name) ? undefined : elsterErrors[name]?.text;
+  useWatch({ control });
+  const current = getValues();
+  const { ergaenzend } = current;
+  const relevant = check?.relevant ?? [];
+  const { abschnitte, offen, skip, kapProblem, kapErrors, kapHint } = yearProgress(current, relevant, check);
+  function elsterError(name: string): string | undefined {
+    const live = kapErrors.find(({ ref }) => ref.angabe === name);
+    if (live) return live.text;
+    if (dirtyFields.kap && (name === "kap" || name.startsWith("kap."))) return;
+    return get(dirtyFields, name) ? undefined : elsterErrors[name]?.text;
+  }
   const berufError = errors.beruf
     ? "Gib deinen Beruf in einer Zeile ein."
     : focus === "beruf" || elsterErrors.beruf?.eric
@@ -248,11 +256,6 @@ export function YearAngabenForm({
     ? "Gib eine Erläuterung in einer Zeile ein."
     : elsterError("ergaenzend_text");
 
-  useWatch({ control });
-  const current = getValues();
-  const { ergaenzend } = current;
-  const relevant = check?.relevant ?? [];
-  const { abschnitte, offen, skip, kapCheckMissing } = yearProgress(current, relevant);
   const expected = defaultValues as YearAngaben;
   const saved = describe(expected);
   const changes = describe(current).flatMap(([label, value], index) => {
@@ -273,7 +276,8 @@ export function YearAngabenForm({
   const { antragKonflikt, bankKonflikt, ohneAbzug } = check?.kirchensteuer ?? {};
   const churchTaxHint = (kist_kap ? antragKonflikt : bankKonflikt) ?? (kist_kap === undefined ? ohneAbzug : undefined);
   if (churchTaxHint) hints["antraege.kist_kap"] = churchTaxHint;
-  const hintCount = Object.keys(hints).length;
+  if (kapHint) hints["kap.guenstiger"] = kapHint;
+  const hintCount = answerSections.antraege.filter((field) => hints[field]).length;
 
   useEffect(() => {
     if (!focus) return;
@@ -375,7 +379,7 @@ export function YearAngabenForm({
 
   function section(name: keyof typeof yearLabels, Icon: typeof Check, detail: string, children: ReactNode) {
     const { beantwortet, gesamt } = abschnitte[name];
-    const failed = name === "kap" && kapCheckMissing;
+    const failed = name === "kap" && !!kapProblem;
     const done = !failed && beantwortet === gesamt;
     const pending = skip[name];
     return (
@@ -396,7 +400,7 @@ export function YearAngabenForm({
               {done ? (
                 <Check role="img" aria-label="Erledigt" className="size-5" />
               ) : failed ? (
-                <CircleAlert role="img" aria-label="Prüfung fehlt" className="size-5 text-destructive-strong" />
+                <CircleAlert role="img" aria-label="Angaben prüfen" className="size-5 text-destructive-strong" />
               ) : beantwortet ? (
                 `${beantwortet} von ${gesamt}`
               ) : (
@@ -498,7 +502,7 @@ export function YearAngabenForm({
           Landmark,
           check?.bescheinigtCent ? `${formatEuro(check.bescheinigtCent / 100)} laut Bank` : "Kapitalerträge",
           <>
-            <FieldError>{kapCheckMissing ? kapCheckHint : elsterError("kap")}</FieldError>
+            <FieldError>{elsterError("kap")}</FieldError>
             {question("kap.guenstiger")}
             {question("kap.ueberpruefung")}
             <YearAmount
