@@ -42,6 +42,7 @@ function display(value: unknown, type: EntryFieldSpec["type"]) {
 }
 
 type Props = {
+  jahr: number;
   matches: ReturnType<typeof resolveMatches<Vorschlag>>;
   belege: Beleg[];
   omitted: Set<string>;
@@ -49,7 +50,7 @@ type Props = {
   onAnswer: (id: string, answer?: Answer) => void;
 };
 
-export function ElsterComparison({ matches, belege, omitted, onSelect, onAnswer }: Props) {
+export function ElsterComparison({ jahr, matches, belege, omitted, onSelect, onAnswer }: Props) {
   const [expanded, setExpanded] = useState(new Set<string>());
   const container = useRef<HTMLDivElement>(null);
   const focusGroup = useRef<HTMLTableSectionElement | null>(null);
@@ -63,7 +64,9 @@ export function ElsterComparison({ matches, belege, omitted, onSelect, onAnswer 
   const allEqual = matches.length > 0 && matches.every(({ status }) => status === "gleich");
   const unclear = matches.some(({ proposal }) => proposal.status === "unklar");
   const skipped = belege.filter((beleg) => beleg.status === "nicht_uebernehmbar");
-  const ignored = [...new Set(skipped.filter((beleg) => beleg.grund === null).map((beleg) => beleg.titel))];
+  const ignored = [
+    ...new Set(skipped.filter((beleg) => !beleg.sparzulagePruefen && beleg.grund === null).map((beleg) => beleg.titel)),
+  ];
   const manual = belege.flatMap((beleg) =>
     beleg.nichtUebernommen.map((value, position) => ({ value, beleg, key: `${beleg.id}-${position}` })),
   );
@@ -81,6 +84,19 @@ export function ElsterComparison({ matches, belege, omitted, onSelect, onAnswer 
         <h3 className="flex items-center gap-2 px-(--pad) py-3 text-[15px] font-bold">
           {check}Alles stimmt mit ELSTER überein
         </h3>
+      )}
+      {skipped.some((beleg) => beleg.sparzulagePruefen) && (
+        <p className="px-(--pad) py-3 text-sm">
+          VL-Bescheinigung vorhanden.{" "}
+          <a
+            href={`/app?jahr=${jahr}&feld=antraege.spar_zulage`}
+            target="_blank"
+            rel="noreferrer"
+            className="font-medium text-accent underline underline-offset-4"
+          >
+            Sparzulage prüfen
+          </a>
+        </p>
       )}
       {matches.length > 0 && (
         <table
@@ -320,7 +336,7 @@ export function ElsterComparison({ matches, belege, omitted, onSelect, onAnswer 
           })}
         </table>
       )}
-      {(manual.length > 0 || skipped.length > 0) && (
+      {(manual.length > 0 || reasons.length > 0 || ignored.length > 0) && (
         <aside className="border-t px-(--pad) pb-2 text-[13px] @min-[480px]:text-sm">
           {(manual.length > 0 || reasons.length > 0) && (
             <h3 className="flex min-h-10 items-center font-bold">Das kann Tax-Tracker noch nicht übernehmen</h3>

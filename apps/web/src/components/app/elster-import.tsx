@@ -308,6 +308,7 @@ export function ElsterImportFlow({
         </section>
       ) : (
         <ElsterComparison
+          jahr={jahr}
           matches={matches}
           belege={belege}
           omitted={omitted}

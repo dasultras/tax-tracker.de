@@ -132,6 +132,11 @@ const belege = ({ idnr, jahr }: BelegAbrufRequest) => [
     belegart: "VaSt_LErsL",
     xml: `<VaSt_LErsL><LeistungsEmpfaenger><IdNr>${idnr}</IdNr></LeistungsEmpfaenger><Leistung><Betrag>1500.00</Betrag></Leistung></VaSt_LErsL>`,
   },
+  {
+    id: `vl-${jahr}`,
+    belegart: "VaSt_VWL",
+    xml: `<VaSt_VWL><Meldejahr>${jahr}</Meldejahr><BetroffenePerson><IdNr>${idnr}</IdNr></BetroffenePerson></VaSt_VWL>`,
+  },
   { id: `rbm-${jahr}`, belegart: "VaSt_RBM", xml: "<VaSt_RBM/>" },
   { id: `pers-${jahr}`, belegart: "VaSt_Pers1", xml: "<VaSt_Pers1/>" },
 ];

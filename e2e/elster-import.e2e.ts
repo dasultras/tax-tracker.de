@@ -124,6 +124,9 @@ test("schaltet den Abruf ein und vergleicht Bescheinigungen mit eigenen Einträg
   await expect(save).toBeDisabled();
   await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(2);
   await expect(dialog.getByText("Nicht übernommen: Rentenbezugsmitteilung, Stammdaten")).toBeVisible();
+  const allowance = dialog.getByRole("link", { name: "Sparzulage prüfen" });
+  await expect(allowance).toHaveAttribute("href", "/app?jahr=2025&feld=antraege.spar_zulage");
+  await expect(allowance).toHaveAttribute("target", "_blank");
   await expect(dialog.getByRole("heading", { name: "Das kann Tax-Tracker noch nicht übernehmen" })).toBeVisible();
   await expect(dialog.getByText(/Leistungen mit Progressionsvorbehalt/)).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 1000 });
