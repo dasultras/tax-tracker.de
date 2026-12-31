@@ -175,18 +175,41 @@ for (const width of [320, 390, 1440]) {
         await preview.scrollIntoViewIfNeeded();
         await expect(first).toBeVisible();
         await expect(preview).toBeInViewport({ ratio: 0.99 });
-        const paper = preview.locator('img[src^="blob:"]').first();
+        const images = preview.locator('img[src^="blob:"]');
+        const paper = images.first();
         await expect(paper).toBeVisible();
         const pageWidth = () => paper.evaluate((image) => image.clientWidth);
         const fitWidth = await pageWidth();
-        const viewportBottom = await preview
-          .getByRole("scrollbar")
-          .evaluate((bar) => bar.getBoundingClientRect().bottom);
-        const scroll = (await paper.evaluate((image) => image.getBoundingClientRect().bottom)) - viewportBottom;
+        const scrollbar = preview.getByRole("scrollbar");
+        const viewport = await scrollbar.evaluate((bar) => {
+          const { top, bottom } = bar.getBoundingClientRect();
+          return { top, bottom };
+        });
+        const firstPage = await paper.evaluate((image) => {
+          const { top, bottom, height } = image.getBoundingClientRect();
+          return { top, bottom, height };
+        });
+        const pageInset = firstPage.top - viewport.top;
+        const scroll = firstPage.bottom - viewport.bottom;
 
         async function checkFooter(number: number, rgb: number[]) {
           await expect(preview.getByRole("button", { name: `${number} / 3` })).toBeVisible();
           await preview.hover();
+          await expect
+            .poll(async () => {
+              const viewportTop = await scrollbar.evaluate((bar) => bar.getBoundingClientRect().top);
+              return images.evaluateAll(
+                (elements, { height, index, top }) => {
+                  const fullPages = elements
+                    .map((image) => image.getBoundingClientRect())
+                    .filter((bounds) => bounds.height === height);
+                  const bounds = fullPages[index];
+                  return bounds && bounds.top - top;
+                },
+                { height: firstPage.height, index: number - 1, top: viewportTop },
+              );
+            }, `Page ${number} aligned with the viewport`)
+            .toBe(pageInset);
           await page.mouse.wheel(0, scroll);
           await expect
             .poll(async () => {
