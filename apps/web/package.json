@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@elysia/eden": "^1.4.10",
+    "@embedpdf/viewer-react": "3.10.0",
     "@hookform/resolvers": "^7.0.24",
     "@tanstack/hotkeys": "^1.1.0",
     "@tax-tracker/api": "workspace:*",

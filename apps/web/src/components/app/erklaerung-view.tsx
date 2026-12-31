@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 import { ElsterSubmission, TransmissionReceipt } from "@/components/app/elster-submission";
+import { PdfViewer } from "@/components/app/pdf-viewer";
 import { ScreenHeader, Surface, SurfaceTitle } from "@/components/app/screen";
 import { TransmittedNotice } from "@/components/app/tax-year";
 import { UnconfirmedTransmission } from "@/components/app/unconfirmed-transmission";
@@ -154,9 +155,9 @@ function PdfPreview({ jahr, blocked }: { jahr: SupportedTaxYear; blocked: string
         </p>
       ) : null}
       {pdfUrl && !blocked ? (
-        // oxlint-disable-next-line react/iframe-missing-sandbox -- WHY: Chromium blocks its PDF viewer in sandboxed frames.
-        <iframe
-          title={`PDF-Vorschau der Steuererklärung ${jahr}`}
+        <PdfViewer
+          key={pdfUrl}
+          label={`PDF-Vorschau der Steuererklärung ${jahr}`}
           src={pdfUrl}
           className="mt-4 h-[min(72vh,48rem)] min-h-72 w-full rounded-md border bg-muted"
         />

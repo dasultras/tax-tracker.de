@@ -295,7 +295,7 @@ export function EntryForm({
       }}
       className="flex min-h-0 flex-1 flex-col"
     >
-      <div className="grid min-h-0 flex-1 overflow-y-auto lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:overflow-hidden">
+      <div className="grid min-h-0 flex-1 overflow-y-auto max-lg:[container-type:size] lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:overflow-hidden">
         <div className="order-last flex flex-col border-t lg:order-first lg:overflow-y-auto lg:border-t-0 lg:border-r">
           <DocumentPane
             documentId={currentDocumentId}

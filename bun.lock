@@ -44,6 +44,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@elysia/eden": "^1.4.10",
+        "@embedpdf/viewer-react": "3.10.0",
         "@hookform/resolvers": "^7.0.24",
         "@tanstack/hotkeys": "^1.1.0",
         "@tax-tracker/api": "workspace:*",
@@ -183,6 +184,116 @@
 
     "@elysia/eden": ["@elysia/eden@1.4.10", "", { "peerDependencies": { "elysia": ">=1.4.19" } }, "sha512-vcZXQcW6wZj6rhTxaiTkuCbVuS/yAJQ9jqCM6b83a5hu99F5Aj3HOyWXL17iod2Rz+pJpYsQGX0XaeoCsMpw2g=="],
 
+    "@embedpdf/core": ["@embedpdf/core@3.10.0", "", { "dependencies": { "@embedpdf/engine-core": "3.10.0" } }, "sha512-jKyjwd0c9tmLK04/MHIIn06QUvDBBdVq5fy8i12hRkgdn/7R2L46deieBNEl1++vM8/O9dEGZsrScoS5m/WFOg=="],
+
+    "@embedpdf/core-acrojs": ["@embedpdf/core-acrojs@3.10.0", "", { "dependencies": { "@embedpdf/engine-core": "3.10.0" } }, "sha512-kW/8Ll6JuFly+QZVl/mkbGHxCktcGPmXbOACNiCa9vSfkdYiiGm/v38iwzPtATM/z2/NykA3jzANhJljCr1KSw=="],
+
+    "@embedpdf/core-annotation": ["@embedpdf/core-annotation@3.10.0", "", { "dependencies": { "@embedpdf/core": "3.10.0", "@embedpdf/core-geometry": "3.10.0", "@embedpdf/core-text": "3.10.0", "@embedpdf/engine-core": "3.10.0" } }, "sha512-wywZdhXunGWz5vGTJb8DmCTkIqQ2njvUOrJbpCj5baqvW3kZU3rIFAQbky/1fAlTIhLUXYtBxNFUn0KQHI0bRg=="],
+
+    "@embedpdf/core-fonts": ["@embedpdf/core-fonts@3.10.0", "", { "dependencies": { "@embedpdf/engine-core": "3.10.0" } }, "sha512-9Oqp6h8uDmvZkaEc1O+Zde0LLrSOViVkzmD81XlbpYgj36oacD/vHcrsGaaRA8OU9sC9jQXm83CsiIe7cVmbUA=="],
+
+    "@embedpdf/core-form": ["@embedpdf/core-form@3.10.0", "", { "dependencies": { "@embedpdf/core-annotation": "3.10.0", "@embedpdf/core-fonts": "3.10.0", "@embedpdf/core-text": "3.10.0", "@embedpdf/engine-core": "3.10.0" } }, "sha512-lfQtU+knmrSQxQtJgVUDn2Rm3ryw1s38hiXEFCXoan6N0z+KncjcWHL754WnJJl2z4s9IVhjMcd3p6Pme0q4Yg=="],
+
+    "@embedpdf/core-geometry": ["@embedpdf/core-geometry@3.10.0", "", {}, "sha512-nQmz0uqVuR1yMA4YVHFE0HqPu0NxiK3typuUjMHsGdevZdZpZJ9o+ck7FHaMmMgo3S4/xz72FmXd+e8YgJtbJQ=="],
+
+    "@embedpdf/core-js-sandbox": ["@embedpdf/core-js-sandbox@3.10.0", "", { "dependencies": { "@embedpdf/core-acrojs": "3.10.0", "@jitl/quickjs-singlefile-browser-release-sync": "0.31.0", "@jitl/quickjs-wasmfile-release-sync": "0.31.0", "quickjs-emscripten-core": "0.31.0" } }, "sha512-L5f9bUvip97U8zJ4tpds9+8brPt8C+duVFywKI8hElkYSsR5bfcSSOEraJO4fjJh9JmaX/YZRkFNp64m8hZAEg=="],
+
+    "@embedpdf/core-signature": ["@embedpdf/core-signature@3.10.0", "", { "dependencies": { "@embedpdf/engine-core": "3.10.0", "asn1js": "^4.0.0", "pkijs": "^4.0.1" } }, "sha512-KbsagATqUpUKj0+NE4brIvgC5VWxbbZQV+SmfyLMG/sNFBqpQRZVqSSK7g4VfjoKEaOnVQ8s8aid0wAqJu6nsw=="],
+
+    "@embedpdf/core-stage": ["@embedpdf/core-stage@3.10.0", "", { "dependencies": { "@embedpdf/core-geometry": "3.10.0" } }, "sha512-ADfXkAFV6hzSXt67rXescO5B8B3i+3wGMm12HB9AUoMipjyq0h/9bzxhmS3zbIGZVlAPENO5j0qO7x4kBg1h9w=="],
+
+    "@embedpdf/core-text": ["@embedpdf/core-text@3.10.0", "", { "dependencies": { "@embedpdf/core-fonts": "3.10.0", "@embedpdf/engine-core": "3.10.0", "bidi-js": "1.1.0" } }, "sha512-9D7QWlAQ91kjhHdLuDxNdsniEV3G9xOFwOcSA0EErKNYbxZ2bv2UKWU5hvpC2ojcTkacsAsO5MefQACsT48yzw=="],
+
+    "@embedpdf/core-ui": ["@embedpdf/core-ui@3.10.0", "", {}, "sha512-Npcb5E9Dv2rshcocKigoyQN0my55XFmipyyZaQRdwCN+DlAqCZtifw4hT8M0dopAbysO8UmuDRwraFBB3ihbGg=="],
+
+    "@embedpdf/default-fallback-fonts": ["@embedpdf/default-fallback-fonts@1.0.1", "", {}, "sha512-Z9qeQ2mfjyhjmhLG4+LtTa/78LepJf8uVsE3d2vs741HKOi4/Ki8jyTEcRM/gPdPeCz98d9dXV6428C81A718Q=="],
+
+    "@embedpdf/default-signature-fonts": ["@embedpdf/default-signature-fonts@1.0.1", "", {}, "sha512-k7nx5hWfzLPSs400NcMa1qU0OeRdl+n6fLlvEEcOYWTrSHYW78l3qIV6++i5AEt/OpZPcCL7mQOzCtt5Nr9prw=="],
+
+    "@embedpdf/default-stamps": ["@embedpdf/default-stamps@1.0.0", "", {}, "sha512-K8UvYQaid4GCcaN8AdOXPXUg2BAf1H+eZqCBs477jsywX5I4R34GmKCZKJAt+l8hoaOiQGA6fgKtBGx3yPRzEw=="],
+
+    "@embedpdf/engine": ["@embedpdf/engine@3.10.0", "", { "dependencies": { "@embedpdf/core-fonts": "3.10.0", "@embedpdf/default-fallback-fonts": "1.0.1", "@embedpdf/engine-core": "3.10.0", "@embedpdf/engine-runtime": "3.10.0", "@embedpdf/engine-runtime-wasm32": "3.10.0", "@embedpdf/engine-services": "3.10.0" } }, "sha512-xfHVysBZpWM8VnXfs6tsZE1hr++lXrmz0bEQfKkEn5kT+ZCfbEKadGgqKo0mueDMouOKnfYyKQJBQisTipiDjw=="],
+
+    "@embedpdf/engine-core": ["@embedpdf/engine-core@3.10.0", "", { "dependencies": { "zod": "^4.6.6" } }, "sha512-zB6WE7zBVtvtTn9NirkUUff9YbbbT1LV1wvFFhBq2gh7dvDIKuU10zowU7lt5jdQyZFUp9VfBkYibG7aCmUcdQ=="],
+
+    "@embedpdf/engine-runtime": ["@embedpdf/engine-runtime@3.10.0", "", { "dependencies": { "detect-libc": "^2.1.2" }, "optionalDependencies": { "@embedpdf/engine-runtime-darwin-arm64": "3.10.0", "@embedpdf/engine-runtime-darwin-x64": "3.10.0", "@embedpdf/engine-runtime-linux-arm64": "3.10.0", "@embedpdf/engine-runtime-linux-x64": "3.10.0", "@embedpdf/engine-runtime-linuxmusl-arm64": "3.10.0", "@embedpdf/engine-runtime-linuxmusl-x64": "3.10.0", "@embedpdf/engine-runtime-wasm32": "3.10.0", "@embedpdf/engine-runtime-win32-arm64": "3.10.0", "@embedpdf/engine-runtime-win32-x64": "3.10.0" } }, "sha512-MvgV67+K2CELtIYxqqLN9ZXRH/aCIYJSJPyeLEPzqpl1g/UkyzKmAO3L56032yh5LB65RgSzZ/O0pQWyeYaFMw=="],
+
+    "@embedpdf/engine-runtime-darwin-arm64": ["@embedpdf/engine-runtime-darwin-arm64@3.10.0", "", { "os": "darwin", "cpu": "arm64" }, "sha512-XBm+IJBOkO8vW6bkAolSDWHmfIIA8rDh3GAKbCJyNhnTQ3YGAec8J/5uFj4W3DYXCvWzObrew50XvEuH7i+AAQ=="],
+
+    "@embedpdf/engine-runtime-darwin-x64": ["@embedpdf/engine-runtime-darwin-x64@3.10.0", "", { "os": "darwin", "cpu": "x64" }, "sha512-IzQeZz0ZyonbkwApaLLkHj2EJ8KICvDN3m98BwF7csuhGZWQg8489Ut8Cw8vJaQ2yk07ImxImwFQyYPQu23tBA=="],
+
+    "@embedpdf/engine-runtime-linux-arm64": ["@embedpdf/engine-runtime-linux-arm64@3.10.0", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-+yw3k0Be3lLL/LnyhUDDdSAUUvyNSWEIT8+CLrBM+g6gKU/rVSZuy3sqvpeSsfjwVRYRGt3C7S+SaTEw8ovDlw=="],
+
+    "@embedpdf/engine-runtime-linux-x64": ["@embedpdf/engine-runtime-linux-x64@3.10.0", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-4EN/QDzO2jCvaXxqkvE0LW8YMmAZ0Tvt0iBQOb/x89BmpraDUwHt67n9yZVITHfJ7VQTp3TWVsAP8v7DeUxe0g=="],
+
+    "@embedpdf/engine-runtime-linuxmusl-arm64": ["@embedpdf/engine-runtime-linuxmusl-arm64@3.10.0", "", { "os": "linux", "cpu": "arm64", "libc": "musl" }, "sha512-MrkB0yvs/k5khwG3z/IEy1OE8a94xRT712VuvJUTeXg2yq1xPp5JTj4V99DOhQfLktJUG0xqAjBoOAeK+Eh75Q=="],
+
+    "@embedpdf/engine-runtime-linuxmusl-x64": ["@embedpdf/engine-runtime-linuxmusl-x64@3.10.0", "", { "os": "linux", "cpu": "x64", "libc": "musl" }, "sha512-ojbZgqBfJhCGQANT9tBvJTpN5RccFwiZwlJY+Uas8nkdibuJhEQWlEoLKFi/MhWQSAlp6NYws3e0XuDL48vYZA=="],
+
+    "@embedpdf/engine-runtime-wasm32": ["@embedpdf/engine-runtime-wasm32@3.10.0", "", {}, "sha512-4Ep3rJKU2Vsb+UoVwgxKIAUF/6KRWBY5vaxQB/Xfc5pPC+h4LEK80hICk0G0sZ8jjOJxgZ9elLz+VgoYur3pOQ=="],
+
+    "@embedpdf/engine-runtime-win32-arm64": ["@embedpdf/engine-runtime-win32-arm64@3.10.0", "", { "os": "win32", "cpu": "arm64" }, "sha512-c1hLEu6Dtbps9EiK4dDL33qnNy2MvKJxN7eyHwTwZCPx5mPs9sPAyzPfmWo3Y0+lj1KvJYNHRpPaH1F8ZXdmkQ=="],
+
+    "@embedpdf/engine-runtime-win32-x64": ["@embedpdf/engine-runtime-win32-x64@3.10.0", "", { "os": "win32", "cpu": "x64" }, "sha512-CvVv1//6J0VZqrouxIe6WFpKeuETSJZxO9Bm/MAii3nRAYtqUrxZsGoDWeT2aTXneqeiQ5TYzSBj1kQJ6aZpYQ=="],
+
+    "@embedpdf/engine-services": ["@embedpdf/engine-services@3.10.0", "", { "dependencies": { "@embedpdf/core-fonts": "3.10.0", "@embedpdf/engine-core": "3.10.0", "@embedpdf/engine-runtime": "3.10.0" } }, "sha512-VRcD4+tLc4KVHSsdzVAV3haNZfnigPtsD8fsgJ056MVr+BdK5XlV3JIJApC/WVzgORjcqi4SOWEY2o8Mtrk1fA=="],
+
+    "@embedpdf/plugin-actions": ["@embedpdf/plugin-actions@3.10.0", "", { "dependencies": { "@embedpdf/core": "3.10.0", "@embedpdf/core-acrojs": "3.10.0", "@embedpdf/core-js-sandbox": "3.10.0", "@embedpdf/engine-core": "3.10.0" } }, "sha512-A9WVk4uEAsMRTPN1eQRTMRXgZPsy5XVyQmkERK8/kHft306FPeejEHpc5L0qC6gYwRiLpzP/EhgJ7qkwlTRLAA=="],
+
+    "@embedpdf/plugin-annotation": ["@embedpdf/plugin-annotation@3.10.0", "", { "dependencies": { "@embedpdf/core": "3.10.0", "@embedpdf/core-acrojs": "3.10.0", "@embedpdf/core-annotation": "3.10.0", "@embedpdf/core-fonts": "3.10.0", "@embedpdf/core-geometry": "3.10.0", "@embedpdf/engine-core": "3.10.0", "@embedpdf/plugin-actions": "3.10.0", "@embedpdf/plugin-fonts": "3.10.0", "@embedpdf/plugin-interaction": "3.10.0", "@embedpdf/plugin-render": "3.10.0", "@embedpdf/plugin-selection": "3.10.0" } }, "sha512-Be4X8bCYuk0IA1t5SnIGIkbsJuE8EmssJDeD7KsaEiFC41Nrj09hinX2z6G8vgCZ59BCsCG01L4z61edfF+75A=="],
+
+    "@embedpdf/plugin-attachment": ["@embedpdf/plugin-attachment@3.10.0", "", { "dependencies": { "@embedpdf/core": "3.10.0", "@embedpdf/engine-core": "3.10.0", "@embedpdf/plugin-annotation": "3.10.0", "@embedpdf/plugin-stage": "3.10.0" } }, "sha512-LYz9K9I8Mth9fZUDFgiClu/kyCRQ1UWxZDyjcSCi93/tw8cLydcruBgqFaOwxH30Xx0NO7LLnVPFh86egxdLVw=="],
+
+    "@embedpdf/plugin-commands": ["@embedpdf/plugin-commands@3.10.0", "", { "dependencies": { "@embedpdf/core": "3.10.0", "@embedpdf/core-ui": "3.10.0", "@embedpdf/plugin-annotation": "3.10.0", "@embedpdf/plugin-i18n": "3.10.0", "@embedpdf/plugin-interaction": "3.10.0", "@embedpdf/plugin-render": "3.10.0", "@embedpdf/plugin-selection": "3.10.0", "@embedpdf/plugin-shell": "3.10.0", "@embedpdf/plugin-stage": "3.10.0" } }, "sha512-iwqHkDGoaX+g3V0bQxhEB3pS/XNfGoIRAYT5HZWPCFI2oWZc28ZYF5qoibI2HASxsiPihIHmLyPXojmjEkWiFg=="],
+
+    "@embedpdf/plugin-fonts": ["@embedpdf/plugin-fonts@3.10.0", "", { "dependencies": { "@embedpdf/core": "3.10.0", "@embedpdf/core-fonts": "3.10.0", "@embedpdf/core-text": "3.10.0", "@embedpdf/engine-core": "3.10.0" } }, "sha512-gIKJ7TxaQ/qB3WvO1pPSb3qSTDSdxTAb4sPZV/7I1TG3NPlpFjK8+GB1L8xM8nR5xC5njpb0w2Id3KskTGBEoQ=="],
+
+    "@embedpdf/plugin-form": ["@embedpdf/plugin-form@3.10.0", "", { "dependencies": { "@embedpdf/core": "3.10.0", "@embedpdf/core-acrojs": "3.10.0", "@embedpdf/core-annotation": "3.10.0", "@embedpdf/core-fonts": "3.10.0", "@embedpdf/core-form": "3.10.0", "@embedpdf/core-geometry": "3.10.0", "@embedpdf/core-js-sandbox": "3.10.0", "@embedpdf/engine-core": "3.10.0", "@embedpdf/plugin-actions": "3.10.0", "@embedpdf/plugin-annotation": "3.10.0", "@embedpdf/plugin-fonts": "3.10.0", "@embedpdf/plugin-i18n": "3.10.0", "@embedpdf/plugin-interaction": "3.10.0", "@embedpdf/plugin-render": "3.10.0", "@embedpdf/plugin-stage": "3.10.0" } }, "sha512-emwcrbQqX8Lb5cuoFHe379yVUawrIeIMv/A7A6cDLQKtVtF5/xBWkqS0kiD+lG8l44sWT3QrZLfMIvya/8Y+KA=="],
+
+    "@embedpdf/plugin-history": ["@embedpdf/plugin-history@3.10.0", "", { "dependencies": { "@embedpdf/core": "3.10.0", "@embedpdf/engine-core": "3.10.0" } }, "sha512-tK3hgWVbibJE1qhxpYgijSiG77VYF3u2pSUxiq75u3gWTle3tsfBzNV5pqTWLHUMbtQtEBH9AGy0m1fQET5yNw=="],
+
+    "@embedpdf/plugin-i18n": ["@embedpdf/plugin-i18n@3.10.0", "", { "dependencies": { "@embedpdf/core": "3.10.0" } }, "sha512-jIBe+tVQLp8QMtgZzRDsvBFnL6EP1qeH6sj9eA6BQRpij1H7t9QPkuapWAiBlURtQtUR6UUf/i8oAOzmYHDZ7A=="],
+
+    "@embedpdf/plugin-interaction": ["@embedpdf/plugin-interaction@3.10.0", "", { "dependencies": { "@embedpdf/core": "3.10.0", "@embedpdf/core-geometry": "3.10.0" } }, "sha512-PPDANb/lGwCfTNk+84jq1Hu1UvpvoQcwFwXf443mgXd00/xmrksztbZDTjS32yiHDnCeIlWqjC006RlShQbJPg=="],
+
+    "@embedpdf/plugin-link": ["@embedpdf/plugin-link@3.10.0", "", { "dependencies": { "@embedpdf/core": "3.10.0", "@embedpdf/core-annotation": "3.10.0", "@embedpdf/core-geometry": "3.10.0", "@embedpdf/engine-core": "3.10.0", "@embedpdf/plugin-actions": "3.10.0", "@embedpdf/plugin-annotation": "3.10.0", "@embedpdf/plugin-interaction": "3.10.0", "@embedpdf/plugin-stage": "3.10.0" } }, "sha512-1uS05MlDzevar0LvQ7oKjnCFpmQD0iSCDWSB6i7PQwmF+078D339TU7+putuMg+IAZKRv5uLxqKfwk0eA1K56w=="],
+
+    "@embedpdf/plugin-measurement": ["@embedpdf/plugin-measurement@3.10.0", "", { "dependencies": { "@embedpdf/core": "3.10.0", "@embedpdf/core-geometry": "3.10.0", "@embedpdf/engine-core": "3.10.0", "@embedpdf/plugin-annotation": "3.10.0", "@embedpdf/plugin-interaction": "3.10.0" } }, "sha512-JpXaC7uuYsiRU50MSdhX01D5PtJ1vAccgtWq9jlkl/jDuUSAdq/suZtpKhc3zslg+rJYngXCkbuPPeepRrTXNg=="],
+
+    "@embedpdf/plugin-metadata": ["@embedpdf/plugin-metadata@3.10.0", "", { "dependencies": { "@embedpdf/core": "3.10.0" } }, "sha512-9VokP8ZF2IibrQtjuJnLla+p+eOVuIxGn584oVVwFa/uUfNgz8bq3OB1S6UkFlu9LtK6GUEkkIcPmGTsQdcLlA=="],
+
+    "@embedpdf/plugin-outline": ["@embedpdf/plugin-outline@3.10.0", "", { "dependencies": { "@embedpdf/core": "3.10.0", "@embedpdf/engine-core": "3.10.0", "@embedpdf/plugin-actions": "3.10.0", "@embedpdf/plugin-i18n": "3.10.0", "@embedpdf/plugin-link": "3.10.0", "@embedpdf/plugin-selection": "3.10.0", "@embedpdf/plugin-stage": "3.10.0" } }, "sha512-EGbg28ufCgTo27p7ZnmSj8vJtXwX5OdIteliSUfA2Q+irsEWhQ919QBiy3urvVdZ8nS5Qzfo0tzMRb6a/g15Pg=="],
+
+    "@embedpdf/plugin-page-edit": ["@embedpdf/plugin-page-edit@3.10.0", "", { "dependencies": { "@embedpdf/core": "3.10.0" } }, "sha512-B/b4hpMXsqaNMd8keU+XHEX7M+UasoepCAVOKGYONxcbPAcRMcY3cVC4HXqAtU9IicgJDnzm5lHDv6nmW15rAA=="],
+
+    "@embedpdf/plugin-redaction": ["@embedpdf/plugin-redaction@3.10.0", "", { "dependencies": { "@embedpdf/core": "3.10.0", "@embedpdf/core-geometry": "3.10.0", "@embedpdf/engine-core": "3.10.0", "@embedpdf/plugin-annotation": "3.10.0", "@embedpdf/plugin-search": "3.10.0", "@embedpdf/plugin-selection": "3.10.0" } }, "sha512-DBkWCISHJRCz7ARrVIHrqY5EZvqQQYbQxmPvy2k3QoZwPE86O6eBa/c2YrVRHHiRSIdEOG3KbqWVoVnrXS6/mA=="],
+
+    "@embedpdf/plugin-render": ["@embedpdf/plugin-render@3.10.0", "", { "dependencies": { "@embedpdf/core": "3.10.0", "@embedpdf/core-geometry": "3.10.0", "@embedpdf/plugin-interaction": "3.10.0" } }, "sha512-bVJW00cJNaYm3KACJ3oLJhrtpgBJjtQm6R4h+6M+5pgbtYUgcbO1g+4rMdTzyz/aPcxPzb0igr73ss8eRieSvA=="],
+
+    "@embedpdf/plugin-search": ["@embedpdf/plugin-search@3.10.0", "", { "dependencies": { "@embedpdf/core": "3.10.0", "@embedpdf/core-geometry": "3.10.0", "@embedpdf/engine-core": "3.10.0", "@embedpdf/plugin-stage": "3.10.0" } }, "sha512-j9mSjFwd+gjq6KCraxwbVOJC8EnOQ7B98KlPQ4jA99hvPpyJmEfi5hL9Duns6xIh1sc4WjqnpIOPsBHZIqsmvw=="],
+
+    "@embedpdf/plugin-selection": ["@embedpdf/plugin-selection@3.10.0", "", { "dependencies": { "@embedpdf/core": "3.10.0", "@embedpdf/core-geometry": "3.10.0", "@embedpdf/engine-core": "3.10.0", "@embedpdf/plugin-interaction": "3.10.0" } }, "sha512-wxDF/drztG89bHL0al1lbgvIB+mUBjgJil1HLQgGa5tuTNLKCFTmgaa6BfOKzKFtO49J2dEUC/q15jSxxqcEGw=="],
+
+    "@embedpdf/plugin-shell": ["@embedpdf/plugin-shell@3.10.0", "", { "dependencies": { "@embedpdf/core": "3.10.0" } }, "sha512-xLjfgeDEIUPz4iHFHczlgXNBAs4X9VCLw+h3mqaQUoWHJJZKgzpwjFSESYrXClWWGsfT+MsPddkD64ZM81T+Yg=="],
+
+    "@embedpdf/plugin-signature": ["@embedpdf/plugin-signature@3.10.0", "", { "dependencies": { "@embedpdf/core": "3.10.0", "@embedpdf/core-signature": "3.10.0", "@embedpdf/engine-core": "3.10.0", "@embedpdf/plugin-annotation": "3.10.0", "@embedpdf/plugin-form": "3.10.0", "@embedpdf/plugin-interaction": "3.10.0", "@embedpdf/plugin-stamp": "3.10.0" } }, "sha512-JpTAceJzdsG0SrBZfL8Tknf8/wgmNBwPdUWfMdzAXEgeCbpGU0qg2rFehF5RPOn61ndH/mfWyQ9LAfxO+Aiq8A=="],
+
+    "@embedpdf/plugin-stage": ["@embedpdf/plugin-stage@3.10.0", "", { "dependencies": { "@embedpdf/core": "3.10.0", "@embedpdf/core-geometry": "3.10.0", "@embedpdf/core-stage": "3.10.0", "@embedpdf/plugin-actions": "3.10.0", "@embedpdf/plugin-interaction": "3.10.0" } }, "sha512-GjGYmJDbdydT41eSfwK4j0Y5tT+WzvHEHQfkVfgRU6mMQRhO8Ncu7SsxU9OO7S67dVzvnjkoLICUawYkUNMBXA=="],
+
+    "@embedpdf/plugin-stamp": ["@embedpdf/plugin-stamp@3.10.0", "", { "dependencies": { "@embedpdf/core": "3.10.0", "@embedpdf/core-acrojs": "3.10.0", "@embedpdf/core-js-sandbox": "3.10.0", "@embedpdf/engine-core": "3.10.0", "@embedpdf/plugin-actions": "3.10.0", "@embedpdf/plugin-annotation": "3.10.0", "@embedpdf/plugin-form": "3.10.0" } }, "sha512-UQmnj+IYtPmdOCViiyKmJ1EhQuwi1jYdxUEP4mzOFx+LufNVxMRfiFeud2OxSa6EoE9zDH8E4oVirWhw9MpKLg=="],
+
+    "@embedpdf/plugin-view-manager": ["@embedpdf/plugin-view-manager@3.10.0", "", { "dependencies": { "@embedpdf/core": "3.10.0" } }, "sha512-chs1HysVerpnMuUNRS9NcvAsnhIzAkpYiDFqhz6qYsmtnq0hnJQC1+aBUYKamMOorbcoVG7ayBjPzlNMt4Ru/A=="],
+
+    "@embedpdf/react": ["@embedpdf/react@3.10.0", "", { "dependencies": { "@embedpdf/core": "3.10.0", "@embedpdf/core-annotation": "3.10.0", "@embedpdf/core-geometry": "3.10.0", "@embedpdf/core-signature": "3.10.0", "@embedpdf/core-stage": "3.10.0", "@embedpdf/core-ui": "3.10.0", "@embedpdf/plugin-actions": "3.10.0", "@embedpdf/plugin-annotation": "3.10.0", "@embedpdf/plugin-attachment": "3.10.0", "@embedpdf/plugin-commands": "3.10.0", "@embedpdf/plugin-fonts": "3.10.0", "@embedpdf/plugin-form": "3.10.0", "@embedpdf/plugin-history": "3.10.0", "@embedpdf/plugin-i18n": "3.10.0", "@embedpdf/plugin-interaction": "3.10.0", "@embedpdf/plugin-link": "3.10.0", "@embedpdf/plugin-measurement": "3.10.0", "@embedpdf/plugin-metadata": "3.10.0", "@embedpdf/plugin-outline": "3.10.0", "@embedpdf/plugin-page-edit": "3.10.0", "@embedpdf/plugin-redaction": "3.10.0", "@embedpdf/plugin-render": "3.10.0", "@embedpdf/plugin-search": "3.10.0", "@embedpdf/plugin-selection": "3.10.0", "@embedpdf/plugin-shell": "3.10.0", "@embedpdf/plugin-signature": "3.10.0", "@embedpdf/plugin-stage": "3.10.0", "@embedpdf/plugin-stamp": "3.10.0", "@embedpdf/plugin-view-manager": "3.10.0", "@embedpdf/web": "3.10.0" }, "peerDependencies": { "react": ">=18", "react-dom": ">=18" } }, "sha512-NziwlU/k+U8u41ycbLiOqSMTLGYIf0SdGQlSUU0pUwGWQWMYf5U2hFDyjzcJZ0Flci/70WICh4Oy9+6rprei2g=="],
+
+    "@embedpdf/viewer": ["@embedpdf/viewer@3.10.0", "", { "dependencies": { "@embedpdf/core": "3.10.0", "@embedpdf/core-annotation": "3.10.0", "@embedpdf/core-fonts": "3.10.0", "@embedpdf/core-ui": "3.10.0", "@embedpdf/default-signature-fonts": "1.0.1", "@embedpdf/default-stamps": "1.0.0", "@embedpdf/engine": "3.10.0", "@embedpdf/engine-core": "3.10.0", "@embedpdf/plugin-actions": "3.10.0", "@embedpdf/plugin-annotation": "3.10.0", "@embedpdf/plugin-attachment": "3.10.0", "@embedpdf/plugin-commands": "3.10.0", "@embedpdf/plugin-fonts": "3.10.0", "@embedpdf/plugin-form": "3.10.0", "@embedpdf/plugin-history": "3.10.0", "@embedpdf/plugin-i18n": "3.10.0", "@embedpdf/plugin-interaction": "3.10.0", "@embedpdf/plugin-link": "3.10.0", "@embedpdf/plugin-measurement": "3.10.0", "@embedpdf/plugin-metadata": "3.10.0", "@embedpdf/plugin-outline": "3.10.0", "@embedpdf/plugin-page-edit": "3.10.0", "@embedpdf/plugin-redaction": "3.10.0", "@embedpdf/plugin-render": "3.10.0", "@embedpdf/plugin-search": "3.10.0", "@embedpdf/plugin-selection": "3.10.0", "@embedpdf/plugin-shell": "3.10.0", "@embedpdf/plugin-signature": "3.10.0", "@embedpdf/plugin-stage": "3.10.0", "@embedpdf/plugin-stamp": "3.10.0", "@embedpdf/viewer-chrome": "3.10.0", "@embedpdf/web": "3.10.0", "preact": "^10.25.0" } }, "sha512-wFKqVXVu807dI/HAmerWDVNnMH4z40FNN5ElbkF0m/DkzV/1fj2F8ri6kDxxr56qNbb8h3sicNUXb6tiVCydow=="],
+
+    "@embedpdf/viewer-chrome": ["@embedpdf/viewer-chrome@3.10.0", "", { "dependencies": { "@embedpdf/core-fonts": "3.10.0", "@embedpdf/core-ui": "3.10.0", "@embedpdf/default-signature-fonts": "1.0.1", "@embedpdf/default-stamps": "1.0.0", "@embedpdf/react": "3.10.0", "@embedpdf/web": "3.10.0" }, "peerDependencies": { "react": ">=18", "react-dom": ">=18" } }, "sha512-FMBrY4lnBYa+cdfjkipRLWtGXvIyHVrqod7bvdKjNlLsUjGvleTd+BGlBAmNAegtdMUtLTt9N0FdNs4dR0KL7w=="],
+
+    "@embedpdf/viewer-react": ["@embedpdf/viewer-react@3.10.0", "", { "dependencies": { "@embedpdf/react": "3.10.0", "@embedpdf/viewer": "3.10.0" }, "peerDependencies": { "react": ">=18" } }, "sha512-H6/2PRt9NghymsM6n3VIPdZJLph0vb2JYQUXLwnBS8n1R8RDfOVGPLprtWAHGpNxnhL4LqgIHDN5ywh7ClfsMg=="],
+
+    "@embedpdf/web": ["@embedpdf/web@3.10.0", "", {}, "sha512-b4Rg42JBLer+TUv2IDi3D8Xwk2Gw49ahfleyWVRumvh/sNplsUerC/BwItFf4SjyJs1Q7kRove8LCToaNSiC+A=="],
+
     "@emnapi/runtime": ["@emnapi/runtime@1.11.3", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA=="],
 
     "@esbuild-kit/core-utils": ["@esbuild-kit/core-utils@3.3.2", "", { "dependencies": { "esbuild": "~0.18.20", "source-map-support": "^0.5.21" } }, "sha512-sPRAnw9CdSsRmEtnsl2WXWdyquogVpB3yZ3dgwJfe8zrOzTsV7cJvmwrKVa+0ma5BoiGJ+BoqkMvawbayKUsqQ=="],
@@ -310,6 +421,12 @@
     "@img/sharp-win32-x64": ["@img/sharp-win32-x64@0.35.6", "", { "os": "win32", "cpu": "x64" }, "sha512-EUgDbmorr4LYwGXHxhioVad3HkCu3kFVuuDzIQqEKrk6XwOCxXEIgqQchMdZpzfb1rnWLa/jDlC2ZLU5hz6zNQ=="],
 
     "@isaacs/nonrecursive-glob-match": ["@isaacs/nonrecursive-glob-match@1.1.0", "", {}, "sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw=="],
+
+    "@jitl/quickjs-ffi-types": ["@jitl/quickjs-ffi-types@0.31.0", "", {}, "sha512-1yrgvXlmXH2oNj3eFTrkwacGJbmM0crwipA3ohCrjv52gBeDaD7PsTvFYinlAnqU8iPME3LGP437yk05a2oejw=="],
+
+    "@jitl/quickjs-singlefile-browser-release-sync": ["@jitl/quickjs-singlefile-browser-release-sync@0.31.0", "", { "dependencies": { "@jitl/quickjs-ffi-types": "0.31.0" } }, "sha512-JctBiLmRpxEp83gJWhDcBuFqm5X7T683OLmncN9g0chAHkC8+y5cJmgknaAk5Rb/ANDR3pXMMnGdnGXDdysfBQ=="],
+
+    "@jitl/quickjs-wasmfile-release-sync": ["@jitl/quickjs-wasmfile-release-sync@0.31.0", "", { "dependencies": { "@jitl/quickjs-ffi-types": "0.31.0" } }, "sha512-hYduecOByj9AsAfsJhZh5nA6exokmuFC8cls39+lYmTCGY51bgjJJJwReEu7Ff7vBWaQCL6TeDdVlnp2WYz0jw=="],
 
     "@jridgewell/gen-mapping": ["@jridgewell/gen-mapping@0.3.13", "", { "dependencies": { "@jridgewell/sourcemap-codec": "^1.5.0", "@jridgewell/trace-mapping": "^0.3.24" } }, "sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA=="],
 
@@ -671,6 +788,8 @@
 
     "better-call": ["better-call@1.4.6", "", { "dependencies": { "@better-auth/utils": "^0.5.0", "@better-fetch/fetch": "^1.3.1", "rou3": "^0.9.1", "set-cookie-parser": "^3.1.2" }, "peerDependencies": { "zod": "^4.0.0" }, "optionalPeers": ["zod"] }, "sha512-tJ3lkMFeQProwiuZiQApwgVmYmBfXM4sAP7HxMsnAFtl4NWZhamG+RGoMNgHwGYkmcB+3eWyo3vgt4sWUUSdQA=="],
 
+    "bidi-js": ["bidi-js@1.1.0", "", { "dependencies": { "require-from-string": "^2.0.2" } }, "sha512-fX1Onk0tdVPC7obPWB5EbJ1z7NVhLq4m2xZLq2YXBkxzMXIGRpNMU88n0EPgWseKl12J7zXs7qrDxPK4sRs2fg=="],
+
     "brace-expansion": ["brace-expansion@5.0.13", "", { "dependencies": { "balanced-match": "^4.0.2" } }, "sha512-Vh3dmFbc4wZeox7M9I/0L9GfFd83Su4+yCck/OF9Gi/P/dAHn0RT7X4K9R7gMNMhDck3DvhR6QXsnQdjjgwNvQ=="],
 
     "braces": ["braces@3.0.3", "", { "dependencies": { "fill-range": "^7.1.1" } }, "sha512-yQbXgO/OSZVD2IsiLlro+7Hf6Q18EJrKSEsdoMzKePKXct3gvD8oLcOQdIzGupr5Fj+EDe8gO/lxc1BzfMpxvA=="],
@@ -682,6 +801,8 @@
     "bun-types": ["bun-types@1.5.0", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-HRxf3tNMrtEtkN0nxmBQYyMGxXufB67mFDxuDqxjvBsPsl7w1sdegPZbB7m8I57YhK+wMCNQt3yaKI4NFATr6w=="],
 
     "bundle-name": ["bundle-name@4.1.1", "", { "dependencies": { "run-applescript": "^7.0.0" } }, "sha512-DdH81/zPLVS11EUgWq3tEu/xn+EzljlMYooDNdzWEnFha3R3NBMpMV1UqYIpjYHV/SgpFKMIX1Oh7o06SjM/oA=="],
+
+    "bytestreamjs": ["bytestreamjs@3.0.0", "", {}, "sha512-QJYdJHpGNj4dAfRrgQAu8V5OEFVgiALJ8YFR4c1BuNYzvoDU86yEg+9SXu/AbGyMaLAn17qdMmwsCc2Ry2nHPg=="],
 
     "caldate": ["caldate@3.0.0", "", { "dependencies": { "moment-timezone": "^0.6.6" } }, "sha512-qzVFStlZEohBEJ0NEgX79iRAk2vm25ZsbHM/KJLD35sXmEEG/O4HahJTD8/EJdwBcomT3bfsJ7RLLAPJsUiYNQ=="],
 
@@ -995,6 +1116,8 @@
 
     "powershell-utils": ["powershell-utils@0.2.1", "", {}, "sha512-C+y9x90UElAddDZmV4qOx9W53B61PO7cIqWz2dQsWlwswuq4mr8NEwytdGKboYbQlGZ3awrkTeNvcZiZNHnQ8A=="],
 
+    "preact": ["preact@10.29.8", "", { "peerDependencies": { "preact-render-to-string": ">=5" }, "optionalPeers": ["preact-render-to-string"] }, "sha512-ej2aVZ+vZ8WO7tvlQWRM9N63A0KzF9q4mWJfDUHgYaIofWY9hu74QdnQrjoPMmZi2/nZ5gN0bJCQF49xQqx09Q=="],
+
     "pretty-ms": ["pretty-ms@9.3.1", "", { "dependencies": { "parse-ms": "^4.0.0" } }, "sha512-HzMy3Geq23nVALD/M2LliU+F+M+gVNsvkQWWqeBZ8HDiCgzo6YPJ/Omrmtq24EFrIsk0a3EkQGEd7bDOo+IhGA=="],
 
     "prompts": ["prompts@2.4.2", "", { "dependencies": { "kleur": "^3.0.3", "sisteransi": "^1.0.5" } }, "sha512-NxNv/kLguCA7p3jE8oL2aEBsrJWgAakBpgmgK6lpPWV+WuOmY6r2/zbAVnP+T8bQlA0nzHXSJSJW0Hq7ylaD2Q=="],
@@ -1004,6 +1127,8 @@
     "pvutils": ["pvutils@1.2.0", "", {}, "sha512-BbubeCEyTuQjVMakvJQ/Sxbc93F2pwmbsxONT/ZRrwU7Ua38d8unYTwXpTVLAKJ4BDuH9IGztCjQcd/N/39Dvg=="],
 
     "queue-microtask": ["queue-microtask@1.2.3", "", {}, "sha512-NuaNSa6flKT5JaSYQzJok04JzTL1CA6aGhv5rfLW3PgqA+M2ChpZQnAC8h8i4ZFkBS8X5RqkDBHA7r4hej3K9A=="],
+
+    "quickjs-emscripten-core": ["quickjs-emscripten-core@0.31.0", "", { "dependencies": { "@jitl/quickjs-ffi-types": "0.31.0" } }, "sha512-oQz8p0SiKDBc1TC7ZBK2fr0GoSHZKA0jZIeXxsnCyCs4y32FStzCW4d1h6E1sE0uHDMbGITbk2zhNaytaoJwXQ=="],
 
     "radix-ui": ["radix-ui@1.9.1", "", { "dependencies": { "@radix-ui/react-accessible-icon": "1.2.5", "@radix-ui/react-accordion": "1.3.6", "@radix-ui/react-alert-dialog": "1.2.6", "@radix-ui/react-arrow": "1.1.21", "@radix-ui/react-aspect-ratio": "1.2.4", "@radix-ui/react-avatar": "1.3.5", "@radix-ui/react-checkbox": "1.4.6", "@radix-ui/react-collapsible": "1.2.6", "@radix-ui/react-collection": "1.2.4", "@radix-ui/react-compose-refs": "1.1.7", "@radix-ui/react-context": "1.3.2", "@radix-ui/react-context-menu": "2.5.1", "@radix-ui/react-dialog": "1.3.6", "@radix-ui/react-direction": "1.2.2", "@radix-ui/react-dismissable-layer": "1.2.5", "@radix-ui/react-dropdown-menu": "2.3.1", "@radix-ui/react-focus-guards": "1.2.2", "@radix-ui/react-focus-scope": "1.3.5", "@radix-ui/react-form": "0.3.5", "@radix-ui/react-hover-card": "1.3.1", "@radix-ui/react-label": "2.1.21", "@radix-ui/react-menu": "2.3.1", "@radix-ui/react-menubar": "1.3.1", "@radix-ui/react-navigation-menu": "1.4.6", "@radix-ui/react-one-time-password-field": "0.2.6", "@radix-ui/react-password-toggle-field": "0.2.6", "@radix-ui/react-popover": "1.4.1", "@radix-ui/react-popper": "1.5.1", "@radix-ui/react-portal": "1.3.1", "@radix-ui/react-presence": "1.1.15", "@radix-ui/react-primitive": "2.2.4", "@radix-ui/react-progress": "1.2.5", "@radix-ui/react-radio-group": "1.5.6", "@radix-ui/react-roving-focus": "1.2.6", "@radix-ui/react-scroll-area": "1.4.5", "@radix-ui/react-select": "2.5.1", "@radix-ui/react-separator": "1.2.4", "@radix-ui/react-slider": "1.7.1", "@radix-ui/react-slot": "1.5.4", "@radix-ui/react-switch": "1.4.6", "@radix-ui/react-tabs": "1.2.6", "@radix-ui/react-toast": "1.3.6", "@radix-ui/react-toggle": "1.2.5", "@radix-ui/react-toggle-group": "1.2.6", "@radix-ui/react-toolbar": "1.2.6", "@radix-ui/react-tooltip": "1.5.1", "@radix-ui/react-use-callback-ref": "1.1.7", "@radix-ui/react-use-controllable-state": "1.3.4", "@radix-ui/react-use-effect-event": "0.0.7", "@radix-ui/react-use-escape-keydown": "1.1.8", "@radix-ui/react-use-is-hydrated": "0.1.5", "@radix-ui/react-use-layout-effect": "1.1.6", "@radix-ui/react-use-size": "1.1.8", "@radix-ui/react-visually-hidden": "1.2.17", "@radix-ui/utils": "0.0.6" }, "peerDependencies": { "@types/react": "*", "@types/react-dom": "*", "react": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc", "react-dom": "^16.8 || ^17.0 || ^18.0 || ^19.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react", "@types/react-dom"] }, "sha512-5dT288s5QvOORBVcSzm2N/KsmU1njahsDYE6RyLDz6Ptl8MhEMjJOM+9leasKjkQvKDggk620y4r0Y6Z+txfhA=="],
 
@@ -1159,6 +1284,10 @@
 
     "@dotenvx/dotenvx/which": ["which@4.0.0", "", { "dependencies": { "isexe": "^3.1.1" }, "bin": { "node-which": "bin/which.js" } }, "sha512-GlaYyEb07DPxYCKhKzplCWBJtvxZcZMrL+4UkrTSJHHPyZU4mYYTv3qaOe77H7EODLSSopAUFAc6W8U4yqvscg=="],
 
+    "@embedpdf/core-signature/asn1js": ["asn1js@4.1.0", "", { "dependencies": { "@peculiar/utils": "^4.1.0" } }, "sha512-kcL7adqQpfp+n+18Hh43X5bmN97JSULs26OpJSycfQA6pWXxxPUgMZc+SqfmB3im32zno+u2qxCd7fTJxVai+A=="],
+
+    "@embedpdf/core-signature/pkijs": ["pkijs@4.0.1", "", { "dependencies": { "@noble/hashes": "^2.4.0", "@peculiar/utils": "^4.1.0", "bytestreamjs": "^3.0.0" }, "peerDependencies": { "asn1js": "^4.0.0" } }, "sha512-hs6jHBg+Y9ZZ9r5w2CHnKXkGPOr3qWfkLfnZGlbNkP2hceGZ6EgjnTS7tqwbugHXx5mCqoSf4TUH2nu1diirnA=="],
+
     "@esbuild-kit/core-utils/esbuild": ["esbuild@0.18.20", "", { "optionalDependencies": { "@esbuild/android-arm": "0.18.20", "@esbuild/android-arm64": "0.18.20", "@esbuild/android-x64": "0.18.20", "@esbuild/darwin-arm64": "0.18.20", "@esbuild/darwin-x64": "0.18.20", "@esbuild/freebsd-arm64": "0.18.20", "@esbuild/freebsd-x64": "0.18.20", "@esbuild/linux-arm": "0.18.20", "@esbuild/linux-arm64": "0.18.20", "@esbuild/linux-ia32": "0.18.20", "@esbuild/linux-loong64": "0.18.20", "@esbuild/linux-mips64el": "0.18.20", "@esbuild/linux-ppc64": "0.18.20", "@esbuild/linux-riscv64": "0.18.20", "@esbuild/linux-s390x": "0.18.20", "@esbuild/linux-x64": "0.18.20", "@esbuild/netbsd-x64": "0.18.20", "@esbuild/openbsd-x64": "0.18.20", "@esbuild/sunos-x64": "0.18.20", "@esbuild/win32-arm64": "0.18.20", "@esbuild/win32-ia32": "0.18.20", "@esbuild/win32-x64": "0.18.20" }, "bin": { "esbuild": "bin/esbuild" } }, "sha512-ceqxoedUrcayh7Y7ZX6NdbbDzGROiyVBgC4PriJThBKSVPWnnFHZAkfI1lJT8QFkOwH4qOS2SJkS4wvpGl8BpA=="],
 
     "@shadcn/registry/cn": ["cn@0.2.6", "", { "bin": { "cn": "bin/cn.mjs" } }, "sha512-+i4L0zUGgRcEnhsxueVrP7iBGxBx5iD0WOTYg1MwFEu2ZyCmH5Ov2V1cul2Ht5UchRQQgftCf4be/RxspuW6QQ=="],
@@ -1222,6 +1351,10 @@
     "@dotenvx/dotenvx/open/define-lazy-prop": ["define-lazy-prop@2.0.0", "", {}, "sha512-Ds09qNh8yw3khSjiJjiUInaGX9xlqZDY7JVryGxdxV7NPeuqQfplOpQ66yJFZut3jLa5zOwkXw1g9EI2uKh4Og=="],
 
     "@dotenvx/dotenvx/which/isexe": ["isexe@3.1.5", "", {}, "sha512-6B3tLtFqtQS4ekarvLVMZ+X+VlvQekbe4taUkf/rhVO3d/h0M2rfARm/pXLcPEsjjMsFgrFgSrhQIxcSVrBz8w=="],
+
+    "@embedpdf/core-signature/asn1js/@peculiar/utils": ["@peculiar/utils@4.2.0", "", {}, "sha512-lOZ2eXlCrB1fnceaspfy+gSOj2A/zXAZdzhvdnCx+fvbzZ/OA89wD0Mwqr4jViA83K0wAld9cCYDr0qI7EgVaA=="],
+
+    "@embedpdf/core-signature/pkijs/@peculiar/utils": ["@peculiar/utils@4.2.0", "", {}, "sha512-lOZ2eXlCrB1fnceaspfy+gSOj2A/zXAZdzhvdnCx+fvbzZ/OA89wD0Mwqr4jViA83K0wAld9cCYDr0qI7EgVaA=="],
 
     "@esbuild-kit/core-utils/esbuild/@esbuild/android-arm": ["@esbuild/android-arm@0.18.20", "", { "os": "android", "cpu": "arm" }, "sha512-fyi7TDI/ijKKNZTUJAQqiG5T7YjJXgnzkURqmGj13C6dCqckZBLdl4h7bkhHt/t0WP+zO9/zwroDvANaOqO5Sw=="],
 
