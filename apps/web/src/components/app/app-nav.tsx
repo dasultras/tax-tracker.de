@@ -14,7 +14,6 @@ const TABS = [
   { href: "/app/erklaerung", label: "Erklärung", icon: FileCheck2 },
 ] as const;
 
-/** Schwebende Pill-Navigation der jahresbezogenen Bereiche: am Handy unten in Daumennähe, ab `md` oben in der Kopfzeile. */
 export function AppNav({ cookieYear }: { cookieYear: SupportedTaxYear }) {
   const pathname = usePathname();
 

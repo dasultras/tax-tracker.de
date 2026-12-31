@@ -1,16 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { acknowledgeEricNotice } from "./eric-notice";
+import { loginWithNotice } from "./eric-notice";
 import { capturePrMedia } from "./pr-media";
 
 const pin = "123456";
 const entries = "/api/v1/years/2025/entries";
 
 test("schaltet den Abruf ein und vergleicht Bescheinigungen mit eigenen Einträgen", async ({ page }) => {
-  await page.goto("/login");
-  await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
-  await page.getByRole("button", { name: /^Kim/ }).click();
-  await expect(page).toHaveURL("/app");
-  await acknowledgeEricNotice(page);
+  await loginWithNotice(page, /^Kim/);
   const profile = await page.request.put("/api/v1/profile", {
     data: {
       person: { idnr: "86095742719", name: "Muster", vorname: "Kim", geburtsdatum: "1990-01-21" },

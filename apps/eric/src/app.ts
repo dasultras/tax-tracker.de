@@ -1,4 +1,13 @@
-import { ERIC, EricError, Flag, getEric, localValidationFlag, isEricInitialized, type Eric } from "@tax-tracker/eric";
+import {
+  ERIC,
+  EricError,
+  Flag,
+  getEric,
+  localValidationFlag,
+  isEricInitialized,
+  type Eric,
+  type VorgangResult,
+} from "@tax-tracker/eric";
 import { CERTIFICATE_MAX_BYTES, isCertificateExpired } from "@tax-tracker/shared/contracts/certificate";
 import {
   BelegAbrufRequestSchema,
@@ -49,6 +58,16 @@ const CERTIFICATE_FUNCTIONS = new Set(["EricZertifikatOeffnenAusBytes", "EricHol
 const unconfigured: StorageError = { error: "Certificate storage is not configured" };
 const invalidRequest: CertificateError = { error: "Invalid request" };
 const invalidCertificate: CertificateError = { error: "Invalid certificate or PIN" };
+
+function validationReport({ code, codeName, fehler, hinweise }: VorgangResult): ValidationReport {
+  return {
+    code,
+    codeName,
+    valid: fehler.length === 0 && (code === ERIC.ERIC_OK || code === ERIC.ERIC_GLOBAL_HINWEISE),
+    fehler,
+    hinweise,
+  };
+}
 
 export function createApp({
   run = (task) => enqueue(() => task(getEric())),
@@ -101,17 +120,13 @@ export function createApp({
           localValidationFlag(datenartVersion) |
           (pruefeHinweise !== false ? Flag.PRUEFE_HINWEISE : 0) |
           (preview ? Flag.DRUCKE : 0);
-        const { code, codeName, fehler, hinweise, pdf } = await run((eric) =>
+        const result = await run((eric) =>
           eric.bearbeiteVorgang(xml, datenartVersion, flags, preview ? { druck: { vorschau: true } } : undefined),
         );
         return {
-          code,
-          codeName,
-          valid: fehler.length === 0 && (code === ERIC.ERIC_OK || code === ERIC.ERIC_GLOBAL_HINWEISE),
-          fehler,
-          hinweise,
-          ...(preview && pdf ? { pdfBase64: Buffer.from(pdf).toString("base64") } : {}),
-        } satisfies ValidationReport;
+          ...validationReport(result),
+          ...(preview && result.pdf ? { pdfBase64: Buffer.from(result.pdf).toString("base64") } : {}),
+        };
       },
       { body: ValidateRequestSchema },
     )
@@ -193,13 +208,9 @@ export function createApp({
               : undefined;
             return { vorgang: result, antwort: meldungen?.code === ERIC.ERIC_OK ? meldungen : undefined };
           });
-          const { code, codeName, fehler, hinweise, telenummer, pdf } = vorgang;
+          const { telenummer, pdf } = vorgang;
           return {
-            code,
-            codeName,
-            valid: fehler.length === 0 && (code === ERIC.ERIC_OK || code === ERIC.ERIC_GLOBAL_HINWEISE),
-            fehler,
-            hinweise,
+            ...validationReport(vorgang),
             ...(telenummer ? { telenummer } : {}),
             ...(antwort?.transferticket ? { transferticket: antwort.transferticket } : {}),
             ...(antwort?.returncodeTH ? { returncodeTH: antwort.returncodeTH } : {}),

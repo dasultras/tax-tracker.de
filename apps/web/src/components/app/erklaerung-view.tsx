@@ -8,15 +8,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
-import { ElsterSubmission, timestampFormat, TransmissionReceipt } from "@/components/app/elster-submission";
+import { ElsterSubmission, TransmissionReceipt } from "@/components/app/elster-submission";
+import { PdfViewer } from "@/components/app/pdf-viewer";
 import { ScreenHeader, Surface, SurfaceTitle } from "@/components/app/screen";
 import { TransmittedNotice } from "@/components/app/tax-year";
 import { UnconfirmedTransmission } from "@/components/app/unconfirmed-transmission";
 import { FreigrenzeMark } from "@/components/data-marks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { getBrowserApi } from "@/lib/api-client";
+import { getBrowserApi, hasMessage } from "@/lib/api-client";
 import { filingTypeLabel, formatDate, formatEuro, plural } from "@/lib/format";
+import { timestampFormat } from "@/lib/timestamp";
 
 type YearApi = ReturnType<ReturnType<typeof getBrowserApi>["api"]["v1"]["years"]>;
 export type Validation = NonNullable<Awaited<ReturnType<YearApi["validation"]["get"]>>["data"]>;
@@ -114,11 +116,7 @@ function PdfPreview({ jahr, blocked }: { jahr: SupportedTaxYear; blocked: string
           const body: unknown = await response.json().catch(() => null);
           if (controller.signal.aborted) return;
           setPdfUrl(undefined);
-          setError(
-            body && typeof body === "object" && "message" in body && typeof body.message === "string"
-              ? body.message
-              : PREVIEW_FAILED,
-          );
+          setError(hasMessage(body) ? body.message : PREVIEW_FAILED);
           return;
         }
         const pdf = await response.blob();
@@ -157,9 +155,9 @@ function PdfPreview({ jahr, blocked }: { jahr: SupportedTaxYear; blocked: string
         </p>
       ) : null}
       {pdfUrl && !blocked ? (
-        // oxlint-disable-next-line react/iframe-missing-sandbox -- WHY: Chromium blocks its PDF viewer in sandboxed frames.
-        <iframe
-          title={`PDF-Vorschau der Steuererklärung ${jahr}`}
+        <PdfViewer
+          key={pdfUrl}
+          label={`PDF-Vorschau der Steuererklärung ${jahr}`}
           src={pdfUrl}
           className="mt-4 h-[min(72vh,48rem)] min-h-72 w-full rounded-md border bg-muted"
         />
@@ -219,12 +217,8 @@ export function ErklaerungView({
       try {
         const { data: result, error } = await getBrowserApi().api.v1.years({ jahr }).validate.post();
         if (!result) {
-          const message = error?.value;
-          toast.error(
-            message && typeof message === "object" && "message" in message && typeof message.message === "string"
-              ? message.message
-              : "Die Prüfung konnte nicht abgeschlossen werden.",
-          );
+          const value = error?.value;
+          toast.error(hasMessage(value) ? value.message : "Die Prüfung konnte nicht abgeschlossen werden.");
           return;
         }
         if (result.submission.stale) toast.info("Die Angaben wurden während der Prüfung geändert. Prüfe erneut.");

@@ -16,7 +16,7 @@ import { type DragEvent, useId, useRef, useState, useTransition } from "react";
 import { SELECT_CLASS } from "@/components/app/entry-fields";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { getBrowserApi } from "@/lib/api-client";
+import { getBrowserApi, hasMessage } from "@/lib/api-client";
 
 export type DocumentItem = DocumentList["documents"][number];
 
@@ -79,9 +79,7 @@ export function DocumentUpload({
       if (response.error || !response.data) {
         const details = response.error?.value;
         setError(
-          details && typeof details === "object" && "message" in details && typeof details.message === "string"
-            ? details.message
-            : "Die Datei konnte nicht hochgeladen werden. Versuch es erneut.",
+          hasMessage(details) ? details.message : "Die Datei konnte nicht hochgeladen werden. Versuch es erneut.",
         );
         return;
       }

@@ -1,24 +1,11 @@
 import { expect, test } from "bun:test";
 import type { Profile } from "../contracts/profile";
-import type { YearAngaben } from "../contracts/tax-year";
+import { defaultAngaben } from "../contracts/tax-year";
 import { berechne, eingabenSha256, type TaxEntry } from "./berechne";
 import type { SupportedTaxYear } from "./jahreswerte";
 import type { KalenderSumme } from "./kalender";
 
-const angaben: YearAngaben = {
-  beruf: "IT",
-  antraege: {},
-  elstam_freibetrag: false,
-  ergaenzend: "keine",
-  belege_nachgereicht: false,
-  kap: { guenstiger: false, ueberpruefung: false },
-  verlust: {
-    vortrag_festgestellt: false,
-    verzicht_ruecktrag_gesamt: false,
-    verzicht_ruecktrag_so22: false,
-    verzicht_ruecktrag_so23: false,
-  },
-};
+const angaben = { ...defaultAngaben, beruf: "IT" };
 const profile: Profile = {
   person: { name: "Muster", vorname: "Alex", geburtsdatum: "1990-01-01" },
   adressen: [{ id: "home", strasse: "Hauptstraße", hausnr: "1", plz: "46535", ort: "Dinslaken" }],
@@ -132,7 +119,6 @@ test("excludes Sammelbeförderung, caps non-car km and compares transit costs ag
       .werbungskosten.wegeCent,
   ).toBe(120_000);
 
-  // Sammelbeförderung yields zero allowance and does not trigger Mobilitätsprämie.
   const sharedOnly: TaxEntry<"n.wege"> = {
     ...route,
     payload: {
@@ -151,7 +137,7 @@ test("excludes Sammelbeförderung, caps non-car km and compares transit costs ag
   });
 
   const byCarAndOther = calculate(2025, [route], [], fahrtKalender).vorschau;
-  // eligible = 100 km pkw + 20 km oepnv (30 km sammel excluded): car = 7280 €, other = 1520 € (under 4500 € cap)
+  // WHY: only the 100 km by car and 20 km by public transport count towards the allowance.
   expect(byCarAndOther.werbungskosten.wegeCent).toBe(880_000);
   const twoRoutes = calculate(
     2025,
@@ -159,7 +145,6 @@ test("excludes Sammelbeförderung, caps non-car km and compares transit costs ag
     [],
     fahrtKalender,
   ).vorschau;
-  // pure non-car capped at 4500 €
   expect(twoRoutes.werbungskosten.wegeCent).toBe(450_000);
   expect(byCarAndOther.mobilitaetspraemie).toEqual({ antrag: true, maximalCent: 105_980 });
   expect(
@@ -172,7 +157,7 @@ test("excludes Sammelbeförderung, caps non-car km and compares transit costs ag
   ).toEqual({ antrag: false, maximalCent: 0 });
 });
 
-// BMF Entfernungspauschalen Rz. 22, examples 6 and 7 with the 0,38 € rate that applies since 2022
+// UPSTREAM: BMF Entfernungspauschalen Rz. 22, examples 6 and 7 with the 2022 rate.
 test.each([
   [30, 70, 216_000, 700_800, 80_892],
   [3, 22, 0, 173_800, 5_852],
@@ -222,16 +207,10 @@ test("derives 2022 and 2023+ homeoffice, travel and meal rates", () => {
     reisenCent: 5700,
     verpflegungCent: 6200,
   });
-  // Defense-in-depth: even if legacy stored data had firmenwagen + fahrtkosten_cent, tripFare yields 0.
+  const legacyTrip = { tage: 1, firmenwagen: true, fahrtkosten_cent: 10_000 } as const;
   expect(
-    calculate(2025, [
-      {
-        ...meta,
-        id: "legacy-company-car",
-        kind: "n.reise",
-        payload: { tage: 1, firmenwagen: true, fahrtkosten_cent: 10_000 } as unknown as TaxEntry<"n.reise">["payload"],
-      },
-    ]).vorschau.werbungskosten.reisenCent,
+    calculate(2025, [{ ...meta, id: "legacy-company-car", kind: "n.reise", payload: legacyTrip }]).vorschau
+      .werbungskosten.reisenCent,
   ).toBe(0);
   const future = calculate(2023, entries, [], kalender(2023, 0, 211));
   expect(future.vorschau.werbungskosten.homeofficeCent).toBe(126_000);

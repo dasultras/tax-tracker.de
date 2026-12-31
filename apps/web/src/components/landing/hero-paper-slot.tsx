@@ -3,7 +3,7 @@
 import { cn } from "cn";
 import { Check } from "lucide-react";
 import { useEffect, useRef, type PointerEvent, type ReactNode } from "react";
-import { STAMMFELDER, STEUERJAHR } from "@/lib/mock/tax-year";
+import { FORM_ROWS, STEUERJAHR } from "@/lib/mock/tax-year";
 import {
   applyScrollDelta,
   clampScrollY,
@@ -76,10 +76,6 @@ const STRIP_SPECS: readonly StripSpec[] = Array.from({ length: STRIP_COUNT }, (_
   };
 });
 
-function stammwert(feld: string): string {
-  return STAMMFELDER.find((eintrag) => eintrag.feld === feld)?.anzeige ?? "";
-}
-
 function easeOutQuart(t: number): number {
   const inv = 1 - Math.min(1, Math.max(0, t));
   return 1 - inv * inv * inv * inv;
@@ -123,7 +119,6 @@ function paintFormTexture(canvas: HTMLCanvasElement): void {
   const LABEL = "#5E4258";
   const ACCENT = "#6B143C";
 
-  // Paper gradient
   const paperGrad = ctx.createLinearGradient(0, 0, 0, H);
   paperGrad.addColorStop(0, "#FFFFFF");
   paperGrad.addColorStop(0.84, "#FCFAFB");
@@ -131,7 +126,6 @@ function paintFormTexture(canvas: HTMLCanvasElement): void {
   ctx.fillStyle = paperGrad;
   ctx.fillRect(0, 0, W, H);
 
-  // Top registration corners
   ctx.strokeStyle = FG;
   ctx.lineWidth = texEm(0.18);
   ctx.beginPath();
@@ -143,7 +137,6 @@ function paintFormTexture(canvas: HTMLCanvasElement): void {
   ctx.lineTo(W - texEm(0.9), texEm(2.3));
   ctx.stroke();
 
-  // Left vertical barcode + rotated serial
   ctx.fillStyle = FG;
   for (const [y, h] of BARCODE) {
     ctx.fillRect(texEm(1), texEm(4.4 + (y / 100) * 11.5), texEm(1.25), Math.max(1.5, texEm((h / 100) * 11.5)));
@@ -158,19 +151,16 @@ function paintFormTexture(canvas: HTMLCanvasElement): void {
   ctx.fillText("202500315201", 0, 0);
   ctx.restore();
 
-  // Content area: pl=3.6em, pr=2em
   const contentLeft = texEm(3.6);
   const contentRight = W - texEm(2);
   const contentCenter = (contentLeft + contentRight) * 0.5;
 
-  // Eyebrow
   ctx.font = texFont(600, 0.9, mono);
   ctx.fillStyle = MUTED;
   ctx.textAlign = "center";
   ctx.textBaseline = "top";
   ctx.fillText(`HAUPTVORDRUCK EST 1 A · ${STEUERJAHR}`, contentCenter, texEm(1.45));
 
-  // Header title + subtitle + big year
   const headerLeft = texEm(5.2);
   ctx.textAlign = "left";
   ctx.font = texFont(800, 1.75, sans);
@@ -192,7 +182,6 @@ function paintFormTexture(canvas: HTMLCanvasElement): void {
   ctx.fillStyle = FG;
   ctx.fillText(String(STEUERJAHR), contentRight, texEm(6.35));
 
-  // Header divider
   ctx.strokeStyle = FG;
   ctx.lineWidth = texEm(0.14);
   ctx.beginPath();
@@ -200,7 +189,6 @@ function paintFormTexture(canvas: HTMLCanvasElement): void {
   ctx.lineTo(contentRight, texEm(7.25));
   ctx.stroke();
 
-  // Main form grid frame
   const tableLeft = texEm(5.2);
   const tableTop = texEm(8.35);
   const tableWidth = contentRight - tableLeft;
@@ -211,7 +199,6 @@ function paintFormTexture(canvas: HTMLCanvasElement): void {
   ctx.lineWidth = texEm(0.14);
   ctx.strokeRect(tableLeft, tableTop, tableWidth, tableHeight);
 
-  // Stamp box (right column of rows 1-4)
   const stampW = texEm(13.2);
   const stampX = contentRight - texEm(0.8) - stampW;
   const stampY = tableTop + texEm(0.8);
@@ -228,7 +215,6 @@ function paintFormTexture(canvas: HTMLCanvasElement): void {
   ctx.textBaseline = "top";
   ctx.fillText("EINGANGSSTEMPEL", stampX + stampW * 0.5, stampY + texEm(1.45));
 
-  // Rotated pill stamp
   ctx.save();
   ctx.translate(stampX + stampW * 0.5, stampY + texEm(5.35));
   ctx.rotate((-6 * Math.PI) / 180);
@@ -313,13 +299,11 @@ function paintFormTexture(canvas: HTMLCanvasElement): void {
     ctx.fillText(value, boxX + texEm(0.6), centerY, Math.max(1, boxW - texEm(1.2)));
   };
 
-  // Rows 1-4
   drawCheckboxRow(1, tableTop + texEm(1.75), "Einkommensteuererklärung");
   drawCheckboxRow(2, tableTop + texEm(3.85), "Anlagen N, KAP, SO");
   drawInlineValueRow(3, tableTop + texEm(6.15), "Steuernummer:", "•••/••••/•••3");
   drawInlineValueRow(4, tableTop + texEm(8.55), "An das Finanzamt:", "Beispiel-Finanzamt");
 
-  // Dark section bar ("Allgemeine Angaben")
   const barX = tableLeft + texEm(1);
   const barY = tableTop + texEm(10.35);
   const barW = tableWidth - texEm(2);
@@ -358,50 +342,20 @@ function paintFormTexture(canvas: HTMLCanvasElement): void {
     ctx.fillText(label, x + texEm(0.8), cy, maxLabelW);
   };
 
-  // Rows 6-10
-  const fieldRows: readonly { nr: number; fields: readonly [string, string][] }[] = [
-    {
-      nr: 6,
-      fields: [
-        ["Identifikationsnummer", stammwert("E0100081")],
-        ["Geburtsdatum", stammwert("E0100401")],
-      ],
-    },
-    { nr: 7, fields: [["Name", stammwert("E0100201")]] },
-    { nr: 8, fields: [["Vorname", stammwert("E0100301")]] },
-    { nr: 9, fields: [["Straße (derzeitige Adresse)", "Beispielstraße ••"]] },
-    {
-      nr: 10,
-      fields: [
-        ["Postleitzahl", "•••••"],
-        ["Wohnort", "Beispielstadt"],
-      ],
-    },
-  ];
-
   const fieldH = texEm(2.05);
   const rowStep = texEm(2.5);
   const gap = texEm(0.8);
   let rowY = barY + barH + texEm(0.65);
 
-  for (const row of fieldRows) {
-    drawRowNumber(row.nr, rowY + fieldH * 0.5);
-    const count = row.fields.length;
+  for (const { nr, fields } of FORM_ROWS) {
+    drawRowNumber(nr, rowY + fieldH * 0.5);
+    const count = fields.length;
     const cellW = (barW - gap * (count - 1)) / count;
-    for (let i = 0; i < count; i++) {
-      const entry = row.fields[i];
-      if (!entry) continue;
-      drawFieldBox(barX + i * (cellW + gap), rowY, cellW, fieldH, entry[0], entry[1]);
+    for (const [i, [label, value]] of fields.entries()) {
+      drawFieldBox(barX + i * (cellW + gap), rowY, cellW, fieldH, label, value);
     }
     rowY += rowStep;
   }
-}
-
-// WHY: offscreen texture mirrors the full ESt 1 A sheet so shredded strips carry real text, values and stamp slices
-function buildFormTexture(): HTMLCanvasElement {
-  const canvas = document.createElement("canvas");
-  paintFormTexture(canvas);
-  return canvas;
 }
 
 function drawShredStrips(
@@ -424,10 +378,7 @@ function drawShredStrips(
   const scale = paperWidth / 650;
   const totalTexNorm = 1 + BEZEL_RATIO;
 
-  for (let i = 0; i < STRIP_COUNT; i++) {
-    const spec = STRIP_SPECS[i];
-    if (!spec) continue;
-
+  for (const [i, spec] of STRIP_SPECS.entries()) {
     let yStart = 0;
     let yEnd = height;
     let alpha = 1;
@@ -439,14 +390,12 @@ function drawShredStrips(
       const dropFrac = 0.45 * localT + 4.1 * localT * localT;
       if (dropFrac >= 1.08) continue;
       yStart = dropFrac * height;
-      yEnd = height;
       alpha = Math.min(1, Math.max(0, 1 - Math.max(0, dropFrac - 0.32) / 0.66));
       extraDrift = spec.dropDrift * localT * localT * 2.4 * scale;
       dropSpin = spec.dropSpin * Math.min(1.5, localT * 3.2);
     } else {
       const visibleFrac = Math.min(1, shredProgress / CHUTE_RATIO);
       if (visibleFrac <= 0.005) continue;
-      yStart = 0;
       yEnd = Math.min(height, visibleFrac * height + spec.tipJitter * scale * visibleFrac);
     }
 
@@ -505,10 +454,8 @@ function drawShredStrips(
       ctx.drawImage(texture, i * texStripW, sy, texStripW, sh, -avgHalfW, 0, avgHalfW * 2, segH);
 
       const bendShade = spec.shadeBias + Math.max(0, -curl0) * 0.095;
-      if (bendShade > 0.005) {
-        ctx.fillStyle = `rgb(34 11 30 / ${bendShade.toFixed(3)})`;
-        ctx.fillRect(-avgHalfW, 0, avgHalfW * 2, segH);
-      }
+      ctx.fillStyle = `rgb(34 11 30 / ${bendShade.toFixed(3)})`;
+      ctx.fillRect(-avgHalfW, 0, avgHalfW * 2, segH);
 
       if (py0 < height * 0.22) {
         const ao = (1 - py0 / (height * 0.22)) * 0.36;
@@ -605,7 +552,9 @@ export function HeroPaperSlot({ className }: { className?: string }) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const formTexture = buildFormTexture();
+    // WHY: offscreen texture mirrors the full ESt 1 A sheet so shredded strips carry real text, values and stamp slices
+    const formTexture = document.createElement("canvas");
+    paintFormTexture(formTexture);
     const state = stateRef.current;
     let disposed = false;
 
@@ -808,7 +757,6 @@ export function HeroPaperSlot({ className }: { className?: string }) {
     syncCanvasSize();
     wake();
 
-    // Repaint offscreen texture once Plus Jakarta Sans / JetBrains Mono finish loading
     void document.fonts?.ready.then(() => {
       if (disposed) return;
       paintFormTexture(formTexture);
@@ -964,23 +912,22 @@ export function HeroPaperSlot({ className }: { className?: string }) {
                           <span className="truncate font-mono text-[0.9em]">Bleibt auf deinem Server</span>
                         </Zeile>
 
-                        <Zeile nr={6} className="col-span-2 flex gap-[0.8em] px-[1em] py-[0.3em]">
-                          <Feld label="Identifikationsnummer" wert={stammwert("E0100081")} />
-                          <Feld label="Geburtsdatum" wert={stammwert("E0100401")} />
-                        </Zeile>
-                        <Zeile nr={7} className="col-span-2 flex px-[1em] py-[0.3em]">
-                          <Feld label="Name" wert={stammwert("E0100201")} />
-                        </Zeile>
-                        <Zeile nr={8} className="col-span-2 flex px-[1em] py-[0.3em]">
-                          <Feld label="Vorname" wert={stammwert("E0100301")} />
-                        </Zeile>
-                        <Zeile nr={9} className="col-span-2 flex px-[1em] py-[0.3em]">
-                          <Feld label="Straße (derzeitige Adresse)" wert="Beispielstraße ••" />
-                        </Zeile>
-                        <Zeile nr={10} className="col-span-2 flex gap-[0.8em] px-[1em] pt-[0.3em] pb-[1em]">
-                          <Feld label="Postleitzahl" wert="•••••" />
-                          <Feld label="Wohnort" wert="Beispielstadt" />
-                        </Zeile>
+                        {FORM_ROWS.map(({ nr, fields }) => (
+                          <Zeile
+                            key={nr}
+                            nr={nr}
+                            className={cn(
+                              "col-span-2 flex",
+                              fields.length > 1 && "gap-[0.8em]",
+                              "px-[1em]",
+                              nr === 10 ? "pt-[0.3em] pb-[1em]" : "py-[0.3em]",
+                            )}
+                          >
+                            {fields.map(([label, value]) => (
+                              <Feld key={label} label={label} wert={value} />
+                            ))}
+                          </Zeile>
+                        ))}
                       </div>
                     </div>
                   </div>

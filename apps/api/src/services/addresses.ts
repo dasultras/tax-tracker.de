@@ -252,12 +252,9 @@ export async function calculateDistances(jobs: ReadonlyMap<string, Route>): Prom
       .filter(Boolean)
       .join(", ");
     const key = JSON.stringify(address);
-    let point = points.get(key);
-    if (!point) {
-      point = request("photon", photonUrl(query, 1).href).then((body) => photonPoint(body, address));
-      points.set(key, point);
-    }
-    return point;
+    return points.getOrInsertComputed(key, () =>
+      request("photon", photonUrl(query, 1).href).then((body) => photonPoint(body, address)),
+    );
   }
 
   const prioritized: [string, Route][] = [];

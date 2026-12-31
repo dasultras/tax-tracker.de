@@ -10,7 +10,6 @@ import {
   type YearAngaben,
   type YearFact,
 } from "@tax-tracker/shared/contracts/tax-year";
-import { parseEuro } from "@tax-tracker/shared/euro";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { kapHelp, requestHelp, requestLabels, waiverHelp, yearLabels } from "@tax-tracker/shared/year-help";
 import { BriefcaseBusiness, Check, FileText, History, Landmark, ListChecks } from "lucide-react";
@@ -33,7 +32,7 @@ import { Input } from "@/components/ui/input";
 import { getBrowserApi } from "@/lib/api-client";
 import { formatAmount, formatEuro } from "@/lib/format";
 import { errorMessage } from "./certificate-upload";
-import { SELECT_CLASS } from "./entry-fields";
+import { changeEuro, SELECT_CLASS } from "./entry-fields";
 import { recheckElster } from "./elster-recheck";
 import { InfoHint } from "./info-hint";
 import { SurfaceTitle } from "./screen";
@@ -149,11 +148,7 @@ function YearAmount({
         onChange={(event) => {
           const raw = event.target.value;
           setText(raw);
-          try {
-            onChange(raw.trim() ? parseEuro(raw) : undefined);
-          } catch {
-            onChange(-1);
-          }
+          changeEuro(raw, onChange, -1);
         }}
       />
       <FieldError id={`${id}-error`}>{message}</FieldError>

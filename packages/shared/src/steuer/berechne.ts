@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { addMonths, getMonth, getYear, parseISO, startOfMonth } from "date-fns";
+import { addMonths, differenceInCalendarMonths, getYear, parseISO, startOfMonth } from "date-fns";
 import type { Entry } from "../contracts/entry";
 import { staetteKiName, type Profile } from "../contracts/profile";
 import { isYearQuestionOpen, type YearAngaben } from "../contracts/tax-year";
@@ -149,7 +149,7 @@ function afa(
   }
   if (payload.nutzungsdauer_jahre === undefined) return { cent: 0, missingDuration: purchaseYear <= jahr };
   const totalMonths = payload.nutzungsdauer_jahre * 12;
-  const elapsed = (jahr - purchaseYear) * 12 - getMonth(purchase);
+  const elapsed = differenceInCalendarMonths(new Date(jahr, 0, 1), purchase);
   const before = Math.min(totalMonths, Math.max(0, elapsed));
   const after = Math.min(totalMonths, Math.max(0, elapsed + 12));
   return {

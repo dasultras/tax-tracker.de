@@ -1,14 +1,12 @@
 import { z } from "zod";
-import { supportedTaxYearSchema } from "../steuer/jahreswerte";
+import { SUPPORTED_TAX_YEARS, supportedTaxYearSchema } from "../steuer/jahreswerte";
 import { EntrySchema, HERKUNFT_EINGABE, travelFields, type Entry } from "./entry";
 import { AusnahmeSchema, TagesregelSchema } from "./kalender";
 import { ISO_8859_15, xmlText } from "./xml-text";
 
-const supportedYears = [...supportedTaxYearSchema.values].toSorted((a, b) => a - b);
-const minYear = supportedYears[0]!;
-const maxYear = supportedYears.at(-1)!;
+export const TAX_YEAR_RANGE = `${SUPPORTED_TAX_YEARS[0]} bis ${SUPPORTED_TAX_YEARS.at(-1)}`;
 
-const jahr = supportedTaxYearSchema.describe(`Steuerjahr als Zahl (${minYear} bis ${maxYear})`);
+const jahr = supportedTaxYearSchema.describe(`Steuerjahr als Zahl (${TAX_YEAR_RANGE})`);
 const id = z.string().min(1).describe("ID aus list_entries");
 const entryKind = z.enum(EntrySchema.options.map((option) => option.shape.kind.value));
 const entryOptions = new Map<Entry["kind"], (typeof EntrySchema.options)[number]>(
@@ -168,8 +166,9 @@ export const mcpUpdateYearAngabenInput = z.strictObject({
     .optional(),
 });
 
-const promptYears = supportedYears.map(String) as [string, ...string[]];
-const promptJahr = z.enum(promptYears).describe(`Steuerjahr (${minYear} bis ${maxYear})`);
+export type TaxYearAngabenPatch = Omit<z.infer<typeof mcpUpdateYearAngabenInput>, "jahr">;
+
+const promptJahr = z.enum(SUPPORTED_TAX_YEARS.map(String)).describe(`Steuerjahr (${TAX_YEAR_RANGE})`);
 export const mcpPromptYearArgs = z.strictObject({ jahr: promptJahr });
 export const mcpPromptEntryArgs = z.strictObject({
   jahr: promptJahr.optional(),

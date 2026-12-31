@@ -26,8 +26,7 @@ import {
 import { parseEnv } from "@tax-tracker/shared/env";
 import { TaxYearError } from "./tax-years";
 
-export type { EricCheckKind, EricMeldung } from "@tax-tracker/shared/contracts/eric";
-export type FinanzamtMitLand = Finanzamt & { land: string };
+type FinanzamtMitLand = Finanzamt & { land: string };
 type Fetcher = (request: Request) => Promise<Response>;
 
 const { ERIC_URL } = parseEnv(process.env);

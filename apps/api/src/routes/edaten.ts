@@ -27,7 +27,7 @@ export const edatenRoutes = new Elysia({ prefix: "/api/v1" })
   .post(
     "/years/:jahr/edaten/import",
     ({ user, params, body }) =>
-      supportedYearResponse(params.jahr, async (jahr) => {
+      supportedYearResponse(params.jahr, (jahr) => {
         importEdaten(user.id, jahr, body);
         return status(204);
       }),

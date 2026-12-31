@@ -12,7 +12,6 @@ export function parseTaxYear(value: string | string[] | null | undefined): Suppo
   return parsed.success ? parsed.data : undefined;
 }
 
-/** `?jahr=` als Deep-Link vor dem gemerkten Jahr aus dem Cookie, sonst `DEFAULT_TAX_YEAR`. */
 export function selectedTaxYear(query: string | string[] | undefined, cookie: string | undefined): SupportedTaxYear {
   return parseTaxYear(query) ?? parseTaxYear(cookie) ?? DEFAULT_TAX_YEAR;
 }

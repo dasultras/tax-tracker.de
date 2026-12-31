@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { acknowledgeEricNotice } from "./eric-notice";
+import { loginWithNotice } from "./eric-notice";
 
 test.skip(process.env.ELSTER_LIVE !== "1", "set ELSTER_LIVE=1");
 
@@ -9,11 +9,7 @@ const testPin = "123456";
 
 test("übermittelt eine Neuaufnahme ohne Steuernummer mit Testmerker an den ELSTER-Testserver", async ({ page }) => {
   test.setTimeout(120_000);
-  await page.goto("/login");
-  await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
-  await page.getByRole("button", { name: /^Alice/ }).click();
-  await expect(page).toHaveURL("/app");
-  await acknowledgeEricNotice(page);
+  await loginWithNotice(page);
 
   const profile = await page.request.put("/api/v1/profile", {
     data: {
@@ -96,11 +92,7 @@ test("übermittelt eine Neuaufnahme ohne Steuernummer mit Testmerker an den ELST
 
 test("ruft Testbelege vom ELSTER-Testserver ab und übernimmt sie", async ({ page }) => {
   test.setTimeout(120_000);
-  await page.goto("/login");
-  await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
-  await page.getByRole("button", { name: /^Kim/ }).click();
-  await expect(page).toHaveURL("/app");
-  await acknowledgeEricNotice(page);
+  await loginWithNotice(page, /^Kim/);
   const saveProfile = async (idnr: string) => {
     const response = await page.request.put("/api/v1/profile", {
       data: {

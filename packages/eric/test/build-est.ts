@@ -284,20 +284,14 @@ try {
     };
     const keinKalender = { fahrten: {}, strecken: [], homeofficeTage: 0 };
     const angaben = {
+      ...defaultAngaben,
       beruf: "Ingenieur",
       ...(jahr >= 2026 && { krypto_ausserhalb_frist_cent: 0 }),
       antraege: { spar_zulage: true, kist_kap: true },
-      elstam_freibetrag: false,
       ergaenzend: "vertieft",
       ergaenzend_text: "Ergänzender Text",
       belege_nachgereicht: true,
       kap: { guenstiger: true, ueberpruefung: true },
-      verlust: {
-        vortrag_festgestellt: false,
-        verzicht_ruecktrag_gesamt: false,
-        verzicht_ruecktrag_so22: false,
-        verzicht_ruecktrag_so23: false,
-      },
     } as const;
     const { eingaben, fehler } = berechne(jahr, profile, { angaben }, entries, [device], kalender);
     assert.deepEqual(fehler, []);

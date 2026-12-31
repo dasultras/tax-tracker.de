@@ -1,14 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { acknowledgeEricNotice } from "./eric-notice";
+import { loginWithNotice } from "./eric-notice";
 import { capturePrMedia } from "./pr-media";
 
-async function loginWithProfile(page: Page, user = /^Alice/) {
-  await page.goto("/login");
-  await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
-  await page.getByRole("button", { name: user }).click();
-  await expect(page).toHaveURL("/app");
-  await acknowledgeEricNotice(page);
+async function loginWithProfile(page: Page, user?: RegExp) {
+  await loginWithNotice(page, user);
 
   const savedProfile = await page.request.get("/api/v1/profile");
   expect(savedProfile.ok()).toBe(true);
@@ -48,14 +44,13 @@ async function saveBeruf(page: Page, jahr: number, beruf = "Entwicklung") {
 }
 
 async function capturePdfPreview(page: Page, name: string) {
+  const preview = page.getByRole("region", { name: /^PDF-Vorschau der Steuererklärung/ });
+  await preview.scrollIntoViewIfNeeded();
+  await preview
+    .locator('img[src^="blob:"]')
+    .first()
+    .evaluate((image: HTMLImageElement) => image.decode());
   if (process.env.CAPTURE_PR_MEDIA !== "1") return;
-  await page.getByTitle(/^PDF-Vorschau der Steuererklärung/).scrollIntoViewIfNeeded();
-  await expect
-    .poll(() => {
-      const viewer = page.frame({ url: /^chrome-extension:/ });
-      return viewer?.locator("viewer-thumbnail[painted]").isVisible();
-    }, "Chromium rendered the PDF thumbnail")
-    .toBe(true);
   // WHY: Keep the rendered page readable at the end of the video.
   await page.waitForTimeout(1500);
   await capturePrMedia(page, name, "viewport");
@@ -157,11 +152,15 @@ test("prüft Anlage N, öffnet die PDF-Vorschau und zeigt Änderungen am Entwurf
     expect(pdf.ok()).toBe(true);
     expect(pdf.headers()["content-type"]).toBe("application/pdf");
     expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
-    const iframe = page.locator('iframe[title="PDF-Vorschau der Steuererklärung 2022"]');
-    await expect(iframe).toBeVisible();
-    await expect(iframe).toHaveAttribute("src", /^blob:/);
+    const preview = page.getByRole("region", { name: "PDF-Vorschau der Steuererklärung 2022" });
     await expect(page.getByRole("link", { name: "Herunterladen" })).toBeVisible();
     await capturePdfPreview(page, "pdf-vorschau-inline");
+
+    const paper = preview.locator('img[src^="blob:"]').first();
+    const oldUrl = await paper.evaluate((image: HTMLImageElement) => image.src);
+    await page.getByRole("button", { name: "Vorschau neu laden" }).click();
+    await expect(paper).not.toHaveAttribute("src", oldUrl);
+    await paper.evaluate((image: HTMLImageElement) => image.decode());
 
     const rejection = "Prüfe die Erklärung mit ELSTER und korrigiere die gemeldeten Fehler.";
     await page.route(`**${path}/preview.pdf`, (route) =>
@@ -169,7 +168,7 @@ test("prüft Anlage N, öffnet die PDF-Vorschau und zeigt Änderungen am Entwurf
     );
     await page.getByRole("button", { name: "Vorschau neu laden" }).click();
     await expect(page.getByRole("alert").filter({ hasText: rejection })).toBeVisible();
-    await expect(iframe).toHaveCount(0);
+    await expect(preview).toHaveCount(0);
     await page.unroute(`**${path}/preview.pdf`);
 
     const updated = await page.request.put(`${path}/entries/${id}`, {
@@ -475,7 +474,7 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   await expect(inspector.getByText("Schreibgeschützt")).toBeVisible();
   await expect(inspector.getByLabel("Titel", { exact: true })).toBeDisabled();
   await expect(inspector.locator("input:enabled, select:enabled")).toHaveCount(0);
-  await expect(inspector.getByRole("button", { name: /speichern|Trennen|Verwerfen/i })).toHaveCount(0);
+  await expect(inspector.getByRole("button", { name: /^(Weiter|Fertig|Trennen|Verwerfen)\b/ })).toHaveCount(0);
   await expect(inspector.getByAltText("Vorschau von Bewerbung.png")).toHaveJSProperty("complete", true);
   await expect(inspector.getByLabel("Titel", { exact: true })).toHaveCSS("opacity", "1");
   await expect(inspector.getByLabel("Eintragsart")).toHaveCSS("appearance", "none");

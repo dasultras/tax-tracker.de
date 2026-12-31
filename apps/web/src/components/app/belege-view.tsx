@@ -37,7 +37,7 @@ import {
 } from "@/components/app/document-upload";
 import { ElsterImport } from "@/components/app/elster-import";
 import { ENTRY_LABELS, SELECT_CLASS, type StaettenOptions } from "@/components/app/entry-fields";
-import { confirmEntryClose, EntryForm, type EntryNav } from "@/components/app/entry-form";
+import { confirmEntryClose, EntryForm } from "@/components/app/entry-form";
 import type { WohnortOption } from "@/components/app/profile-values";
 import { ScreenHeader } from "@/components/app/screen";
 import type { EntryRow } from "@/components/app/tax-year-data";
@@ -53,7 +53,7 @@ import { formatDate, plural } from "@/lib/format";
 import { entryGroupDefaults, isEntryGroup, isNachweisFilter, nachweisFilters, type BelegFilter } from "./entry-filter";
 
 type Row = { entry: EntryRow; document?: undefined } | { entry?: undefined; document: DocumentItem };
-type Editor = { entry?: EntryRow; documentId?: string };
+type Editor = { entry?: EntryRow; documentId?: string; focusField?: string };
 type SortKey = "datum" | "amountCent";
 
 const filters = [
@@ -161,7 +161,7 @@ export function BelegeView({
   const previous = rows[editorIndex - 1];
   const following =
     editorIndex >= 0 ? rows.slice(editorIndex + 1).find((row) => rowId(row) !== editor?.entry?.id) : undefined;
-  const nav: EntryNav | undefined =
+  const nav =
     editorIndex >= 0
       ? {
           position: `${editorIndex + 1} von ${rows.length}`,
@@ -238,11 +238,14 @@ export function BelegeView({
       wohnorte={wohnorte}
       staetten={staetten}
       initialKind={initialKind}
-      nav={nav}
+      hasNext={Boolean(following)}
+      focusField={editor?.focusField}
       onUnsavedChange={setEditorUnsaved}
-      onSaved={(kind, next) => {
-        if (next && following) {
-          setEditor(editorOf(following));
+      onSaved={(kind, nextField) => {
+        if (nextField && following) {
+          const sameKind = kind === (following.entry?.kind ?? initialKind);
+          const focusField = !sameKind && nextField.startsWith("payload.") ? "titel" : nextField;
+          setEditor({ ...editorOf(following), focusField });
         } else {
           setEditor(null);
           if (!isNachweisFilter(filter) && !matchesFilter({ kind, herkunft: "nutzer" }, filter)) {
@@ -521,7 +524,7 @@ export function BelegeView({
             {nav ? (
               <div
                 role="group"
-                aria-label="Blättern"
+                aria-label="Beleg wechseln"
                 title={editorUnsaved ? "Erst speichern oder verwerfen" : undefined}
                 className="inline-flex items-center rounded-lg border"
               >
@@ -529,18 +532,18 @@ export function BelegeView({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  aria-label="Vorheriger Beleg (Alt+↑)"
+                  aria-label="Vorheriger Beleg"
                   disabled={!nav.prev || editorUnsaved}
                   onClick={nav.prev}
                 >
                   <ChevronLeft aria-hidden="true" />
                 </Button>
-                <span className="px-1 font-mono text-sm font-semibold tabular-nums">{nav.position}</span>
+                <span className="px-1 font-mono text-sm font-semibold tabular-nums">Beleg {nav.position}</span>
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon"
-                  aria-label="Nächster Beleg (Alt+↓)"
+                  aria-label="Nächster Beleg"
                   disabled={!nav.next || editorUnsaved}
                   onClick={nav.next}
                 >
@@ -548,7 +551,7 @@ export function BelegeView({
                 </Button>
               </div>
             ) : null}
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1.5">
+            <div className="flex min-w-0 flex-1 basis-40 flex-wrap items-center gap-x-3 gap-y-1.5">
               <DialogTitle
                 className={cn(
                   "text-lg leading-tight font-bold tracking-tight wrap-anywhere",
@@ -607,7 +610,7 @@ export function BelegeView({
               </TabsContent>
               <TabsContent
                 value="zuordnen"
-                className="grid min-h-0 overflow-y-auto lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:overflow-hidden"
+                className="grid min-h-0 overflow-y-auto max-lg:[container-type:size] lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:overflow-hidden"
               >
                 <div className="flex flex-col border-b lg:border-r lg:border-b-0">
                   <DocumentPreview documentId={editor.documentId} document={editorDocument} />

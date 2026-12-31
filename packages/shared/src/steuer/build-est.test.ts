@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import type { Profile } from "../contracts/profile";
-import type { YearAngaben } from "../contracts/tax-year";
+import { defaultAngaben } from "../contracts/tax-year";
 import { berechne, type TaxEntry } from "./berechne";
 import { buildEst } from "./build-est";
 import { kalenderTage, kalenderSumme } from "./kalender";
@@ -18,20 +18,7 @@ const profile: Profile = {
   ],
   staetten: [{ id: "office", label: "Büro", strasse: "Bürostraße", plz: "46537", ort: "Hiesfeld", von: "2020-01-01" }],
 };
-const angaben: YearAngaben = {
-  beruf: "Entwicklung",
-  antraege: {},
-  elstam_freibetrag: false,
-  ergaenzend: "keine",
-  belege_nachgereicht: false,
-  kap: { guenstiger: false, ueberpruefung: false },
-  verlust: {
-    vortrag_festgestellt: false,
-    verzicht_ruecktrag_gesamt: false,
-    verzicht_ruecktrag_so22: false,
-    verzicht_ruecktrag_so23: false,
-  },
-};
+const angaben = { ...defaultAngaben, beruf: "Entwicklung" };
 const meta = { titel: "Fahrt <A> & \"B\" 'C'", herkunft: "nutzer", via: "test" } as const;
 const ticket = "ff00ff00ff00ff00ff00ff00ff00ff00";
 

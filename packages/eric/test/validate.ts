@@ -1,11 +1,3 @@
-/**
- * Plausibilitaetspruefung eines echten ESt-Datensatzes ueber EricBearbeiteVorgang.
- * Nur VALIDIERE - es wird nichts an ELSTER gesendet.
- *
- * Die Hersteller-ID im Beispieldatensatz (74931) ist gesperrt. Wir setzen die
- * Test-Hersteller-ID 99999 ein; fuer den Produktivbetrieb wird eine eigene
- * Hersteller-ID benoetigt (ERIC_HERSTELLER_ID).
- */
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { Eric, Flag, type Meldung, type VorgangResult } from "../src/index";
@@ -16,6 +8,7 @@ const herstellerId = process.env.ERIC_HERSTELLER_ID ?? "99999";
 if (logDir) await Bun.$`mkdir -p ${logDir}`.quiet();
 
 const roh = await Bun.file(join(resolveLibDir(), "..", "Beispiel", "ericdemo-python", "ESt_2020.xml")).text();
+// UPSTREAM: ERiC blocks the manufacturer ID in its own SDK example.
 const xml = roh.replace(/<HerstellerID>[\s\S]*?<\/HerstellerID>/, `<HerstellerID>${herstellerId}</HerstellerID>`);
 
 const eric = new Eric(logDir);

@@ -1,6 +1,6 @@
-export type ShredPhase = "ready" | "clearing" | "returning" | "cooldown";
+type ShredPhase = "ready" | "clearing" | "returning" | "cooldown";
 
-export interface ShredderState {
+interface ShredderState {
   phase: ShredPhase;
   targetShred: number;
   displayShred: number;
@@ -11,7 +11,7 @@ export interface ShredderState {
   scrolledUpSinceComplete: boolean;
 }
 
-export interface ScrollInput {
+interface ScrollInput {
   deltaY: number;
   scrollY: number;
   shredDistance: number;
@@ -19,7 +19,7 @@ export interface ScrollInput {
   wasInActiveZone: boolean;
 }
 
-export interface HoverInput {
+interface HoverInput {
   pointerX: number;
   pointerY: number;
   stageWidth: number;
@@ -79,37 +79,25 @@ export function createShredderState(): ShredderState {
 }
 
 function resetToFresh(state: ShredderState, nextPhase: "ready" | "cooldown") {
-  state.phase = nextPhase;
-  state.targetShred = 0;
-  state.displayShred = 0;
-  state.feedVelocity = 0;
-  state.phaseTime = 0;
-  state.returnProgress = 1;
-  state.cooldownUpScroll = 0;
-  state.scrolledUpSinceComplete = false;
+  Object.assign(state, createShredderState(), { phase: nextPhase });
 }
 
 export function applyScrollDelta(state: ShredderState, input: ScrollInput): void {
   const { deltaY, scrollY, shredDistance, inActiveZone, wasInActiveZone } = input;
   if (deltaY === 0 || shredDistance <= 0) return;
 
-  if (deltaY < 0) {
-    if (state.phase === "clearing" || state.phase === "returning") {
-      state.scrolledUpSinceComplete = true;
-      return;
-    }
-    if (state.phase === "cooldown") {
-      state.cooldownUpScroll += -deltaY;
-      if (state.cooldownUpScroll >= REARM_UP_SCROLL_PX || scrollY <= TOP_REARM_SCROLL_Y) {
-        state.phase = "ready";
-        state.cooldownUpScroll = 0;
-      }
-    }
+  if (state.phase === "clearing" || state.phase === "returning") {
+    state.scrolledUpSinceComplete = deltaY < 0;
     return;
   }
 
-  if (state.phase === "clearing" || state.phase === "returning") {
-    state.scrolledUpSinceComplete = false;
+  if (deltaY < 0) {
+    if (state.phase !== "cooldown") return;
+    state.cooldownUpScroll -= deltaY;
+    if (state.cooldownUpScroll >= REARM_UP_SCROLL_PX || scrollY <= TOP_REARM_SCROLL_Y) {
+      state.phase = "ready";
+      state.cooldownUpScroll = 0;
+    }
     return;
   }
 

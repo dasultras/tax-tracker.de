@@ -1,16 +1,14 @@
 import { ResolveTransmissionInputSchema, SubmitInputSchema } from "@tax-tracker/shared/contracts/certificate";
-import { supportedTaxYearSchema, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
+import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { Elysia, status } from "elysia";
 import { authMacro } from "../auth";
 import { createDocumentService, type DocumentStorage } from "../services/documents";
 import { getValidation, previewTaxYear, submitTaxYear, validateTaxYear } from "../services/tax-validation";
-import { resolveUnconfirmedTransmission } from "../services/tax-years";
+import { parseTaxYear, resolveUnconfirmedTransmission } from "../services/tax-years";
 import { yearParams, yearResponse } from "./tax-years";
 
-export function supportedYearResponse<T>(value: string, action: (jahr: SupportedTaxYear) => Promise<T>) {
-  const jahr = supportedTaxYearSchema.safeParse(Number(value));
-  if (!jahr.success) return status(422, { message: "Wähle ein unterstütztes Steuerjahr." });
-  return yearResponse(() => action(jahr.data));
+export function supportedYearResponse<T>(value: string, action: (jahr: SupportedTaxYear) => T | Promise<T>) {
+  return yearResponse(() => action(parseTaxYear(Number(value))));
 }
 
 const options = { auth: true, params: yearParams } as const;
@@ -45,7 +43,7 @@ export function createTaxValidationRoutes(storage?: DocumentStorage) {
     .post(
       "/:jahr/outcome",
       ({ user, params, body }) =>
-        supportedYearResponse(params.jahr, async (jahr) => {
+        supportedYearResponse(params.jahr, (jahr) => {
           resolveUnconfirmedTransmission(user.id, jahr, body);
           return status(204);
         }),

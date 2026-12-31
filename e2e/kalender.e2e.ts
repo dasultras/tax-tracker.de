@@ -1,14 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { acknowledgeEricNotice } from "./eric-notice";
+import { loginWithNotice as signIn } from "./eric-notice";
 import { capturePrMedia } from "./pr-media";
-
-async function signIn(page: Page) {
-  await page.goto("/login");
-  await page.getByRole("button", { name: "Mit Single Sign-on anmelden" }).click();
-  await page.getByRole("button", { name: /^Alice/ }).click();
-  await expect(page).toHaveURL("/app");
-  await acknowledgeEricNotice(page);
-}
 
 async function clearKalender(page: Page) {
   const response = await page.request.get("/api/v1/kalender/2025");
@@ -143,7 +135,7 @@ test("legt einen Homeoffice-Eintrag für 2022 ohne Tagesfelder an", async ({ pag
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Eintragsart").selectOption("n.homeoffice");
   await dialog.getByLabel("Titel", { exact: true }).fill("Homeoffice 2022");
-  await dialog.getByRole("button", { name: "Eintrag speichern" }).click();
+  await dialog.getByRole("button", { name: "Fertig" }).click();
   await expect(dialog).toBeHidden();
   const response = await page.request.get("/api/v1/years/2022/entries?kind=n.homeoffice");
   const entries = (await response.json()) as { id: string; titel: string; payload: object }[];
@@ -153,6 +145,9 @@ test("legt einen Homeoffice-Eintrag für 2022 ohne Tagesfelder an", async ({ pag
 });
 
 test("erfasst Belege am Kalendertag und zeigt sie dort", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" });
+  });
   await signIn(page);
   await page.goto("/app/kalender?jahr=2025");
 
@@ -167,10 +162,15 @@ test("erfasst Belege am Kalendertag und zeigt sie dort", async ({ page }) => {
   expect((await confirmation).type()).toBe("confirm");
   await expect(dialog.getByLabel("Titel", { exact: true })).toHaveValue("Kalenderbeitrag Verband");
   await dialog.getByLabel("Beitrag (€)", { exact: true }).fill("120,00");
+  const save = dialog.getByRole("button", { name: "Fertig" });
+  await expect(save.locator("kbd .lucide-command")).toBeVisible();
+  await expect(save.locator("kbd .lucide-corner-down-left")).toBeVisible();
+  await expect(save).toHaveAttribute("aria-keyshortcuts", "Meta+Enter Control+Enter");
+  await capturePrMedia(page, "kalender-beleg-speichern", "viewport");
   const saved = page.waitForResponse(
     (response) => response.request().method() === "POST" && /\/api\/v1\/years\/2025\/entries\/?$/.test(response.url()),
   );
-  await dialog.getByRole("button", { name: "Eintrag speichern" }).click();
+  await dialog.getByLabel("Beitrag (€)", { exact: true }).press("Meta+Enter");
   const { id } = (await (await saved).json()) as { id: string };
   try {
     await expect(dialog).toBeHidden();
@@ -345,7 +345,7 @@ test("trennt Pendlerstrecken bei Umzug und späterem Stellenwechsel", async ({ p
       (response) =>
         response.request().method() === "POST" && /\/api\/v1\/years\/2025\/entries\/?$/.test(response.url()),
     );
-    await dialog.getByRole("button", { name: "Eintrag speichern" }).click();
+    await dialog.getByRole("button", { name: "Fertig" }).click();
     created.push((await (await saved).json()).id);
     await expect(dialog).toBeHidden();
   }

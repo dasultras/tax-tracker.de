@@ -13,6 +13,7 @@ import {
 } from "@/components/app/document-upload";
 import { ENTRY_LABELS } from "@/components/app/entry-fields";
 import type { EntryRow } from "@/components/app/tax-year-data";
+import { PdfViewer } from "@/components/app/pdf-viewer";
 import { Amount } from "@/components/data-marks";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -110,8 +111,8 @@ export function DocumentPreview({
           {children}
         </div>
       </div>
-      <div className="flex min-h-[60vh] flex-1 overflow-auto p-6 lg:min-h-0">
-        {image ? (
+      {image ? (
+        <div className="flex min-h-[60vh] flex-1 overflow-auto p-6 lg:min-h-0">
           <img
             src={documentContentHref(documentId, true)}
             alt={`Vorschau von ${filename}`}
@@ -122,15 +123,15 @@ export function DocumentPreview({
             }}
             className={cn("m-auto", PAPER, zoom === 1 ? "max-h-[70vh] max-w-full" : "max-w-none")}
           />
-        ) : (
-          // oxlint-disable-next-line react/iframe-missing-sandbox -- WHY: Chromium blocks its PDF viewer in sandboxed frames.
-          <iframe
-            title={`Vorschau von ${filename}`}
-            src={documentContentHref(documentId, true)}
-            className={cn("h-[70vh] w-full self-stretch lg:h-auto", PAPER)}
-          />
-        )}
-      </div>
+        </div>
+      ) : (
+        <PdfViewer
+          key={documentId}
+          label={`Vorschau von ${filename}`}
+          src={documentContentHref(documentId, true)}
+          className="mx-4 h-[min(50dvh,100cqh)] min-h-56 lg:mx-0 lg:h-auto lg:min-h-0 lg:flex-1"
+        />
+      )}
     </div>
   );
 }
@@ -291,9 +292,7 @@ export function AssignList({
       ) : (
         <p className="text-sm text-muted-foreground">Kein Eintrag passt zu deiner Auswahl.</p>
       )}
-      <p className="text-xs text-muted-foreground">
-        Öffne einen Eintrag und bestätige die Zuordnung mit „Eintrag speichern“.
-      </p>
+      <p className="text-xs text-muted-foreground">Öffne einen Eintrag und speichere die Zuordnung mit „Fertig“.</p>
     </div>
   );
 }

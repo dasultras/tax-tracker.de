@@ -1,13 +1,12 @@
 import { EntrySchema, type Entry } from "@tax-tracker/shared/contracts/entry";
 import {
   JAHRESWERTE,
-  supportedTaxYearSchema,
+  SUPPORTED_TAX_YEARS as years,
   type Jahreswerte,
   type SupportedTaxYear,
 } from "@tax-tracker/shared/steuer/jahreswerte";
 import { NICHT_UNTERSTUETZT } from "@tax-tracker/shared/steuer/nicht-unterstuetzt";
 
-const years = [...supportedTaxYearSchema.values].toSorted((a, b) => a - b);
 const euro = (cent: number) => `${(cent / 100).toLocaleString("de-DE")} €`;
 
 export const STBERG_HINWEIS =
