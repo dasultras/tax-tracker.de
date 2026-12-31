@@ -1,12 +1,29 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { CertificateListSchema } from "../packages/shared/src/contracts/certificate";
 import { loginWithNotice } from "./eric-notice";
 import { capturePrMedia } from "./pr-media";
 
 const pin = "123456";
 const entries = "/api/v1/years/2025/entries";
+const certificates = "/api/v1/certificates";
+
+async function clearImportData(page: Page) {
+  const response = await page.request.get(certificates, { failOnStatusCode: true });
+  const { certificates: uploaded } = CertificateListSchema.parse(await response.json());
+  await Promise.all(uploaded.map(({ id }) => page.request.delete(`${certificates}/${id}`, { failOnStatusCode: true })));
+
+  const yearEntries = await page.request.get(entries);
+  if (yearEntries.status() === 404) return;
+  await expect(yearEntries).toBeOK();
+  const rows: { id: string }[] = await yearEntries.json();
+  await Promise.all(rows.map(({ id }) => page.request.delete(`${entries}/${id}`, { failOnStatusCode: true })));
+}
+
+test.afterEach(async ({ page }) => clearImportData(page));
 
 test("schaltet den Abruf ein und vergleicht Bescheinigungen mit eigenen Einträgen", async ({ page }) => {
   await loginWithNotice(page, /^Kim/);
+  await clearImportData(page);
   const profile = await page.request.put("/api/v1/profile", {
     data: {
       person: { idnr: "86095742719", name: "Muster", vorname: "Kim", geburtsdatum: "1990-01-21" },
@@ -75,18 +92,20 @@ test("schaltet den Abruf ein und vergleicht Bescheinigungen mit eigenen Einträg
 
   await page.goto("/app/belege?jahr=2025");
   const dialog = page.getByRole("dialog", { name: "Vorausgefüllte Steuererklärung 2025" });
+  const password = dialog.getByLabel("Passwort des Zertifikats");
   const openDialog = () => page.getByRole("button", { name: "Bescheinigungen abrufen" }).click();
   async function load() {
     await openDialog();
-    await dialog.getByLabel("Passwort des Zertifikats").fill(pin);
+    await password.fill(pin);
     await dialog.getByRole("button", { name: "Abrufen" }).click();
   }
 
   await openDialog();
   await expect(dialog.getByRole("link", { name: "ELSTER-Zertifikat" })).toHaveAttribute("href", "/app/zertifikate");
   await dialog.getByRole("button", { name: "Schließen" }).first().click();
+  await expect(dialog).toHaveCount(0);
 
-  const certificate = await page.request.post("/api/v1/certificates", {
+  const certificate = await page.request.post(certificates, {
     multipart: {
       file: {
         name: "kim.pfx",
@@ -101,12 +120,12 @@ test("schaltet den Abruf ein und vergleicht Bescheinigungen mit eigenen Einträg
   await page.reload();
 
   await openDialog();
-  await expect(dialog.getByLabel("Passwort des Zertifikats")).toBeFocused();
-  await dialog.getByLabel("Passwort des Zertifikats").fill("falsch");
+  await expect(password).toBeFocused();
+  await password.fill("falsch");
   await dialog.getByRole("button", { name: "Abrufen" }).click();
   await expect(dialog.getByRole("alert")).toBeVisible();
-  await expect(dialog.getByLabel("Passwort des Zertifikats")).toHaveValue("");
-  await dialog.getByLabel("Passwort des Zertifikats").fill(pin);
+  await expect(password).toHaveValue("");
+  await password.fill(pin);
   await dialog.getByRole("button", { name: "Abrufen" }).click();
   await expect(dialog.getByRole("heading", { name: "Abruf von Bescheinigungen einschalten" })).toBeFocused();
   const info = dialog.getByRole("link", { name: "Mehr dazu bei ELSTER" });
@@ -114,8 +133,21 @@ test("schaltet den Abruf ein und vergleicht Bescheinigungen mit eigenen Einträg
   await expect(info).toHaveAttribute("target", "_blank");
   await capturePrMedia(page, "elster-abruf-einschalten");
   await dialog.getByRole("button", { name: "Abruf einschalten" }).click();
-  await expect(dialog.getByRole("heading", { name: "Der Abruf ist eingeschaltet" })).toBeFocused();
+  const activated = dialog.getByRole("heading", { name: "Der Abruf ist eingeschaltet" });
+  await expect(activated).toBeFocused();
+  await capturePrMedia(page, "elster-abruf-freigeschaltet");
+  await dialog.evaluate((element) => {
+    const trigger = document.querySelector<HTMLButtonElement>(`[aria-controls="${element.id}"]`);
+    element.addEventListener("animationstart", () => trigger?.click(), { once: true });
+  });
   await dialog.getByRole("button", { name: "Schließen" }).last().click();
+  await expect(password).toBeVisible();
+  await expect(password).toHaveValue("");
+  await expect(password).toBeFocused();
+  await expect(activated).toHaveCount(0);
+  await capturePrMedia(page, "elster-abruf-wieder-geoeffnet");
+  await dialog.getByRole("button", { name: "Abbrechen" }).click();
+  await expect(dialog).toHaveCount(0);
 
   await load();
   const yes = dialog.getByRole("button", { name: "Ja, derselbe" });
@@ -153,7 +185,7 @@ test("schaltet den Abruf ein und vergleicht Bescheinigungen mit eigenen Einträg
   await fresh.uncheck();
   await save.click();
   await expect(page.getByText("2 Bescheinigungen übernommen.")).toBeVisible();
-  await expect(dialog).toBeHidden();
+  await expect(dialog).toHaveCount(0);
   const wages = page.getByRole("row").filter({ hasText: "Lohn aus der Papierbescheinigung" });
   await expect(wages).toContainText("48.600,75 €");
   await expect(wages).toContainText("ELSTER");

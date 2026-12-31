@@ -39,8 +39,15 @@ export function ElsterImport({
   locked: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [flowKey, setFlowKey] = useState(0);
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (nextOpen) setFlowKey((key) => key + 1);
+        setOpen(nextOpen);
+      }}
+    >
       <DialogTrigger asChild>
         <Button variant="outline" size="lg" disabled={locked}>
           <Landmark aria-hidden="true" />
@@ -49,7 +56,8 @@ export function ElsterImport({
       </DialogTrigger>
       <DialogContent
         aria-describedby={undefined}
-        className="@container max-h-[calc(100dvh-2rem)] w-[calc(100vw-1rem)] max-w-[760px] gap-0 motion-reduce:animate-none [&_[data-slot=button]]:min-h-10 [&_[data-slot=dialog-close]]:size-10 [&_button]:transition-colors [&_button]:motion-reduce:transition-none"
+        // WHY: On rapid reopen, Radix can remount the overlay after the still-mounted content.
+        className="@container z-51 max-h-[calc(100dvh-2rem)] w-[calc(100vw-1rem)] max-w-[760px] gap-0 motion-reduce:animate-none [&_[data-slot=button]]:min-h-10 [&_[data-slot=dialog-close]]:size-10 [&_button]:transition-colors [&_button]:motion-reduce:transition-none"
         onInteractOutside={(event) => event.preventDefault()}
       >
         <DialogHeader className="min-h-15 shrink-0 justify-center border-b py-2 pr-14 pl-3.5 @min-[480px]:pl-5">
@@ -57,7 +65,7 @@ export function ElsterImport({
             Vorausgefüllte Steuererklärung {jahr}
           </DialogTitle>
         </DialogHeader>
-        <ElsterImportFlow jahr={jahr} certificates={certificates} onClose={() => setOpen(false)} />
+        <ElsterImportFlow key={flowKey} jahr={jahr} certificates={certificates} onClose={() => setOpen(false)} />
       </DialogContent>
     </Dialog>
   );
