@@ -828,7 +828,7 @@ test("checks both 2026 thresholds for health insurance refunds instead of missin
   });
 });
 
-test("checks Mindestvorsorgepauschale, kist_kap, untaxed KAP and assessed loss independently", () => {
+test("keeps independent filing reasons when church tax assessment is requested", () => {
   const werkstudent = { ...salary, payload: { ...salary.payload, kv_an_cent: 0, pv_an_cent: 0 } };
   expect(calculate(2025, [salary, refund(50_000), untaxed(0)]).vorschau.veranlagung.art).toBe("antrag");
   expect(
@@ -853,13 +853,21 @@ test("checks Mindestvorsorgepauschale, kist_kap, untaxed KAP and assessed loss i
   ).toMatchObject([
     { code: "mindestvorsorgepauschale", norm: "§ 46 Abs. 2 Nr. 3 EStG" },
     { code: "kap-ohne-abzug", norm: "§ 32d Abs. 3 Satz 3 EStG" },
-    { code: "kist-kap", norm: "§ 51a Abs. 2d EStG" },
     { code: "verlustvortrag", norm: "§ 56 Satz 2 EStDV" },
   ]);
 });
 
 const checkProfile = (taxProfile: Profile | null, entries: TaxEntry[], kist_kap = false) =>
   berechne(2025, taxProfile, { angaben: { ...angaben, antraege: { kist_kap } } }, entries, [], keinKalender);
+
+test("requesting church tax assessment alone never shortens the filing deadline", () => {
+  const member = { ...profile, religion: [{ ab: "2020-01-01", code: "03" }] };
+  const bank = certificate("bank", { ertraege_cent: 20_000, kapest_cent: 5_000, kist_cent: 450 });
+  const voluntary = checkProfile(member, [bank]).vorschau.veranlagung;
+  expect(voluntary).toMatchObject({ art: "antrag", gruende: [], frist: "2029-12-31" });
+  expect(checkProfile(member, [bank], true).vorschau.veranlagung).toEqual(voluntary);
+  expect(checkProfile(null, [], true).vorschau.veranlagung).toEqual(voluntary);
+});
 
 test("checks birth dates against the tax year and flags foreign residence", () => {
   const atYearEnd = { ...profile, person: { ...profile.person, geburtsdatum: "2025-12-31" } };
@@ -884,17 +892,23 @@ test("distinguishes full and partial church tax liability without changing the a
   const full = checkProfile(fullYear, [wages, bank]);
   expect(full.hinweise).toMatchObject([
     { code: "religion-kist-fehlt", klasse: "B", ref: { profile: "religion" } },
-    { ...application, text: expect.stringContaining("Bei Kirchensteuerpflicht") },
+    { ...application, text: expect.stringContaining("0 €") },
   ]);
   expect(full.vorschau.veranlagung.art).toBe("antrag");
   expect(checkProfile(partial, [wages, bank]).hinweise).toMatchObject([
-    { ...application, text: expect.stringContaining("Sofern die Erträge in Monaten") },
+    { ...application, text: expect.stringContaining("wann") },
   ]);
   expect(checkProfile(fullYear, [bank], true).hinweise).toEqual([]);
   expect(checkProfile(fullYear, [untaxed(20_000)]).hinweise).toEqual([]);
   expect(checkProfile(profile, [wages, bank]).hinweise).toEqual([]);
 
   const withheld = certificate("bank", { ...bank.payload, kist_cent: 450 });
+  expect(checkProfile(fullYear, [withheld]).hinweise).toEqual([]);
+  expect(checkProfile(partial, [bank], true).vorschau.veranlagung.art).toBe("antrag");
+  expect(checkProfile({ ...profile, religion: [] }, [withheld], true).hinweise).toEqual([]);
+  expect(checkProfile({ ...profile, religion: [{ ab: "2026-01-01", code: "11" }] }, [withheld], true).hinweise).toEqual(
+    [],
+  );
   expect(checkProfile(profile, [withheld], true).hinweise).toMatchObject([
     { code: "religion-kap-kist", klasse: "B", ref: { profile: "religion" } },
     { code: "kap-kist-antrag-ohne-pflicht", klasse: "B", ref: { angabe: "antraege.kist_kap" } },
