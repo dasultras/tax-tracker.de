@@ -143,7 +143,7 @@ export function DocumentUpload({
         <label className="flex max-w-full flex-wrap items-center gap-2 text-xs text-muted-foreground">
           Datenklasse
           <select
-            className={cn(SELECT_CLASS, "w-auto")}
+            className={cn(SELECT_CLASS, "w-auto max-w-full")}
             value={klasse}
             disabled={uploading}
             onChange={(event) => setKlasse(DocumentKlasseSchema.parse(event.target.value))}
