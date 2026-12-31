@@ -1,7 +1,7 @@
 import * as z from "zod/mini";
 import { ENTRY_LABELS } from "../entry-fields";
 import { ART_LABELS } from "../steuer/kalender";
-import { YearAngabenSchema, yearQuestions } from "./tax-year";
+import { requestFields, YearAngabenSchema, yearQuestions } from "./tax-year";
 
 export const setupPath = "/einrichtung";
 export const receiptsPath = (jahr: number) => `/bescheinigungen/${jahr}`;
@@ -66,13 +66,13 @@ export type SavedEntry = z.infer<typeof savedEntry>;
 
 const { antraege, kap, elstam_freibetrag, confirmedNo, verlust } = YearAngabenSchema.shape;
 const webUrl = z.url({ protocol: /^https?$/ });
-export const requestValues = z.object({
+const requestValues = z.object({
   antraege,
   kap: z.object({ guenstiger: kap.shape.guenstiger }),
 });
+export const savedRequests = z.extend(requestValues, { confirmedNo });
 export const yearEditor = z.object({
   jahr: z.number(),
-  yearUrl: webUrl,
   angaben: z.object({ beruf: z.string(), antraege, kap, elstam_freibetrag, confirmedNo, verlust }),
   jahrescheck: z.object({
     offen: openQuestions,
@@ -86,7 +86,11 @@ export const yearEditor = z.object({
   }),
 });
 export const taskCard = z.union([
-  z.extend(requestValues, { jahr: z.number(), sparzulageHinweis: optionalString }),
+  z.extend(requestValues, {
+    jahr: z.number(),
+    sparzulageHinweis: optionalString,
+    offen: z.optional(z.array(z.literal(requestFields))),
+  }),
   z.object({
     jahr: z.number(),
     entries: z.array(z.object({ titel: z.string(), amountCent })),

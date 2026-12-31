@@ -433,7 +433,6 @@ button:enabled:active {
 }
 .annual-progress {
   flex-shrink: 0;
-  gap: 0;
   white-space: nowrap;
 }
 .annual-status {
@@ -449,47 +448,139 @@ button:enabled:active {
 .annual [hidden] {
   display: none;
 }
-.answers {
-  display: flex;
-  padding: 3px;
-  border-radius: 10px;
-  background: var(--soft);
+.annual-form {
+  container-type: inline-size;
 }
-.answers label {
-  flex: 1;
-  position: relative;
+.questions {
   display: grid;
-  place-items: center;
+  gap: 16px;
+  margin-top: 12px;
+}
+.question {
+  display: grid;
+  gap: 4px;
+}
+.question > .row {
+  min-height: 32px;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+.question .row button {
+  position: relative;
+  flex-shrink: 0;
+  width: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  margin-right: -6px;
+  padding: 0;
+}
+.question .row button::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+@container (min-width: 480px) {
+  .question {
+    grid-template-columns: minmax(0, 1fr) 248px;
+    align-items: center;
+    column-gap: 16px;
+  }
+  .question > :is(small, p) {
+    grid-column: 1 / -1;
+  }
+}
+.answers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.answers label,
+.amount button {
   min-height: 44px;
   margin: 0;
-  cursor: pointer;
+  border: 1px solid var(--line);
   border-radius: 8px;
+  color: var(--ink);
+}
+.answers label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
 }
 .answers input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
+  width: 14px;
+  min-height: 14px;
+  flex-shrink: 0;
   margin: 0;
-  opacity: 0;
-  cursor: pointer;
+  padding: 0;
+  cursor: inherit;
+  accent-color: var(--berry);
 }
-.answers label:has(:checked) {
-  background: var(--surface);
+.answers label:hover {
+  border-color: var(--field);
+}
+.answers label:has(:checked),
+.amount button[aria-pressed="true"] {
+  border-color: var(--berry);
+  background: var(--soft);
   color: var(--berry);
   font-weight: 700;
-  box-shadow: inset 0 0 0 1px var(--berry);
+}
+.answers label:has(:disabled) {
+  cursor: default;
+}
+.answers label:has(:disabled:not(:checked)) {
+  border-color: var(--line);
+  color: var(--sub);
 }
 .answers label:has(:focus-visible) {
   outline: 2px solid var(--berry);
   outline-offset: 1px;
 }
-.line + .steps {
-  margin-top: 0;
+.answers input:focus-visible {
+  outline: none;
+}
+.amount {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px;
+}
+.amount input {
+  width: 100%;
+  font-family: "JetBrains Mono", monospace;
+}
+.amount input::placeholder {
+  font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+  color: var(--sub);
+}
+.amount button {
+  padding: 0 10px;
+  font-weight: 500;
+}
+.error {
+  color: var(--danger);
+}
+p.error {
+  margin-top: 8px;
+  font-size: 13px;
+}
+p.error:empty {
+  display: none;
+}
+.changes > div {
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.changes dd {
+  margin-left: auto;
 }
 .dismiss {
+  width: 100%;
+  margin-top: 16px;
+  border: 1px solid var(--line);
   color: var(--berry);
-  padding: 0;
-  font-size: 14px;
 }
 .dismiss[hidden] {
   display: none;
@@ -522,68 +613,6 @@ button:enabled:active {
 }
 .steps + .actions {
   margin-top: 18px;
-}
-.steps .request {
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  gap: 4px;
-  padding-block: 8px;
-}
-.request label {
-  color: inherit;
-  text-wrap: pretty;
-}
-.request button {
-  padding: 0;
-}
-.request small,
-.request p {
-  grid-column: 1 / -1;
-}
-.request p button {
-  display: flex;
-  color: var(--berry);
-}
-.request:has(input:enabled) :is(label, input) {
-  cursor: pointer;
-}
-.steps input {
-  appearance: none;
-  flex: none;
-  width: 46px;
-  display: grid;
-  align-items: center;
-  background: transparent;
-  border: none;
-  padding: 0;
-  margin: 0;
-  cursor: inherit;
-}
-.steps input::before {
-  content: "";
-  grid-area: 1 / 1;
-  box-sizing: border-box;
-  height: 26px;
-  border: 1px solid var(--field);
-  border-radius: 20px;
-  background: var(--line);
-}
-.steps input:checked::before {
-  border-color: var(--berry);
-  background: var(--berry);
-}
-.steps input::after {
-  content: "";
-  grid-area: 1 / 1;
-  margin-inline: 3px;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--sub);
-}
-.steps input:checked::after {
-  justify-self: end;
-  background: var(--btn);
 }
 .primary:disabled {
   background: var(--line);
@@ -620,11 +649,9 @@ button:enabled:active {
   white-space: nowrap;
 }
 @media (forced-colors: active) {
-  .answers label:has(:checked) {
+  .answers label:has(:checked),
+  .amount button[aria-pressed="true"] {
     outline: 2px solid Highlight;
-  }
-  .steps input {
-    appearance: auto;
   }
 }
 .documents dt {

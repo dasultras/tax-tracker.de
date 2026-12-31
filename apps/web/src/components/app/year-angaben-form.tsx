@@ -2,30 +2,36 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
+  answerPatch,
+  answerSections,
   BERUF_PLACEHOLDER,
-  confirmedNoAfter,
   factAnswer,
+  isYearQuestionOpen,
   mergeYearAnswers,
+  SPARER_PB,
+  yearFields,
   yearProgress,
   yearQuestions,
   YearAngabenSchema,
   type YearAngaben,
-  type YearFact,
+  type YearAnswer,
+  type YearChoice,
+  type YearField,
 } from "@tax-tracker/shared/contracts/tax-year";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import {
-  kapHelp,
-  kapReviewLabel,
+  amountError,
+  answerHelp,
+  answerLabels,
+  answerText,
+  kapCheckHint,
   progressLabel,
   progressTitle,
-  requestHelp,
-  requestLabels,
   skipLabel,
-  waiverHelp,
   yearAnswers,
   yearLabels,
 } from "@tax-tracker/shared/year-help";
-import { BriefcaseBusiness, Check, FileText, History, Landmark, ListChecks, X } from "lucide-react";
+import { BriefcaseBusiness, Check, CircleAlert, FileText, History, Landmark, ListChecks } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { get, type Control, useController, useForm, useWatch } from "react-hook-form";
@@ -59,99 +65,64 @@ const ergaenzendOptions = {
   mehrere: "Mehrere Gründe",
 } satisfies Record<YearAngaben["ergaenzend"], string>;
 
-const capital = [
-  ["kap.guenstiger", requestLabels.guenstiger, kapHelp.guenstiger],
-  ["kap.ueberpruefung", kapReviewLabel, kapHelp.ueberpruefung],
-] as const;
-const requests = [
-  ["antraege.spar_zulage", requestLabels.spar_zulage, requestHelp.spar_zulage],
-  ["antraege.kist_kap", requestLabels.kist_kap, requestHelp.kist_kap],
-] as const;
-const losses = [
-  ["antraege.verlustfeststellung", requestLabels.verlustfeststellung, requestHelp.verlustfeststellung],
-  ["verlust.verzicht_ruecktrag_gesamt", "Kein Rücktrag (allgemein)", waiverHelp.verzicht_ruecktrag_gesamt],
-  ["verlust.verzicht_ruecktrag_so22", "Kein Rücktrag (Leistungen)", waiverHelp.verzicht_ruecktrag_so22],
-  ["verlust.verzicht_ruecktrag_so23", "Kein Rücktrag (Verkäufe)", waiverHelp.verzicht_ruecktrag_so23],
-] as const;
-const decisions = [...capital, ...requests, ...losses];
-type RequestHint = { text: string; optional: boolean };
+const cryptoLabel = "Verkäufe nach über 1 Jahr (€)";
+
+function describe(values: YearAngaben): [label: string, value: string][] {
+  const { krypto_ausserhalb_frist_cent: crypto } = values;
+  return [
+    [yearLabels.beruf, isYearQuestionOpen(values, "beruf") ? "Offen" : values.beruf],
+    ...yearFields.map((field): [string, string] => [answerLabels[field], answerText(field, factAnswer(values, field))]),
+    ["Belege nachreichen", values.belege_nachgereicht ? "Ja" : "Nein"],
+    [cryptoLabel, crypto === undefined ? "Leer" : formatEuro(crypto / 100)],
+    ["Ergänzende Angaben", ergaenzendOptions[values.ergaenzend]],
+    ["Erläuterung", values.ergaenzend_text ?? "Leer"],
+  ];
+}
 
 function sectionFor(field: string) {
   if (field.startsWith("verlust.") || field === "antraege.verlustfeststellung") return "verlust.vortrag_festgestellt";
   return field.split(".")[0]!;
 }
 
-function AngabeCheckbox({
-  control,
-  name,
-  error,
+function Question({
+  id,
+  label,
   help,
   hint,
-  onAnswer,
-  declined,
+  error,
+  htmlFor,
   children,
 }: {
-  control: Control<YearAngaben>;
-  name: (typeof decisions)[number][0] | "belege_nachgereicht";
-  error?: string;
+  id: string;
+  label: string;
   help?: string;
-  hint?: RequestHint;
-  onAnswer?: (checked: boolean) => void;
-  declined?: boolean;
-  children: string;
+  hint?: string;
+  error?: string;
+  htmlFor?: string;
+  children: ReactNode;
 }) {
-  const id = useId();
-  const {
-    field: { value, ...field },
-  } = useController({ control, name });
+  const Label = htmlFor ? "label" : "span";
   return (
-    <div className="grid gap-1">
-      <div className="flex items-start justify-between gap-3 pr-2">
-        <label className="flex items-start gap-2 text-sm">
-          <span className="relative mt-0.5 size-4 shrink-0" title={declined ? "Nein" : undefined}>
-            <input
-              id={id}
-              type="checkbox"
-              checked={value ?? false}
-              className="block size-4 accent-accent"
-              aria-description={declined ? "Nein" : undefined}
-              aria-invalid={Boolean(error)}
-              aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
-              {...field}
-              onChange={(event) => {
-                field.onChange(event);
-                onAnswer?.(event.target.checked);
-              }}
-            />
-            {declined && (
-              <X aria-hidden className="pointer-events-none absolute inset-0.5 size-3 text-muted-foreground" />
-            )}
+    <div className="grid gap-1 text-sm @min-[480px]:grid-cols-[minmax(0,1fr)_248px] @min-[480px]:items-center @min-[480px]:gap-x-4">
+      <div className="flex min-h-8 items-center justify-between gap-2">
+        <Label id={`${id}-label`} htmlFor={htmlFor} className="min-w-0 text-pretty wrap-anywhere">
+          {label}
+        </Label>
+        {help && (
+          <span className="mr-1 flex">
+            <InfoHint label={label}>{help}</InfoHint>
           </span>
-          {children}
-        </label>
-        {help && <InfoHint label={children}>{help}</InfoHint>}
+        )}
       </div>
+      {children}
       {hint && (
-        <div className="grid gap-1 text-sm text-muted-foreground">
-          <p id={`${id}-hint`}>{hint.text}</p>
-          {hint.optional && (
-            <Button
-              type="button"
-              size="sm"
-              variant="link"
-              className="justify-self-start px-0 text-accent"
-              aria-label={`Kein Antrag für ${children}`}
-              onClick={() => {
-                field.onChange(false);
-                document.getElementById(id)?.focus();
-              }}
-            >
-              Kein Antrag
-            </Button>
-          )}
-        </div>
+        <p id={`${id}-hint`} className="col-span-full text-muted-foreground">
+          {hint}
+        </p>
       )}
-      <FieldError id={`${id}-error`}>{error}</FieldError>
+      <FieldError id={`${id}-error`} className="col-span-full">
+        {error}
+      </FieldError>
     </div>
   );
 }
@@ -161,54 +132,73 @@ function YearAmount({
   name,
   label,
   error,
-  clearExclusion,
+  answer,
+  onAnswer,
   children,
 }: {
   control: Control<YearAngaben>;
-  name: "kap.sparer_pb_nicht_erklaert_cent" | "krypto_ausserhalb_frist_cent";
+  name: typeof SPARER_PB | "krypto_ausserhalb_frist_cent";
   label: string;
-  clearExclusion?: () => void;
   error?: string;
+  answer: YearAnswer | undefined;
+  onAnswer?: (answer: YearAnswer) => void;
   children: string;
 }) {
   const id = useId();
   const {
-    field: { ref, value, onBlur, onChange },
+    field: { ref, onBlur, onChange },
     fieldState,
   } = useController({ control, name });
   const [text, setText] = useState<string>();
-  const message = fieldState.error ? "Gib einen Betrag ab 0 € ein." : error;
+  const message = fieldState.error ? amountError : error;
+  const declined = answer === false;
+  const value = typeof answer === "number" ? answer : undefined;
   return (
-    <Field data-invalid={Boolean(message)} className="mt-1">
-      <div className="flex items-start justify-between gap-3 pr-2">
-        <FieldLabel className="text-balance" htmlFor={id}>
-          {label}
-        </FieldLabel>
-        <InfoHint label={label}>{children}</InfoHint>
+    <Question id={id} label={label} help={children} error={message} htmlFor={id}>
+      <div className="flex gap-1">
+        <Input
+          id={id}
+          ref={ref}
+          className="h-11 flex-1"
+          inputMode="decimal"
+          placeholder={onAnswer && (declined ? "–" : answerText(SPARER_PB, null))}
+          value={text ?? (value === undefined ? "" : formatAmount(value / 100))}
+          aria-invalid={Boolean(message)}
+          aria-describedby={message ? `${id}-error` : undefined}
+          onBlur={() => {
+            onBlur();
+            if (value === undefined || value >= 0) setText(undefined);
+          }}
+          onChange={(event) => {
+            const raw = event.target.value;
+            setText(raw);
+            changeEuro(
+              raw,
+              (cent) => {
+                if (onAnswer) onAnswer(cent ?? null);
+                else onChange(cent);
+              },
+              -1,
+            );
+          }}
+        />
+        {onAnswer && (
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 aria-pressed:border-accent aria-pressed:bg-accent-subtle aria-pressed:text-accent-subtle-foreground"
+            aria-label={`${label} · ${answerText(SPARER_PB, false)}`}
+            aria-pressed={declined}
+            onClick={() => {
+              setText(undefined);
+              onAnswer(declined ? null : false);
+            }}
+          >
+            {answerText(SPARER_PB, false)}
+          </Button>
+        )}
       </div>
-      <Input
-        id={id}
-        ref={ref}
-        inputMode="decimal"
-        placeholder={
-          clearExclusion ? "Trifft nicht zu" : name === "kap.sparer_pb_nicht_erklaert_cent" ? "0,00" : undefined
-        }
-        value={text ?? (value === undefined ? "" : formatAmount(value / 100))}
-        aria-invalid={Boolean(message)}
-        aria-describedby={message ? `${id}-error` : undefined}
-        onBlur={() => {
-          onBlur();
-          if (value === undefined || value >= 0) setText(undefined);
-        }}
-        onChange={(event) => {
-          const raw = event.target.value;
-          clearExclusion?.();
-          setText(raw);
-          changeEuro(raw, onChange, -1);
-        }}
-      />
-      <FieldError id={`${id}-error`}>{message}</FieldError>
-    </Field>
+    </Question>
   );
 }
 
@@ -261,33 +251,40 @@ export function YearAngabenForm({
   const current = getValues();
   const { ergaenzend } = current;
   const relevant = check?.relevant ?? [];
-  const { abschnitte, offen, skip } = yearProgress(current, relevant);
-  const confirmedNo = current.confirmedNo ?? [];
-  const changes = decisions.filter(([name]) => Boolean(get(current, name)) !== Boolean(get(defaultValues, name)));
+  const { abschnitte, offen, skip, kapCheckMissing } = yearProgress(current, relevant);
+  const saved = describe(defaultValues as YearAngaben);
+  const changes = describe(current).flatMap(([label, value], index) => {
+    const before = saved[index]![1];
+    return value === before ? [] : [{ label, change: `${before} → ${value}` }];
+  });
   const occupation = current.beruf === BERUF_PLACEHOLDER ? "" : current.beruf;
   const suggestion = !occupation && !locked ? check?.beruf : undefined;
   const disabled = locked || isSubmitting;
-  const hints: Partial<Record<(typeof decisions)[number][0], RequestHint>> = {};
+  const helps: Partial<Record<YearField, string>> = {
+    ...answerHelp,
+    elstam_freibetrag: check?.hilfen.elstam_freibetrag,
+    "verlust.vortrag_festgestellt": check?.hilfen.vortrag_festgestellt,
+  };
+  const hints: Partial<Record<YearField, string>> = {};
   const { spar_zulage, kist_kap } = current.antraege;
-  if (spar_zulage === undefined && check?.sparzulageHinweis)
-    hints["antraege.spar_zulage"] = { text: check.sparzulageHinweis, optional: true };
+  if (spar_zulage === undefined && check?.sparzulageHinweis) hints["antraege.spar_zulage"] = check.sparzulageHinweis;
   const { antragKonflikt, bankKonflikt, ohneAbzug } = check?.kirchensteuer ?? {};
-  const conflict = kist_kap ? antragKonflikt : bankKonflikt;
-  if (conflict) hints["antraege.kist_kap"] = { text: conflict, optional: false };
-  else if (kist_kap === undefined && ohneAbzug) hints["antraege.kist_kap"] = { text: ohneAbzug, optional: true };
+  const churchTaxHint = (kist_kap ? antragKonflikt : bankKonflikt) ?? (kist_kap === undefined ? ohneAbzug : undefined);
+  if (churchTaxHint) hints["antraege.kist_kap"] = churchTaxHint;
   const hintCount = Object.keys(hints).length;
 
   useEffect(() => {
     if (!focus) return;
-    if (focus === "elstam_freibetrag" || focus === "verlust.vortrag_festgestellt")
-      document.getElementById(focus)?.focus();
-    else setFocus((focus === "kap" ? "kap.guenstiger" : focus) as Parameters<typeof setFocus>[0]);
+    const field = focus === "kap" ? answerSections.kap[0] : focus;
+    const radio = document.getElementById(field);
+    if (radio) radio.focus();
+    else setFocus(field as Parameters<typeof setFocus>[0]);
   }, [focus, setFocus]);
 
   const submit = handleSubmit(
     async (values) => {
-      if (disabled) return;
-      if (changes.length && !reviewing) {
+      if (disabled || !changes.length) return;
+      if (!reviewing) {
         setReviewing(true);
         return;
       }
@@ -308,74 +305,63 @@ export function YearAngabenForm({
     },
   );
 
-  function choice([name, label, help]: (typeof decisions)[number]) {
-    return (
-      <AngabeCheckbox
-        key={name}
-        control={control}
-        name={name}
-        error={elsterError(name)}
-        help={help}
-        hint={hints[name]}
-        declined={
-          name.startsWith("antraege.") ? get(current, name) === false : current.confirmedNo?.some((key) => key === name)
-        }
-        onAnswer={(checked) =>
-          setValue("confirmedNo", confirmedNoAfter(current, { [name]: checked }), { shouldDirty: true })
-        }
-      >
-        {label}
-      </AngabeCheckbox>
-    );
+  function answer(answers: [YearField, YearAnswer][]) {
+    const next = mergeYearAnswers(getValues(), answerPatch(answers));
+    for (const [field] of answers)
+      setValue(field, get(next, field), { shouldDirty: true, shouldValidate: Boolean(get(errors, field)) });
+    setValue("confirmedNo", next.confirmedNo, { shouldDirty: true });
   }
 
-  function fact(name: YearFact, question: string, help?: string) {
-    const answer = factAnswer(current, name);
+  function question(field: YearChoice) {
+    const selected = factAnswer(current, field);
+    const error = elsterError(field);
     return (
-      <fieldset className="grid gap-2">
-        <legend className="mb-2 w-full font-medium">
-          <span className="flex items-start justify-between gap-3 pr-2">
-            {question}
-            {help && <InfoHint label={question}>{help}</InfoHint>}
-          </span>
-        </legend>
-        <div className="grid grid-cols-3 gap-1">
+      <Question
+        key={field}
+        id={`frage-${field}`}
+        label={answerLabels[field]}
+        help={helps[field]}
+        hint={hints[field]}
+        error={error}
+      >
+        <div
+          role="radiogroup"
+          aria-labelledby={`frage-${field}-label`}
+          aria-describedby={error ? `frage-${field}-error` : hints[field] ? `frage-${field}-hint` : undefined}
+          aria-invalid={Boolean(error)}
+          className="grid grid-cols-3 gap-1"
+        >
           {yearAnswers.map(([value, label]) => (
             <label
               key={label}
-              className="flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg border has-checked:border-accent has-checked:bg-accent-subtle has-checked:text-accent-subtle-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring"
+              className="flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-lg border has-checked:border-accent has-checked:bg-accent-subtle has-checked:font-semibold has-checked:text-accent-subtle-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring has-disabled:cursor-default"
             >
               <input
                 type="radio"
-                name={name}
-                id={answer === value ? name : undefined}
-                checked={answer === value}
-                className="size-3.5 accent-accent"
-                onChange={() => {
-                  setValue(name, value === true, { shouldDirty: true });
-                  setValue("confirmedNo", confirmedNoAfter(current, { [name]: value }), { shouldDirty: true });
-                }}
+                name={field}
+                id={selected === value ? field : undefined}
+                checked={selected === value}
+                className="size-3.5 accent-accent outline-none"
+                onChange={() => answer([[field, value]])}
               />
               {label}
             </label>
           ))}
         </div>
-        <FieldError>{elsterError(name)}</FieldError>
-      </fieldset>
+      </Question>
     );
   }
 
   function section(name: keyof typeof yearLabels, Icon: typeof Check, detail: string, children: ReactNode) {
     const { beantwortet, gesamt } = abschnitte[name];
-    const done = beantwortet === gesamt;
-    const patch = skip[name];
-    const declined = (Object.keys(current.antraege) as (keyof YearAngaben["antraege"])[]).filter(
-      (key) => current.antraege[key] === false && sectionFor(`antraege.${key}`) === name,
-    );
-    const canReopen =
-      done && gesamt > 1 && (declined.length > 0 || confirmedNo.some((field) => sectionFor(field) === name));
+    const failed = name === "kap" && kapCheckMissing;
+    const done = !failed && beantwortet === gesamt;
+    const pending = skip[name];
     return (
-      <AccordionItem value={name}>
+      <AccordionItem
+        value={name}
+        className="**:data-[slot=accordion-content]:-mx-1 **:data-[slot=accordion-content]:px-1"
+      >
         <AccordionTrigger className="items-center gap-1 py-3 hover:no-underline min-[22rem]:gap-2 sm:gap-3">
           <Icon className="size-5 shrink-0 text-muted-foreground" />
           <span className="grid min-w-0 flex-1 gap-0.5">
@@ -388,6 +374,8 @@ export function YearAngabenForm({
             <span className="flex w-10 shrink-0 justify-center text-xs whitespace-nowrap text-accent tabular-nums">
               {done ? (
                 <Check role="img" aria-label="Erledigt" className="size-5" />
+              ) : failed ? (
+                <CircleAlert role="img" aria-label="Prüfung fehlt" className="size-5 text-destructive-strong" />
               ) : beantwortet ? (
                 `${beantwortet} von ${gesamt}`
               ) : (
@@ -399,25 +387,17 @@ export function YearAngabenForm({
         <AccordionContent forceMount hidden={!expanded.includes(name)} className="pb-4 [&_p:not(:last-child)]:mb-0">
           <fieldset className="grid min-w-0 gap-4" disabled={disabled}>
             {children}
-            {!locked && (patch || canReopen) && (
+            {!locked && pending && (
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
-                onClick={() => {
-                  if (!patch) {
-                    for (const key of declined) setValue(`antraege.${key}`, undefined, { shouldDirty: true });
-                    const rest = confirmedNo.filter((field) => sectionFor(field) !== name);
-                    setValue("confirmedNo", rest.length ? rest : undefined, { shouldDirty: true });
-                    return;
-                  }
-                  const next = mergeYearAnswers(current, patch);
-                  setValue("confirmedNo", next.confirmedNo, { shouldDirty: true });
-                  if (patch.antraege) setValue("antraege", next.antraege, { shouldDirty: true });
-                  if (patch.verlust) setValue("verlust", next.verlust, { shouldDirty: true });
+                className="h-11"
+                onClick={(event) => {
+                  event.currentTarget.closest('[data-slot="accordion-item"]')?.querySelector("button")?.focus();
+                  answer(pending.map((field) => [field, false]));
                 }}
               >
-                {patch ? skipLabel(beantwortet) : "Wieder öffnen"}
+                {skipLabel(beantwortet)}
               </Button>
             )}
           </fieldset>
@@ -430,7 +410,7 @@ export function YearAngabenForm({
   const carryForward = factAnswer(current, "verlust.vortrag_festgestellt");
 
   return (
-    <form id={formId} onSubmit={submit} noValidate>
+    <form id={formId} onSubmit={submit} noValidate className="@container">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <SurfaceTitle id="jahresangaben-titel">Jahresangaben</SurfaceTitle>
         {!locked && check && (
@@ -466,6 +446,7 @@ export function YearAngabenForm({
                 <Button
                   type="button"
                   variant="outline"
+                  className="h-11"
                   onClick={() => {
                     setValue("beruf", suggestion, { shouldDirty: true, shouldValidate: true });
                     setFocus("beruf");
@@ -480,6 +461,7 @@ export function YearAngabenForm({
             </FieldLabel>
             <Input
               id={berufId}
+              className="h-11"
               value={occupation}
               placeholder="Beruf eintragen"
               maxLength={25}
@@ -495,23 +477,18 @@ export function YearAngabenForm({
           Landmark,
           check?.bescheinigtCent ? `${formatEuro(check.bescheinigtCent / 100)} laut Bank` : "Kapitalerträge",
           <>
-            <FieldError>{elsterError("kap")}</FieldError>
-            {capital.map(choice)}
+            <FieldError>{kapCheckMissing ? kapCheckHint : elsterError("kap")}</FieldError>
+            {question("kap.guenstiger")}
+            {question("kap.ueberpruefung")}
             <YearAmount
               control={control}
-              name="kap.sparer_pb_nicht_erklaert_cent"
-              label="Pauschbetrag für übrige Erträge (€)"
-              clearExclusion={
-                confirmedNo.includes("kap.sparer_pb_nicht_erklaert_cent")
-                  ? () => {
-                      const rest = confirmedNo.filter((field) => field !== "kap.sparer_pb_nicht_erklaert_cent");
-                      setValue("confirmedNo", rest.length ? rest : undefined, { shouldDirty: true });
-                    }
-                  : undefined
-              }
-              error={elsterError("kap.sparer_pb_nicht_erklaert_cent")}
+              name={SPARER_PB}
+              label={answerLabels[SPARER_PB]}
+              error={elsterError(SPARER_PB)}
+              answer={factAnswer(current, SPARER_PB)}
+              onAnswer={(value) => answer([[SPARER_PB, value]])}
             >
-              Nur den genutzten Sparer-Pauschbetrag für hier nicht erklärte Erträge angeben. Bei Günstigerprüfung 0 €.
+              {answerHelp[SPARER_PB]}
             </YearAmount>
             <a
               className="text-xs text-muted-foreground"
@@ -534,7 +511,7 @@ export function YearAngabenForm({
               ? "Eingetragen"
               : "Kein Freibetrag",
           <>
-            {fact("elstam_freibetrag", "Freibetrag eingetragen?", check?.hilfen.elstam_freibetrag)}
+            {question("elstam_freibetrag")}
             <a
               className="text-xs text-muted-foreground"
               href="https://www.elster.de/elsterweb/infoseite/elstam_%28privatpersonen%29"
@@ -556,9 +533,9 @@ export function YearAngabenForm({
               ? "Mit Verlustvortrag"
               : "Kein Verlustvortrag",
           <>
-            {fact("verlust.vortrag_festgestellt", "Verlustvortrag laut Bescheid?", check?.hilfen.vortrag_festgestellt)}
-            <p className="border-t pt-3 font-semibold">Anträge {jahr}</p>
-            {losses.map(choice)}
+            {question("verlust.vortrag_festgestellt")}
+            <p className="border-t pt-4 font-semibold">Anträge {jahr}</p>
+            {answerSections["verlust.vortrag_festgestellt"].slice(1).map(question)}
             <a
               className="text-xs text-muted-foreground"
               href="https://www.gesetze-im-internet.de/estg/__10d.html"
@@ -573,20 +550,31 @@ export function YearAngabenForm({
           "antraege",
           ListChecks,
           hintCount ? plural(hintCount, "Hinweis", "Hinweise") : "Sparzulage, Kirchensteuer",
-          requests.map(choice),
+          answerSections.antraege.map(question),
         )}
       </Accordion>
       <fieldset disabled={disabled} className="grid min-w-0 gap-4 border-t pt-4">
-        <AngabeCheckbox control={control} name="belege_nachgereicht" error={elsterError("belege_nachgereicht")}>
-          Belege nachreichen
-        </AngabeCheckbox>
+        <div className="grid gap-1">
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="size-4 accent-accent"
+              aria-invalid={Boolean(elsterError("belege_nachgereicht"))}
+              aria-describedby={elsterError("belege_nachgereicht") ? `${formId}-belege-error` : undefined}
+              {...register("belege_nachgereicht")}
+            />
+            Belege nachreichen
+          </label>
+          <FieldError id={`${formId}-belege-error`}>{elsterError("belege_nachgereicht")}</FieldError>
+        </div>
         {jahr >= 2026 ? (
           <div className="grid gap-2 border-t pt-4">
             <p className="text-sm font-semibold">Anlage SO · Kryptowerte</p>
             <YearAmount
               control={control}
               name="krypto_ausserhalb_frist_cent"
-              label="Verkäufe nach über 1 Jahr (€)"
+              label={cryptoLabel}
+              answer={current.krypto_ausserhalb_frist_cent}
               error={elsterError("krypto_ausserhalb_frist_cent")}
             >
               Addiere die Verkaufspreise. Nur innerhalb der Jahresfrist verkauft? 0 €. Ohne Verkäufe leer lassen.
@@ -603,7 +591,7 @@ export function YearAngabenForm({
               aria-describedby={elsterError("ergaenzend") ? `${ergaenzendId}-error` : undefined}
               {...register("ergaenzend", {
                 onChange: (event) => {
-                  if (event.target.value === "keine") unregister("ergaenzend_text");
+                  if (event.target.value === "keine") unregister("ergaenzend_text", { keepDefaultValue: true });
                 },
               })}
             >
@@ -635,26 +623,26 @@ export function YearAngabenForm({
         <Button
           type="submit"
           variant="outline"
-          disabled={disabled || !Object.keys(dirtyFields).length}
-          className="justify-self-start"
+          disabled={disabled || !changes.length}
+          className="h-11 justify-self-start"
         >
-          {isSubmitting ? "Wird gespeichert …" : changes.length ? "Änderungen prüfen" : "Jahresangaben speichern"}
+          {isSubmitting ? "Wird gespeichert …" : "Änderungen prüfen"}
         </Button>
       </fieldset>
       <AlertDialog open={reviewing} onOpenChange={setReviewing}>
         <AlertDialogContent size="sm" className="max-h-[90svh] overflow-y-auto">
-          <AlertDialogTitle>Anträge {jahr}</AlertDialogTitle>
+          <AlertDialogTitle>Änderungen {jahr}</AlertDialogTitle>
           <AlertDialogDescription asChild>
             <ul className="grid gap-3 text-foreground">
-              {changes.map(([name, label]) => (
-                <li key={name}>
-                  {!get(current, name) && <strong>Entfällt · </strong>}
-                  {label}
+              {changes.map(({ label, change }) => (
+                <li key={label} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                  <span>{label}</span>
+                  <strong className="ml-auto min-w-0 text-right font-semibold wrap-anywhere">{change}</strong>
                 </li>
               ))}
             </ul>
           </AlertDialogDescription>
-          <AlertDialogFooter>
+          <AlertDialogFooter className="*:h-11">
             <AlertDialogCancel>Zurück</AlertDialogCancel>
             <Button type="submit" form={formId} variant="accent" disabled={disabled}>
               Entwurf speichern

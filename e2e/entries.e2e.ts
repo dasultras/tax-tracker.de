@@ -1,8 +1,41 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { defaultAngaben } from "../packages/shared/src/contracts/tax-year";
 import { acknowledgeEricNotice } from "./eric-notice";
 import { login } from "./login";
 import { capturePrMedia } from "./pr-media";
+import { saveYear } from "./save-year";
+
+type Answer = "Offen" | "Ja" | "Nein";
+const option = (scope: Locator, name: RegExp, answer: Answer) =>
+  scope.getByRole("radiogroup", { name }).getByRole("radio", { name: answer, exact: true });
+
+async function expectAlignedAnswers(form: Locator, wide: boolean) {
+  const groups = await form.getByRole("radiogroup").evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const box = node.getBoundingClientRect();
+      const label = node.previousElementSibling!.getBoundingClientRect();
+      const options = Array.from(node.children, (child) => child.getBoundingClientRect());
+      return {
+        edges: `${Math.round(box.left)}-${Math.round(box.right)}`,
+        width: Math.round(box.width),
+        beside: label.right <= box.left,
+        sameEdges: Math.abs(label.left - box.left) < 1,
+        height: Math.min(...options.map(({ height }) => height)),
+        spread: Math.max(...options.map(({ width }) => width)) - Math.min(...options.map(({ width }) => width)),
+      };
+    }),
+  );
+  expect(groups.length).toBeGreaterThan(0);
+  expect(new Set(groups.map(({ edges }) => edges)).size).toBe(1);
+  for (const { width, beside, sameEdges, height, spread } of groups) {
+    expect(beside).toBe(wide);
+    expect(sameEdges).toBe(!wide);
+    if (wide) expect(width).toBe(248);
+    expect(height).toBeGreaterThanOrEqual(44);
+    expect(spread).toBeLessThan(1);
+  }
+  expect(await form.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+}
 
 test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ page }) => {
   await login(page);
@@ -106,16 +139,15 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   await expect(page.getByText("1.230,00 €")).toBeVisible();
   const progress = page.getByRole("status", { name: "Beantwortete Bereiche" });
   await expect(progress).toHaveText("0 von 5");
-  await page.getByRole("button", { name: /ELStAM-Freibetrag/ }).click();
+  await page.getByRole("button", { name: /^ELStAM-Freibetrag/ }).click();
   await page.getByRole("button", { name: /Hinweis zu .*Freibetrag eingetragen/ }).click();
   await expect(page.getByText(/Lohnabrechnung 2025.*Werbungskosten.*Kinderfreibeträge/)).toBeVisible();
   await page.keyboard.press("Escape");
-  const allowance = page.getByRole("group", { name: /Freibetrag eingetragen/ });
+  const allowance = page.getByRole("radiogroup", { name: /Freibetrag eingetragen/ });
   const hash = async () => (await (await page.request.get("/api/v1/years/2025/validation")).json()).eingabenSha256;
   const before = await hash();
   await allowance.getByLabel("Nein").check();
-  await page.getByRole("button", { name: "Jahresangaben speichern" }).click();
-  await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
+  await saveYear(page, ["ELStAM-Freibetrag eingetragen?Offen → Nein"]);
   expect((await (await page.request.get("/api/v1/years/2025")).json()).angaben).toEqual({
     ...defaultAngaben,
     confirmedNo: ["elstam_freibetrag"],
@@ -123,13 +155,12 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   expect(await hash()).toBe(before);
   await page.reload();
   await page.getByLabel("Beruf", { exact: true }).fill("Entwicklerin");
-  await page.getByRole("button", { name: "Jahresangaben speichern" }).click();
-  await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
+  await saveYear(page, ["BerufOffen → Entwicklerin"]);
 
   await page.reload();
   await expect(page.getByLabel("Beruf", { exact: true })).toHaveValue("Entwicklerin");
   await expect(progress).toHaveText("2 von 5");
-  await page.getByRole("button", { name: /ELStAM-Freibetrag/ }).click();
+  await page.getByRole("button", { name: /^ELStAM-Freibetrag/ }).click();
   await expect(allowance.getByLabel("Nein")).toBeChecked();
   await allowance.getByLabel("Offen").check();
   await expect(progress).toHaveText("1 von 5");
@@ -189,7 +220,7 @@ test.describe("Jahresangaben auf dem Handy", () => {
     await capturePrMedia(page, "jahresangaben-fortschritt", "viewport");
     async function dismiss(name: string) {
       await section(name).click();
-      await form.getByRole("button", { name: /trifft nicht zu/i }).click();
+      await form.getByRole("button", { name: /^(Nichts davon trifft zu|Rest trifft nicht zu)$/ }).click();
       await section(name).click();
       await expect(section(name)).toHaveAccessibleName(/Erledigt/);
     }
@@ -197,25 +228,72 @@ test.describe("Jahresangaben auf dem Handy", () => {
     await dismiss("Verluste");
     await dismiss("Weitere Anträge");
     await expect(status).toHaveText("5 von 5");
-    await form.getByRole("button", { name: "Jahresangaben speichern" }).click();
-    await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
+    await saveYear(page, [
+      "BerufOffen → Entwicklung",
+      "GünstigerprüfungOffen → Nein",
+      "Steuerabzug prüfen lassenOffen → Nein",
+      "Pauschbetrag für übrige Erträge (€)Offen → 0,00 €",
+      "ELStAM-Freibetrag eingetragen?Offen → Nein",
+      "Verlustvortrag laut Bescheid?Offen → Nein",
+      "Verlustvortrag feststellenOffen → Nein",
+      "Rücktragsverzicht (allgemein)Offen → Nein",
+      "Rücktragsverzicht (Leistungen)Offen → Nein",
+      "Rücktragsverzicht (Verkäufe)Offen → Nein",
+      "Arbeitnehmer-SparzulageOffen → Nein",
+      "Kirchensteuer (KAP)Offen → Nein",
+    ]);
+    const stored = async () => (await (await page.request.get("/api/v1/years/2023")).json()).angaben;
+    expect(await stored()).toMatchObject({
+      kap: { guenstiger: false, sparer_pb_nicht_erklaert_cent: 0 },
+      antraege: { spar_zulage: false, kist_kap: false, verlustfeststellung: false },
+    });
     await page.reload();
     await expect(status).toHaveText("5 von 5");
+    const review = form.getByRole("button", { name: "Änderungen prüfen" });
+    await expect(review).toBeDisabled();
     await section("Weitere Anträge").click();
-    await form.getByRole("button", { name: "Wieder öffnen" }).click();
+    await option(form, /Sparzulage/, "Offen").check();
     await expect(status).toHaveText("4 von 5");
-    await expect(section("Weitere Anträge")).toContainText("Offen");
-    await form.getByRole("button", { name: "Trifft nicht zu" }).click();
-    await section("Weitere Anträge").click();
+    await expect(section("Weitere Anträge")).toContainText("1 von 2");
+    await expect(option(form, /Kirchensteuer/, "Nein")).toBeChecked();
+    await form.getByRole("button", { name: "Rest trifft nicht zu" }).click();
+    await expect(section("Weitere Anträge")).toBeFocused();
+    await expect(option(form, /Sparzulage/, "Nein")).toBeChecked();
+    await expect(review).toBeDisabled();
+
+    await section("Anlage KAP").click();
+    await section("ELStAM").click();
     await section("Verluste").click();
-    const wrapped = form.locator('label:visible:has(input[type="checkbox"])');
-    expect(await wrapped.evaluateAll((labels) => labels.filter((label) => label.clientHeight > 24).length)).toBe(0);
-    await form.getByRole("radio", { name: "Offen" }).check();
-    await expect(status).toHaveText("4 von 5");
-    await expect(section("Verluste")).toContainText("4 von 5");
-    const { angaben } = await (await page.request.get("/api/v1/years/2023")).json();
-    expect(angaben.kap.sparer_pb_nicht_erklaert_cent).toBe(0);
-    expect(angaben.antraege).toEqual({ spar_zulage: false, kist_kap: false, verlustfeststellung: false });
+    const amount = form.getByRole("textbox", { name: "Pauschbetrag für übrige Erträge (€)" });
+    const excluded = form.getByRole("button", { name: /^Pauschbetrag.*Trifft nicht zu/ });
+    await expect(amount).toHaveValue("0,00");
+    await excluded.click();
+    await expect(amount).toHaveValue("");
+    await expect(excluded).toHaveAttribute("aria-pressed", "true");
+    await expect(section("Anlage KAP")).toHaveAccessibleName(/Erledigt/);
+    await saveYear(page, ["Pauschbetrag für übrige Erträge (€)0,00 € → Trifft nicht zu"]);
+    await page.reload();
+    await section("Anlage KAP").click();
+    await section("ELStAM").click();
+    await section("Verluste").click();
+    await section("Weitere Anträge").click();
+    await expect(excluded).toHaveAttribute("aria-pressed", "true");
+    await excluded.click();
+    await expect(section("Anlage KAP")).toContainText("2 von 3");
+    const questions = form.getByRole("radiogroup");
+    await expect(questions).toHaveCount(10);
+    await option(form, /Günstigerprüfung/, "Nein").press("ArrowLeft");
+    await expect(option(form, /Günstigerprüfung/, "Ja")).toBeChecked();
+    const offen = form.getByRole("radio", { name: "Offen" });
+    await offen.evaluateAll((radios) => radios.forEach((radio) => radio instanceof HTMLElement && radio.click()));
+    await expect(form.getByRole("radio", { name: "Offen", checked: true })).toHaveCount(10);
+    await expect(status).toHaveText("1 von 5");
+    await expectAlignedAnswers(form, false);
+    await capturePrMedia(page, "jahresangaben-offen-320");
+    await saveYear(page);
+    expect(await stored()).toEqual({ ...defaultAngaben, beruf: "Entwicklung" });
+    await page.reload();
+    await expect(status).toHaveText("1 von 5");
   });
 
   const bank = {
@@ -255,7 +333,8 @@ test.describe("Jahresangaben auf dem Handy", () => {
     await page.goto("/app?jahr=2026");
     const form = page.getByRole("region", { name: "Jahresangaben" });
     const section = form.getByRole("button", { name: /^Weitere Anträge/ });
-    const kist = form.getByRole("checkbox", { name: "Kirchensteuer (KAP)" });
+    const kist = form.getByRole("radiogroup", { name: "Kirchensteuer (KAP)" });
+    const answer = (value: Answer) => option(form, /Kirchensteuer/, value);
     const status = page.getByRole("region", { name: "Veranlagung" });
     await expect(status).toContainText("31.12.2030");
     await expect(status).not.toContainText("keine Abgabepflicht");
@@ -263,8 +342,8 @@ test.describe("Jahresangaben auf dem Handy", () => {
     await expect(form.getByRole("status")).toHaveText("0 von 5");
     await section.click();
     await expect(kist).toHaveAccessibleDescription(/0 € Kirchensteuer/);
-    await expect(kist).not.toBeChecked();
-    await expect(form.getByRole("button", { name: "Jahresangaben speichern" })).toBeDisabled();
+    await expect(answer("Offen")).toBeChecked();
+    await expect(form.getByRole("button", { name: "Änderungen prüfen" })).toBeDisabled();
     await form.getByRole("button", { name: /^Beruf/ }).click();
     await form.evaluate((node) => window.scrollBy({ top: node.getBoundingClientRect().top - 72, behavior: "instant" }));
     await capturePrMedia(page, "jahresangaben-hinweise", "viewport");
@@ -275,27 +354,23 @@ test.describe("Jahresangaben auf dem Handy", () => {
     await expect(page.getByText(/Hat die Bank Kirchensteuer/)).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(info).toBeFocused();
-    await form.getByRole("button", { name: /Kein Antrag/ }).click();
-    await expect(kist).toBeFocused();
+    await answer("Nein").check();
     await expect(section).not.toContainText("Hinweis");
-    await form.getByRole("button", { name: "Jahresangaben speichern" }).click();
-    await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
+    await saveYear(page, ["Kirchensteuer (KAP)Offen → Nein"]);
     await page.goto("/app?jahr=2026&feld=antraege.kist_kap");
-    await expect(kist).toBeFocused();
+    await expect(answer("Nein")).toBeFocused();
     await expect(section).not.toContainText("Hinweis");
     await setReligion("11");
     await page.reload();
     await expect(section).not.toContainText("Hinweis");
-    await kist.check();
+    await answer("Ja").check();
     await expect(kist).toHaveAccessibleDescription(/Religionsangaben und den Antrag/);
-    await form.getByRole("button", { name: "Änderungen prüfen" }).click();
-    await page.getByRole("button", { name: "Entwurf speichern" }).click();
-    await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
+    await saveYear(page, ["Kirchensteuer (KAP)Nein → Ja"]);
     await page.reload();
     await expect(status).toContainText("31.12.2030");
-    await expect(kist).toBeChecked();
+    await expect(answer("Ja")).toBeChecked();
     await expect(kist).toHaveAccessibleDescription(/Religionsangaben und den Antrag/);
-    await kist.uncheck();
+    await answer("Nein").check();
     await expect(section).not.toContainText("Hinweis");
   });
 
@@ -314,7 +389,7 @@ test.describe("Jahresangaben auf dem Handy", () => {
     const progress = form.getByRole("status");
     await expect(progress).toHaveText("0 von 5");
     await expect(form.getByText("Antrag für 2025 erfasst")).toBeVisible();
-    await expect(form.getByRole("button", { name: "Jahresangaben speichern" })).toBeDisabled();
+    await expect(form.getByRole("button", { name: "Änderungen prüfen" })).toBeDisabled();
     const entry = await page.request.post("/api/v1/years/2026/entries", { data: bank });
     expect(entry.ok()).toBe(true);
     await page.reload();
@@ -324,38 +399,60 @@ test.describe("Jahresangaben auf dem Handy", () => {
     await form.getByRole("button", { name: "Übernehmen" }).click();
     await expect(job).toHaveValue("Entwicklung");
     await job.clear();
-    await form.getByRole("button", { name: /ELStAM-Freibetrag/ }).click();
+    await form.getByRole("button", { name: /^ELStAM-Freibetrag/ }).click();
     await form.getByRole("radio", { name: "Nein" }).check();
-    await form.getByRole("button", { name: "Jahresangaben speichern" }).click();
-    await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
+    await saveYear(page, ["ELStAM-Freibetrag eingetragen?Offen → Nein"]);
     await page.reload();
     await expect(job).toHaveValue("");
     await expect(form.getByRole("button", { name: /Kein Freibetrag/ })).toBeVisible();
     await job.fill("Softwareentwicklung");
+    const kap = form.getByRole("button", { name: /^Anlage KAP/ });
     await form.getByRole("button", { name: /^Beruf/ }).click();
-    await form.getByRole("button", { name: /Anlage KAP/ }).click();
-    await expect(form.getByRole("button", { name: /trifft nicht zu/i })).toHaveCount(0);
-    const tax = form.getByRole("checkbox", { name: "Steuerabzug prüfen lassen" });
+    await kap.click();
+    await expect(form.getByRole("button", { name: /^(Nichts davon trifft zu|Rest trifft nicht zu)$/ })).toHaveCount(0);
+    const tax = (value: Answer) => option(form, /Steuerabzug/, value);
+    const cheaper = (value: Answer) => option(form, /Günstigerprüfung/, value);
     const hint = page.getByText(/Sparer-Pauschbetrag nicht voll/);
     await expect(hint).toBeHidden();
     await form.getByRole("button", { name: /Hinweis zu .*Steuerabzug/ }).click();
     await expect(hint).toBeVisible();
-    await expect(tax).not.toBeChecked();
+    await expect(tax("Offen")).toBeChecked();
     const section = form.locator('[data-slot="accordion-content"]:visible');
     expect(await section.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
     await showForm();
     await capturePrMedia(page, "jahresangaben-hilfe", "viewport");
     await page.keyboard.press("Escape");
     await expect(hint).toBeHidden();
-    await tax.check();
+    await cheaper("Ja").check();
+    await tax("Nein").check();
+    await expect(kap).toContainText("2 von 3");
+    await expect(form.getByRole("button", { name: "Rest trifft nicht zu" })).toHaveCount(0);
+    await tax("Offen").check();
+    await expect(kap).toContainText("1 von 3");
+    await expect(cheaper("Ja")).toBeChecked();
+    await tax("Nein").check();
+    await cheaper("Nein").check();
+    await form.getByRole("button", { name: /^Pauschbetrag.*Trifft nicht zu/ }).click();
+    await expect(kap.getByRole("img", { name: "Prüfung fehlt" })).toBeVisible();
+    await expect(form.getByRole("alert").filter({ hasText: "Wähle eine Prüfung für die Anlage KAP." })).toHaveCount(1);
     await expect(progress).toHaveText("2 von 5");
-    await expect(form.getByRole("button", { name: /^Anlage KAP/ })).toContainText("1 von 3");
+    await showForm();
+    await capturePrMedia(page, "jahresangaben-kap-pruefung-fehlt", "viewport");
+    await cheaper("Offen").check();
+    await form.getByRole("button", { name: /^Pauschbetrag.*Trifft nicht zu/ }).click();
+    await tax("Ja").check();
+    await expect(form.getByRole("alert")).toHaveCount(0);
+    await expect(progress).toHaveText("2 von 5");
+    await expect(kap).toContainText("1 von 3");
     await showForm();
     await capturePrMedia(page, "jahresangaben-kap", "viewport");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
     await form.getByRole("button", { name: "Änderungen prüfen" }).click();
-    const review = page.getByRole("alertdialog", { name: "Anträge 2026" });
-    await expect(review.getByRole("listitem")).toHaveText(["Steuerabzug prüfen lassen"]);
+    const review = page.getByRole("alertdialog", { name: "Änderungen 2026" });
+    await expect(review.getByRole("listitem")).toHaveText([
+      "BerufOffen → Softwareentwicklung",
+      "Steuerabzug prüfen lassenOffen → Ja",
+    ]);
     await expect(hint).toBeHidden();
     await capturePrMedia(page, "jahresangaben-bestaetigen", "viewport");
     await review.getByRole("button", { name: "Entwurf speichern" }).click();
@@ -365,23 +462,23 @@ test.describe("Jahresangaben auf dem Handy", () => {
     await form.getByRole("button", { name: /Hinweis zu .*Verlustvortrag laut Bescheid/ }).click();
     await expect(page.getByText(/Feststellungsbescheid zum 31.12.2025/)).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(form.getByRole("radio", { name: "Offen" })).toBeChecked();
+    await expect(option(form, /Verlustvortrag laut/, "Offen")).toBeChecked();
     await expect(form.getByRole("button", { name: "Übernehmen" })).toHaveCount(0);
 
     await page.setViewportSize({ width: 320, height: 800 });
-    await form.getByRole("button", { name: /^Anlage KAP/ }).click();
+    await kap.click();
     await form.getByRole("button", { name: /^Weitere Anträge/ }).click();
-    await expect(form.getByRole("checkbox")).toHaveCount(9);
-    const wrapped = await form
-      .locator('label:has(input[type="checkbox"])')
-      .evaluateAll((labels) =>
-        labels
-          .filter((label) => label.clientHeight > parseFloat(getComputedStyle(label).lineHeight) + 1)
-          .map((label) => label.textContent),
-      );
-    expect(wrapped).toEqual([]);
+    await expect(form.getByRole("radiogroup")).toHaveCount(9);
+    await expect(form.getByRole("checkbox")).toHaveCount(1);
+    await expectAlignedAnswers(form, false);
     await showForm(form.getByRole("button", { name: /^Verluste/ }));
     await capturePrMedia(page, "jahresangaben-antraege", "viewport");
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await expectAlignedAnswers(form, true);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expectAlignedAnswers(form, true);
+    await showForm(kap);
+    await capturePrMedia(page, "jahresangaben-breit", "viewport");
   });
 });
 
@@ -511,37 +608,36 @@ test("zeigt wegen Lohnersatz erst mit Arbeitslohn die Pflichtveranlagung mit Fri
   await page.getByLabel("Ergänzende Angaben").selectOption("vertieft");
   await page.getByLabel("Erläuterung", { exact: true }).fill("Bitte prüfen.");
   await page.getByRole("button", { name: /Weitere Anträge/ }).click();
-  await page.getByRole("checkbox", { name: /Arbeitnehmer-Sparzulage/ }).check();
-  await page.getByRole("button", { name: /Verluste/ }).click();
-  const assessment = page.getByRole("group", { name: /Verlustvortrag/ });
-  await assessment.getByLabel("Ja").check();
-  const waiver = page.getByRole("checkbox", { name: "Kein Rücktrag (allgemein)" });
-  await waiver.check();
+  const form = page.getByRole("region", { name: "Jahresangaben" });
+  const allowance = (value: Answer) => option(form, /Sparzulage/, value);
+  const waiver = (value: Answer) => option(form, /Rücktragsverzicht.*allgemein/, value);
+  await allowance("Ja").check();
+  await page.getByRole("button", { name: /^Verluste/ }).click();
+  await option(form, /Verlustvortrag laut/, "Ja").check();
+  await waiver("Ja").check();
   await page.getByRole("button", { name: "Änderungen prüfen" }).click();
   const review = page.getByRole("alertdialog");
   await expect(review.getByText(/Arbeitnehmer-Sparzulage/)).toBeVisible();
-  await expect(review.getByText("Kein Rücktrag (allgemein)")).toBeVisible();
+  await expect(review.getByText("Rücktragsverzicht (allgemein)")).toBeVisible();
   await review.getByRole("button", { name: "Zurück" }).click();
-  await waiver.uncheck();
+  await waiver("Offen").check();
   await page.getByRole("button", { name: "Änderungen prüfen" }).click();
-  await expect(review.getByText("Kein Rücktrag (allgemein)")).toHaveCount(0);
+  await expect(review.getByText(/Verzicht/)).toHaveCount(0);
   await review.getByRole("button", { name: "Entwurf speichern" }).click();
   await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("Erläuterung", { exact: true })).toHaveValue("Bitte prüfen.");
   await page.getByRole("button", { name: /Weitere Anträge/ }).click();
-  const allowance = page.getByRole("checkbox", { name: /Arbeitnehmer-Sparzulage/ });
-  await expect(allowance).toBeChecked();
-  await allowance.uncheck();
+  await expect(allowance("Ja")).toBeChecked();
+  await allowance("Offen").check();
   await page.getByRole("button", { name: "Änderungen prüfen" }).click();
-  await expect(review.getByRole("listitem")).toHaveText(/Entfällt.*Arbeitnehmer-Sparzulage/);
+  await expect(review.getByRole("listitem")).toHaveText("Arbeitnehmer-SparzulageJa → Offen");
   await review.getByRole("button", { name: "Zurück" }).click();
-  await allowance.check();
-  await page.getByRole("button", { name: /Verluste/ }).click();
-  await expect(assessment.getByLabel("Ja")).toBeChecked();
+  await allowance("Ja").check();
+  await page.getByRole("button", { name: /^Verluste/ }).click();
+  await expect(option(form, /Verlustvortrag laut/, "Ja")).toBeChecked();
   await page.getByLabel("Ergänzende Angaben").selectOption("keine");
-  await page.getByRole("button", { name: "Jahresangaben speichern" }).click();
-  await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
+  await saveYear(page, ["Ergänzende AngabenVertiefte Prüfung → Keine", "ErläuterungBitte prüfen. → Leer"]);
   await page.reload();
   await expect(page.getByLabel("Ergänzende Angaben")).toHaveValue("keine");
 

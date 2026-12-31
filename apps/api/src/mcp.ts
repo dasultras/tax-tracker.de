@@ -34,7 +34,7 @@ import {
   mcpYearInput,
   TAX_YEAR_RANGE,
 } from "@tax-tracker/shared/contracts/mcp";
-import { defaultAngaben, type YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
+import { defaultAngaben, openRequests, type YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
 import { parseEnv } from "@tax-tracker/shared/env";
 import { DEFAULT_TAX_YEAR, JAHRESWERTE } from "@tax-tracker/shared/steuer/jahreswerte";
 import { requestHelp } from "@tax-tracker/shared/year-help";
@@ -413,7 +413,7 @@ function registerTaxReadTools(server: McpServer, userId: string, canWrite: boole
     {
       _meta: { ui: cardUi },
       title: "Anträge für das Steuerjahr",
-      description: `${REQUEST_GUIDANCE} Ohne Karte erst nach Bestätigung mit update_year_angaben speichern.`,
+      description: `${REQUEST_GUIDANCE} offen nennt unbeantwortete Anträge, false ist dort kein Nein. Ohne Karte erst nach Bestätigung mit update_year_angaben speichern.`,
       inputSchema: mcpInput(mcpYearInput),
       annotations: readOnly,
     },
@@ -432,6 +432,7 @@ function registerTaxReadTools(server: McpServer, userId: string, canWrite: boole
             verlustfeststellung: antraege.verlustfeststellung ?? false,
           },
           kap: { guenstiger: kap.guenstiger },
+          offen: openRequests(angaben),
           hilfen: requestHelp,
           _meta: { canWrite: canWrite && writable },
         };
@@ -513,7 +514,7 @@ function registerTaxReadTools(server: McpServer, userId: string, canWrite: boole
       _meta: { ui: cardUi },
       title: "Steuerjahr, Vorschau und Versandstatus",
       description:
-        "Öffne mit jahr die Jahreskarte. Unter „Offene Angaben klären“ kann der Nutzer Beruf, Freibetrag, Verlustvortrag und Anträge prüfen und als Entwurf speichern. Nicht erneut schreiben. Ohne Karte nutze jahrescheck und nach Bestätigung update_year_angaben. submission zeigt die Prüfung, versand den Versandstatus. Für Freitext und Krypto-Jahresangaben zeige yearUrl, für PDF, Versand und Protokoll declarationUrl. Nur der Nutzer öffnet Links und sendet. Nie den Browser steuern.",
+        "Öffne mit jahr die Jahreskarte. Unter „Offene Angaben klären“ kann der Nutzer Beruf, Freibetrag, Verluste, Anträge und Anlage KAP prüfen und als Entwurf speichern. Nicht erneut schreiben. Ohne Karte nutze jahrescheck und nach Bestätigung update_year_angaben. submission zeigt die Prüfung, versand den Versandstatus. Für Freitext und Krypto-Jahresangaben zeige yearUrl, für PDF, Versand und Protokoll declarationUrl. Nur der Nutzer öffnet Links und sendet. Nie den Browser steuern.",
       inputSchema: mcpInput(mcpOptionalYearInput),
       annotations: readOnly,
     },
@@ -767,7 +768,7 @@ function registerTaxWriteTools(
     {
       title: "Jahresangaben aktualisieren",
       description:
-        "Speichere nur ausdrücklich bestätigte Änderungen. Nutze für Jahresangaben die Karte get_year_status(jahr), für einzelne Anträge get_antraege. Verzicht auf Verlustrücktrag direkt im Chat bestätigen lassen. ELStAM-Freibetrag und festgestellter Verlustvortrag können die Abgabepflicht ändern. Fristen über get_jahreswerte(jahr) prüfen. Freitext und Krypto-Jahresangaben ergänzt der Nutzer selbst über yearUrl aus get_year_status(jahr).",
+        "Speichere nur ausdrücklich bestätigte Änderungen. Nutze für Jahresangaben die Karte get_year_status(jahr), für einzelne Anträge get_antraege. Verzicht auf Verlustrücktrag ausdrücklich bestätigen lassen. Einzelne Antworten mit zuruecknehmen wieder öffnen. ELStAM-Freibetrag und festgestellter Verlustvortrag können die Abgabepflicht ändern. Fristen über get_jahreswerte(jahr) prüfen. Freitext und Krypto-Jahresangaben ergänzt der Nutzer selbst über yearUrl aus get_year_status(jahr).",
       inputSchema: mcpInput(mcpUpdateYearAngabenInput),
       annotations: destructive,
     },

@@ -89,8 +89,33 @@ export async function testCards(
     const height = await page.locator("iframe").evaluate((node) => node.clientHeight);
     await page.setViewportSize({ width, height });
   }
-  const toggle = (name: RegExp) => frame.getByRole("switch", { name });
-  const save = control("Speichern");
+  const question = (name: RegExp) => frame.getByRole("radiogroup", { name });
+  const option = (name: RegExp, answer: "Offen" | "Ja" | "Nein") =>
+    question(name).getByRole("radio", { name: answer, exact: true });
+  const check = control("Änderungen prüfen");
+  const save = control("Entwurf speichern");
+  const changes = frame.locator("dl > div");
+  const savedPatch = async () => JSON.parse((await page.locator("body").getAttribute("data-patch"))!);
+  async function expectAlignedAnswers(wide: boolean) {
+    const groups = await frame.getByRole("radiogroup").evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const box = node.getBoundingClientRect();
+        const options = Array.from(node.children, (child) => child.getBoundingClientRect());
+        return {
+          edges: `${Math.round(box.left)}-${Math.round(box.right)}`,
+          beside: node.previousElementSibling!.getBoundingClientRect().right <= box.left,
+          height: Math.min(...options.map(({ height }) => height)),
+          spread: Math.max(...options.map(({ width }) => width)) - Math.min(...options.map(({ width }) => width)),
+        };
+      }),
+    );
+    expect(new Set(groups.map(({ edges }) => edges)).size).toBe(1);
+    for (const { beside, height, spread } of groups) {
+      expect(beside).toBe(wide);
+      expect(height).toBeGreaterThanOrEqual(44);
+      expect(spread).toBeLessThan(1);
+    }
+  }
   const editYear = control(/Offene Angaben klären|Jahresangaben bearbeiten/);
   const backToChat = (card = frame) =>
     card.locator("article").evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
@@ -102,8 +127,9 @@ export async function testCards(
     await expect(frame.getByRole("heading", { name: "Belege 2025" })).toBeVisible();
     await expect(frame.locator("button,input")).toHaveCount(0);
     await show("get_antraege", { jahr });
-    await expect(toggle(/Sparzulage/)).toBeDisabled();
-    await expect(save).toHaveCount(0);
+    await expect(option(/Sparzulage/, "Offen")).toBeChecked();
+    await expect(option(/Sparzulage/, "Nein")).toBeDisabled();
+    await expect(check).toHaveCount(0);
     await show("get_kalender", { jahr, monat: 2 }, true);
     await fit(320);
     await expect(frame.getByRole("heading", { name: "Februar 2025" })).toBeVisible();
@@ -232,54 +258,72 @@ export async function testCards(
   await expect(frame.getByText(new URL("/app/belege?jahr=2023", page.url()).href)).toBeVisible();
   const year = { jahr: 2024 };
   await show("get_antraege", year);
-  await expect(toggle(/Günstigerprüfung/)).toHaveAccessibleDescription(/persönlicher Steuertarif/);
+  await expect(question(/Günstigerprüfung/)).toHaveAccessibleDescription(/persönlicher Steuertarif/);
   const taxHint = frame.getByText(/persönlicher Steuertarif/);
   await expect(taxHint).toBeHidden();
   const details = frame.getByLabel(/Hinweis zu .*Günstigerprüfung/);
   await details.click();
   await expect(taxHint).toBeVisible();
-  await expect(toggle(/Günstigerprüfung/)).not.toBeChecked();
+  await expect(option(/Günstigerprüfung/, "Offen")).toBeChecked();
   await details.press("Enter");
   await expect(taxHint).toBeHidden();
-  await expect(save).toBeDisabled();
-  expect(await toggle(/Sparzulage/).evaluate((input) => input.clientHeight)).toBeGreaterThanOrEqual(44);
-  await toggle(/Sparzulage/).press("Space");
-  await toggle(/Günstigerprüfung/).click();
+  await expect(check).toBeDisabled();
+  await expect(frame.getByRole("radiogroup")).toHaveCount(4);
+  await option(/Sparzulage/, "Offen").press("ArrowRight");
+  await expect(option(/Sparzulage/, "Ja")).toBeChecked();
+  await option(/Günstigerprüfung/, "Ja").check();
   await backToChat();
-  await expect(toggle(/Sparzulage/)).toBeChecked();
-  await expect(page.locator("body")).not.toHaveAttribute("data-patch");
+  await expect(option(/Sparzulage/, "Ja")).toBeChecked();
   await fit(552);
+  await expectAlignedAnswers(true);
   await capturePrMedia(page, "requests-desktop");
   await fit(390);
   await capturePrMedia(page, "requests-mobile");
   await fit(320);
+  await expectAlignedAnswers(false);
+  await check.click();
+  await expect(changes).toHaveText(["GünstigerprüfungOffen → Ja", "Arbeitnehmer-SparzulageOffen → Ja"]);
+  await expect(page.locator("body")).not.toHaveAttribute("data-patch");
+  await fit(320);
+  await capturePrMedia(page, "requests-confirm");
   await save.click();
   await expect(frame.getByText("Anträge gespeichert.")).toBeVisible();
-  expect(JSON.parse((await page.locator("body").getAttribute("data-patch"))!)).toEqual({
-    ...year,
-    antraege: { spar_zulage: true },
-    kap: { guenstiger: true },
-  });
-  await expect(page.locator("body")).toHaveAttribute("data-change", /Anträge.*2024/);
+  expect(await savedPatch()).toEqual({ ...year, antraege: { spar_zulage: true }, kap: { guenstiger: true } });
+  await expect(page.locator("body")).toHaveAttribute("data-change", /Anträge.*2024.*Sparzulage: Ja/);
   await remount("get_antraege");
   await expect(refreshFailed).toBeVisible();
-  await expect(toggle(/Sparzulage/)).not.toBeChecked();
-  await expect(toggle(/Sparzulage/)).toBeDisabled();
-  await expect(toggle(/Günstigerprüfung/)).toBeDisabled();
-  await expect(save).toHaveCount(0);
+  await expect(option(/Sparzulage/, "Offen")).toBeChecked();
+  await expect(option(/Sparzulage/, "Ja")).toBeDisabled();
+  await expect(option(/Günstigerprüfung/, "Ja")).toBeDisabled();
+  await expect(check).toHaveCount(0);
   await remount();
-  await expect(toggle(/Sparzulage/)).toBeChecked();
-  await expect(toggle(/Sparzulage/)).toBeEnabled();
-  await expect(toggle(/Günstigerprüfung/)).toBeChecked();
-  await expect(save).toBeDisabled();
+  await expect(option(/Sparzulage/, "Ja")).toBeChecked();
+  await expect(option(/Sparzulage/, "Ja")).toBeEnabled();
+  await expect(option(/Günstigerprüfung/, "Ja")).toBeChecked();
+  await expect(option(/Kirchensteuer/, "Offen")).toBeChecked();
+  await expect(check).toBeDisabled();
   await expect(refreshFailed).toHaveCount(0);
+  async function answerChurchTax(from: "Offen" | "Nein", to: "Offen" | "Nein", patch: object) {
+    await option(/Kirchensteuer/, to).check();
+    await check.click();
+    await expect(changes).toHaveText([`Kirchensteuer (KAP)${from} → ${to}`]);
+    await save.click();
+    await expect(frame.getByText("Anträge gespeichert.")).toBeVisible();
+    expect(await savedPatch()).toEqual({ ...year, ...patch });
+    await remount();
+    await expect(option(/Kirchensteuer/, to)).toBeChecked();
+    await expect(check).toBeDisabled();
+  }
+  await answerChurchTax("Offen", "Nein", { antraege: { kist_kap: false } });
+  await answerChurchTax("Nein", "Offen", { zuruecknehmen: ["antraege.kist_kap"] });
   await show("get_antraege", year, true);
   await fit(390);
   await capturePrMedia(page, "requests-dark");
   await callTool("update_year_angaben", { ...year, kap: { guenstiger: false, sparer_pb_nicht_erklaert_cent: 500 } });
   await backToChat();
-  await expect(toggle(/Günstigerprüfung/)).not.toBeChecked();
-  await toggle(/Günstigerprüfung/).click();
+  await expect(option(/Günstigerprüfung/, "Nein")).toBeChecked();
+  await option(/Günstigerprüfung/, "Ja").check();
+  await check.click();
   await save.click();
   await expect(frame.getByText(/Sparer-Pauschbetrag/)).toBeVisible();
   const message = "Dieses Steuerjahr wurde übermittelt und ist schreibgeschützt.";
@@ -297,13 +341,13 @@ export async function testCards(
     { times: 2 },
   );
   await save.click();
-  await expect(toggle(/Günstigerprüfung/)).toBeDisabled();
-  await expect(toggle(/Günstigerprüfung/)).not.toBeChecked();
-  await expect(save).toHaveCount(0);
+  await expect(option(/Günstigerprüfung/, "Nein")).toBeChecked();
+  await expect(option(/Günstigerprüfung/, "Nein")).toBeDisabled();
+  await expect(check).toHaveCount(0);
   await expect(frame.getByRole("status")).toHaveText(message);
   await show("get_antraege", year, true, false);
-  await expect(toggle(/Günstigerprüfung/)).toBeDisabled();
-  await expect(toggle(/Günstigerprüfung/)).not.toBeChecked();
+  await expect(option(/Günstigerprüfung/, "Nein")).toBeChecked();
+  await expect(option(/Günstigerprüfung/, "Nein")).toBeDisabled();
   await acknowledgeEricNotice(page);
   const profile = await page.request.put("/api/v1/profile", {
     data: {
@@ -523,7 +567,7 @@ export async function testCards(
   await control(/^26\. Februar/).click();
   await weekly.check();
   dropReply = "add_tagesregel";
-  await save.click();
+  await control("Speichern").click();
   await expect(frame.getByRole("status")).toHaveText(/Nicht bestätigt.*Wochenregel.*Mi.*26\.02\.2025.*Jahresende/);
   await expect(control("26. Februar, Homeoffice")).toBeVisible();
   await callTool("add_ausnahme", { art: "urlaub", ab: "2025-03-03", bis: "2025-03-05" });
@@ -706,65 +750,71 @@ export async function testCards(
     await expect(frame.getByText("0 von 5", { exact: true })).toBeVisible();
     await control("Offene Angaben klären").click();
     const job = frame.getByRole("textbox", { name: "Beruf" });
-    const allowance = frame.getByRole("group", { name: /ELStAM/ });
-    const loss = frame.getByRole("group", { name: /Verlustvortrag/ });
+    const allowance = (answer: "Offen" | "Ja" | "Nein") => option(/ELStAM/, answer);
+    const loss = (answer: "Offen" | "Ja" | "Nein") => option(/Verlustvortrag laut/, answer);
+    const tax = (answer: "Offen" | "Ja" | "Nein") => option(/Steuerabzug/, answer);
+    const done = frame.getByRole("img", { name: "Erledigt" });
     await expect(job).toHaveValue("");
-    await expect(allowance.getByLabel("Offen")).toBeChecked();
-    await expect(loss.getByLabel("Offen")).toBeChecked();
-    await expect(control("Änderungen prüfen")).toBeDisabled();
-    const taxReview = toggle(/Steuerabzug prüfen/);
-    await expect(taxReview).toHaveCount(0);
+    await expect(frame.getByRole("radiogroup")).toHaveCount(10);
+    await expect(frame.getByRole("radio", { name: "Offen", checked: true })).toHaveCount(10);
+    await expect(check).toBeDisabled();
+    await expect(tax("Ja")).toBeDisabled();
+    await expect(tax("Nein")).toBeEnabled();
+    await expect(question(/Steuerabzug/)).toHaveAccessibleDescription(/brauchst du eine Jahressteuerbescheinigung/);
+    await fit(552);
+    await expectAlignedAnswers(true);
+    await capturePrMedia(page, "year-questions-wide");
     await fit(320);
+    await expectAlignedAnswers(false);
     const header = frame.getByRole("heading", { name: "Jahresangaben 2023" });
     const progress = frame.getByRole("status", { name: "Beantwortete Bereiche" });
     await expect(progress).toHaveText("0 von 5");
     expect(await header.evaluate(fitsOneLine)).toBe(true);
     expect(await progress.evaluate(fitsOneLine)).toBe(true);
     await capturePrMedia(page, "year-questions");
-    const progressHelp = control(/Hinweis zu .*Fortschritt/);
-    await progressHelp.click();
-    await expect(frame.getByText(/drei Optionen zum Verlustrücktrag/)).toBeVisible();
-    await control("Alle Felder anzeigen").click();
-    await expect(page.locator("body")).toHaveAttribute(
-      "data-link",
-      new URL("/app?jahr=2023#jahresangaben-titel", page.url()).href,
-    );
-    await progressHelp.click();
     const info = frame.getByRole("button", { name: /Hinweis zu .*ELStAM/ });
     await info.click();
     await expect(frame.getByText(/Prüfe .*Lohnabrechnung/)).toBeVisible();
-    await expect(allowance.getByLabel("Offen")).toBeChecked();
+    await expect(allowance("Offen")).toBeChecked();
     await info.click();
     await control("Übernehmen").click();
     await expect(job).toHaveValue("Entwicklung");
-    await allowance.getByLabel("Nein").check();
-    await loss.getByLabel("Ja").check();
-    await toggle(/Sparzulage/).click();
+    await allowance("Nein").check();
+    await expect(done).toHaveCount(1);
+    await loss("Ja").check();
+    await option(/Sparzulage/, "Ja").check();
     await expect(progress).toHaveText("2 von 5");
     await control(/Weitere Anträge.*Rest trifft nicht zu/).click();
     await expect(progress).toHaveText("3 von 5");
-    await expect(frame.getByRole("img", { name: "Erledigt" })).toBeVisible();
-    await expect(toggle(/Sparzulage/)).toBeChecked();
-    await control(/Weitere Anträge.*Wieder öffnen/).click();
+    await expect(done).toHaveCount(2);
+    await expect(option(/Sparzulage/, "Ja")).toBeChecked();
+    await expect(option(/Kirchensteuer/, "Nein")).toBeChecked();
+    await expect(option(/Kirchensteuer/, "Nein")).toBeFocused();
+    await option(/Kirchensteuer/, "Offen").check();
     await expect(progress).toHaveText("2 von 5");
+    await expect(option(/Sparzulage/, "Ja")).toBeChecked();
     await backToChat();
-    await control("Änderungen prüfen").click();
-    await expect(frame.getByText("Entwicklung")).toBeVisible();
-    await expect(frame.getByText("Arbeitnehmer-Sparzulage")).toBeVisible();
+    await check.click();
+    await expect(changes).toHaveText([
+      "BerufOffen → Entwicklung",
+      "ELStAM-Freibetrag eingetragen?Offen → Nein",
+      "Verlustvortrag laut Bescheid?Offen → Ja",
+      "Arbeitnehmer-SparzulageOffen → Ja",
+    ]);
     await control("Zurück").click();
     await expect(job).toHaveValue("Entwicklung");
-    await loss.getByLabel("Offen").check();
-    await control("Änderungen prüfen").click();
+    await loss("Offen").check();
+    await check.click();
     await expect(frame.getByText(/Verlustvortrag/)).toHaveCount(0);
     expect(calls.slice(before)).not.toContain("update_year_angaben");
     await fit(320);
     await capturePrMedia(page, "year-confirm");
-    await control("Entwurf speichern").click();
+    await save.click();
     await expect(frame.getByRole("status")).toHaveText("Jahresangaben gespeichert.");
     await expect(page.locator("body")).toHaveAttribute("data-change", /Jahresangaben.*get_year_status/);
     await expect(page.locator("body")).not.toHaveAttribute("data-change", /Entwicklung/);
     expect(calls.slice(before).filter((name) => name === "update_year_angaben")).toHaveLength(1);
-    expect(JSON.parse((await page.locator("body").getAttribute("data-patch"))!)).toEqual({
+    expect(await savedPatch()).toEqual({
       ...target,
       beruf: "Entwicklung",
       elstam_freibetrag: false,
@@ -776,32 +826,61 @@ export async function testCards(
     await editYear.click();
     await fit(390);
     await capturePrMedia(page, "year-questions-dark");
-    await expect(allowance.getByLabel("Nein")).toBeChecked();
-    await expect(toggle(/Sparzulage/)).toBeChecked();
-    await loss.getByLabel("Nein").check();
-    await allowance.getByLabel("Offen").check();
-    await control("Änderungen prüfen").click();
-    await control("Entwurf speichern").click();
+    await expect(allowance("Nein")).toBeChecked();
+    await expect(option(/Sparzulage/, "Ja")).toBeChecked();
+    await loss("Nein").check();
+    await allowance("Offen").check();
+    await check.click();
+    await expect(changes).toHaveText([
+      "ELStAM-Freibetrag eingetragen?Nein → Offen",
+      "Verlustvortrag laut Bescheid?Offen → Nein",
+    ]);
+    await save.click();
     await expect(frame.getByText(/Noch offen .*ELStAM-Freibetrag/)).toBeVisible();
-    expect(JSON.parse((await page.locator("body").getAttribute("data-patch"))!)).toEqual({
+    expect(await savedPatch()).toEqual({
       ...target,
-      elstam_freibetrag: null,
       verlust: { vortrag_festgestellt: false },
+      zuruecknehmen: ["elstam_freibetrag"],
     });
     await editYear.click();
     await job.fill("Buchhaltung");
     await control("Abbrechen").click();
     await editYear.click();
     await expect(job).toHaveValue("Entwicklung");
-    await expect(loss.getByLabel("Nein")).toBeChecked();
-    await toggle(/Kirchensteuer/).click();
-    await toggle(/Kirchensteuer/).click();
+    await expect(loss("Nein")).toBeChecked();
+    await option(/Kirchensteuer/, "Nein").check();
     await expect(progress).toHaveText("2 von 5");
-    await control("Änderungen prüfen").click();
-    await expect(frame.getByText("Kirchensteuer (KAP)")).toBeVisible();
-    await expect(frame.getByText("Nein")).toBeVisible();
-    await control("Zurück").click();
-    await control("Abbrechen").click();
+    await option(/Kirchensteuer/, "Offen").check();
+    await expect(check).toBeDisabled();
+    const unusedAllowance = frame.getByRole("textbox", { name: /^Pauschbetrag/ });
+    const excluded = control(/^Pauschbetrag.*Trifft nicht zu/);
+    await unusedAllowance.fill("abc");
+    await expect(unusedAllowance).toHaveAttribute("aria-invalid", "true");
+    await expect(check).toBeDisabled();
+    await unusedAllowance.fill("0");
+    await check.click();
+    await expect(changes).toHaveText(["Pauschbetrag für übrige Erträge (€)Offen → 0,00 €"]);
+    await save.click();
+    await expect(frame.getByRole("status")).toHaveText("Jahresangaben gespeichert.");
+    expect(await savedPatch()).toEqual({ ...target, kap: { sparer_pb_nicht_erklaert_cent: 0 } });
+    await editYear.click();
+    await expect(unusedAllowance).toHaveValue("0,00");
+    await excluded.click();
+    await expect(unusedAllowance).toHaveValue("");
+    await expect(excluded).toHaveAttribute("aria-pressed", "true");
+    await check.click();
+    await expect(changes).toHaveText(["Pauschbetrag für übrige Erträge (€)0,00 € → Trifft nicht zu"]);
+    await save.click();
+    await expect(frame.getByRole("status")).toHaveText("Jahresangaben gespeichert.");
+    expect(await savedPatch()).toEqual({ ...target, kap: { sparer_pb_nicht_erklaert_cent: null } });
+    await editYear.click();
+    await expect(excluded).toHaveAttribute("aria-pressed", "true");
+    await excluded.click();
+    await check.click();
+    await expect(changes).toHaveText(["Pauschbetrag für übrige Erträge (€)Trifft nicht zu → Offen"]);
+    await save.click();
+    await expect(frame.getByRole("status")).toHaveText("Jahresangaben gespeichert.");
+    expect(await savedPatch()).toEqual({ ...target, zuruecknehmen: ["kap.sparer_pb_nicht_erklaert_cent"] });
     await callTool("add_entry", {
       ...target,
       kind: "kap.bescheinigung",
@@ -821,27 +900,45 @@ export async function testCards(
     });
     await show("get_year_status", target);
     await editYear.click();
-    await taxReview.click();
-    await allowance.getByLabel("Nein").check();
-    await control("Änderungen prüfen").click();
-    await control("Entwurf speichern").click();
+    await expect(control(/Anlage KAP.*trifft/)).toHaveCount(0);
+    await tax("Nein").check();
+    await option(/Günstigerprüfung/, "Nein").check();
+    await excluded.click();
+    await expect(frame.getByRole("img", { name: "Prüfung fehlt" })).toBeVisible();
+    await expect(frame.getByText("Wähle eine Prüfung für die Anlage KAP.")).toBeVisible();
+    await fit(320);
+    await capturePrMedia(page, "year-kap-check-missing");
+    await excluded.click();
+    await option(/Günstigerprüfung/, "Offen").check();
+    await tax("Ja").check();
+    await expect(frame.getByText("Wähle eine Prüfung für die Anlage KAP.")).toHaveCount(0);
+    await allowance("Nein").check();
+    await check.click();
+    await save.click();
     await expect(control("Offene Angaben klären")).toBeVisible();
-    expect(JSON.parse((await page.locator("body").getAttribute("data-patch"))!)).toEqual({
-      ...target,
-      elstam_freibetrag: false,
-      kap: { ueberpruefung: true },
-    });
+    expect(await savedPatch()).toEqual({ ...target, elstam_freibetrag: false, kap: { ueberpruefung: true } });
     await editYear.click();
     await control(/Anlage KAP.*Rest trifft nicht zu/).click();
     await control(/Verluste.*Rest trifft nicht zu/).click();
     await control(/Weitere Anträge.*Rest trifft nicht zu/).click();
+    await expect(tax("Ja")).toBeChecked();
     await expect(progress).toHaveText("5 von 5");
-    await expect(frame.getByRole("img", { name: "Erledigt" })).toHaveCount(3);
+    await expect(done).toHaveCount(4);
     await fit(320);
     await capturePrMedia(page, "year-answers");
-    await control("Änderungen prüfen").click();
-    await expect(frame.getByText("Rest trifft nicht zu")).toHaveCount(3);
-    await control("Entwurf speichern").click();
+    await check.click();
+    await expect(changes).toHaveText([
+      "GünstigerprüfungOffen → Nein",
+      "Pauschbetrag für übrige Erträge (€)Offen → Trifft nicht zu",
+      "Verlustvortrag feststellenOffen → Nein",
+      "Rücktragsverzicht (allgemein)Offen → Nein",
+      "Rücktragsverzicht (Leistungen)Offen → Nein",
+      "Rücktragsverzicht (Verkäufe)Offen → Nein",
+      "Kirchensteuer (KAP)Offen → Nein",
+    ]);
+    await fit(320);
+    await capturePrMedia(page, "year-confirm-all");
+    await save.click();
     await expect(control("Jahresangaben bearbeiten")).toBeVisible();
     await expect(frame.getByText("5 von 5", { exact: true })).toBeVisible();
     await expect(frame.getByText(/Noch offen/)).toHaveCount(0);
@@ -856,13 +953,14 @@ export async function testCards(
 
     await show("get_year_status", { jahr: target.jahr - 1 });
     await editYear.click();
-    await expect(loss.getByLabel("Ja")).toBeChecked();
-    await loss.getByLabel("Offen").check();
+    await expect(loss("Ja")).toBeChecked();
+    await loss("Offen").check();
     await control(/Verluste.*Rest trifft nicht zu/).click();
-    await expect(loss.getByLabel("Nein")).toBeChecked();
-    await control("Änderungen prüfen").click();
-    await expect(frame.getByText("Nein", { exact: true })).toBeVisible();
-    await expect(frame.getByText("Offen", { exact: true })).toHaveCount(0);
+    await expect(loss("Nein")).toBeChecked();
+    await expect(option(/Verlustvortrag feststellen/, "Ja")).toBeChecked();
+    await check.click();
+    await expect(changes.first()).toHaveText("Verlustvortrag laut Bescheid?Ja → Nein");
+    await expect(changes).toHaveCount(4);
     await control("Entwurf speichern").click();
     await expect(frame.getByRole("status")).toHaveText("Jahresangaben gespeichert.");
     expect(JSON.parse((await page.locator("body").getAttribute("data-patch"))!)).toMatchObject({

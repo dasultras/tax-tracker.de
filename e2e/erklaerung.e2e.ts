@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { loginWithNotice } from "./eric-notice";
 import { capturePrMedia } from "./pr-media";
+import { saveYear } from "./save-year";
 
 async function loginWithProfile(page: Page, user?: RegExp) {
   await loginWithNotice(page, user);
@@ -72,8 +73,7 @@ test("prüft 2026 nach der ausdrücklichen Angabe zu länger gehaltenen Kryptowe
   await page.goto("/app?jahr=2026");
   await expect(amount).toHaveValue("");
   await page.getByLabel("Beruf", { exact: true }).fill("Entwicklung");
-  await page.getByRole("button", { name: "Jahresangaben speichern" }).click();
-  await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
+  await saveYear(page);
   const path = "/api/v1/years/2026";
   const created = await page.request.post(`${path}/entries`, {
     data: {
@@ -105,8 +105,7 @@ test("prüft 2026 nach der ausdrücklichen Angabe zu länger gehaltenen Kryptowe
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
     await capturePrMedia(page, "kryptowerte-2026");
     await amount.fill("0");
-    await page.getByRole("button", { name: "Jahresangaben speichern" }).click();
-    await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
+    await saveYear(page);
     await page.goto("/app/erklaerung?jahr=2026");
     await page.getByRole("button", { name: "Jetzt mit ELSTER prüfen" }).click();
     await expect(page.getByText("Geprüft", { exact: true })).toBeVisible();
@@ -272,12 +271,12 @@ test("zeigt ELSTER-Fehler mit Feldnamen und direkt am Feld in Profil und Jahresa
     await capturePrMedia(page, "elster-fehler-an-jahresangabe");
     await job.fill("Entwickler");
     const yearRecheck = recheckResponse(page);
-    await page.getByRole("button", { name: "Jahresangaben speichern" }).click();
+    await saveYear(page);
     expect(await yearRecheck).toEqual([]);
     await expect(job).toHaveAttribute("aria-invalid", "false");
 
     await page.goto("/app?jahr=2025&feld=kap.sparer_pb_nicht_erklaert_cent");
-    await expect(page.getByLabel(/^Pauschbetrag für übrige Erträge/)).toBeFocused();
+    await expect(page.getByRole("textbox", { name: /^Pauschbetrag für übrige Erträge/ })).toBeFocused();
   } finally {
     await page.request.put("/api/v1/profile", { data: profile });
     await page.request.put(path, { data: angaben });
@@ -564,8 +563,7 @@ test("zeigt vor dem Senden die Zusammenfassung und verlangt einen Beruf", async 
   const job = page.getByLabel("Beruf", { exact: true });
   await expect(job).toBeFocused();
   await job.fill("Entwicklung");
-  await page.getByRole("button", { name: "Jahresangaben speichern" }).click();
-  await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
+  await saveYear(page);
 
   await page.goto(`/app/erklaerung?jahr=${jahr}`);
   const dialog = page.getByRole("alertdialog");

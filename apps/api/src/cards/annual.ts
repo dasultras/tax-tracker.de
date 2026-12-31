@@ -1,30 +1,42 @@
-import { requestValues, type taskCard, type yearEditor } from "@tax-tracker/shared/contracts/cards";
+import { savedRequests, type taskCard, type yearEditor } from "@tax-tracker/shared/contracts/cards";
 import type { TaxYearAngabenPatch } from "@tax-tracker/shared/contracts/mcp";
 import {
+  answerPatch,
+  answerSections,
   BERUF_PLACEHOLDER,
   defaultAngaben,
   factAnswer,
   mergeYearAnswers,
+  openRequests,
+  requestFields,
+  SPARER_PB,
+  yearFields,
   yearProgress,
+  yearQuestions,
+  type YearAnswer,
+  type YearChoice,
+  type YearField,
   type YearQuestion,
 } from "@tax-tracker/shared/contracts/tax-year";
+import { formatAmount, parseEuro } from "@tax-tracker/shared/euro";
 import {
-  kapHelp,
-  kapReviewLabel,
+  amountError,
+  answerHelp,
+  answerLabels,
+  answerText,
+  kapCheckHint,
   progressLabel,
   progressTitle,
-  requestHelp,
-  requestLabels,
   skipLabel,
   yearAnswers,
   yearLabels,
 } from "@tax-tracker/shared/year-help";
-import { app, button, el, externalLink, icon, reportChange, row } from "./ui";
+import { app, button, el, icon, reportChange, row } from "./ui";
 
 type Requests = Extract<ReturnType<typeof taskCard.parse>, { antraege: object }>;
 type Editor = ReturnType<typeof yearEditor.parse> & { hasKapCertificate: boolean };
-const labels = { ...requestLabels, ueberpruefung: kapReviewLabel };
-const answers = new Map(yearAnswers);
+type Control = { nodes: HTMLElement[]; show: (answer: YearAnswer) => void; focus: () => void };
+type Answer = (answer: YearAnswer) => void;
 
 function hint(key: string, label: string, text: string) {
   const help = el("small", "sub", text);
@@ -45,13 +57,12 @@ function hint(key: string, label: string, text: string) {
   return { info, help };
 }
 
-function yearFields(editor: Editor, changed: () => void) {
-  const { jahr, angaben, jahrescheck } = editor;
+function occupation({ jahr, angaben, jahrescheck }: Editor, changed: () => void) {
   const job = el("input");
   job.maxLength = 25;
   job.value = jahrescheck.offen.includes("beruf") ? "" : angaben.beruf;
   const saved = job.value;
-  const fields = el("div", "annual", el("label", "", yearLabels.beruf, job));
+  const node = el("div", "annual", el("label", "", yearLabels.beruf, job));
   const suggestion = jahrescheck.beruf;
   if (suggestion) {
     const previous = el(
@@ -64,61 +75,83 @@ function yearFields(editor: Editor, changed: () => void) {
         job.focus();
       }),
     );
-    fields.append(previous);
+    node.append(previous);
     job.addEventListener("input", () => {
       previous.hidden = !!job.value.trim();
     });
   }
   job.addEventListener("input", changed);
-  const lossLabel = `Verlustvortrag laut Bescheid ${jahr - 1}?`;
-  function fact(key: "elstam_freibetrag" | "vortrag_festgestellt", label: string) {
-    const initial = factAnswer(angaben, key === "elstam_freibetrag" ? key : "verlust.vortrag_festgestellt");
-    let answer = initial;
-    const { info, help } = hint(key, label, jahrescheck.hilfen[key]);
-    const options = el("div", "answers");
-    const radios = new Map<boolean | null, HTMLInputElement>();
-    options.role = "group";
-    options.ariaLabel = label;
-    options.setAttribute("aria-describedby", help.id);
-    for (const [value, text] of answers) {
-      const radio = el("input");
-      radios.set(value, radio);
-      radio.type = "radio";
-      radio.name = key;
-      radio.checked = value === answer;
-      radio.addEventListener("change", () => {
-        answer = value;
-        changed();
-      });
-      options.append(el("label", "", radio, text));
-    }
-    const field = el("div", "annual", el("div", "row", el("span", "", label), info), help, options);
-    return {
-      field,
-      change: () => (answer === initial ? undefined : answer),
-      showDeclined: (declined: boolean) => {
-        if (answer === null) radios.get(declined ? false : null)!.checked = true;
-      },
-    };
-  }
-  const allowance = fact("elstam_freibetrag", `${yearLabels.elstam_freibetrag} eingetragen?`);
-  const loss = fact("vortrag_festgestellt", lossLabel);
-  function changes(patch: TaxYearAngabenPatch, rows: HTMLElement[]) {
-    const beruf = job.value.trim();
-    if (beruf !== saved) {
+  return {
+    node,
+    change(patch: TaxYearAngabenPatch) {
+      const beruf = job.value.trim();
+      if (beruf === saved) return [];
       patch.beruf = beruf || BERUF_PLACEHOLDER;
-      rows.push(row(yearLabels.beruf, beruf || "Offen"));
-    }
-    const elstam = allowance.change();
-    if (elstam !== undefined) {
-      patch.elstam_freibetrag = elstam;
-      rows.push(row(yearLabels.elstam_freibetrag, answers.get(elstam)!));
-    }
-    const carry = loss.change();
-    if (carry !== undefined) patch.verlust = { vortrag_festgestellt: carry };
+      return [row(yearLabels.beruf, `${saved || "Offen"} → ${beruf || "Offen"}`)];
+    },
+  };
+}
+
+function choices(field: YearChoice, editable: boolean, allowYes: boolean, answer: Answer): Control {
+  const group = el("div", "answers");
+  group.role = "radiogroup";
+  group.setAttribute("aria-labelledby", `${field}-label`);
+  group.setAttribute("aria-describedby", `${field}-help`);
+  const radios = new Map<YearAnswer, HTMLInputElement>();
+  for (const [value, text] of yearAnswers) {
+    const radio = el("input");
+    radio.type = "radio";
+    radio.name = field;
+    radio.disabled = !editable || (value === true && !allowYes);
+    radio.addEventListener("change", () => answer(value));
+    radios.set(value, radio);
+    group.append(el("label", "", radio, text));
   }
-  fields.append(allowance.field);
-  return { fields, loss, changes };
+  return {
+    nodes: [group],
+    show: (value) => {
+      radios.get(value)!.checked = true;
+    },
+    focus: () => group.querySelector<HTMLInputElement>(":checked")?.focus(),
+  };
+}
+
+function amount(answer: Answer): Control {
+  const input = el("input");
+  const error = el("p", "error");
+  const none = button(answerText(SPARER_PB, false), "", () => {
+    const next = none.ariaPressed === "true" ? null : false;
+    show(next);
+    answer(next);
+  });
+  input.inputMode = "decimal";
+  input.setAttribute("aria-labelledby", `${SPARER_PB}-label`);
+  input.setAttribute("aria-describedby", `${SPARER_PB}-help ${SPARER_PB}-error`);
+  none.ariaLabel = `${answerLabels[SPARER_PB]} · ${none.textContent}`;
+  error.id = `${SPARER_PB}-error`;
+  error.role = "alert";
+  function mark(value: YearAnswer) {
+    const invalid = typeof value === "number" && value < 0;
+    none.ariaPressed = String(value === false);
+    input.placeholder = value === false ? "–" : answerText(SPARER_PB, null);
+    input.ariaInvalid = String(invalid);
+    error.textContent = invalid ? amountError : "";
+  }
+  function show(value: YearAnswer) {
+    input.value = typeof value === "number" ? formatAmount(value / 100) : "";
+    mark(value);
+  }
+  input.addEventListener("input", () => {
+    let value: YearAnswer = null;
+    try {
+      if (input.value.trim()) value = parseEuro(input.value);
+    } catch {
+      value = -1;
+    }
+    mark(value);
+    answer(value);
+  });
+  return { nodes: [el("div", "amount", input, none), error], show, focus: () => none.focus() };
 }
 
 export function annualForm(
@@ -131,92 +164,58 @@ export function annualForm(
 ) {
   const { jahr } = data;
   const editor = "angaben" in data ? data : undefined;
-  const { kap, antraege, sparzulageHinweis } =
-    "angaben" in data ? { ...data.angaben, sparzulageHinweis: data.jahrescheck.sparzulageHinweis } : data;
-  const values: Partial<Record<keyof typeof labels, boolean>> = { ...antraege, ...kap };
-  const notice = el("p", "notice", feedback);
+  const { sparzulageHinweis } = "angaben" in data ? data.jahrescheck : data;
+  function saved(field: YearField): YearAnswer {
+    if ("angaben" in data) return factAnswer(data.angaben, field);
+    const offen: readonly YearField[] = data.offen ?? requestFields;
+    return factAnswer(data, field) || (offen.includes(field) ? null : false);
+  }
+  const helps: Partial<Record<YearField, string>> = {
+    ...answerHelp,
+    elstam_freibetrag: editor?.jahrescheck.hilfen.elstam_freibetrag,
+    "verlust.vortrag_festgestellt": editor?.jahrescheck.hilfen.vortrag_festgestellt,
+  };
+  const notice = el("p", "notice");
   notice.role = "status";
-  const list = el("div", "steps");
-  const save = button(editor ? "Entwurf speichern" : "Speichern", "primary", submit);
-  const next = editor ? button("Änderungen prüfen", "primary", review) : save;
+  const save = button("Entwurf speichern", "primary", submit);
+  const next = button("Änderungen prüfen", "primary", review);
   next.disabled = true;
-  const extra = editor && yearFields(editor, changed);
-  const form = el("div");
+  const draft = new Map<YearField, YearAnswer>();
+  const controls = new Map<YearField, Control>();
+  const job = editor && occupation(editor, changed);
   const title = el("h2", "", `${editor ? "Jahresangaben" : "Anträge"} ${jahr}`);
-  const progress = el("span", "sub");
+  const progress = el("span", "sub annual-progress");
   progress.role = "status";
   progress.ariaLabel = progressTitle;
-  const groups = new Map<YearQuestion, { fields: HTMLElement; state: HTMLElement; action: HTMLButtonElement }>();
-  const declined = new Set<YearQuestion>();
-  if (editor && extra) {
-    const { info, help } = hint(
-      "progress",
-      "Fortschritt",
-      "Auch der Sparer-Pauschbetrag und die drei Optionen zum Verlustrücktrag zählen. „Trifft nicht zu“ gilt nur für offene Felder.",
-    );
-    help.append(" ", externalLink("Alle Felder anzeigen", `${editor.yearUrl}#jahresangaben-titel`, "inline-link"));
-    form.append(el("div", "row", title, el("div", "inline annual-progress", progress, info)), help, extra.fields);
-    const loss = "verlust.vortrag_festgestellt";
-    for (const key of [loss, "antraege", "kap"] as const) {
+  const savingsHint = el("p", "sub", sparzulageHinweis ?? "");
+  savingsHint.id = "savings-hint";
+  const kapError = el("p", "error");
+  kapError.role = "alert";
+  const groups = new Map<YearQuestion, { state: HTMLElement; action: HTMLButtonElement }>();
+  const form = el("div", "annual-form");
+  if (editor && job) {
+    form.append(el("div", "row", title, progress), job.node);
+    for (const key of yearQuestions) {
+      if (key === "beruf") continue;
       const state = el("span", "inline sub annual-status");
-      const fields = el("div", "steps");
       const action = button("", "dismiss", () => {
-        if (declined.has(key)) declined.delete(key);
-        else declined.add(key);
+        const fields = pending(key);
+        for (const field of fields) {
+          controls.get(field)!.show(false);
+          store(field, false);
+        }
         changed();
+        controls.get(fields[0]!)!.focus();
       });
-      form.append(el("div", "row line", el("h3", "", yearLabels[key]), state));
-      if (key === loss) {
-        form.append(extra.loss.field);
-        extra.loss.field.addEventListener("change", () => declined.delete(key), { capture: true });
-      }
-      form.append(fields, action);
-      groups.set(key, { fields, state, action });
+      groups.set(key, { state, action });
+      form.append(
+        el("div", "row line", el("h3", "", yearLabels[key]), state),
+        el("div", "questions", ...answerSections[key].map(question)),
+      );
+      if (key === "kap") form.append(kapError);
+      form.append(action);
     }
-  } else form.append(title, list);
-  const switches = new Map<keyof typeof labels, boolean>();
-  for (const key of Object.keys(labels) as (keyof typeof labels)[]) {
-    const saved = values[key] ?? false;
-    if (key === "ueberpruefung" && !saved && !editor?.hasKapCertificate) continue;
-    const capital = key === "guenstiger" || key === "ueberpruefung";
-    const answered =
-      !editor || (capital ? saved || editor.angaben.confirmedNo?.includes(`kap.${key}`) : values[key] !== undefined);
-    const label = el("label", "", labels[key]);
-    const input = el("input");
-    input.id = key;
-    label.htmlFor = key;
-    input.type = "checkbox";
-    input.role = "switch";
-    input.disabled = !editable;
-    input.checked = saved;
-    const { info, help } = hint(key, labels[key], key === "ueberpruefung" ? kapHelp[key] : requestHelp[key]);
-    const prompt = key === "spar_zulage" && sparzulageHinweis ? el("p", "sub", sparzulageHinweis) : null;
-    function change() {
-      if (prompt) {
-        prompt.remove();
-        input.setAttribute("aria-describedby", help.id);
-      }
-      if (!prompt && answered && input.checked === saved) switches.delete(key);
-      else switches.set(key, input.checked);
-      changed();
-    }
-    input.addEventListener("change", change);
-    if (prompt) {
-      prompt.id = `${key}-hint`;
-      if (editable)
-        prompt.append(
-          button("Kein Antrag", "", () => {
-            change();
-            input.focus();
-          }),
-        );
-    }
-    input.setAttribute("aria-describedby", prompt ? `${prompt.id} ${help.id}` : help.id);
-    const request = el("div", "request", label, info, input, help);
-    if (prompt) request.append(prompt);
-    const section = capital ? "kap" : key === "verlustfeststellung" ? "verlust.vortrag_festgestellt" : "antraege";
-    (groups.get(section)?.fields ?? list).append(request);
-  }
+  } else form.append(title, el("div", "questions", ...requestFields.map(question)));
   if (editable) {
     const actions = el("div", "actions", next);
     if (editor) actions.prepend(button("Abbrechen", "", () => finish("")));
@@ -225,48 +224,81 @@ export function annualForm(
   card.replaceChildren(form, notice);
   let patch: TaxYearAngabenPatch = {};
   let rows: HTMLElement[] = [];
-  if (editor) changed();
+  changed();
+  notice.textContent = feedback;
   return () => !next.disabled;
 
+  function question(field: YearField) {
+    const label = answerLabels[field];
+    const needsCertificate = field === "kap.ueberpruefung" && !editor?.hasKapCertificate;
+    const text = `${helps[field] ?? ""}${needsCertificate ? " Dafür brauchst du eine Jahressteuerbescheinigung." : ""}`;
+    const { info, help } = hint(field, label, text);
+    const name = el("span", "", label);
+    name.id = `${field}-label`;
+    const answer = (value: YearAnswer) => {
+      store(field, value);
+      changed();
+    };
+    const control =
+      field === SPARER_PB
+        ? amount(answer)
+        : choices(field, editable, !needsCertificate || saved(field) === true, answer);
+    control.show(saved(field));
+    controls.set(field, control);
+    const node = el("div", "question", el("div", "row", name, info), ...control.nodes, help);
+    if (field === "antraege.spar_zulage" && sparzulageHinweis) {
+      control.nodes[0]!.setAttribute("aria-describedby", `${savingsHint.id} ${help.id}`);
+      node.append(savingsHint);
+    }
+    return node;
+  }
+
+  function store(field: YearField, answer: YearAnswer) {
+    if (answer === saved(field)) draft.delete(field);
+    else draft.set(field, answer);
+  }
+
+  function yearDraft({ angaben, jahrescheck }: Editor) {
+    return yearProgress(mergeYearAnswers({ ...defaultAngaben, ...angaben }, patch), jahrescheck.relevant);
+  }
+
+  function pending(key: YearQuestion) {
+    return (editor && yearDraft(editor).skip[key]) ?? [];
+  }
+
   function changed() {
-    patch = {};
-    rows = [];
-    extra?.changes(patch, rows);
-    for (const [key, value] of switches) {
-      if (key === "guenstiger" || key === "ueberpruefung") (patch.kap ??= {})[key] = value;
-      else (patch.antraege ??= {})[key] = value;
-      rows.push(row(labels[key], value ? "Ja" : "Nein"));
+    patch = answerPatch(draft);
+    rows = job ? job.change(patch) : [];
+    for (const field of yearFields) {
+      const answer = draft.get(field);
+      if (answer !== undefined)
+        rows.push(row(answerLabels[field], `${answerText(field, saved(field))} → ${answerText(field, answer)}`));
     }
-    if (editor && extra) {
-      const original = { ...defaultAngaben, ...editor.angaben };
-      const draft = yearProgress(mergeYearAnswers(original, patch), editor.jahrescheck.relevant);
+    const requested = draft.get("antraege.spar_zulage");
+    savingsHint.hidden = (requested === undefined ? saved("antraege.spar_zulage") : requested) !== null;
+    if (editor) {
+      const { abschnitte, skip, kapCheckMissing, ...year } = yearDraft(editor);
       for (const [key, { action, state }] of groups) {
-        const remaining = draft.skip[key];
-        const { beantwortet, gesamt } = draft.abschnitte[key];
-        if (!remaining) declined.delete(key);
-        const skipped = declined.has(key);
-        if (key === "verlust.vortrag_festgestellt") extra.loss.showDeclined(skipped);
-        if (skipped && remaining) {
-          if (remaining.kap) patch.kap = { ...patch.kap, ...remaining.kap };
-          if (remaining.verlust) patch.verlust = { ...patch.verlust, ...remaining.verlust };
-          if (remaining.antraege) patch.antraege = { ...patch.antraege, ...remaining.antraege };
-          rows.push(row(yearLabels[key], skipLabel(beantwortet)));
-        }
-        action.hidden = !remaining;
-        action.textContent = skipped ? "Wieder öffnen" : skipLabel(beantwortet);
+        const { beantwortet, gesamt } = abschnitte[key];
+        const failed = key === "kap" && kapCheckMissing;
+        const done = !failed && beantwortet === gesamt;
+        action.hidden = !skip[key];
+        action.textContent = skipLabel(beantwortet);
         action.ariaLabel = `${yearLabels[key]} · ${action.textContent}`;
-        const done = skipped || beantwortet === gesamt;
         state.classList.toggle("ok", done);
-        state.role = done ? "img" : null;
-        state.ariaLabel = done ? "Erledigt" : null;
-        state.replaceChildren(done ? icon("selected") : beantwortet ? `${beantwortet} von ${gesamt}` : "Offen");
+        state.classList.toggle("error", failed);
+        state.role = done || failed ? "img" : null;
+        state.ariaLabel = done ? "Erledigt" : failed ? "Prüfung fehlt" : null;
+        state.replaceChildren(
+          done || failed ? icon(done ? "selected" : "alert") : beantwortet ? `${beantwortet} von ${gesamt}` : "Offen",
+        );
       }
-      const carry = patch.verlust?.vortrag_festgestellt;
-      if (carry !== undefined && carry !== factAnswer(original, "verlust.vortrag_festgestellt"))
-        rows.push(row(`Verlustvortrag ${jahr - 1}`, answers.get(carry)!));
-      progress.textContent = progressLabel(draft.offen.filter((key) => !declined.has(key)));
+      const missing = kapCheckMissing ? kapCheckHint : "";
+      if (kapError.textContent !== missing) kapError.textContent = missing;
+      progress.textContent = progressLabel(year.offen);
     }
-    next.disabled = !rows.length;
+    const allowance = draft.get(SPARER_PB);
+    next.disabled = !rows.length || (typeof allowance === "number" && allowance < 0);
     notice.textContent = "";
   }
 
@@ -278,7 +310,7 @@ export function annualForm(
     });
     card.replaceChildren(
       el("h2", "", `Änderungen ${jahr}`),
-      el("dl", "line", ...rows),
+      el("dl", "line changes", ...rows),
       el("div", "actions", back, save),
       notice,
     );
@@ -308,7 +340,7 @@ export function annualForm(
       }
       return;
     }
-    const updated = requestValues.safeParse(
+    const updated = savedRequests.safeParse(
       value && typeof value === "object" && "angaben" in value ? value.angaben : null,
     );
     if (!updated.success || result?.isError) {
@@ -321,12 +353,16 @@ export function annualForm(
       finish("Jahresangaben gespeichert.");
       return;
     }
+    const { antraege, kap } = updated.data;
+    const unanswered = openRequests(updated.data);
     finish("Anträge gespeichert.", {
       jahr,
-      ...updated.data,
-      sparzulageHinweis: updated.data.antraege.spar_zulage === undefined ? sparzulageHinweis : undefined,
+      antraege,
+      kap,
+      offen: unanswered,
+      sparzulageHinweis: unanswered.includes("antraege.spar_zulage") ? sparzulageHinweis : undefined,
     });
-    const summary = Array.from(switches, ([field, checked]) => `${field} ${checked ? "an" : "aus"}`);
+    const summary = Array.from(draft, ([field, answer]) => `${answerLabels[field]}: ${answerText(field, answer)}`);
     reportChange(`Anträge für ${jahr} gespeichert (${summary.join(", ")}).`);
   }
 }

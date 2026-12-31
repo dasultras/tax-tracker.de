@@ -9,6 +9,7 @@ import { EntrySchema, type Entry } from "@tax-tracker/shared/contracts/entry";
 import type { TaxYearAngabenPatch } from "@tax-tracker/shared/contracts/mcp";
 import { findFahrtStrecke, type KalenderSumme } from "@tax-tracker/shared/steuer/kalender";
 import {
+  answerValues,
   mergeYearAnswers,
   defaultAngaben,
   YearAngabenSchema,
@@ -210,6 +211,10 @@ export function upsertTaxYear(userId: string, jahr: number, angaben: YearAngaben
 }
 
 export function patchTaxYearAngaben(userId: string, jahr: number, patch: TaxYearAngabenPatch): TaxYear {
+  const values = answerValues(patch);
+  const conflict = patch.zuruecknehmen?.find((field) => values[field] !== undefined);
+  if (conflict)
+    throw new TaxYearError(422, `Setze ${conflict} oder nimm die Antwort zurück. Beides zugleich geht nicht.`);
   return database.transaction(
     (tx) => {
       const existing = findTaxYear(tx, userId, jahr);

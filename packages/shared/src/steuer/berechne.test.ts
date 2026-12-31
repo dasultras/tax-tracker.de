@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Profile } from "../contracts/profile";
-import { defaultAngaben } from "../contracts/tax-year";
+import { answerPatch, defaultAngaben, mergeYearAnswers, yearFields } from "../contracts/tax-year";
 import { berechne, eingabenSha256, type TaxEntry } from "./berechne";
 import type { SupportedTaxYear } from "./jahreswerte";
 import type { KalenderSumme } from "./kalender";
@@ -300,6 +300,11 @@ test("hashes canonical tax input and invalidates after an ELSTER-relevant profil
       fahrtKalender,
     ),
   ).toBe(hash);
+  const open = mergeYearAnswers(angaben, { zuruecknehmen: [...yearFields] });
+  const declined = mergeYearAnswers(open, answerPatch(yearFields.map((field) => [field, false])));
+  expect(eingabenSha256(2025, profile, declined, [route, home], [device], fahrtKalender)).toBe(
+    eingabenSha256(2025, profile, open, [route, home], [device], fahrtKalender),
+  );
   const { bufa, ...rest } = profile;
   expect(eingabenSha256(2025, { ...rest, bufa }, angaben, [home, route], [device], fahrtKalender)).toBe(hash);
   expect(

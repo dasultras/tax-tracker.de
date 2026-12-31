@@ -5,36 +5,51 @@ import { xmlText } from "./xml-text";
 // INVARIANT: new years start with this value, and it must never be sent to the Finanzamt.
 export const BERUF_PLACEHOLDER = "Nicht angegeben";
 
-const yearFacts = ["elstam_freibetrag", "verlust.vortrag_festgestellt"] as const;
-export type YearFact = (typeof yearFacts)[number];
-const kapFields = ["kap.guenstiger", "kap.ueberpruefung", "kap.sparer_pb_nicht_erklaert_cent"] as const;
-const waivers = [
-  "verlust.verzicht_ruecktrag_gesamt",
-  "verlust.verzicht_ruecktrag_so22",
-  "verlust.verzicht_ruecktrag_so23",
-] as const;
-const confirmations = [...yearFacts, ...kapFields, ...waivers] as const;
-const sections = {
-  beruf: ["beruf"],
-  kap: kapFields,
+export const SPARER_PB = "kap.sparer_pb_nicht_erklaert_cent";
+
+export const answerSections = {
+  kap: ["kap.guenstiger", "kap.ueberpruefung", SPARER_PB],
   elstam_freibetrag: ["elstam_freibetrag"],
-  "verlust.vortrag_festgestellt": ["verlust.vortrag_festgestellt", "antraege.verlustfeststellung", ...waivers],
+  "verlust.vortrag_festgestellt": [
+    "verlust.vortrag_festgestellt",
+    "antraege.verlustfeststellung",
+    "verlust.verzicht_ruecktrag_gesamt",
+    "verlust.verzicht_ruecktrag_so22",
+    "verlust.verzicht_ruecktrag_so23",
+  ],
   antraege: ["antraege.spar_zulage", "antraege.kist_kap"],
 } as const;
-export type YearQuestion = keyof typeof sections;
-export const yearQuestions = Object.keys(sections) as YearQuestion[];
+export type YearQuestion = "beruf" | keyof typeof answerSections;
+export const yearQuestions = ["beruf", ...Object.keys(answerSections)] as YearQuestion[];
+export const yearFields = Object.values(answerSections).flat();
+export type YearField = (typeof yearFields)[number];
+export type YearChoice = Exclude<YearField, typeof SPARER_PB>;
+export type YearAnswer = boolean | number | null;
+export const requestFields = [
+  "antraege.spar_zulage",
+  "antraege.kist_kap",
+  "kap.guenstiger",
+  "antraege.verlustfeststellung",
+] as const satisfies YearField[];
 
-function confirmationValues(values: TaxYearAngabenPatch) {
+type RequestField = Extract<YearField, `antraege.${string}`>;
+const isRequest = (field: YearField): field is RequestField => field.startsWith("antraege.");
+const confirmations = yearFields.filter((field): field is Exclude<YearField, RequestField> => !isRequest(field));
+
+export function answerValues(values: TaxYearAngabenPatch) {
   return {
     elstam_freibetrag: values.elstam_freibetrag,
     "verlust.vortrag_festgestellt": values.verlust?.vortrag_festgestellt,
-    "kap.guenstiger": values.kap?.guenstiger,
-    "kap.ueberpruefung": values.kap?.ueberpruefung,
-    "kap.sparer_pb_nicht_erklaert_cent": values.kap?.sparer_pb_nicht_erklaert_cent,
     "verlust.verzicht_ruecktrag_gesamt": values.verlust?.verzicht_ruecktrag_gesamt,
     "verlust.verzicht_ruecktrag_so22": values.verlust?.verzicht_ruecktrag_so22,
     "verlust.verzicht_ruecktrag_so23": values.verlust?.verzicht_ruecktrag_so23,
-  };
+    "kap.guenstiger": values.kap?.guenstiger,
+    "kap.ueberpruefung": values.kap?.ueberpruefung,
+    [SPARER_PB]: values.kap?.sparer_pb_nicht_erklaert_cent,
+    "antraege.spar_zulage": values.antraege?.spar_zulage,
+    "antraege.kist_kap": values.antraege?.kist_kap,
+    "antraege.verlustfeststellung": values.antraege?.verlustfeststellung,
+  } satisfies Record<YearField, YearAnswer | undefined>;
 }
 
 export const YearAngabenSchema = z
@@ -65,7 +80,7 @@ export const YearAngabenSchema = z
   })
   .refine(
     ({ confirmedNo = [], ...answers }) => {
-      const values = confirmationValues(answers);
+      const values = answerValues(answers);
       return (
         new Set(confirmedNo).size === confirmedNo.length &&
         confirmedNo.every((field) => values[field] === false || values[field] === undefined)
@@ -84,37 +99,60 @@ export const YearAngabenSchema = z
 
 export type YearAngaben = z.infer<typeof YearAngabenSchema>;
 
-export function confirmedNoAfter(current: YearAngaben, values: Partial<ReturnType<typeof confirmationValues>>) {
-  const confirmedNo = confirmations.filter((field) => {
-    const value = values[field];
-    if (value === undefined) return current.confirmedNo?.includes(field);
-    return field === "kap.sparer_pb_nicht_erklaert_cent" ? value === null : value === false;
-  });
-  return confirmedNo.length ? confirmedNo : undefined;
+type Answers = TaxYearAngabenPatch & Pick<YearAngaben, "confirmedNo">;
+
+export function factAnswer(angaben: Answers, field: YearChoice): boolean | null;
+export function factAnswer(angaben: Answers, field: YearField): YearAnswer;
+export function factAnswer(angaben: Answers, field: YearField): YearAnswer {
+  const value = answerValues(angaben)[field];
+  if (value || value === 0) return value;
+  if (isRequest(field)) return value === false ? false : null;
+  return angaben.confirmedNo?.includes(field) ? false : null;
+}
+
+export function openRequests(angaben: Answers) {
+  return requestFields.filter((field) => factAnswer(angaben, field) === null);
+}
+
+function assign(target: TaxYearAngabenPatch, field: YearField, value: YearAnswer | undefined) {
+  const [group, name] = field.split(".");
+  if (name && (group === "kap" || group === "antraege" || group === "verlust"))
+    Object.assign((target[group] ??= {}), { [name]: value });
+  else target.elstam_freibetrag = value === true;
+}
+
+export function answerPatch(answers: Iterable<readonly [YearField, YearAnswer]>): TaxYearAngabenPatch {
+  const patch: TaxYearAngabenPatch = {};
+  for (const [field, answer] of answers) {
+    if (answer === null) (patch.zuruecknehmen ??= []).push(field);
+    else assign(patch, field, field === SPARER_PB && answer === false ? null : answer);
+  }
+  return patch;
 }
 
 export function mergeYearAnswers(current: YearAngaben, patch: TaxYearAngabenPatch): YearAngaben {
-  const { elstam_freibetrag = current.elstam_freibetrag } = patch;
+  const { elstam_freibetrag = current.elstam_freibetrag, zuruecknehmen = [] } = patch;
   const { vortrag_festgestellt = current.verlust.vortrag_festgestellt } = patch.verlust ?? {};
   const { sparer_pb_nicht_erklaert_cent = current.kap.sparer_pb_nicht_erklaert_cent } = patch.kap ?? {};
-  return {
+  const values = answerValues(patch);
+  const confirmedNo = confirmations.filter((field) => {
+    if (zuruecknehmen.includes(field)) return false;
+    const value = values[field];
+    if (value === undefined) return current.confirmedNo?.includes(field);
+    return field === SPARER_PB ? value === null : value === false;
+  });
+  const next: YearAngaben = {
     ...current,
     beruf: patch.beruf ?? current.beruf,
     elstam_freibetrag: elstam_freibetrag ?? false,
-    confirmedNo: confirmedNoAfter(current, confirmationValues(patch)),
+    confirmedNo: confirmedNo.length ? confirmedNo : undefined,
     belege_nachgereicht: patch.belege_nachgereicht ?? current.belege_nachgereicht,
     antraege: { ...current.antraege, ...patch.antraege },
     kap: { ...current.kap, ...patch.kap, sparer_pb_nicht_erklaert_cent: sparer_pb_nicht_erklaert_cent ?? undefined },
     verlust: { ...current.verlust, ...patch.verlust, vortrag_festgestellt: vortrag_festgestellt ?? false },
   };
-}
-
-export function factAnswer(
-  angaben: Pick<YearAngaben, "elstam_freibetrag" | "verlust" | "confirmedNo">,
-  field: YearFact,
-) {
-  const yes = field === "elstam_freibetrag" ? angaben.elstam_freibetrag : angaben.verlust.vortrag_festgestellt;
-  return yes || (angaben.confirmedNo?.includes(field) ? false : null);
+  for (const field of zuruecknehmen) assign(next, field, isRequest(field) || field === SPARER_PB ? undefined : false);
+  return next;
 }
 
 export function isYearQuestionOpen(angaben: YearAngaben, field: "beruf" | "kap") {
@@ -123,41 +161,32 @@ export function isYearQuestionOpen(angaben: YearAngaben, field: "beruf" | "kap")
 }
 
 export function yearProgress(angaben: YearAngaben, relevant: readonly YearQuestion[]) {
-  const values = {
-    ...confirmationValues(angaben),
-    beruf: !isYearQuestionOpen(angaben, "beruf"),
-    "antraege.spar_zulage": angaben.antraege.spar_zulage,
-    "antraege.kist_kap": angaben.antraege.kist_kap,
-    "antraege.verlustfeststellung": angaben.antraege.verlustfeststellung,
-  };
-  const confirmed = new Set<string>(angaben.confirmedNo);
   const needsKap = relevant.includes("kap") && isYearQuestionOpen(angaben, "kap");
+  const kapCheckMissing =
+    needsKap && factAnswer(angaben, "kap.guenstiger") === false && factAnswer(angaben, "kap.ueberpruefung") === false;
   const offen: YearQuestion[] = [];
-  const skip: Partial<Record<YearQuestion, TaxYearAngabenPatch>> = {};
+  const skip: Partial<Record<YearQuestion, YearField[]>> = {};
   const abschnitte = {} as Record<YearQuestion, { beantwortet: number; gesamt: number }>;
   for (const key of yearQuestions) {
-    const fields = sections[key];
+    if (key === "beruf") {
+      const open = isYearQuestionOpen(angaben, key);
+      abschnitte[key] = { beantwortet: open ? 0 : 1, gesamt: 1 };
+      if (open) offen.push(key);
+      continue;
+    }
+    const fields: readonly YearField[] = answerSections[key];
     const pending = fields.filter((field) => {
-      const value = values[field];
-      if (field.startsWith("antraege.")) return value === undefined;
-      if (needsKap && (field === "kap.guenstiger" || field === "kap.ueberpruefung")) return true;
-      return !confirmed.has(field) && value !== true && !(typeof value === "number" && value >= 0);
+      const answer = factAnswer(angaben, field);
+      return answer === null || (typeof answer === "number" && answer < 0);
     });
     abschnitte[key] = { beantwortet: fields.length - pending.length, gesamt: fields.length };
-    if (!pending.length) continue;
-    offen.push(key);
-    if (key === "beruf" || key === "elstam_freibetrag") continue;
+    if (pending.length || (key === "kap" && kapCheckMissing)) offen.push(key);
+    if (!pending.length || key === "elstam_freibetrag" || (pending.length === 1 && pending[0] === SPARER_PB)) continue;
     if (key === "kap" && (needsKap || (angaben.kap.sparer_pb_nicht_erklaert_cent ?? 0) < 0)) continue;
     if (key === "verlust.vortrag_festgestellt" && relevant.includes(key) && pending.includes(key)) continue;
-    const patch: TaxYearAngabenPatch = {};
-    for (const field of pending) {
-      const [group, name] = field.split(".");
-      if (name && (group === "kap" || group === "antraege" || group === "verlust"))
-        Object.assign((patch[group] ??= {}), { [name]: field === "kap.sparer_pb_nicht_erklaert_cent" ? null : false });
-    }
-    skip[key] = patch;
+    skip[key] = pending;
   }
-  return { abschnitte, offen, skip };
+  return { abschnitte, offen, skip, kapCheckMissing };
 }
 
 export const defaultAngaben: YearAngaben = {

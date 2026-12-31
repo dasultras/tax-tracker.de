@@ -167,7 +167,9 @@ function renderYear(data: YearOverview, valid: unknown, failed = false) {
     if (offen.length) {
       const names = offen.map((key) => {
         const section = abschnitte?.[key];
-        return section?.beantwortet ? `${yearLabels[key]} (${section.beantwortet}/${section.gesamt})` : yearLabels[key];
+        if (!section?.beantwortet) return yearLabels[key];
+        const { beantwortet, gesamt } = section;
+        return `${yearLabels[key]} (${beantwortet === gesamt ? "Prüfung wählen" : `${beantwortet}/${gesamt}`})`;
       });
       card.append(el("p", "hint sub", "Noch offen · ", names.join(", ")));
     }

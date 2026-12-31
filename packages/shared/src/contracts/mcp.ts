@@ -2,6 +2,7 @@ import { z } from "zod";
 import { SUPPORTED_TAX_YEARS, supportedTaxYearSchema } from "../steuer/jahreswerte";
 import { EntrySchema, HERKUNFT_EINGABE, travelFields, type Entry } from "./entry";
 import { AusnahmeSchema, TagesregelSchema } from "./kalender";
+import { yearFields } from "./tax-year";
 import { ISO_8859_15, xmlText } from "./xml-text";
 
 export const TAX_YEAR_RANGE = `${SUPPORTED_TAX_YEARS[0]} bis ${SUPPORTED_TAX_YEARS.at(-1)}`;
@@ -140,7 +141,7 @@ export const mcpUpdateYearAngabenInput = z.strictObject({
         .nullable()
         .optional()
         .describe(
-          "Genutzter Sparer-Pauschbetrag für nicht erklärte Kapitalerträge in Cent (bei guenstiger: true null)",
+          "Genutzter Sparer-Pauschbetrag für nicht erklärte Kapitalerträge in Cent (bei guenstiger: true null). 0 für 0 €, null für „Trifft nicht zu“.",
         ),
     })
     .optional(),
@@ -164,6 +165,13 @@ export const mcpUpdateYearAngabenInput = z.strictObject({
         .describe("Verzicht auf Verlustrücktrag bei privaten Veräußerungsgeschäften (§ 23 EStG)"),
     })
     .optional(),
+  zuruecknehmen: z
+    .array(z.enum(yearFields))
+    .min(1)
+    .optional()
+    .describe(
+      'Antworten zurücknehmen und die Fragen wieder öffnen, z. B. ["kap.guenstiger"]. Feld nicht zugleich setzen.',
+    ),
 });
 
 export type TaxYearAngabenPatch = Omit<z.infer<typeof mcpUpdateYearAngabenInput>, "jahr">;

@@ -4,6 +4,7 @@ import type { Entry } from "../contracts/entry";
 import { staetteKiName, type Profile } from "../contracts/profile";
 import { isYearQuestionOpen, type YearAngaben } from "../contracts/tax-year";
 import { formatGermanDate } from "../german-date";
+import { kapCheckHint } from "../year-help";
 import { bufaPlzHinweis, bundeslandAusBufa, bundeslandAusPlz } from "./bundesland";
 import type { RoundingMode } from "./felder";
 import { arbeitsmittelGwg, JAHRESWERTE, type Jahreswerte, type SupportedTaxYear } from "./jahreswerte";
@@ -533,7 +534,7 @@ export function berechne<P extends Profile | null>(
   if (bescheinigtCent > 0 && isYearQuestionOpen(year.angaben, "kap"))
     fehler.push({
       code: "kap-antrag",
-      text: "Wähle eine Prüfung für die Anlage KAP.",
+      text: kapCheckHint,
       ref: { angabe: "kap" },
     });
   if (year.angaben.kap.ueberpruefung && kapBescheinigungen.length === 0)

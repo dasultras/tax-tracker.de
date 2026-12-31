@@ -67,11 +67,11 @@ Beim Anmeldedienst muss die zugehörige Callback-URL eingetragen sein.
 Unterstützt dein Client [MCP Apps](decisions/0015-karten-im-chat-mit-mcp-apps.md), zeigt `get_year_status` die
 Steuerjahre oder die Übersicht für ein Jahr. Mit Schreibrecht kannst du in einem offenen Jahr
 „Offene Angaben klären“ oder „Jahresangaben bearbeiten“ wählen. Den Beruf aus dem Vorjahr übernimmst du
-per Klick. Für ELStAM-Freibetrag und Verlustvortrag wählst du „Offen“, „Ja“ oder „Nein“.
+per Klick. Für jede Ja/Nein-Frage kannst du mit „Offen“ die einzelne Antwort zurücknehmen.
+„Rest trifft nicht zu“ füllt nur die offenen Felder im jeweiligen Bereich aus.
 Unter „Anlage KAP“ kannst du bei einer Bankbescheinigung auch den Steuerabzug prüfen lassen.
-Web und Chat zählen dieselben fünf Bereiche. „Trifft nicht zu“ schließt nur offene Felder.
-Ein Betrag von 0 € und ein ausdrückliches „Nein“ zählen als Antworten.
-„Änderungen prüfen“ zeigt nur deine Änderungen. „Entwurf speichern“ speichert sie zusammen.
+Web und Chat zählen dieselben fünf Bereiche. 0 € und „Nein“ zählen als Antworten.
+„Änderungen prüfen“ zeigt dir vor dem Speichern jede Änderung einzeln.
 Die Karte zeigt die letzte ELSTER-Prüfung und startet keine neue.
 
 Nach `add_entry` oder `update_entry` kannst du den Eintrag bearbeiten oder nach Bestätigung löschen.
@@ -84,7 +84,9 @@ Die Karte markiert nur bundesweite Feiertage. Ist dein Bundesland bekannt, zieht
 Feiertage von den Fahrt- und Homeoffice-Tagen aus Wochenregeln ab. Deine Ausnahmen haben Vorrang.
 
 Die Karte `get_antraege(jahr)` zeigt Sparzulage, Kirchensteuer auf Kapitalerträge, Günstigerprüfung und
-Verlustfeststellung. Das Info-Symbol zeigt die Folgen. „Speichern“ bestätigt die Auswahl.
+Verlustfeststellung. Das Info-Symbol erklärt die Folgen.
+In der Tool-Antwort nennt `offen` die unbeantworteten Felder. Bei diesen Feldern ist `false` der
+Standardwert. Erst wenn das Feld in `offen` fehlt, bedeutet `false` „Nein“.
 Hast du im Vorjahr die Sparzulage beantragt und die Erklärung nachweislich abgegeben, fragen
 `get_antraege` und der Jahrescheck über `sparzulageHinweis` nach vermögenswirksamen Leistungen.
 Die Frage entfällt nach deiner Entscheidung. Der Abgleich mit Religion und Bankbescheinigungen
@@ -156,10 +158,16 @@ Bei einer Lohnsteuerbescheinigung fragt der Chat nach dem ELStAM-Freibetrag, bei
 Kapitalerträgen nach der Anlage KAP. Hast du im Vorjahr die Verlustfeststellung ausgewählt,
 fragt er nach dem Bescheid.
 
-Bei `update_year_angaben` bedeutet `false` für `elstam_freibetrag` und `verlust.vortrag_festgestellt`
-ein ausdrückliches „Nein“. `true` setzt „Ja“, `null` öffnet die Frage erneut. Übersprungene Felder
-weglassen. Anträge und Verzicht vor der Bestätigung erklären. Was du auf einer Karte gespeichert
-hast, muss der Chat nicht erneut setzen.
+`update_year_angaben` ändert nur die angegebenen Felder. `true` setzt „Ja“, `false` ein ausdrückliches
+„Nein“. Mit `{"jahr":2026,"zuruecknehmen":["kap.ueberpruefung"]}` öffnest du nur die Frage zum
+Steuerabzug. Die Antwort zur Günstigerprüfung bleibt erhalten. Wer dasselbe Feld im selben Aufruf
+setzt und zurücknimmt, erhält den Fehler `422`.
+
+Bei `elstam_freibetrag` und `verlust.vortrag_festgestellt` öffnet auch `null` die Frage erneut.
+Bei `kap.sparer_pb_nicht_erklaert_cent` bedeutet `null` dagegen „Trifft nicht zu“. Mit `0` gibst du
+0 € an. Nur `zuruecknehmen` öffnet die Frage zum Betrag wieder.
+Anträge und Verzicht vor der Bestätigung erklären. Bereits auf der Karte gespeicherte Änderungen
+im Chat nicht erneut setzen.
 
 Über `yearUrl` ergänzt du Freitext und ab 2026 auch den Verkaufserlös für länger als ein Jahr gehaltene
 Kryptowerte. Über `declarationUrl` siehst du die PDF-Vorschau oder ein vorhandenes

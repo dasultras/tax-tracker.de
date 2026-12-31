@@ -125,7 +125,7 @@ export default async function UebersichtPage({
         </Surface>
       ) : null}
 
-      <div className="grid items-start gap-6 lg:grid-cols-[3fr_2fr]">
+      <div className="grid items-start gap-6 lg:grid-cols-[2fr_3fr]">
         <Surface aria-labelledby="anlage-n-titel">
           <SurfaceTitle id="anlage-n-titel">Anlage N</SurfaceTitle>
           <dl className="mt-2 divide-y">

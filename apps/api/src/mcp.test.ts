@@ -1588,6 +1588,66 @@ describe("MCP tools", () => {
     expect((await getValidation(other.user.id, args.jahr)).eingabenSha256).not.toBe(before.eingabenSha256);
   });
 
+  test("withdraws single answers and rejects empty, unknown or contradictory requests", async () => {
+    const args = { jahr: 2024 } as const;
+    const token = other.tokens.access_token;
+    const update = (patch: object) => call("update_year_angaben", { ...args, ...patch }, token);
+    const stored = async () => (await getTaxYear(other.user.id, args.jahr)).angaben;
+    await update({
+      beruf: "IT",
+      kap: { guenstiger: true, ueberpruefung: false, sparer_pb_nicht_erklaert_cent: 0 },
+      antraege: { kist_kap: false, spar_zulage: true },
+    });
+    const { eingabenSha256 } = await getValidation(other.user.id, args.jahr);
+    expect(await update({ zuruecknehmen: ["kap.ueberpruefung", "antraege.kist_kap"] })).toMatchObject({
+      structuredContent: {
+        jahrescheck: { abschnitte: { kap: { beantwortet: 2, gesamt: 3 }, antraege: { beantwortet: 1, gesamt: 2 } } },
+      },
+    });
+    expect(await stored()).toEqual({
+      ...defaultAngaben,
+      beruf: "IT",
+      kap: { guenstiger: true, ueberpruefung: false, sparer_pb_nicht_erklaert_cent: 0 },
+      antraege: { spar_zulage: true },
+    });
+    expect((await getValidation(other.user.id, args.jahr)).eingabenSha256).toBe(eingabenSha256);
+    await update({ zuruecknehmen: ["kap.sparer_pb_nicht_erklaert_cent"] });
+    const before = await stored();
+    expect(before.kap).toEqual({ guenstiger: true, ueberpruefung: false });
+    const conflicts = await Promise.all([
+      update({ kap: { guenstiger: false }, zuruecknehmen: ["kap.guenstiger"] }),
+      update({
+        kap: { sparer_pb_nicht_erklaert_cent: null },
+        zuruecknehmen: ["kap.sparer_pb_nicht_erklaert_cent"],
+      }),
+    ]);
+    for (const result of conflicts) expect(result).toMatchObject({ isError: true, structuredContent: { status: 422 } });
+    const invalid = await Promise.all(
+      [[], ["beruf"], ["kap"], "kap.guenstiger"].map((zuruecknehmen) => update({ zuruecknehmen })),
+    );
+    for (const result of invalid) expect(result).toMatchObject({ isError: true });
+    expect(await stored()).toEqual(before);
+  });
+
+  test("lists unanswered requests next to the unchanged request values", async () => {
+    const args = { jahr: 2024 } as const;
+    const token = other.tokens.access_token;
+    const requests = () => call("get_antraege", args, token);
+    const all = ["antraege.spar_zulage", "antraege.kist_kap", "kap.guenstiger", "antraege.verlustfeststellung"];
+    upsertTaxYear(other.user.id, args.jahr, defaultAngaben);
+    expect(await requests()).toHaveProperty("structuredContent.offen", all);
+    await call("update_year_angaben", { ...args, kap: { guenstiger: false }, antraege: { spar_zulage: false } }, token);
+    expect(await requests()).toMatchObject({
+      structuredContent: {
+        offen: ["antraege.kist_kap", "antraege.verlustfeststellung"],
+        antraege: { spar_zulage: false, kist_kap: false, verlustfeststellung: false },
+        kap: { guenstiger: false },
+      },
+    });
+    await call("update_year_angaben", { ...args, zuruecknehmen: ["kap.guenstiger", "antraege.spar_zulage"] }, token);
+    expect(await requests()).toHaveProperty("structuredContent.offen", all);
+  });
+
   test("suggests the previous occupation without assuming a loss was assessed and preserves explicit answers", async () => {
     const token = other.tokens.access_token;
     const args = { jahr: 2024 } as const;

@@ -1,5 +1,17 @@
 import { expect, test } from "bun:test";
-import { defaultAngaben, mergeYearAnswers, yearProgress, YearAngabenSchema, type YearFact } from "./tax-year";
+import {
+  answerPatch,
+  defaultAngaben,
+  factAnswer,
+  mergeYearAnswers,
+  openRequests,
+  SPARER_PB,
+  yearFields,
+  yearProgress,
+  YearAngabenSchema,
+  type YearAngaben,
+  type YearAnswer,
+} from "./tax-year";
 
 const angaben = {
   beruf: "Student",
@@ -24,7 +36,7 @@ test("accepts year details", () => {
 });
 
 test("only records an explicit no for unanswered boolean fields", () => {
-  const confirmedNo: YearFact[] = ["elstam_freibetrag", "verlust.vortrag_festgestellt"];
+  const confirmedNo = ["elstam_freibetrag" as const, "verlust.vortrag_festgestellt" as const];
   expect(YearAngabenSchema.parse({ ...angaben, confirmedNo }).confirmedNo).toEqual(confirmedNo);
   expect(YearAngabenSchema.safeParse({ ...angaben, confirmedNo, elstam_freibetrag: true }).success).toBe(false);
   expect(YearAngabenSchema.safeParse({ ...angaben, confirmedNo: ["kap.guenstiger"] }).success).toBe(false);
@@ -57,8 +69,9 @@ test("only dismisses unanswered choices and reopens KAP when a certificate needs
   });
   const { skip } = yearProgress(year, []);
   expect(skip.beruf).toBeUndefined();
-  expect(skip.antraege).toEqual({ antraege: { kist_kap: false } });
-  for (const patch of Object.values(skip)) year = mergeYearAnswers(year, patch);
+  expect(skip.antraege).toEqual(["antraege.kist_kap"]);
+  for (const fields of Object.values(skip))
+    year = mergeYearAnswers(year, answerPatch(fields.map((field) => [field, false])));
   expect(year.antraege.spar_zulage).toBe(true);
   expect(year.verlust.vortrag_festgestellt).toBe(true);
   expect(year.kap.sparer_pb_nicht_erklaert_cent).toBeUndefined();
@@ -70,6 +83,76 @@ test("only dismisses unanswered choices and reopens KAP when a certificate needs
   expect(
     yearProgress(defaultAngaben, ["verlust.vortrag_festgestellt"]).skip["verlust.vortrag_festgestellt"],
   ).toBeUndefined();
+});
+
+const saved = (year: YearAngaben): YearAngaben => YearAngabenSchema.parse(JSON.parse(JSON.stringify(year)));
+
+test.each([...yearFields])("answers and reopens %s on its own", (field) => {
+  const others = yearFields.filter((other) => other !== field);
+  const base = mergeYearAnswers(defaultAngaben, answerPatch(others.map((other) => [other, false])));
+  const set = (year: typeof base, answer: boolean | null) => mergeYearAnswers(year, answerPatch([[field, answer]]));
+  expect(factAnswer(base, field)).toBeNull();
+  const declined = saved(set(base, false));
+  expect(factAnswer(declined, field)).toBe(false);
+  expect(saved(set(declined, null))).toEqual(saved(base));
+  if (field !== SPARER_PB) expect(factAnswer(saved(set(declined, true)), field)).toBe(true);
+  expect(others.map((other) => factAnswer(set(declined, null), other))).toEqual(others.map(() => false));
+});
+
+const withAllowance = (answer: YearAnswer) => mergeYearAnswers(defaultAngaben, answerPatch([[SPARER_PB, answer]]));
+
+test("keeps an open, zero, positive and declined allowance apart", () => {
+  for (const answer of [null, 0, 1234, false]) expect(factAnswer(withAllowance(answer), SPARER_PB)).toBe(answer);
+  expect(withAllowance(false).kap.sparer_pb_nicht_erklaert_cent).toBeUndefined();
+  const replaced = mergeYearAnswers(withAllowance(false), answerPatch([[SPARER_PB, 0]]));
+  expect(replaced.confirmedNo).toBeUndefined();
+  expect(mergeYearAnswers(withAllowance(1234), { beruf: "IT" }).kap.sparer_pb_nicht_erklaert_cent).toBe(1234);
+});
+
+test("treats unconfirmed defaults of existing years as open requests", () => {
+  const year = { ...defaultAngaben, antraege: { spar_zulage: false } };
+  expect(openRequests(year)).toEqual(["antraege.kist_kap", "kap.guenstiger", "antraege.verlustfeststellung"]);
+  expect(openRequests({ ...year, confirmedNo: ["kap.guenstiger"] })).not.toContain("kap.guenstiger");
+});
+
+test("counts two declined KAP checks but reports the missing decision instead of completing the section", () => {
+  const both = answerPatch([
+    ["kap.guenstiger", false],
+    ["kap.ueberpruefung", false],
+  ]);
+  const partial = yearProgress(mergeYearAnswers(defaultAngaben, both), ["kap"]);
+  expect(partial).toMatchObject({ kapCheckMissing: true, abschnitte: { kap: { beantwortet: 2, gesamt: 3 } } });
+  const declined = mergeYearAnswers(withAllowance(false), both);
+  const conflict = yearProgress(declined, ["kap"]);
+  expect(conflict.abschnitte.kap).toEqual({ beantwortet: 3, gesamt: 3 });
+  expect(conflict.kapCheckMissing).toBe(true);
+  expect(conflict.offen).toContain("kap");
+  expect(conflict.skip.kap).toBeUndefined();
+  const irrelevant = yearProgress(declined, []);
+  expect(irrelevant.kapCheckMissing).toBe(false);
+  expect(irrelevant.offen).not.toContain("kap");
+  const undecided = mergeYearAnswers(declined, answerPatch([["kap.guenstiger", null]]));
+  expect(yearProgress(undecided, ["kap"])).toMatchObject({
+    kapCheckMissing: false,
+    abschnitte: { kap: { beantwortet: 2, gesamt: 3 } },
+  });
+});
+
+test("reopens one KAP answer from 2 of 3 without touching the others", () => {
+  const year = mergeYearAnswers(
+    defaultAngaben,
+    answerPatch([
+      ["kap.guenstiger", true],
+      ["kap.ueberpruefung", false],
+    ]),
+  );
+  expect(yearProgress(year, ["kap"]).abschnitte.kap.beantwortet).toBe(2);
+  expect(yearProgress(year, ["kap"]).skip.kap).toBeUndefined();
+  const reopened = mergeYearAnswers(year, answerPatch([["kap.ueberpruefung", null]]));
+  const { abschnitte, skip } = yearProgress(reopened, ["kap"]);
+  expect(abschnitte.kap.beantwortet).toBe(1);
+  expect(skip.kap).toEqual(["kap.ueberpruefung", SPARER_PB]);
+  expect(factAnswer(reopened, "kap.guenstiger")).toBe(true);
 });
 
 test("accepts explicit zero but rejects invalid crypto proceeds", () => {
