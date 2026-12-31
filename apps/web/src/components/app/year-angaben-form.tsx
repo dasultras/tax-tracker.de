@@ -253,7 +253,8 @@ export function YearAngabenForm({
   const { ergaenzend } = current;
   const relevant = check?.relevant ?? [];
   const { abschnitte, offen, skip, kapCheckMissing } = yearProgress(current, relevant);
-  const saved = describe(defaultValues as YearAngaben);
+  const expected = defaultValues as YearAngaben;
+  const saved = describe(expected);
   const changes = describe(current).flatMap(([label, value], index) => {
     const before = saved[index]![1];
     return value === before ? [] : [{ label, change: `${before} → ${value}` }];
@@ -290,7 +291,9 @@ export function YearAngabenForm({
         return;
       }
       setReviewing(false);
-      const { data, error } = await getBrowserApi().api.v1.years({ jahr }).put(values);
+      const { data, error } = await getBrowserApi()
+        .api.v1.years({ jahr })
+        .put({ ...values, expected });
       if (error || !data) {
         toast.error(errorMessage(error?.value, "Speichern fehlgeschlagen."));
         router.refresh();

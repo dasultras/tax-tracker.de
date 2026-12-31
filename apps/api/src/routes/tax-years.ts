@@ -22,11 +22,16 @@ export const taxYearRoutes = new Elysia({ prefix: "/api/v1/years" })
     auth: true,
     params: yearParams,
   })
-  .put("/:jahr", ({ user, params, body }) => yearResponse(() => upsertTaxYear(user.id, Number(params.jahr), body)), {
-    auth: true,
-    params: yearParams,
-    body: YearAngabenSchema,
-  })
+  .put(
+    "/:jahr",
+    ({ user, params, body: { expected, ...angaben } }) =>
+      yearResponse(() => upsertTaxYear(user.id, Number(params.jahr), angaben, expected)),
+    {
+      auth: true,
+      params: yearParams,
+      body: YearAngabenSchema.safeExtend({ expected: YearAngabenSchema.optional() }),
+    },
+  )
   .delete(
     "/:jahr",
     ({ user, params }) =>

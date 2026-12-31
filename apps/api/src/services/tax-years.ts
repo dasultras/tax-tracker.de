@@ -195,12 +195,14 @@ export function ensureTaxYear(userId: string, jahr: number): TaxYear {
   });
 }
 
-export function upsertTaxYear(userId: string, jahr: number, angaben: YearAngaben): TaxYear {
+export function upsertTaxYear(userId: string, jahr: number, angaben: YearAngaben, expected = defaultAngaben): TaxYear {
   if (jahr < 2026 && angaben.krypto_ausserhalb_frist_cent !== undefined)
     throw new TaxYearError(422, "Verkaufspreise außerhalb der Jahresfrist sind erst ab 2026 vorgesehen.");
   return database.transaction(
     (tx) => {
       const year = findTaxYear(tx, userId, jahr);
+      if (!isDeepStrictEqual(year?.angaben ?? defaultAngaben, expected))
+        throw new ConflictError("Die Jahresangaben haben sich geändert. Lade die Seite neu.");
       if (!year) return insertTaxYear(tx, userId, jahr, angaben);
       assertTaxYearWritable(tx, year.id);
       database.$client.run("update tax_years set angaben = ? where id = ?", [JSON.stringify(angaben), year.id]);

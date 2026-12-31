@@ -162,6 +162,26 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
 test.describe("Jahresangaben auf dem Handy", () => {
   test.use({ viewport: { width: 360, height: 800 } });
 
+  test("überschreibt keine Antworten aus einem anderen Tab", async ({ page }) => {
+    await login(page, /^Kim/);
+    await page.goto("/app?jahr=2022");
+    const path = "/api/v1/years/2022";
+    const job = page.getByLabel("Beruf", { exact: true });
+    await job.fill("Entwicklung");
+    await page.getByRole("button", { name: "Änderungen prüfen" }).click();
+    const other = { ...defaultAngaben, antraege: { spar_zulage: true } };
+    expect((await page.request.put(path, { data: other })).ok()).toBe(true);
+    await page.getByRole("button", { name: "Entwurf speichern" }).click();
+    await expect(page.getByText(/Jahresangaben haben sich geändert/)).toBeVisible();
+    await expect(job).toHaveValue("Entwicklung");
+    expect((await (await page.request.get(path)).json()).angaben).toEqual(other);
+    await page.reload();
+    await job.fill("Entwicklung");
+    await saveYear(page);
+    expect((await (await page.request.get(path)).json()).angaben).toEqual({ ...other, beruf: "Entwicklung" });
+    expect((await page.request.delete(path)).ok()).toBe(true);
+  });
+
   test("zählt alle fünf Bereiche und lässt unberührte Antworten offen", async ({ page }) => {
     await login(page, /^Kim/);
     await page.goto("/app?jahr=2023");

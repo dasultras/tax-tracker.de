@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { defaultAngaben } from "../packages/shared/src/contracts/tax-year";
 import { loginWithNotice } from "./eric-notice";
 import { capturePrMedia } from "./pr-media";
 import { saveYear } from "./save-year";
@@ -25,22 +26,10 @@ async function loginWithProfile(page: Page, user?: RegExp) {
 }
 
 async function saveBeruf(page: Page, jahr: number, beruf = "Entwicklung") {
-  const response = await page.request.put(`/api/v1/years/${jahr}`, {
-    data: {
-      beruf,
-      antraege: {},
-      elstam_freibetrag: false,
-      ergaenzend: "keine",
-      belege_nachgereicht: false,
-      kap: { guenstiger: false, ueberpruefung: false },
-      verlust: {
-        vortrag_festgestellt: false,
-        verzicht_ruecktrag_gesamt: false,
-        verzicht_ruecktrag_so22: false,
-        verzicht_ruecktrag_so23: false,
-      },
-    },
-  });
+  const path = `/api/v1/years/${jahr}`;
+  const year = await page.request.get(path);
+  const expected = year.status() === 404 ? defaultAngaben : (await year.json()).angaben;
+  const response = await page.request.put(path, { data: { ...defaultAngaben, beruf, expected } });
   expect(response.ok()).toBe(true);
 }
 
@@ -219,7 +208,9 @@ test("zeigt ELSTER-Fehler mit Feldnamen und direkt am Feld in Profil und Jahresa
       person: { ...profile.person, titel: "Mockfehler" },
     };
     expect((await page.request.put("/api/v1/profile", { data: withTitle })).ok()).toBe(true);
-    expect((await page.request.put(path, { data: { ...angaben, beruf: "Mockfehler" } })).ok()).toBe(true);
+    expect((await page.request.put(path, { data: { ...angaben, beruf: "Mockfehler", expected: angaben } })).ok()).toBe(
+      true,
+    );
 
     await page.goto("/app/erklaerung?jahr=2025");
     await page.getByRole("button", { name: "Jetzt mit ELSTER prüfen" }).click();
@@ -279,7 +270,8 @@ test("zeigt ELSTER-Fehler mit Feldnamen und direkt am Feld in Profil und Jahresa
     await expect(page.getByRole("textbox", { name: /^Pauschbetrag für übrige Erträge/ })).toBeFocused();
   } finally {
     await page.request.put("/api/v1/profile", { data: profile });
-    await page.request.put(path, { data: angaben });
+    const { angaben: expected } = await (await page.request.get(path)).json();
+    expect((await page.request.put(path, { data: { ...angaben, expected } })).ok()).toBe(true);
     await page.request.delete(`${path}/entries/${id}`);
   }
 });
