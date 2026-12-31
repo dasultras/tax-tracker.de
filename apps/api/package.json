@@ -14,15 +14,15 @@
     "test": "DATABASE_PATH=:memory: MCP_ALLOW_DCR=true AUTH_ALLOWED_EMAILS=alice@tax-tracker.local,mcp@tax-tracker.local DATA_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef bun test --parallel=4"
   },
   "dependencies": {
-    "@better-auth/cimd": "1.7.31",
-    "@better-auth/mcp": "1.7.31",
-    "@better-auth/passkey": "1.7.31",
+    "@better-auth/cimd": "1.7.32",
+    "@better-auth/mcp": "1.7.32",
+    "@better-auth/passkey": "1.7.32",
     "@modelcontextprotocol/client": "2.6.0",
     "@modelcontextprotocol/core": "2.6.0",
     "@modelcontextprotocol/ext-apps": "2.2.0",
     "@modelcontextprotocol/server": "2.6.0",
     "@tax-tracker/shared": "workspace:*",
-    "better-auth": "^1.7.31",
+    "better-auth": "^1.7.32",
     "date-holidays": "^4.0.1",
     "elysia": "^1.4.34"
   }
