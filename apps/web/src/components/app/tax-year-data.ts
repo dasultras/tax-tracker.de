@@ -20,15 +20,12 @@ export async function requestTaxYear(query?: string | string[]): Promise<Support
 
 export type ElsterError = { text: string; summary: string; eric: boolean };
 
-export async function loadElsterErrors(
-  jahr: SupportedTaxYear,
-  fieldOf: (ref: TaxRef) => string | undefined,
-): Promise<Record<string, ElsterError>> {
+export async function loadFieldValidation(jahr: SupportedTaxYear, fieldOf: (ref: TaxRef) => string | undefined) {
   const { data } = await api.api.v1.years({ jahr }).validation.get();
-  if (!data) return {};
+  const errors: Record<string, ElsterError> = {};
+  if (!data) return { errors, jahrescheck: null };
   const ericErrors =
     data.submission?.stale === false ? data.submission.meldungen.filter(({ art }) => art === "fehler") : [];
-  const errors: Record<string, ElsterError> = {};
   for (const [meldung, eric] of [
     ...data.serverMeldungen.fehler.map((serverMeldung) => [serverMeldung, false] as const),
     ...ericErrors.map((ericMeldung) => [ericMeldung, true] as const),
@@ -45,5 +42,5 @@ export async function loadElsterErrors(
         }
       : { text: meldung.text, summary, eric };
   }
-  return errors;
+  return { errors, jahrescheck: { ...data.jahrescheck, kirchensteuer: data.kirchensteuer } };
 }

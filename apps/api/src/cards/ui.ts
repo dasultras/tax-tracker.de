@@ -24,6 +24,8 @@ export function el<T extends keyof HTMLElementTagNameMap>(tag: T, className = ""
 }
 
 const paths = {
+  info: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 11v5 M12 8h.01",
+  alert: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 7v6 M12 16h.01",
   file: "M5 2h9l5 5v15H5z M14 2v6h5 M9 13h6 M9 17h4",
   upload: "M12 16V3 M5 10l7-7 7 7 M3 16v5h18v-5",
   external: "M15 3h6v6 M21 3 10 14 M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6",
@@ -34,6 +36,7 @@ const paths = {
   homeoffice: "M3 10l9-8 9 8v10q0 1-1 1h-5V13H9v8H4q-1 0-1-1z",
   fahrt: "M3 16v-4l2-2 2-5h10l2 5 2 2v5H3z M5 10h14 M5 17v2 M19 17v2 M7 14h.1 M17 14h.1",
   selected: "M5 12l4 4L19 6",
+  undo: "M9 14 4 9l5-5 M4 9h10.5a5.5 5.5 0 0 1 0 11H11",
   previous: "m15 6-6 6 6 6",
   next: "m9 6 6 6-6 6",
   other: "M5 12h14",

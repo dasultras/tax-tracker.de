@@ -7,13 +7,16 @@ import {
   savedEntry,
   taskCard,
   yearCard,
+  yearEditor,
   yearsCard,
 } from "@tax-tracker/shared/contracts/cards";
+import { progressLabel, yearLabels } from "@tax-tracker/shared/year-help";
+import { annualForm } from "./annual";
 import { renderCalendar } from "./calendar";
 import { showDocuments } from "./documents";
 import { renderEntry } from "./entry";
 import { showTask } from "./tasks";
-import { app, el, main, message, refreshFailed, refreshOnVisible, row, success } from "./ui";
+import { app, button, el, main, message, refreshFailed, refreshOnVisible, row, success } from "./ui";
 
 type YearOverview = ReturnType<typeof yearsCard.parse> | ReturnType<typeof yearCard.parse>;
 const statusLabels = { entwurf: "Entwurf", geprueft: "Geprüft", uebermittelt: "Übermittelt" };
@@ -56,29 +59,51 @@ app.ontoolresult = async (result) => {
   if (data && typeof data === "object" && "id" in data && "updatedAt" in data) return message("Eintrag gespeichert.");
   const initial = yearsCard.safeParse(data).data ?? yearCard.safeParse(data).data;
   if (!initial) return message("Die Karte konnte nicht geladen werden.");
-  renderYear(initial, _meta?.valid);
+  let card = renderYear(initial, _meta?.valid);
   if (!tools) return;
   const jahr = "jahr" in initial ? initial.jahr : undefined;
   const schema = jahr === undefined ? yearsCard : yearCard;
   let current = initial;
   let valid = _meta?.valid;
   let busy = false;
-  await refreshOnVisible(signal, async () => {
+  await refreshOnVisible(signal, refresh);
+
+  async function refresh(feedback = "") {
     if (busy) return;
     busy = true;
+    if (card) card.inert = true;
     const response = await app
       .callServerTool({ name: "get_year_status", arguments: jahr === undefined ? {} : { jahr } })
       .catch(() => null);
     busy = false;
     if (signal.aborted) return;
     const fresh = schema.safeParse(response?.isError ? null : response?.structuredContent);
-    if (fresh.success && (!("jahr" in fresh.data) || fresh.data.jahr === jahr)) {
+    const updated = fresh.success && (!("jahr" in fresh.data) || fresh.data.jahr === jahr);
+    if (updated) {
       current = fresh.data;
       valid = response?.["_meta"]?.valid;
-      return renderYear(current, valid);
     }
-    renderYear(current, valid, true);
-  });
+    card = renderYear(current, valid, !updated);
+    if (!card) return;
+    if (feedback) {
+      const notice = el("p", "notice", feedback);
+      notice.role = "status";
+      card.append(notice);
+    }
+    if (!updated || response?.["_meta"]?.canWrite !== true) return;
+    const editor = yearEditor.safeParse(response.structuredContent);
+    if (!editor.success) return;
+    const label = editor.data.jahrescheck.offen.length ? "Offene Angaben klären" : "Jahresangaben bearbeiten";
+    const edit = button(label, "primary", () => {
+      if (busy || !card) return;
+      busy = true;
+      annualForm(card, editor.data, true, signal, (text) => {
+        busy = false;
+        void refresh(text);
+      });
+    });
+    card.append(el("div", "actions", edit));
+  }
 };
 
 function renderYear(data: YearOverview, valid: unknown, failed = false) {
@@ -134,6 +159,20 @@ function renderYear(data: YearOverview, valid: unknown, failed = false) {
       );
     card.append(sums);
   }
+  if (data.jahrescheck && status !== "uebermittelt") {
+    const { offen, abschnitte } = data.jahrescheck;
+    if (abschnitte)
+      card.append(el("div", "row line", el("h3", "", "Jahresangaben"), el("span", "sub", progressLabel(offen))));
+    if (offen.length) {
+      const names = offen.map((key) => {
+        const section = abschnitte?.[key];
+        if (!section?.beantwortet) return yearLabels[key];
+        const { beantwortet, gesamt } = section;
+        return `${yearLabels[key]} (${beantwortet === gesamt ? "prüfen" : `${beantwortet}/${gesamt}`})`;
+      });
+      card.append(el("p", "hint sub", "Noch offen · ", names.join(", ")));
+    }
+  }
   const check = !submission
     ? "Noch nicht geprüft"
     : submission.stale
@@ -144,6 +183,7 @@ function renderYear(data: YearOverview, valid: unknown, failed = false) {
           ? success("Keine Fehler")
           : "Fehler gefunden";
   card.append(el("div", "row line", el("h3", "", "ELSTER-Prüfung"), el("span", "", check)));
+  return card;
 }
 
 app.ontoolcancelled = () => {

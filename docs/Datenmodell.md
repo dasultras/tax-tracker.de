@@ -119,6 +119,32 @@ Für die Bescheiddaten entfallen `AdresseRueckuebermittlung` und `SchluesselRuec
 
 ### 3.2 Veranlagungsjahr (`tax_years.angaben`, Klasse C, 1× je User × Jahr)
 
+`yearProgress` zählt für Web und Chat die Antworten in fünf Bereichen. Auch zwei „Nein“ in der
+Anlage KAP zählen als Antworten. Ist eine Prüfung erforderlich, bleibt der Bereich bis zur
+Auswahl einer Prüfung offen. Aufklappen, Vorschläge und Hinweise ändern den Stand nicht.
+„Nichts davon trifft zu“ und „Rest trifft nicht zu“ füllen nur die offenen Felder eines Bereichs.
+
+Bei `antraege` bedeutet ein fehlender Wert „offen“ und `false` „kein Antrag“.
+Bei Feldern mit dem Standardwert `false` hält `confirmedNo` ein ausdrückliches „Nein“ fest.
+Das gilt für ELStAM, Verlustvortrag, Rücktragsverzicht und die beiden KAP-Anträge.
+Beim Sparer-Pauschbetrag unterscheidet der Vermerk „Trifft nicht zu“ von einem leeren Feld.
+Ein eingetragener Betrag zählt auch bei 0 €. Eine Rücknahme setzt nur das gewählte Feld auf seinen
+Ausgangswert zurück und entfernt dessen Vermerk. Bei `antraege` entfällt der jeweilige Schlüssel.
+Die Vermerke und abgelehnte Anträge ändern weder das ELSTER-XML noch `eingabenSha256`.
+
+Beim Speichern sendet die Web-App den geladenen Stand als `expected` mit. Fehlt er, gilt der leere
+Entwurf als Ausgangspunkt. Die API vergleicht alle Jahresangaben einschließlich `confirmedNo` in
+derselben Transaktion und antwortet bei Abweichungen mit `409`. Der gespeicherte Stand bleibt erhalten.
+
+Eine Nachfrage zur Sparzulage erscheint, wenn die bestätigte Vorjahreserklärung den Antrag enthält.
+Die [Abrufvorschau](decisions/0014-belegabruf-mit-vorschau.md) verlinkt den Antrag bei einer VL-Bescheinigung
+(`VaSt_VWL`) nur, wenn Person und Meldejahr übereinstimmen. Sie erzeugt keinen Eintrag.
+
+Der Antrag auf Festsetzung der Kirchensteuer ändert weder Veranlagungsart noch Frist.
+Hat die Bank Kirchensteuer einbehalten, ist der Antrag freiwillig. Fehlt ein erforderlicher Abzug,
+gilt eine eigene Erklärungspflicht ([§ 51a Abs. 2d EStG](https://www.gesetze-im-internet.de/estg/__51a.html)).
+Aus einem erfassten Nullbetrag allein lässt sich diese Pflicht nicht ableiten.
+
 | Schlüssel                                                                                                  | ERiC-Anker & Pfad (live verifiziert)                                                                                                     | Format / Regel                                                                                                                                                                                                                        |
 | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `beruf`                                                                                                    | `ESt1A/Allg/A/E0100403`                                                                                                                  | `TXT(25)`, aus Vorjahr vorbelegbar                                                                                                                                                                                                    |
@@ -127,7 +153,7 @@ Für die Bescheiddaten entfallen `AdresseRueckuebermittlung` und `SchluesselRuec
 | `ergaenzend` (`keine\|nicht_erklaerbar\|abweichend\|vertieft\|mehrere`) + `ergaenzend_text?`               | `ESt1A/Erg_Ang`: `E0109814`, `E0109815`                                                                                                  | `E0109814`: `1` (≤2024) / Enum `1`–`4` (ab 2025); `E0109815`: `TXT(999)`                                                                                                                                                              |
 | `krypto_ausserhalb_frist_cent?`                                                                            | SO `E0305003` ab 2026                                                                                                                    | Summe der Verkaufspreise für länger als ein Jahr gehaltene Kryptowerte. Nur in der Web-App. Bei Verkäufen innerhalb der Frist ist eine Angabe nötig, gegebenenfalls ausdrücklich 0 €.                                                 |
 | `belege_nachgereicht` (bool)                                                                               | `ESt1A/Belege/E0100012`                                                                                                                  | **`X`**                                                                                                                                                                                                                               |
-| `kap.{guenstiger,ueberpruefung}`                                                                           | `KAP/Ant`: `E1900401`, `E1900501`                                                                                                        | `1` (Default `guenstiger: true` bei niedrigem Grenzsteuersatz)                                                                                                                                                                        |
+| `kap.{guenstiger,ueberpruefung}`                                                                           | `KAP/Ant`: `E1900401`, `E1900501`                                                                                                        | `1` bei Auswahl. Beide Anträge sind anfangs aus.                                                                                                                                                                                      |
 | `verlust.{vortrag_festgestellt,verzicht_ruecktrag_gesamt,verzicht_ruecktrag_so22,verzicht_ruecktrag_so23}` | `Sonst/Verl_Abz`: `Vortrag/E0190701` (+`Person`), `Ruecktrag/E0190802`; `SO/Leist/Verl_Abz/E0301514`; `SO/Priv_VA_G/Begr_V_Rue/E0305209` | `1`; `E0190701` = Tatsachenangabe „zum 31.12. VZ-1 festgestellt“; Rücktragsverzicht in `Sonst` (VZ-1/VZ-2) und in `SO` getrennt steuerbar                                                                                             |
 
 **Abgeleitet pro Jahr (nicht gespeichert):** Pflicht- vs. Antragsveranlagung (§ 46 Abs. 2 EStG — u. a. `lstb.steuerklasse === 6`, `elstam_freibetrag`, mit Arbeitslohn `est1a.lohnersatz > 410 €`, ohne Arbeitslohn Einkünfte über dem Grundfreibetrag nach § 56 S. 1 Nr. 2 EStDV, `kap.ohne_abzug` nach § 32d Abs. 3 S. 3, `verlust.vortrag_festgestellt` nach § 56 S. 2 EStDV), Frist (§ 149 / §§ 169–171 AO) und VaSt-eDaten-Fenster (4 Jahre, ab Ende Februar).

@@ -115,7 +115,7 @@ export function differingKeys(own: BelegEntry["payload"], reported: BelegEntry["
 
 export type NichtUebernommen = { label: string } & ({ cent: number } | { text: string });
 type Zuordnung = { nichtUebernommen: NichtUebernommen[] } & (
-  { entry: BelegEntry } | { entry: null; grund: string | null }
+  { entry: BelegEntry } | { entry: null; grund: string | null; sparzulagePruefen?: true }
 );
 export type Beleg = { titel: string } & Zuordnung;
 
@@ -314,9 +314,15 @@ export function belegTitel(belegart: string): string {
   return BELEGARTEN[belegart]?.titel ?? OHNE_ZUORDNUNG[belegart] ?? `Bescheinigung ${belegart}`;
 }
 
-export function mapBeleg(xml: string, idnr: string): Beleg {
+export function mapBeleg(xml: string, idnr: string, jahr?: SupportedTaxYear): Beleg {
   const beleg = parseXml(xml);
   const titel = belegTitel(beleg.name);
+  if (beleg.name === "VaSt_VWL" && jahr !== undefined) {
+    const years = findNodes(beleg, "Meldejahr");
+    const people = findNodes(beleg, "BetroffenePerson/IdNr");
+    if (years.length === 1 && years[0]?.text === String(jahr) && people.length === 1 && people[0]?.text === idnr)
+      return { titel, entry: null, grund: null, nichtUebernommen: [], sparzulagePruefen: true };
+  }
   const zuordnung = BELEGARTEN[beleg.name];
   if (!zuordnung) return { titel, ...ohneEntry(null) };
   if (findText(beleg, zuordnung.person) !== idnr) return { titel, ...ohneEntry(ANDERE_PERSON) };

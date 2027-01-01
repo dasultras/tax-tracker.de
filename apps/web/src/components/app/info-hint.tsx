@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleHelp } from "lucide-react";
+import { Info } from "lucide-react";
 import { Popover } from "radix-ui";
 
 export function InfoHint({ label, children }: { label: string; children: string }) {
@@ -11,7 +11,7 @@ export function InfoHint({ label, children }: { label: string; children: string 
         aria-label={`Hinweis zu „${label}“`}
         className="relative grid size-6 shrink-0 touch-manipulation place-items-center rounded-full text-muted-foreground transition-colors outline-none after:absolute after:-inset-2 hover:text-accent focus-visible:ring-3 focus-visible:ring-ring/50 data-[state=open]:text-accent"
       >
-        <CircleHelp aria-hidden="true" className="size-4" />
+        <Info aria-hidden="true" className="size-4" />
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content

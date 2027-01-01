@@ -67,15 +67,15 @@ export async function activateEdaten(userId: string, zugang: EdatenZugang): Prom
     throw rejection(result);
 }
 
-function readBeleg(belegart: string, xml: string | null, idnr: string) {
-  const unreadable = (grund: string) => {
+function readBeleg(belegart: string, xml: string | null, idnr: string, jahr: SupportedTaxYear) {
+  const unreadable = (grund: string): Extract<Beleg, { entry: null }> => {
     logEvent("error", "edaten_unreadable");
-    return { titel: belegTitel(belegart), entry: null, grund, nichtUebernommen: [] } satisfies Beleg;
+    return { titel: belegTitel(belegart), entry: null, grund, nichtUebernommen: [] };
   };
   if (xml === null)
     return unreadable("Der Inhalt fehlt oder ist beschädigt. Versuch es später erneut oder trag die Werte selbst ein.");
   try {
-    const beleg = mapBeleg(xml, idnr);
+    const beleg = mapBeleg(xml, idnr, jahr);
     if (!beleg.entry) return beleg;
     return { ...beleg, parsed: toEntry(beleg.titel, beleg.entry) };
   } catch {
@@ -97,14 +97,16 @@ export async function previewEdaten(userId: string, jahr: SupportedTaxYear, zuga
     throw rejection(result);
   }
 
-  const { existing, edatenIds } = database.transaction((tx) => {
+  const { existing, edatenIds, sparzulage } = database.transaction((tx) => {
     const current = findTaxYear(tx, userId, jahr);
-    if (!current) return { existing: [], edatenIds: new Map<string, string | null>() };
+    if (!current) return { existing: [], edatenIds: new Map<string, string | null>(), sparzulage: undefined };
+    assertTaxYearWritable(tx, current.id);
     const rows = tx.query.entries
       .findMany({ columns: { id: true, edatenId: true }, where: (row, { eq }) => eq(row.taxYearId, current.id) })
       .sync();
     return {
       existing: readYearEntries(tx, current).entries,
+      sparzulage: current.angaben.antraege.spar_zulage,
       edatenIds: new Map(rows.map(({ id, edatenId }) => [id, edatenId])),
     };
   });
@@ -112,8 +114,15 @@ export async function previewEdaten(userId: string, jahr: SupportedTaxYear, zuga
   const byBelegart = Map.groupBy(result.belege, ({ belegart }) => belegart);
   const keinKalender = kalenderSumme([]);
   const previews = result.belege.map(({ id, belegart, xml }) => {
-    const item = readBeleg(belegart, xml, idnr);
-    if (!item.entry) return { id, ...item, status: "nicht_uebernehmbar" as const };
+    const item = readBeleg(belegart, xml, idnr, jahr);
+    if (!item.entry) {
+      return {
+        id,
+        ...item,
+        status: "nicht_uebernehmbar" as const,
+        sparzulagePruefen: sparzulage === undefined ? item.sparzulagePruefen : undefined,
+      };
+    }
     const { parsed, ...beleg } = item;
     const { entry } = beleg;
     const amountCent = entryAmountCent(parsed, JAHRESWERTE[jahr], keinKalender);

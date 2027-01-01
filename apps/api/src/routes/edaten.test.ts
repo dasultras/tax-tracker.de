@@ -9,7 +9,7 @@ import { createEntry, listEntries, updateEntry } from "../services/entries";
 import { acknowledgeEricNotice } from "../services/eric-notice";
 import { setEricFetcher } from "../services/eric";
 import { saveProfile } from "../services/profile";
-import { getTaxYear } from "../services/tax-years";
+import { getTaxYear, patchTaxYearAngaben } from "../services/tax-years";
 
 useTestDatabase();
 
@@ -77,6 +77,12 @@ const lerslXml = `<VaSt_LErsL><LeistungsEmpfaenger><IdNr>${idnr}</IdNr></Leistun
 const abruf = (...belege: Extract<BelegAbrufResponse, { status: "ok" }>["belege"]) => ({ status: "ok", belege });
 const lstb = (id: string, xml: string | null = lstbXml("50000.00")) => ({ id, belegart: "VaSt_LStB", xml });
 
+const vl = (id: string, person: string, jahr: string) => ({
+  id,
+  belegart: "VaSt_VWL",
+  xml: `<VaSt_VWL><Meldejahr>${jahr}</Meldejahr><BetroffenePerson><IdNr>${person}</IdNr></BetroffenePerson></VaSt_VWL>`,
+});
+
 type Vorschau = {
   vorhandeneIds: string[];
   belege: {
@@ -123,6 +129,27 @@ const manual = (brutto_cent: number) =>
       av_an_cent: 0,
     },
   }) as const satisfies Entry;
+
+test("suggests the savings allowance only for a matching VL certificate in the preview", async () => {
+  const own = vl("a", idnr, "2025");
+  const [match, ...others] = await vorschau(
+    own,
+    vl("b", "other", "2025"),
+    vl("c", idnr, "2024"),
+    vl("d", idnr, ""),
+    { ...own, id: "e", xml: "<VaSt_VWL/>" },
+    { ...own, id: "f", xml: own.xml.replace("</Meldejahr>", "</Meldejahr><Meldejahr>2024</Meldejahr>") },
+  );
+  expect(match).toMatchObject({ status: "nicht_uebernehmbar", entry: null, sparzulagePruefen: true });
+  expect(JSON.stringify(match)).not.toContain(idnr);
+  for (const other of others) expect(other).not.toHaveProperty("sparzulagePruefen");
+  await expect(getTaxYear(userId, 2025)).rejects.toMatchObject({ status: 404 });
+});
+
+test.each([false, true])("hides the VL hint after spar_zulage=%p", async (spar_zulage) => {
+  patchTaxYearAngaben(userId, 2025, { antraege: { spar_zulage } });
+  expect((await vorschau(vl("a", idnr, "2025")))[0]).not.toHaveProperty("sparzulagePruefen");
+});
 
 test("previews receipts for the profile's IdNr without creating the year or exposing raw data", async () => {
   const requests = mockEric(

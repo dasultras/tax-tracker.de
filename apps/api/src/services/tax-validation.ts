@@ -7,11 +7,13 @@ import {
 } from "@tax-tracker/shared/contracts/certificate";
 import type { EricMeldung, ValidationReport } from "@tax-tracker/shared/contracts/eric";
 import type { Profile, ProfileDraft } from "@tax-tracker/shared/contracts/profile";
+import { isYearQuestionOpen, yearProgress, type YearQuestion } from "@tax-tracker/shared/contracts/tax-year";
 import { submissions } from "@tax-tracker/shared/db/schema";
 import { parseEnv } from "@tax-tracker/shared/env";
 import type { TaxRef } from "@tax-tracker/shared/steuer/berechne";
 import { BLOCKED_HERSTELLER_IDS, buildEst, mapEstFields, type EstTrace } from "@tax-tracker/shared/steuer/build-est";
 import { FELDER } from "@tax-tracker/shared/steuer/felder";
+import { kapHelp, waiverHelp } from "@tax-tracker/shared/year-help";
 import { DATENART, steuerjahrAbgeschlossen, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { database } from "../db";
 import { logEvent } from "../logger";
@@ -27,6 +29,7 @@ import {
   findTaxYear,
   isValidEricCode,
   loadYear,
+  previousYearContext,
   submittingTaxYears,
   TaxYearError,
   UNCONFIRMED_TRANSMISSION_MESSAGE,
@@ -120,6 +123,13 @@ export function readYearValidation(tx: YearReader, userId: string, jahr: Support
   const { entries, equipment, result, status, history, latest, transmission } = state;
   const hash = state.hash();
   const { eingaben, vorschau, hinweise } = result;
+  const { previous, sparzulageHinweis } = transmission ? {} : previousYearContext(tx, userId, jahr, eingaben.angaben);
+  const relevant: YearQuestion[] = ["beruf"];
+  if (result.bescheinigtCent > 0) relevant.push("kap");
+  if (eingaben.lstb.length) relevant.push("elstam_freibetrag");
+  if (previous?.antraege.verlustfeststellung) relevant.push("verlust.vortrag_festgestellt");
+  const progress = yearProgress(eingaben.angaben, relevant, result.kapContext);
+  const offen = transmission ? [] : progress.offen;
   // WHY: a transmitted year can no longer be corrected, so checks added later must not report errors for it.
   const fehler = transmission ? [] : result.fehler;
   const { herleitung } = mapEstFields(jahr, eingaben);
@@ -129,6 +139,7 @@ export function readYearValidation(tx: YearReader, userId: string, jahr: Support
   const unconfirmedTransmission = history.find(
     ({ mode, ericCode }) => mode === "sende" && ericCode === UNCONFIRMED_ERIC_CODE,
   );
+  const locked = transmission || unconfirmedTransmission || (state.year && submittingTaxYears.has(state.year.id));
   const submission = latest ? serializeSubmission(latest, hash) : null;
   const refs = [...fehler, ...hinweise, ...(submission?.stale === false ? submission.meldungen : [])];
   const referenced = new Set(refs.flatMap(({ ref }) => (ref && "entryIds" in ref ? ref.entryIds : [])));
@@ -142,8 +153,26 @@ export function readYearValidation(tx: YearReader, userId: string, jahr: Support
     eingaben,
     entries,
     hash,
+    locked: Boolean(locked),
     view: {
       status,
+      kirchensteuer: locked ? undefined : result.kirchensteuer,
+      jahrescheck: {
+        relevant,
+        offen,
+        abschnitte: progress.abschnitte,
+        ...result.kapContext,
+        sparzulageHinweis: locked ? undefined : sparzulageHinweis,
+        bescheinigtCent: result.bescheinigtCent,
+        beruf:
+          offen.includes("beruf") && previous && !isYearQuestionOpen(previous, "beruf") ? previous.beruf : undefined,
+        hilfen: {
+          elstam_freibetrag: `Prüfe „Freibetrag“ auf der Lohnabrechnung ${jahr}. Ein Betrag für Werbungskosten kann zur Abgabe verpflichten. Die Zahl der Kinderfreibeträge steht separat.`,
+          vortrag_festgestellt: `Prüfe den Feststellungsbescheid zum 31.12.${jahr - 1}. Der Antrag allein reicht nicht.`,
+          ...(vorschau.kap.eintraege ? kapHelp : {}),
+          ...waiverHelp,
+        },
+      },
       filingBlocked: steuerjahrAbgeschlossen(jahr)
         ? null
         : `Du kannst die Erklärung für ${jahr} ab dem 1. Januar ${jahr + 1} an ELSTER übermitteln. Prüfung und PDF-Vorschau sind schon möglich.`,

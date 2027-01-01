@@ -145,7 +145,7 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
       "openWorldHint": false,
       "readOnlyHint": true,
     },
-    "description": "Zeigt vier Anträge zur Auswahl. Weise den Nutzer darauf hin, seine Auswahl in der Karte mit „Speichern“ zu bestätigen. Ohne Karte nur nach ausdrücklicher Auswahl per update_year_angaben ändern.",
+    "description": "Öffne für Sparzulage, Kirchensteuer auf Kapitalerträge, Günstigerprüfung und Verlustfeststellung die Karte get_antraege. „Entwurf speichern“ bestätigt die Auswahl. Nicht erneut schreiben. offen nennt unbeantwortete Anträge, false ist dort kein Nein. Ohne Karte erst nach Bestätigung mit update_year_angaben speichern.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -271,7 +271,7 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
       "openWorldHint": false,
       "readOnlyHint": true,
     },
-    "description": "Die Jahreskarte zeigt Status, Summen, Veranlagungsart, Gründe und Frist. Mit jahr auch Jahresangaben, Profilstatus, Vorschau und Feldherleitung inkl. Vorjahres-AfA. submission zeigt nur die letzte Prüfung. Für den Versand zählt versand. Mit jahr aufrufen für Freitext unter „Ergänzende Angaben“ und Krypto-Jahresangaben (yearUrl) oder PDF, Versand und vorhandenes Protokoll (declarationUrl). Nur der Nutzer öffnet Links und sendet. Nie den Browser steuern.",
+    "description": "Öffne mit jahr die Jahreskarte. Unter „Offene Angaben klären“ kann der Nutzer Beruf, Freibetrag, Verluste, Anträge und Anlage KAP prüfen und als Entwurf speichern. Nicht erneut schreiben. Ohne Karte nutze jahrescheck und nach Bestätigung update_year_angaben. submission zeigt die Prüfung, versand den Versandstatus. Für Freitext und Krypto-Jahresangaben zeige yearUrl, für PDF, Versand und Protokoll declarationUrl. Nur der Nutzer öffnet Links und sendet. Nie den Browser steuern.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -839,7 +839,7 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
       "openWorldHint": false,
       "readOnlyHint": false,
     },
-    "description": "Ändert nur angegebene Jahresfelder. Anträge über get_antraege bestätigen lassen. Anträge und Verzicht nur nach ausdrücklicher Bestätigung setzen. ELStAM-Freibetrag und festgestellter Verlustvortrag können die Abgabepflicht ändern. Fristen über get_jahreswerte(jahr) prüfen. Freitext und Krypto-Jahresangaben ergänzt der Nutzer selbst über yearUrl aus get_year_status(jahr).",
+    "description": "Speichere nur ausdrücklich bestätigte Änderungen. Nutze für Jahresangaben die Karte get_year_status(jahr), für einzelne Anträge get_antraege. Verzicht auf Verlustrücktrag ausdrücklich bestätigen lassen. Einzelne Antworten mit zuruecknehmen wieder öffnen. ELStAM-Freibetrag und festgestellter Verlustvortrag können die Abgabepflicht ändern. Fristen über get_jahreswerte(jahr) prüfen. Freitext und Krypto-Jahresangaben ergänzt der Nutzer selbst über yearUrl aus get_year_status(jahr).",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -873,8 +873,11 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
           "type": "string",
         },
         "elstam_freibetrag": {
-          "description": "Lohnsteuer-Freibetrag in ELStAM (§ 39a EStG; kann Pflichtveranlagung nach § 46 Abs. 2 Nr. 4 auslösen)",
-          "type": "boolean",
+          "description": "Lohnsteuer-Freibetrag in ELStAM (§ 39a EStG). false für ausdrückliches Nein, null für wieder offen.",
+          "type": [
+            "boolean",
+            "null",
+          ],
         },
         "jahr": {
           "description": "Steuerjahr als Zahl (2022 bis 2026)",
@@ -904,7 +907,7 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
                   "type": "null",
                 },
               ],
-              "description": "Genutzter Sparer-Pauschbetrag für nicht erklärte Kapitalerträge in Cent (bei guenstiger: true null)",
+              "description": "Genutzter Sparer-Pauschbetrag für nicht erklärte Kapitalerträge in Cent (bei guenstiger: true null). 0 für 0 €, null für „Trifft nicht zu“.",
             },
             "ueberpruefung": {
               "description": "Überprüfung des Steuereinbehalts (§ 32d Abs. 4 EStG; erfordert mindestens eine kap.bescheinigung)",
@@ -929,11 +932,35 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
               "type": "boolean",
             },
             "vortrag_festgestellt": {
-              "description": "Verbleibender Verlustvortrag zum 31.12. des Vorjahres festgestellt (§ 56 S. 2 EStDV -> Pflicht)",
-              "type": "boolean",
+              "description": "Verlustvortrag zum 31.12. des Vorjahres festgestellt. false für ausdrückliches Nein, null für wieder offen.",
+              "type": [
+                "boolean",
+                "null",
+              ],
             },
           },
           "type": "object",
+        },
+        "zuruecknehmen": {
+          "description": "Antworten zurücknehmen und die Fragen wieder öffnen, z. B. ["kap.guenstiger"]. Feld nicht zugleich setzen.",
+          "items": {
+            "enum": [
+              "kap.guenstiger",
+              "kap.ueberpruefung",
+              "kap.sparer_pb_nicht_erklaert_cent",
+              "elstam_freibetrag",
+              "verlust.vortrag_festgestellt",
+              "antraege.verlustfeststellung",
+              "verlust.verzicht_ruecktrag_gesamt",
+              "verlust.verzicht_ruecktrag_so22",
+              "verlust.verzicht_ruecktrag_so23",
+              "antraege.spar_zulage",
+              "antraege.kist_kap",
+            ],
+            "type": "string",
+          },
+          "minItems": 1,
+          "type": "array",
         },
       },
       "required": [

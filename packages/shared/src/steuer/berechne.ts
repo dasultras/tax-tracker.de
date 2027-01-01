@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { addMonths, differenceInCalendarMonths, getYear, parseISO, startOfMonth } from "date-fns";
 import type { Entry } from "../contracts/entry";
 import { staetteKiName, type Profile } from "../contracts/profile";
-import { BERUF_PLACEHOLDER, type YearAngaben } from "../contracts/tax-year";
+import { isYearQuestionOpen, kapChecks, type YearAngaben } from "../contracts/tax-year";
 import { formatGermanDate } from "../german-date";
 import { bufaPlzHinweis, bundeslandAusBufa, bundeslandAusPlz } from "./bundesland";
 import type { RoundingMode } from "./felder";
@@ -32,7 +32,7 @@ function canonical(value: unknown): unknown {
 export function eingabenSha256(
   jahr: SupportedTaxYear,
   profile: Profile | null,
-  angaben: YearAngaben,
+  { confirmedNo: _confirmedNo, antraege, ...answers }: YearAngaben,
   entries: readonly TaxEntry[],
   allArbeitsmittel: readonly Arbeitsmittel[],
   kalender: KalenderSumme,
@@ -56,6 +56,8 @@ export function eingabenSha256(
       staetten: profile.staetten.map(({ ki_name: _kiName, von: _von, bis: _bis, ...staette }) => staette),
     };
   const { ohneAbwesenheit: _ohneAbwesenheit, ...elsterKalender } = kalender;
+  // INVARIANT: Declining an optional request leaves the ELSTER input unchanged.
+  const angaben = { ...answers, antraege: Object.fromEntries(Object.entries(antraege).filter(([, active]) => active)) };
   return createHash("sha256")
     .update(
       JSON.stringify(
@@ -300,10 +302,10 @@ export function berechne<P extends Profile | null>(
       text: "Das Datum der Lohnersatzleistung muss im gewählten Steuerjahr liegen.",
       ref: { entryIds: fremderLohnersatz.map(({ id }) => id) },
     });
-  if (year.angaben.beruf === BERUF_PLACEHOLDER)
+  if (isYearQuestionOpen(year.angaben, "beruf"))
     fehler.push({
       code: "beruf-fehlt",
-      text: "Dein Beruf fehlt. Ergänze ihn in den Jahresangaben.",
+      text: "Ergänze deinen Beruf in den Jahresangaben.",
       ref: { angabe: "beruf" },
     });
   if (year.angaben.ergaenzend !== "keine" && !year.angaben.ergaenzend_text) {
@@ -423,6 +425,7 @@ export function berechne<P extends Profile | null>(
       text: "Zur Steuerklasse 2 gehört der Entlastungsbetrag für Alleinerziehende. Er wird in der Anlage Kind beantragt. Die unterstützt Tax-Tracker noch nicht, deshalb fehlt er in der Erklärung.",
       ref: { entryIds: singleParentClasses.map(({ id }) => id) },
     });
+  const kirchensteuer: { ohneAbzug?: string; bankKonflikt?: string; antragKonflikt?: string } = {};
   if (profile) {
     if (profile.person.geburtsdatum > `${jahr}-12-31`)
       fehler.push({
@@ -466,31 +469,34 @@ export function berechne<P extends Profile | null>(
         text: "Laut Profil besteht für dieses Jahr Kirchensteuerpflicht, die Lohnsteuerbescheinigung enthält aber keine Kirchensteuer. Prüfe Zeile 6 der Bescheinigung und deine Religionsangaben.",
         ref: { profile: "religion" },
       });
-    if (
-      kistPflicht &&
-      !year.angaben.antraege.kist_kap &&
-      kapBescheinigungen.some(({ payload }) => payload.kapest_cent > 0 && payload.kist_cent === 0)
-    )
+    if (kistPflicht && kapBescheinigungen.some(({ payload }) => payload.kapest_cent > 0 && payload.kist_cent === 0))
+      kirchensteuer.ohneAbzug = ganzjaehrig
+        ? "Weist die Bank 0 € Kirchensteuer aus?"
+        : "Prüfe, wann du die Kapitalerträge erhalten hast.";
+    if (!kistPflicht && effectiveReligion.some(({ date }) => getYear(date) <= jahr)) {
+      kirchensteuer.antragKonflikt = "Prüfe deine Religionsangaben und den Antrag.";
+      if (kapBescheinigungen.some(({ payload }) => payload.kist_cent > 0))
+        kirchensteuer.bankKonflikt = "Prüfe die Kirchensteuer auf der Bankbescheinigung und deine Religionsangaben.";
+    }
+    if (kirchensteuer.ohneAbzug && !year.angaben.antraege.kist_kap)
       hinweise.push({
         code: "kap-kist-antrag",
         klasse: "B",
-        text: ganzjaehrig
-          ? "Mindestens eine Steuerbescheinigung weist Kapitalertragsteuer ohne Kirchensteuer aus. Bei Kirchensteuerpflicht (z. B. mit Sperrvermerk) ist die Festsetzung der Kirchensteuer auf Kapitalerträge erforderlich (§ 51a Abs. 2d EStG)."
-          : "Mindestens eine Steuerbescheinigung weist Kapitalertragsteuer ohne Kirchensteuer aus. Sofern die Erträge in Monaten mit Kirchensteuerpflicht zugeflossen sind, ist die Festsetzung der Kirchensteuer auf Kapitalerträge erforderlich (§ 51a Abs. 2d EStG).",
+        text: kirchensteuer.ohneAbzug,
         ref: { angabe: "antraege.kist_kap" },
       });
-    if (!kistPflicht && kapBescheinigungen.some(({ payload }) => payload.kist_cent > 0))
+    if (kirchensteuer.bankKonflikt)
       hinweise.push({
         code: "religion-kap-kist",
         klasse: "B",
-        text: "Mindestens eine Steuerbescheinigung enthält Kirchensteuer. Prüfe die Religionsangaben für dieses Jahr oder nutze die Überprüfung des Steuereinbehalts.",
+        text: kirchensteuer.bankKonflikt,
         ref: { profile: "religion" },
       });
-    if (!kistPflicht && year.angaben.antraege.kist_kap)
+    if (kirchensteuer.antragKonflikt && year.angaben.antraege.kist_kap)
       hinweise.push({
         code: "kap-kist-antrag-ohne-pflicht",
         klasse: "B",
-        text: "Die Festsetzung der Kirchensteuer auf Kapitalerträge ist angehakt, laut Profil besteht für dieses Jahr aber keine Kirchensteuerpflicht. Prüfe Antrag und Religionsangaben.",
+        text: kirchensteuer.antragKonflikt,
         ref: { angabe: "antraege.kist_kap" },
       });
   }
@@ -517,31 +523,20 @@ export function berechne<P extends Profile | null>(
   if (jahr >= 2026 && soVerkaeufe.length && year.angaben.krypto_ausserhalb_frist_cent === undefined)
     fehler.push({
       code: "krypto-ausserhalb-frist",
-      text: "Ergänze in der Web-App unter Jahresangaben die Summe der Verkaufspreise für Kryptowerte, die du länger als ein Jahr gehalten hast. Gab es keine solchen Verkäufe, trage 0 € ein.",
+      text: "Gib die Summe der Kryptoverkäufe nach über einem Jahr Haltedauer an. Sonst 0 €.",
       ref: { angabe: "krypto_ausserhalb_frist_cent" },
     });
   const fremdesJahr = soVerkaeufe.filter(({ payload }) => getYear(parseISO(payload.veraeussert_am)) !== jahr);
   const fremdesLeistungsJahr = soZufluesse.filter(
     ({ datum }) => datum !== undefined && getYear(parseISO(datum)) !== jahr,
   );
-  if (bescheinigtCent > 0 && !year.angaben.kap.guenstiger && !year.angaben.kap.ueberpruefung)
-    fehler.push({
-      code: "kap-antrag",
-      text: "Für Kapitalerträge mit Steuerabzug brauchst du die Günstigerprüfung oder die Überprüfung des Steuereinbehalts.",
-      ref: { angabe: "kap" },
-    });
-  if (year.angaben.kap.ueberpruefung && kapBescheinigungen.length === 0)
-    fehler.push({
-      code: "kap-ueberpruefung-ohne-bescheinigung",
-      text: "Für die Überprüfung des Steuereinbehalts brauchst du mindestens eine Jahressteuerbescheinigung.",
-      ref: { angabe: "kap.ueberpruefung" },
-    });
-  if (year.angaben.kap.guenstiger && sparerPbNichtErklaertCent > 0)
-    fehler.push({
-      code: "kap-guenstiger-sppb-nicht-erklaert",
-      text: "Bei der Günstigerprüfung müssen alle Kapitalerträge erklärt werden – der Sparer-Pauschbetrag für nicht erklärte Kapitalerträge muss 0 € sein.",
-      ref: { angabe: "kap.sparer_pb_nicht_erklaert_cent" },
-    });
+  const kapContext = {
+    hasKapCertificate: kapBescheinigungen.length > 0,
+    hasKapEntries: kapBescheinigungen.length + kapOhneAbzug.length > 0,
+  };
+  const kapCheck = kapChecks(year.angaben, bescheinigtCent > 0, kapContext);
+  fehler.push(...kapCheck.fehler);
+  if (kapCheck.hinweis) hinweise.push(kapCheck.hinweis);
   if (sparerPbCent > rates.sparer_pauschbetrag_cent)
     hinweise.push({
       code: "sparer-pauschbetrag",
@@ -820,12 +815,6 @@ export function berechne<P extends Profile | null>(
       norm: "§ 32d Abs. 3 Satz 3 EStG",
     },
     {
-      zutreffend: Boolean(year.angaben.antraege.kist_kap),
-      code: "kist-kap",
-      text: "Festsetzung der Kirchensteuer auf Kapitalerträge beantragt (bei Sperrvermerk Pflicht)",
-      norm: "§ 51a Abs. 2d EStG",
-    },
-    {
       zutreffend: year.angaben.verlust.vortrag_festgestellt,
       code: "verlustvortrag",
       text: "Verbleibender Verlustvortrag aus dem Vorjahr festgestellt",
@@ -847,6 +836,9 @@ export function berechne<P extends Profile | null>(
   };
 
   return {
+    bescheinigtCent,
+    kapContext,
+    kirchensteuer,
     eingaben: {
       profile,
       angaben: year.angaben,

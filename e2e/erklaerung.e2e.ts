@@ -1,7 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { defaultAngaben } from "../packages/shared/src/contracts/tax-year";
 import { loginWithNotice } from "./eric-notice";
 import { capturePrMedia } from "./pr-media";
+import { saveYear } from "./save-year";
 
 async function loginWithProfile(page: Page, user?: RegExp) {
   await loginWithNotice(page, user);
@@ -24,22 +26,10 @@ async function loginWithProfile(page: Page, user?: RegExp) {
 }
 
 async function saveBeruf(page: Page, jahr: number, beruf = "Entwicklung") {
-  const response = await page.request.put(`/api/v1/years/${jahr}`, {
-    data: {
-      beruf,
-      antraege: {},
-      elstam_freibetrag: false,
-      ergaenzend: "keine",
-      belege_nachgereicht: false,
-      kap: { guenstiger: false, ueberpruefung: false },
-      verlust: {
-        vortrag_festgestellt: false,
-        verzicht_ruecktrag_gesamt: false,
-        verzicht_ruecktrag_so22: false,
-        verzicht_ruecktrag_so23: false,
-      },
-    },
-  });
+  const path = `/api/v1/years/${jahr}`;
+  const year = await page.request.get(path);
+  const expected = year.status() === 404 ? defaultAngaben : (await year.json()).angaben;
+  const response = await page.request.put(path, { data: { ...defaultAngaben, beruf, expected } });
   expect(response.ok()).toBe(true);
 }
 
@@ -67,12 +57,12 @@ const entry = {
 test("prüft 2026 nach der ausdrücklichen Angabe zu länger gehaltenen Kryptowerten", async ({ page }) => {
   await loginWithProfile(page);
   await page.goto("/app?jahr=2025");
-  await expect(page.getByLabel("Summe der Verkaufspreise")).toHaveCount(0);
+  const amount = page.getByRole("textbox", { name: /Verkäufe nach über 1 Jahr/ });
+  await expect(amount).toHaveCount(0);
   await page.goto("/app?jahr=2026");
-  await expect(page.getByLabel("Summe der Verkaufspreise")).toHaveValue("");
+  await expect(amount).toHaveValue("");
   await page.getByLabel("Beruf", { exact: true }).fill("Entwicklung");
-  await page.getByRole("button", { name: "Jahresangaben speichern" }).click();
-  await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
+  await saveYear(page);
   const path = "/api/v1/years/2026";
   const created = await page.request.post(`${path}/entries`, {
     data: {
@@ -99,14 +89,12 @@ test("prüft 2026 nach der ausdrücklichen Angabe zu länger gehaltenen Kryptowe
     await expect(page.getByRole("heading", { name: "Erklärung 2026" })).toBeVisible();
     expect((await page.request.post(`${path}/validate`)).status()).toBe(422);
     await page.getByRole("link", { name: "Zu den Jahresangaben" }).click();
-    const amount = page.getByLabel("Summe der Verkaufspreise");
     await expect(amount).toBeFocused();
     await expect(amount).toHaveValue("");
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
     await capturePrMedia(page, "kryptowerte-2026");
     await amount.fill("0");
-    await page.getByRole("button", { name: "Jahresangaben speichern" }).click();
-    await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
+    await saveYear(page);
     await page.goto("/app/erklaerung?jahr=2026");
     await page.getByRole("button", { name: "Jetzt mit ELSTER prüfen" }).click();
     await expect(page.getByText("Geprüft", { exact: true })).toBeVisible();
@@ -220,7 +208,9 @@ test("zeigt ELSTER-Fehler mit Feldnamen und direkt am Feld in Profil und Jahresa
       person: { ...profile.person, titel: "Mockfehler" },
     };
     expect((await page.request.put("/api/v1/profile", { data: withTitle })).ok()).toBe(true);
-    expect((await page.request.put(path, { data: { ...angaben, beruf: "Mockfehler" } })).ok()).toBe(true);
+    expect((await page.request.put(path, { data: { ...angaben, beruf: "Mockfehler", expected: angaben } })).ok()).toBe(
+      true,
+    );
 
     await page.goto("/app/erklaerung?jahr=2025");
     await page.getByRole("button", { name: "Jetzt mit ELSTER prüfen" }).click();
@@ -272,15 +262,16 @@ test("zeigt ELSTER-Fehler mit Feldnamen und direkt am Feld in Profil und Jahresa
     await capturePrMedia(page, "elster-fehler-an-jahresangabe");
     await job.fill("Entwickler");
     const yearRecheck = recheckResponse(page);
-    await page.getByRole("button", { name: "Jahresangaben speichern" }).click();
+    await saveYear(page);
     expect(await yearRecheck).toEqual([]);
     await expect(job).toHaveAttribute("aria-invalid", "false");
 
     await page.goto("/app?jahr=2025&feld=kap.sparer_pb_nicht_erklaert_cent");
-    await expect(page.getByLabel(/^Genutzter Sparer-Pauschbetrag/)).toBeFocused();
+    await expect(page.getByRole("textbox", { name: /^Pauschbetrag für übrige Erträge/ })).toBeFocused();
   } finally {
     await page.request.put("/api/v1/profile", { data: profile });
-    await page.request.put(path, { data: angaben });
+    const { angaben: expected } = await (await page.request.get(path)).json();
+    expect((await page.request.put(path, { data: { ...angaben, expected } })).ok()).toBe(true);
     await page.request.delete(`${path}/entries/${id}`);
   }
 });
@@ -558,14 +549,13 @@ test("zeigt vor dem Senden die Zusammenfassung und verlangt einen Beruf", async 
   const start = page.getByRole("button", { name: "Verbindlich senden …" });
   await page.getByRole("radio", { name: /Verbindlich an ELSTER senden/ }).check();
   await expect(start).toBeDisabled();
-  const missing = page.getByRole("listitem").filter({ hasText: "Dein Beruf fehlt. Ergänze ihn in den Jahresangaben." });
+  const missing = page.getByRole("listitem").filter({ hasText: "Ergänze deinen Beruf in den Jahresangaben." });
   await capturePrMedia(page, "beruf-fehlt");
   await missing.getByRole("link", { name: "Zu den Jahresangaben" }).click();
   const job = page.getByLabel("Beruf", { exact: true });
   await expect(job).toBeFocused();
   await job.fill("Entwicklung");
-  await page.getByRole("button", { name: "Jahresangaben speichern" }).click();
-  await expect(page.getByText("Jahresangaben gespeichert.")).toBeVisible();
+  await saveYear(page);
 
   await page.goto(`/app/erklaerung?jahr=${jahr}`);
   const dialog = page.getByRole("alertdialog");

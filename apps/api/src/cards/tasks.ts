@@ -1,20 +1,8 @@
-import { requestValues, taskCard } from "@tax-tracker/shared/contracts/cards";
-import {
-  app,
-  button,
-  el,
-  externalLink,
-  icon,
-  main,
-  refreshFailed,
-  refreshOnVisible,
-  reportChange,
-  row,
-  success,
-} from "./ui";
+import { taskCard } from "@tax-tracker/shared/contracts/cards";
+import { annualForm } from "./annual";
+import { app, el, externalLink, icon, main, refreshFailed, refreshOnVisible, row, success } from "./ui";
 
 type Task = ReturnType<typeof taskCard.parse>;
-type Requests = Extract<Task, { antraege: object }>;
 
 function action(label: string, url: string) {
   if (!app.getHostCapabilities()?.serverTools) return el("p", "notice address", url);
@@ -27,21 +15,22 @@ export async function showTask(initial: Task, signal: AbortSignal) {
   const args = "jahr" in initial ? { jahr: initial.jahr } : {};
   let current = initial;
   let busy = false;
-  let dirty = false;
+  let dirty: (() => boolean) | undefined;
   await refreshOnVisible(signal, refresh);
 
   async function refresh(feedback = "") {
-    if (busy || dirty) return;
+    if (busy || dirty?.()) return;
     busy = true;
     const tools = app.getHostCapabilities()?.serverTools;
     const result = tools && (await app.callServerTool({ name, arguments: args }).catch(() => null));
     busy = false;
-    if (signal.aborted || dirty) return;
+    if (signal.aborted || dirty?.()) return;
     const fresh = taskCard.safeParse(result?.isError ? null : result?.structuredContent);
     if (fresh.success) current = fresh.data;
     const card = el("article");
     if ("antraege" in current) {
-      requests(card, current, fresh.success && result?.["_meta"]?.canWrite === true, feedback);
+      const editable = fresh.success && result?.["_meta"]?.canWrite === true;
+      dirty = annualForm(card, current, editable, signal, refresh, feedback);
     } else if ("entries" in current) {
       const { entries, jahr, url, locked } = current;
       card.append(el("h2", "", `Bescheinigungen ${jahr}`));
@@ -76,84 +65,5 @@ export async function showTask(initial: Task, signal: AbortSignal) {
     }
     if (tools && !fresh.success) card.append(el("p", "hint sub", refreshFailed));
     main.replaceChildren(card);
-  }
-
-  function requests(card: HTMLElement, data: Requests, editable: boolean, feedback = "") {
-    const { jahr, kap, antraege } = data;
-    const notice = el("p", "notice", feedback);
-    notice.role = "status";
-    const list = el("div", "steps");
-    const save = button("Speichern", "primary", submit);
-    save.disabled = true;
-    const changes: Partial<typeof antraege & typeof kap> = {};
-    for (const [key, label] of [
-      ["spar_zulage", "Arbeitnehmer-Sparzulage beantragen"],
-      ["kist_kap", "Kirchensteuer auf Kapitalerträge festsetzen lassen"],
-      ["guenstiger", "Günstigerprüfung beantragen"],
-      ["verlustfeststellung", "Verbleibenden Verlustvortrag feststellen lassen"],
-    ] as const) {
-      const input = el("input");
-      input.type = "checkbox";
-      input.role = "switch";
-      input.disabled = !editable;
-      const saved = key === "guenstiger" ? kap[key] : (antraege[key] ?? false);
-      input.checked = saved;
-      input.addEventListener("change", () => {
-        if (input.checked === saved) delete changes[key];
-        else changes[key] = input.checked;
-        dirty = Object.keys(changes).length > 0;
-        save.disabled = !dirty;
-        notice.textContent = "";
-      });
-      list.append(el("label", "", label, input));
-    }
-    card.replaceChildren(el("h2", "", `Anträge ${jahr}`), list);
-    if (editable) card.append(el("div", "actions", save));
-    if (editable || feedback) card.append(notice);
-
-    async function submit() {
-      const { guenstiger, ...rest } = changes;
-      card.inert = true;
-      notice.textContent = "Wird gespeichert …";
-      const result = await app
-        .callServerTool({
-          name: "update_year_angaben",
-          arguments: {
-            jahr,
-            ...(Object.keys(rest).length ? { antraege: rest } : {}),
-            ...(guenstiger !== undefined ? { kap: { guenstiger } } : {}),
-          },
-        })
-        .catch(() => null);
-      if (signal.aborted) return;
-      card.inert = false;
-      const value = result?.structuredContent;
-      if (
-        result?.isError &&
-        value &&
-        typeof value === "object" &&
-        "message" in value &&
-        typeof value.message === "string"
-      ) {
-        notice.textContent = value.message;
-        if ("status" in value && value.status === 409) {
-          dirty = false;
-          await refresh(value.message);
-        }
-        return;
-      }
-      const updated = requestValues.safeParse(
-        value && typeof value === "object" && "angaben" in value ? value.angaben : null,
-      );
-      if (!updated.success || result?.isError) {
-        notice.textContent = "Keine Bestätigung erhalten. Prüfe die Anträge im Chat.";
-        return;
-      }
-      dirty = false;
-      current = { jahr, ...updated.data };
-      requests(card, current, true, "Anträge gespeichert.");
-      const summary = Object.entries(changes).map(([field, checked]) => `${field} ${checked ? "an" : "aus"}`);
-      reportChange(`Anträge für ${jahr} gespeichert (${summary.join(", ")}).`);
-    }
   }
 }

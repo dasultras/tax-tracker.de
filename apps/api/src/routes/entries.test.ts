@@ -7,7 +7,7 @@ import { createSessions, request as apiRequest, responseString as stringField, u
 import { database } from "../db";
 import { createEntry, listEntries, updateEntry } from "../services/entries";
 import { saveProfile } from "../services/profile";
-import { submittingTaxYears } from "../services/tax-years";
+import { patchTaxYearAngaben, submittingTaxYears } from "../services/tax-years";
 
 useTestDatabase();
 
@@ -93,7 +93,7 @@ describe("tax years and entries", () => {
     expect((await request("/2022", "PUT", { ...angaben, beruf: "" })).status).toBe(422);
     expect((await request("/2022", "PUT", angaben)).status).toBe(200);
     expect((await request("/2023", "PUT", angaben)).status).toBe(200);
-    const updated = await request("/2022", "PUT", { ...angaben, beruf: "Berater" });
+    const updated = await request("/2022", "PUT", { ...angaben, beruf: "Berater", expected: angaben });
     expect(updated.status).toBe(200);
     expect(await (await request("/2022")).json()).toMatchObject({
       jahr: 2022,
@@ -106,6 +106,19 @@ describe("tax years and entries", () => {
     expect((await request("/2022", "DELETE")).status).toBe(204);
     expect((await request("/2023", "DELETE")).status).toBe(204);
     expect((await request("/2022")).status).toBe(404);
+  });
+
+  test("rejects stale annual answers even when the only change is an explicit no in chat", async () => {
+    const path = "/2026";
+    patchTaxYearAngaben(sessions.Alice.user.id, 2026, { elstam_freibetrag: false });
+    expect((await request(path, "PUT", angaben)).status).toBe(409);
+    expect((await request(path, "PUT", { ...angaben, expected: defaultAngaben })).status).toBe(409);
+    const current = { ...defaultAngaben, confirmedNo: ["elstam_freibetrag"] };
+    expect(await (await request(path)).json()).toMatchObject({ angaben: current });
+    expect((await request(path, "PUT", { ...angaben, expected: current })).status).toBe(200);
+    expect((await request(path, "DELETE")).status).toBe(204);
+    expect((await request(path, "PUT", { ...angaben, expected: current })).status).toBe(409);
+    expect((await request(path)).status).toBe(404);
   });
 
   test("captures all M2 kinds, filters by kind and calculates previews", async () => {
@@ -359,7 +372,7 @@ describe("tax years and entries", () => {
     try {
       expect(await (await request(path)).json()).toMatchObject({ status: locked ? "uebermittelt" : "entwurf" });
       expect((await request(`${path}/entries`)).status).toBe(200);
-      expect((await request(path, "PUT", angaben)).status).toBe(locked ? 409 : 200);
+      expect((await request(path, "PUT", { ...angaben, expected: angaben })).status).toBe(locked ? 409 : 200);
       expect((await request(`${path}/entries`, "POST", offen)).status).toBe(locked ? 409 : 200);
       expect((await request(`${path}/entries/${id}`, "PUT", offen, "Alice", updatedAt)).status).toBe(
         locked ? 409 : 200,

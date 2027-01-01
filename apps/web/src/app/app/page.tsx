@@ -1,6 +1,6 @@
 import { SignInSuccess } from "@/components/auth/sign-in-sheet";
 import { ScreenHeader, Surface, SurfaceTitle } from "@/components/app/screen";
-import { loadElsterErrors, loadTaxYear, requestTaxYear } from "@/components/app/tax-year-data";
+import { loadFieldValidation, loadTaxYear, requestTaxYear } from "@/components/app/tax-year-data";
 import { YearAngabenForm } from "@/components/app/year-angaben-form";
 import { TransmittedNotice } from "@/components/app/tax-year";
 import { Amount, FreigrenzeMark } from "@/components/data-marks";
@@ -33,9 +33,10 @@ export default async function UebersichtPage({
 }) {
   const params = await searchParams;
   const jahr = await requestTaxYear(params.jahr);
-  const [year, elsterErrors] = await Promise.all([
+  const focus = typeof params.feld === "string" ? params.feld : undefined;
+  const [year, { errors, jahrescheck }] = await Promise.all([
     loadTaxYear(jahr),
-    loadElsterErrors(jahr, (ref) => ("angabe" in ref ? ref.angabe : undefined)),
+    loadFieldValidation(jahr, (ref) => ("angabe" in ref ? ref.angabe : undefined)),
   ]);
 
   const summary = year?.summary;
@@ -112,6 +113,10 @@ export default async function UebersichtPage({
                 Lohnsteuerbescheinigung erfassen
               </Link>
             </p>
+          ) : !locked && (jahrescheck?.kirchensteuer?.ohneAbzug || year?.angaben.antraege.kist_kap) ? (
+            <p className="mt-2 text-sm text-muted-foreground">
+              Für die Kirchensteuer auf Kapitalerträge kann eine eigene Erklärungspflicht gelten.
+            </p>
           ) : (
             <p className="mt-2 text-sm text-muted-foreground">
               Aus deinen erfassten Angaben ergibt sich keine Abgabepflicht.
@@ -120,7 +125,7 @@ export default async function UebersichtPage({
         </Surface>
       ) : null}
 
-      <div className="grid items-start gap-6 lg:grid-cols-[3fr_2fr]">
+      <div className="grid items-start gap-6 lg:grid-cols-[2fr_3fr]">
         <Surface aria-labelledby="anlage-n-titel">
           <SurfaceTitle id="anlage-n-titel">Anlage N</SurfaceTitle>
           <dl className="mt-2 divide-y">
@@ -169,21 +174,15 @@ export default async function UebersichtPage({
         </Surface>
 
         <Surface aria-labelledby="jahresangaben-titel">
-          <SurfaceTitle id="jahresangaben-titel">Jahresangaben</SurfaceTitle>
-          {year || jahr >= 2026 ? (
-            <YearAngabenForm
-              key={jahr}
-              jahr={jahr}
-              angaben={year?.angaben ?? { ...defaultAngaben, beruf: "" }}
-              locked={locked}
-              elsterErrors={elsterErrors}
-              focus={typeof params.feld === "string" ? params.feld : undefined}
-            />
-          ) : (
-            <p className="mt-2 text-sm text-muted-foreground">
-              Du kannst die Jahresangaben bearbeiten, sobald du deinen ersten Eintrag erfasst hast.
-            </p>
-          )}
+          <YearAngabenForm
+            key={`${jahr}-${focus ?? ""}`}
+            jahr={jahr}
+            angaben={year?.angaben ?? defaultAngaben}
+            locked={locked}
+            elsterErrors={errors}
+            check={jahrescheck}
+            focus={focus}
+          />
         </Surface>
       </div>
 

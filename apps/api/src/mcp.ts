@@ -34,9 +34,10 @@ import {
   mcpYearInput,
   TAX_YEAR_RANGE,
 } from "@tax-tracker/shared/contracts/mcp";
-import { defaultAngaben, type YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
+import { kapEntryHint, openRequests, type YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
 import { parseEnv } from "@tax-tracker/shared/env";
 import { DEFAULT_TAX_YEAR, JAHRESWERTE } from "@tax-tracker/shared/steuer/jahreswerte";
+import { requestHelp } from "@tax-tracker/shared/year-help";
 import { constantTimeEqual, makeSignature } from "better-auth/crypto";
 import { createInsufficientScopeError } from "better-auth/oauth2";
 import { Elysia } from "elysia";
@@ -51,16 +52,25 @@ import {
   getJahreswerteNormen,
   JAHRESWERTE_HINWEISE,
   REFERENCE_TOPICS,
+  REQUEST_GUIDANCE,
   STBERG_HINWEIS,
   TAX_INSTRUCTIONS,
   TAX_REFERENCES,
+  YEAR_GUIDANCE,
   referenceText,
 } from "./mcp-reference";
 import { hasActiveCertificate } from "./services/certificates";
 import { hasAcknowledgedEricNotice } from "./services/eric-notice";
 import { createUploadUrl } from "./services/document-uploads";
 import { listDocuments } from "./services/documents";
-import { assertNotRedacted, createEntry, deleteEntry, entryTextFields, updateEntry } from "./services/entries";
+import {
+  assertNotRedacted,
+  createEntry,
+  deleteEntry,
+  entryTextFields,
+  REDACTED,
+  updateEntry,
+} from "./services/entries";
 import { getHealth } from "./services/health";
 import { addAusnahme, addRegel, deleteAusnahme, deleteRegel } from "./services/kalender";
 import { getProfileStatus, profilesForRedaction } from "./services/profile";
@@ -233,15 +243,16 @@ function saveInput(
   return result.data;
 }
 
-const redactedFields = new Set(["titel", "filename", ...entryTextFields]);
+const redactedFields = new Set(["titel", "filename", "beruf", ...entryTextFields]);
 
 function toolContent(db: YearReader, userId: string, data: object): CallToolResult {
   let redact: ReturnType<typeof createRedactor> | undefined;
-  const { _meta, ...fields }: object & { _meta?: Record<string, unknown> } = data;
-  const text = JSON.stringify(fields, (key, value: unknown) => {
+  const { _meta, ...fields }: object & { _meta?: Record<string, unknown>; jahrescheck?: object } = data;
+  const text = JSON.stringify(fields, function (key, value: unknown) {
     if (typeof value !== "string" || !redactedFields.has(key)) return value;
     redact ??= createRedactor(profilesForRedaction(userId, db));
-    return redact(value);
+    const safe = redact(value);
+    return this === fields.jahrescheck && key === "beruf" && safe.includes(REDACTED) ? undefined : safe;
   });
   return { content: [{ type: "text", text }], structuredContent: JSON.parse(text), _meta };
 }
@@ -401,24 +412,31 @@ function registerTaxReadTools(server: McpServer, userId: string, canWrite: boole
     {
       _meta: { ui: cardUi },
       title: "Anträge für das Steuerjahr",
-      description:
-        "Zeigt vier Anträge zur Auswahl. Weise den Nutzer darauf hin, seine Auswahl in der Karte mit „Speichern“ zu bestätigen. Ohne Karte nur nach ausdrücklicher Auswahl per update_year_angaben ändern.",
+      description: `${REQUEST_GUIDANCE} offen nennt unbeantwortete Anträge, false ist dort kein Nein. Ohne Karte erst nach Bestätigung mit update_year_angaben speichern.`,
       inputSchema: mcpInput(mcpYearInput),
       annotations: readOnly,
     },
     ({ jahr }) =>
       readToolResult(userId, (tx) => {
-        const year = findTaxYear(tx, userId, jahr);
-        const { antraege, kap } = year?.angaben ?? defaultAngaben;
+        const {
+          eingaben: { angaben },
+          view: { jahrescheck },
+          locked,
+        } = readYearValidation(tx, userId, jahr);
+        const { antraege, kap } = angaben;
         return {
           jahr,
+          sparzulageHinweis: jahrescheck.sparzulageHinweis,
+          guenstigerHinweis: locked || jahrescheck.hasKapEntries ? undefined : kapEntryHint,
           antraege: {
             spar_zulage: antraege.spar_zulage ?? false,
             kist_kap: antraege.kist_kap ?? false,
             verlustfeststellung: antraege.verlustfeststellung ?? false,
           },
           kap: { guenstiger: kap.guenstiger },
-          _meta: { canWrite: cardWritable(tx, year?.id, canWrite) },
+          offen: openRequests(angaben),
+          hilfen: requestHelp,
+          _meta: { canWrite: canWrite && !locked },
         };
       }),
   );
@@ -498,7 +516,7 @@ function registerTaxReadTools(server: McpServer, userId: string, canWrite: boole
       _meta: { ui: cardUi },
       title: "Steuerjahr, Vorschau und Versandstatus",
       description:
-        "Die Jahreskarte zeigt Status, Summen, Veranlagungsart, Gründe und Frist. Mit jahr auch Jahresangaben, Profilstatus, Vorschau und Feldherleitung inkl. Vorjahres-AfA. submission zeigt nur die letzte Prüfung. Für den Versand zählt versand. Mit jahr aufrufen für Freitext unter „Ergänzende Angaben“ und Krypto-Jahresangaben (yearUrl) oder PDF, Versand und vorhandenes Protokoll (declarationUrl). Nur der Nutzer öffnet Links und sendet. Nie den Browser steuern.",
+        "Öffne mit jahr die Jahreskarte. Unter „Offene Angaben klären“ kann der Nutzer Beruf, Freibetrag, Verluste, Anträge und Anlage KAP prüfen und als Entwurf speichern. Nicht erneut schreiben. Ohne Karte nutze jahrescheck und nach Bestätigung update_year_angaben. submission zeigt die Prüfung, versand den Versandstatus. Für Freitext und Krypto-Jahresangaben zeige yearUrl, für PDF, Versand und Protokoll declarationUrl. Nur der Nutzer öffnet Links und sendet. Nie den Browser steuern.",
       inputSchema: mcpInput(mcpOptionalYearInput),
       annotations: readOnly,
     },
@@ -509,7 +527,7 @@ function registerTaxReadTools(server: McpServer, userId: string, canWrite: boole
           return { years: years.map(({ jahr: year, status, summary }) => ({ jahr: year, status, summary })) };
         });
       return readToolResult(userId, (tx) => {
-        const { eingaben, entries, view } = readYearValidation(tx, userId, jahr);
+        const { eingaben, entries, view, locked } = readYearValidation(tx, userId, jahr);
         const {
           status,
           hasProfile,
@@ -523,6 +541,7 @@ function registerTaxReadTools(server: McpServer, userId: string, canWrite: boole
         return {
           jahr,
           angaben: redactYearAngaben(eingaben.angaben),
+          jahrescheck: view.jahrescheck,
           yearUrl: new URL(`/app?jahr=${jahr}`, WEB_ORIGIN).href,
           declarationUrl: new URL(`/app/erklaerung?jahr=${jahr}`, WEB_ORIGIN).href,
           versand: {
@@ -536,7 +555,11 @@ function registerTaxReadTools(server: McpServer, userId: string, canWrite: boole
           herleitung,
           serverMeldungen: redactServerMeldungen(serverMeldungen),
           submission: redactSubmission(submission),
-          _meta: { valid: submission?.valid },
+          _meta: {
+            valid: submission?.valid,
+            canWrite: canWrite && !locked,
+            hasKapCertificate: view.jahrescheck.hasKapCertificate,
+          },
         };
       });
     },
@@ -747,7 +770,7 @@ function registerTaxWriteTools(
     {
       title: "Jahresangaben aktualisieren",
       description:
-        "Ändert nur angegebene Jahresfelder. Anträge über get_antraege bestätigen lassen. Anträge und Verzicht nur nach ausdrücklicher Bestätigung setzen. ELStAM-Freibetrag und festgestellter Verlustvortrag können die Abgabepflicht ändern. Fristen über get_jahreswerte(jahr) prüfen. Freitext und Krypto-Jahresangaben ergänzt der Nutzer selbst über yearUrl aus get_year_status(jahr).",
+        "Speichere nur ausdrücklich bestätigte Änderungen. Nutze für Jahresangaben die Karte get_year_status(jahr), für einzelne Anträge get_antraege. Verzicht auf Verlustrücktrag ausdrücklich bestätigen lassen. Einzelne Antworten mit zuruecknehmen wieder öffnen. ELStAM-Freibetrag und festgestellter Verlustvortrag können die Abgabepflicht ändern. Fristen über get_jahreswerte(jahr) prüfen. Freitext und Krypto-Jahresangaben ergänzt der Nutzer selbst über yearUrl aus get_year_status(jahr).",
       inputSchema: mcpInput(mcpUpdateYearAngabenInput),
       annotations: destructive,
     },
@@ -755,12 +778,14 @@ function registerTaxWriteTools(
       toolResult(
         userId,
         async () => {
+          if (patch.beruf?.includes(REDACTED)) throw new TaxYearError(422, "Gib den Beruf ohne geschwärzte Teile an.");
           const updated = patchTaxYearAngaben(userId, jahr, patch);
           if (!canReadTax) return { jahr, updated: true };
-          const { status, vorschau, serverMeldungen } = await getValidation(userId, jahr);
+          const { status, vorschau, serverMeldungen, jahrescheck } = await getValidation(userId, jahr);
           return {
             jahr,
             angaben: redactYearAngaben(updated.angaben),
+            jahrescheck,
             status,
             vorschau,
             serverMeldungen: redactServerMeldungen(serverMeldungen),
@@ -909,9 +934,9 @@ function registerPrompts(server: McpServer) {
             text: [
               `Prüfe den aktuellen Stand für das Steuerjahr ${jahr}.`,
               "1. Rufe get_year_status, get_jahreswerte, list_entries, list_documents und get_kalender für dieses Jahr auf.",
-              "Zeige mir get_antraege, damit ich meine Auswahl in der Karte bestätige.",
+              YEAR_GUIDANCE,
               "Rufe bei Bedarf get_bescheinigungen oder get_profile_status auf. Zeige mir den Link. Ich öffne ihn selbst.",
-              "2. Fasse Veranlagungsart (Pflicht/Antrag samt Gründen und Frist), offene Einträge (kind='offen'), unverknüpfte Belege, fehlende Jahresangaben (update_year_angaben) und serverMeldungen übersichtlich zusammen.",
+              "2. Fasse Veranlagungsart (Pflicht/Antrag samt Gründen und Frist), offene Einträge (kind='offen'), unverknüpfte Belege, offene Jahresangaben (jahrescheck.offen) und serverMeldungen übersichtlich zusammen.",
               "3. Frage vor einer ELSTER-Prüfung (validate_year) nach, ob fehlende Angaben zuerst ergänzt werden sollen. Frage keine Stammdaten ab und steuere keinen Browser. Für Freitext, PDF und Versand zeige mir den passenden Link aus get_year_status(jahr).",
               STBERG_HINWEIS,
             ].join("\n"),

@@ -8,7 +8,13 @@ import {
 import { EntrySchema, type Entry } from "@tax-tracker/shared/contracts/entry";
 import type { TaxYearAngabenPatch } from "@tax-tracker/shared/contracts/mcp";
 import { findFahrtStrecke, type KalenderSumme } from "@tax-tracker/shared/steuer/kalender";
-import { defaultAngaben, YearAngabenSchema, type YearAngaben } from "@tax-tracker/shared/contracts/tax-year";
+import {
+  answerValues,
+  mergeYearAnswers,
+  defaultAngaben,
+  YearAngabenSchema,
+  type YearAngaben,
+} from "@tax-tracker/shared/contracts/tax-year";
 import { entries, taxYears } from "@tax-tracker/shared/db/schema";
 import {
   arbeitsmittelEffect,
@@ -101,6 +107,16 @@ export function wasSent(db: YearReader, yearId: string): boolean {
   return sent !== undefined;
 }
 
+export function previousYearContext(db: YearReader, userId: string, jahr: number, angaben: YearAngaben) {
+  const prior = supportedTaxYearSchema.safeParse(jahr - 1);
+  const previous = prior.success ? findTaxYear(db, userId, prior.data) : undefined;
+  const sparzulageHinweis =
+    angaben.antraege.spar_zulage === undefined && previous?.angaben.antraege.spar_zulage && wasSent(db, previous.id)
+      ? `Hattest du ${jahr} wieder vermögenswirksame Leistungen?`
+      : undefined;
+  return { previous: previous?.angaben, sparzulageHinweis };
+}
+
 function readArbeitsmittel(db: YearReader, owner: { userId: string } | { yearId: string }) {
   return db.query.entries
     .findMany({
@@ -179,12 +195,14 @@ export function ensureTaxYear(userId: string, jahr: number): TaxYear {
   });
 }
 
-export function upsertTaxYear(userId: string, jahr: number, angaben: YearAngaben): TaxYear {
+export function upsertTaxYear(userId: string, jahr: number, angaben: YearAngaben, expected = defaultAngaben): TaxYear {
   if (jahr < 2026 && angaben.krypto_ausserhalb_frist_cent !== undefined)
     throw new TaxYearError(422, "Verkaufspreise außerhalb der Jahresfrist sind erst ab 2026 vorgesehen.");
   return database.transaction(
     (tx) => {
       const year = findTaxYear(tx, userId, jahr);
+      if (!isDeepStrictEqual(year?.angaben ?? defaultAngaben, expected))
+        throw new ConflictError("Die Jahresangaben haben sich geändert. Lade die Seite neu.");
       if (!year) return insertTaxYear(tx, userId, jahr, angaben);
       assertTaxYearWritable(tx, year.id);
       database.$client.run("update tax_years set angaben = ? where id = ?", [JSON.stringify(angaben), year.id]);
@@ -195,33 +213,25 @@ export function upsertTaxYear(userId: string, jahr: number, angaben: YearAngaben
 }
 
 export function patchTaxYearAngaben(userId: string, jahr: number, patch: TaxYearAngabenPatch): TaxYear {
+  const values = answerValues(patch);
+  const conflict = patch.zuruecknehmen?.find((field) => values[field] !== undefined);
+  if (conflict)
+    throw new TaxYearError(422, `Setze ${conflict} oder nimm die Antwort zurück. Beides zugleich geht nicht.`);
   return database.transaction(
     (tx) => {
       const existing = findTaxYear(tx, userId, jahr);
       if (existing) assertTaxYearWritable(tx, existing.id);
       const current = existing?.angaben ?? defaultAngaben;
-      const sparerPbNicht =
-        patch.kap && "sparer_pb_nicht_erklaert_cent" in patch.kap
-          ? (patch.kap.sparer_pb_nicht_erklaert_cent ?? undefined)
-          : current.kap.sparer_pb_nicht_erklaert_cent;
-      if (patch.kap?.guenstiger && sparerPbNicht && patch.kap.sparer_pb_nicht_erklaert_cent === undefined)
+      const merged = mergeYearAnswers(current, patch);
+      if (
+        patch.kap?.guenstiger &&
+        merged.kap.sparer_pb_nicht_erklaert_cent &&
+        patch.kap.sparer_pb_nicht_erklaert_cent === undefined
+      )
         throw new TaxYearError(
           422,
-          "Für die Günstigerprüfung musst du alle Kapitalerträge erklären. Prüfe den Sparer-Pauschbetrag für nicht erklärte Erträge in den Jahresangaben.",
+          "Gib für die Günstigerprüfung alle Kapitalerträge an. Prüfe den Sparer-Pauschbetrag in den Jahresangaben.",
         );
-      const merged: YearAngaben = {
-        ...current,
-        ...(patch.beruf !== undefined ? { beruf: patch.beruf } : {}),
-        ...(patch.elstam_freibetrag !== undefined ? { elstam_freibetrag: patch.elstam_freibetrag } : {}),
-        ...(patch.belege_nachgereicht !== undefined ? { belege_nachgereicht: patch.belege_nachgereicht } : {}),
-        antraege: { ...current.antraege, ...patch.antraege },
-        kap: {
-          guenstiger: patch.kap?.guenstiger ?? current.kap.guenstiger,
-          ueberpruefung: patch.kap?.ueberpruefung ?? current.kap.ueberpruefung,
-          ...(sparerPbNicht !== undefined ? { sparer_pb_nicht_erklaert_cent: sparerPbNicht } : {}),
-        },
-        verlust: { ...current.verlust, ...patch.verlust },
-      };
       const parsed = YearAngabenSchema.safeParse(merged);
       if (!parsed.success) throw new TaxYearError(422, "Ungültige Jahresangaben.");
       if (!existing) return insertTaxYear(tx, userId, jahr, parsed.data);
