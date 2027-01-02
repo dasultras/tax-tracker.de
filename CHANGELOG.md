@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.0](https://github.com/dasultras/tax-tracker.de/compare/v0.1.0...v0.2.0) (2027-01-02)
+
+
+### Features
+
+* **app:** clarify ELSTER submission receipts and digital tax assessments ([#217](https://github.com/dasultras/tax-tracker.de/issues/217)) ([9c4c25c](https://github.com/dasultras/tax-tracker.de/commit/9c4c25cfe3393ede870bc2ef18dd600fe6fc9441))
+* **tax:** ask about church tax refunds from earlier assessments ([#219](https://github.com/dasultras/tax-tracker.de/issues/219)) ([4e42deb](https://github.com/dasultras/tax-tracker.de/commit/4e42deb703673c1008e6f60423b7887d5b949dcf))
+
+
+### Bug Fixes
+
+* **elster:** clarify that a test transmission does not file the return ([#221](https://github.com/dasultras/tax-tracker.de/issues/221)) ([8cc6b29](https://github.com/dasultras/tax-tracker.de/commit/8cc6b29d82671be2eb813421ceab5a3f44df4b0c))
+
 ## 0.1.0 (2027-01-01)
 
 
