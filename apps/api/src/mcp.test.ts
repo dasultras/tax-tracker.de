@@ -2623,16 +2623,19 @@ describe("MCP tools", () => {
     }
   });
 
+  const successfulTest = "Testübermittlung erfolgreich. Noch nicht abgegeben.";
   test.each([
-    ["sende", 0, "uebermittelt"],
-    ["sende", USER_CONFIRMED_ERIC_CODE, "uebermittelt"],
-    ["sende", UNCONFIRMED_ERIC_CODE, "unklar"],
-    ["sende", USER_NOT_RECEIVED_ERIC_CODE, "offen"],
-    ["sende", 610101210, "offen"],
-    ["sende_test", 0, "offen"],
-  ] as const)("separates stale validation from %s (%i)", async (mode, ericCode, status) => {
+    ["sende", 0, "uebermittelt", undefined],
+    ["sende", USER_CONFIRMED_ERIC_CODE, "uebermittelt", undefined],
+    ["sende", UNCONFIRMED_ERIC_CODE, "unklar", undefined],
+    ["sende", USER_NOT_RECEIVED_ERIC_CODE, "offen", successfulTest],
+    ["sende", 610101210, "offen", successfulTest],
+    ["sende_test", 0, "offen", "Testübermittlung für einen früheren Stand. Noch nicht abgegeben."],
+    ["sende_test", 610101210, "offen", undefined],
+  ] as const)("separates stale validation from %s (%i)", async (mode, ericCode, status, hinweis) => {
     const year = upsertTaxYear(owner.user.id, 2024, defaultAngaben);
     const args = { jahr: year.jahr };
+    const { eingabenSha256 } = await getValidation(owner.user.id, 2024);
     const attempt = {
       taxYearId: year.id,
       datenart: "ESt_2024",
@@ -2652,6 +2655,14 @@ describe("MCP tools", () => {
           createdAt: new Date("2026-04-20T08:00:00Z"),
           meldungen: [{ art: "hinweis", ref: { profile: "bank" }, text: rawEricText }],
         },
+        {
+          ...attempt,
+          mode: "sende_test",
+          ericCode: 0,
+          eingabenSha256,
+          createdAt: new Date("2026-04-20T09:00:00Z"),
+          meldungen: [],
+        },
         { ...attempt, mode, ericCode, createdAt, meldungen: [] },
       ])
       .run();
@@ -2664,7 +2675,11 @@ describe("MCP tools", () => {
           stale: true,
           meldungen: [{ text: expect.stringMatching(/get_profile_status.*profileUrl/) }],
         },
-        versand: { status, am: status === "offen" ? null : createdAt.toISOString() },
+      });
+      expect(result.structuredContent).toHaveProperty("versand", {
+        status,
+        am: status === "offen" ? null : createdAt.toISOString(),
+        ...(hinweis && { hinweis }),
       });
       expect(JSON.stringify(result)).not.toMatch(/ticket|telenummer|protokoll|filename|private-|erneut senden/i);
       if (status === "unklar") {

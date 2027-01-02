@@ -133,9 +133,7 @@ export function readYearValidation(tx: YearReader, userId: string, jahr: Support
   // WHY: a transmitted year can no longer be corrected, so checks added later must not report errors for it.
   const fehler = transmission ? [] : result.fehler;
   const { herleitung } = mapEstFields(jahr, eingaben);
-  const testTransmission = history.find(
-    ({ mode, ericCode }) => mode === "sende_test" && ericCode !== UNCONFIRMED_ERIC_CODE,
-  );
+  const latestTest = history.find(({ mode }) => mode === "sende_test");
   const unconfirmedTransmission = history.find(
     ({ mode, ericCode }) => mode === "sende" && ericCode === UNCONFIRMED_ERIC_CODE,
   );
@@ -184,7 +182,8 @@ export function readYearValidation(tx: YearReader, userId: string, jahr: Support
           : null,
       submission,
       transmission: transmission ? serializeSubmission(transmission, hash) : null,
-      testTransmission: testTransmission ? serializeSubmission(testTransmission, hash) : null,
+      testTransmission:
+        latestTest && latestTest.ericCode !== UNCONFIRMED_ERIC_CODE ? serializeSubmission(latestTest, hash) : null,
       releasedTransmissions: history
         .filter(({ mode, ericCode }) => mode === "sende" && ericCode === USER_NOT_RECEIVED_ERIC_CODE)
         .map(({ ticket, createdAt }) => ({ ticket, createdAt: createdAt.toISOString() })),
@@ -442,8 +441,8 @@ export async function submitTaxYear(
       userId,
     }).catch((error: unknown) => {
       const rejectedBeforeSend = error instanceof TaxYearError && (error.status === 422 || error.status === 503);
-      if (mode === "sende" && !rejectedBeforeSend) throw new ConflictError(UNCONFIRMED_TRANSMISSION_MESSAGE);
-      database.$client.run("delete from submissions where id = ?", [attempt.id]);
+      if (rejectedBeforeSend) database.$client.run("delete from submissions where id = ?", [attempt.id]);
+      else if (mode === "sende") throw new ConflictError(UNCONFIRMED_TRANSMISSION_MESSAGE);
       throw error;
     });
     if (mode === "sende" && UNCONFIRMED_TRANSFER_CODES.has(result.code))

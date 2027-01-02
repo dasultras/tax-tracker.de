@@ -535,6 +535,21 @@ test("sends a test transmission with the sealed certificate, archives the protoc
   expect((await yearRequest("/entries", "POST", equipment)).status).toBe(200);
 });
 
+test("does not report an earlier success after a test transmission loses its connection", async () => {
+  process.env.ERIC_HERSTELLER_ID = "12345";
+  await readyYear();
+  const input = { mode: "sende_test", certificateId: insertCertificate(userId).id, pin, confirmed: true };
+  mockSubmit({ code: 0, pdf: true });
+  expect((await submit(input)).status).toBe(200);
+  mockSubmit(async () => {
+    throw new Error("Connection reset");
+  });
+  expect((await submit(input)).status).toBe(502);
+  expect(await getValidation(userId, 2022)).toMatchObject({ testTransmission: null, unconfirmedTransmission: null });
+  expect(await mcpYear("get_year_status")).not.toContain("Testübermittlung erfolgreich");
+  expect((await yearRequest("/entries", "POST", equipment)).status).toBe(200);
+});
+
 test("rejects unusable submissions before calling ELSTER", async () => {
   process.env.ERIC_HERSTELLER_ID = "12345";
   const requests = mockSubmit({ code: 0 });
@@ -1121,8 +1136,11 @@ test("never persists, logs or returns the PIN, including through MCP", async () 
   const responses = [await response.text(), await (await yearRequest("/validation")).text()];
 
   const mcpText = await mcpYear("get_year_status");
-  expect(mcpText).toContain("hasProfile");
-  for (const secret of ["etsecret0001", "TN-4711", pin]) expect(mcpText).not.toContain(secret);
+  expect(mcpText).toContain("Testübermittlung erfolgreich. Noch nicht abgegeben.");
+  const { ticket, protokollDocumentId } = storedSubmissions()[0]!;
+  for (const secret of ["etsecret0001", "TN-4711", pin, certificate.id, ticket, protokollDocumentId!]) {
+    expect(mcpText).not.toContain(secret);
+  }
 
   const dump = Buffer.from(database.$client.serialize()).toString("latin1");
   const output = logOutput(logs);
