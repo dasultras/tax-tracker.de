@@ -3,21 +3,14 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { formatForAria, formatForDisplay, matchesKeyboardEvent } from "@tanstack/hotkeys";
 import type { DocumentList } from "@tax-tracker/shared/contracts/document";
-import {
-  EntrySchema,
-  HERKUNFT,
-  HERKUNFT_EINGABE,
-  workSharePct,
-  type Entry,
-  type EntryInput,
-} from "@tax-tracker/shared/contracts/entry";
+import { EntrySchema, HERKUNFT, HERKUNFT_EINGABE, workSharePct, type Entry } from "@tax-tracker/shared/contracts/entry";
 import type { CommuteDistance } from "@tax-tracker/shared/contracts/profile";
 import { arbeitsmittelGwg, workShareCent, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { cn } from "cn";
 import { ArrowRight, CalendarRange, ChevronDown, CircleCheck, Command, CornerDownLeft, Save } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { get, useForm, useWatch } from "react-hook-form";
+import { get, type Resolver, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { commuteKm, wohnortAmDatum, type WohnortOption } from "@/components/app/profile-values";
 import { DocumentPane } from "@/components/app/beleg-inspector";
@@ -37,7 +30,7 @@ import { getBrowserApi } from "@/lib/api-client";
 import { formatEuro, plural } from "@/lib/format";
 import { randomId } from "@/lib/utils";
 
-const resolveEntry = zodResolver(EntrySchema);
+const resolveEntry: Resolver<Entry> = zodResolver(EntrySchema);
 const sources = {
   beleg: "Vom Beleg",
   nutzer: "Von dir",
@@ -111,12 +104,12 @@ export function EntryForm({
     reset,
     resetField,
     formState: { errors, isSubmitting, dirtyFields },
-  } = useForm<EntryInput, unknown, Entry>({
+  } = useForm<Entry>({
     defaultValues: entry
       ? entry
       : { kind: initialKind, herkunft: documentId ? "beleg" : "nutzer", documentId, datum: initialDatum },
     resolver: (values, context, options) => {
-      const input: EntryInput = { ...values, via: entry?.via ?? "web", idempotencyKey: requestKey };
+      const input: Entry = { ...values, via: entry?.via ?? "web", idempotencyKey: requestKey };
       if (input.kind === "n.wege") {
         const id = homeManual
           ? input.payload?.wohnort_id
@@ -129,18 +122,6 @@ export function EntryForm({
             errors: { payload: { wohnort_id: { type: "required", message: "Wähle einen Wohnort." } } },
           };
         input.payload = { ...input.payload, wohnort_id: id };
-      } else if (
-        input.kind === "n.arbeitsmittel" &&
-        !workSharePct.safeParse(input.payload.beruflicher_anteil_pct).success
-      ) {
-        return {
-          values: {},
-          errors: {
-            payload: {
-              beruflicher_anteil_pct: { type: "required", message: "Gib eine ganze Zahl von 1 bis 100 ein." },
-            },
-          },
-        };
       } else if (input.kind === "n.homeoffice" && jahr === 2022) {
         const { kein_anderer_arbeitsplatz: _, ...payload } = input.payload ?? {};
         input.payload = payload;

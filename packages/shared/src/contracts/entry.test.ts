@@ -26,10 +26,10 @@ test("rejects n.wege when the km split does not add up or days come from the ent
   expect(EntrySchema.safeParse({ ...meta, kind: "n.homeoffice", payload: { tage: 20 } }).success).toBe(false);
 });
 
-test("defaults the work share to 100 and only accepts whole percentages from 1 to 100", () => {
+test("requires a whole work percentage from 1 to 100", () => {
   const item = { ...meta, kind: "n.arbeitsmittel", datum: "2024-03-15" };
   const payload = { betrag_cent: 95_200, ust_pct: 19 };
-  expect(EntrySchema.parse({ ...item, payload }).payload).toMatchObject({ beruflicher_anteil_pct: 100 });
+  expect(EntrySchema.safeParse({ ...item, payload }).success).toBe(false);
   for (const beruflicher_anteil_pct of [1, 50, 100]) {
     const input = { ...payload, beruflicher_anteil_pct };
     expect(EntrySchema.parse({ ...item, payload: input }).payload).toEqual(input);

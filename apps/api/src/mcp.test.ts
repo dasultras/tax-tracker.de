@@ -1418,7 +1418,7 @@ describe("MCP tools", () => {
       structuredContent: {
         payloadSchema: {
           properties: {
-            beruflicher_anteil_pct: { type: "integer", minimum: 1, maximum: 100, default: 100 },
+            beruflicher_anteil_pct: { type: "integer", minimum: 1, maximum: 100 },
             nutzungsdauer_jahre: { description: expect.stringContaining("netto") },
           },
         },
@@ -2300,6 +2300,22 @@ describe("MCP tools", () => {
     ]);
   });
 
+  test("rejects an equipment update without the work share and preserves the original share", async () => {
+    const monitor = { ...entry, idempotency_key: "shared-monitor" };
+    const added = await call("add_entry", { ...monitor, payload: { ...entry.payload, beruflicher_anteil_pct: 50 } });
+    const id = resultField(added, "id");
+    const { betrag_cent, ust_pct } = entry.payload;
+    const update = await call("update_entry", { ...monitor, id, titel: "Monitor", payload: { betrag_cent, ust_pct } });
+    expect(update).toMatchObject({
+      isError: true,
+      structuredContent: { status: 422, message: expect.stringContaining("beruflicher_anteil_pct") },
+    });
+    expect(listEntries(owner.user.id, jahr).find((row) => row.id === id)?.payload).toMatchObject({
+      beruflicher_anteil_pct: 50,
+    });
+    await call("delete_entry", { jahr, id });
+  });
+
   test("rejects invalid entries without echoing private input", async () => {
     const workplaceEntry = createWorkplaceEntry();
     expect(await call("add_entry", { ...entry, via: profile.person.vorname, userId: other.user.id })).toMatchObject({
@@ -2319,7 +2335,8 @@ describe("MCP tools", () => {
       isError: true,
       structuredContent: {
         status: 422,
-        message: 'Fehlende Felder in payload: betrag_cent, ust_pct. Rufe get_entry_schema("n.arbeitsmittel") auf.',
+        message:
+          'Fehlende Felder in payload: betrag_cent, ust_pct, beruflicher_anteil_pct. Rufe get_entry_schema("n.arbeitsmittel") auf.',
       },
     });
     expect(

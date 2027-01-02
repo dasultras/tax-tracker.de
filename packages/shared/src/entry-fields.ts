@@ -1,4 +1,4 @@
-import { DEFAULT_WORK_SHARE_PCT, type Entry } from "./contracts/entry";
+import type { Entry } from "./contracts/entry";
 
 type PayloadKey<T> = T extends object ? keyof T : never;
 type EntryPath = keyof Entry | `payload.${PayloadKey<Entry["payload"]>}`;
@@ -57,6 +57,9 @@ const number = (name: EntryPath, label: string, defaultValue?: number): EntryFie
   type: "number",
   defaultValue,
 });
+
+export const WORK_SHARE_HELP =
+  "Bei gemischter Nutzung muss die Aufteilung nachvollziehbar sein. Bei PCs sind bis zu etwa 10\u00a0% Privatnutzung unschädlich (H 9.12 LStH).";
 
 export const ENTRY_FIELDS = {
   lstb: [
@@ -139,8 +142,8 @@ export const ENTRY_FIELDS = {
       ],
     },
     {
-      ...number("payload.beruflicher_anteil_pct", "Beruflicher Anteil (%)", DEFAULT_WORK_SHARE_PCT),
-      help: "Bei gemischter Nutzung muss die Aufteilung nachvollziehbar sein (H 9.12 LStH).",
+      ...number("payload.beruflicher_anteil_pct", "Beruflicher Anteil (%)", 100),
+      help: WORK_SHARE_HELP,
     },
     { name: "payload.ist_computer", label: "Computer, Zubehör oder Software", type: "checkbox" },
     { ...number("payload.nutzungsdauer_jahre", "Nutzungsdauer (Jahre)"), optional: true },

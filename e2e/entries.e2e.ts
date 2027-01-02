@@ -159,6 +159,20 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   expect((await page.request.put("/api/v1/profile", { data: { ...draft, staetten: [] } })).ok()).toBe(true);
 });
 
+test("wechselt 2022 nach einem fehlenden Titel von Homeoffice zu Arbeitsmitteln", async ({ page }) => {
+  await login(page);
+  await page.goto("/app/belege?jahr=2022");
+  await page.getByRole("button", { name: "Eintrag erfassen" }).click();
+  const entry = page.getByRole("dialog");
+  const kind = entry.getByLabel("Eintragsart");
+  await kind.selectOption("n.homeoffice");
+  await entry.getByRole("button", { name: "Fertig" }).click();
+  await expect(entry.getByLabel("Titel", { exact: true })).toHaveAttribute("aria-invalid", "true");
+  await kind.selectOption("n.arbeitsmittel");
+  await expect(entry.getByRole("spinbutton", { name: "Beruflicher Anteil" })).toHaveValue("100");
+  expect(await page.pageErrors()).toEqual([]);
+});
+
 test("berücksichtigt den beruflichen Anteil eines Arbeitsmittels in der Vorschau", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await login(page);

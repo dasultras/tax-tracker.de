@@ -1,4 +1,4 @@
-import type { Entry, EntryInput } from "@tax-tracker/shared/contracts/entry";
+import type { Entry } from "@tax-tracker/shared/contracts/entry";
 import { ENTRY_LABELS, type EntryFieldSpec } from "@tax-tracker/shared/entry-fields";
 import type { Profile } from "@tax-tracker/shared/contracts/profile";
 import { parseEuro } from "@tax-tracker/shared/euro";
@@ -69,7 +69,7 @@ export function EntryField({
   onUserChange,
   staetten,
 }: {
-  control: Control<EntryInput, unknown, Entry>;
+  control: Control<Entry>;
   spec: EntryFieldSpec;
   onUserChange?: () => void;
   staetten?: StaettenOptions;
@@ -222,6 +222,7 @@ export function EntryField({
       {error ? (
         <FieldError id={`${id}-error`}>
           {(error.type === "required" && error.message) ||
+            (spec.name === "payload.beruflicher_anteil_pct" && "Gib eine ganze Zahl von 1 bis 100 ein.") ||
             (error.type === "custom" && CUSTOM_ERRORS[spec.name]) ||
             (spec.type === "euro" ? "Gib einen gültigen Eurobetrag ab 0 € ein." : "Prüfe deine Eingabe.")}
         </FieldError>
