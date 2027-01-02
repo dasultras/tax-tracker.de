@@ -1,4 +1,4 @@
-import type { Entry } from "./contracts/entry";
+import { DEFAULT_WORK_SHARE_PCT, type Entry } from "./contracts/entry";
 
 type PayloadKey<T> = T extends object ? keyof T : never;
 type EntryPath = keyof Entry | `payload.${PayloadKey<Entry["payload"]>}`;
@@ -126,10 +126,7 @@ export const ENTRY_FIELDS = {
     },
   ],
   "n.arbeitsmittel": [
-    {
-      ...euro("payload.betrag_cent", "Kaufpreis (brutto)"),
-      hint: "Gilt für Geräte, die du höchstens zu etwa 10\u00a0% privat nutzt. Einen beruflichen Anteil kann Tax-Tracker noch nicht herausrechnen.",
-    },
+    euro("payload.betrag_cent", "Kaufpreis (brutto)"),
     {
       name: "payload.ust_pct",
       label: "Umsatzsteuersatz",
@@ -139,6 +136,10 @@ export const ENTRY_FIELDS = {
         [7, "7 %"],
         [0, "0 %"],
       ],
+    },
+    {
+      ...number("payload.beruflicher_anteil_pct", "Beruflicher Anteil (%)", DEFAULT_WORK_SHARE_PCT),
+      hint: "Bei gemischter Nutzung muss die Aufteilung nachvollziehbar sein (H 9.12 LStH).",
     },
     { name: "payload.ist_computer", label: "Computer, Zubehör oder Software", type: "checkbox" },
     { ...number("payload.nutzungsdauer_jahre", "Nutzungsdauer (Jahre)"), optional: true },

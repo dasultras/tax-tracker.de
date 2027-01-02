@@ -1,4 +1,4 @@
-import type { Entry } from "@tax-tracker/shared/contracts/entry";
+import type { Entry, EntryInput } from "@tax-tracker/shared/contracts/entry";
 import { ENTRY_LABELS, type EntryFieldSpec } from "@tax-tracker/shared/entry-fields";
 import type { Profile } from "@tax-tracker/shared/contracts/profile";
 import { parseEuro } from "@tax-tracker/shared/euro";
@@ -68,7 +68,7 @@ export function EntryField({
   onUserChange,
   staetten,
 }: {
-  control: Control<Entry>;
+  control: Control<EntryInput, unknown, Entry>;
   spec: EntryFieldSpec;
   onUserChange?: () => void;
   staetten?: StaettenOptions;

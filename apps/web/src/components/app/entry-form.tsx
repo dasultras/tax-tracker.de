@@ -3,14 +3,21 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { formatForAria, formatForDisplay, matchesKeyboardEvent } from "@tanstack/hotkeys";
 import type { DocumentList } from "@tax-tracker/shared/contracts/document";
-import { EntrySchema, HERKUNFT, HERKUNFT_EINGABE, type Entry } from "@tax-tracker/shared/contracts/entry";
+import {
+  EntrySchema,
+  HERKUNFT,
+  HERKUNFT_EINGABE,
+  workSharePct,
+  type Entry,
+  type EntryInput,
+} from "@tax-tracker/shared/contracts/entry";
 import type { CommuteDistance } from "@tax-tracker/shared/contracts/profile";
-import { arbeitsmittelGwg, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
+import { arbeitsmittelGwg, workShareCent, type SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { cn } from "cn";
 import { ArrowRight, CalendarRange, ChevronDown, CircleCheck, Command, CornerDownLeft, Save } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { get, type Resolver, useForm, useWatch } from "react-hook-form";
+import { get, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { commuteKm, wohnortAmDatum, type WohnortOption } from "@/components/app/profile-values";
 import { DocumentPane } from "@/components/app/beleg-inspector";
@@ -30,7 +37,7 @@ import { getBrowserApi } from "@/lib/api-client";
 import { formatEuro, plural } from "@/lib/format";
 import { randomId } from "@/lib/utils";
 
-const resolveEntry: Resolver<Entry> = zodResolver(EntrySchema);
+const resolveEntry = zodResolver(EntrySchema);
 const sources = {
   beleg: "Vom Beleg",
   nutzer: "Von dir",
@@ -104,12 +111,12 @@ export function EntryForm({
     reset,
     resetField,
     formState: { errors, isSubmitting, dirtyFields },
-  } = useForm<Entry>({
+  } = useForm<EntryInput, unknown, Entry>({
     defaultValues: entry
       ? entry
       : { kind: initialKind, herkunft: documentId ? "beleg" : "nutzer", documentId, datum: initialDatum },
     resolver: (values, context, options) => {
-      const input: Entry = { ...values, via: entry?.via ?? "web", idempotencyKey: requestKey };
+      const input: EntryInput = { ...values, via: entry?.via ?? "web", idempotencyKey: requestKey };
       if (input.kind === "n.wege") {
         const id = homeManual
           ? input.payload?.wohnort_id
@@ -122,8 +129,18 @@ export function EntryForm({
             errors: { payload: { wohnort_id: { type: "required", message: "Wähle einen Wohnort." } } },
           };
         input.payload = { ...input.payload, wohnort_id: id };
-      } else if (input.kind === "n.arbeitsmittel") {
-        input.payload = { ...input.payload, beruflicher_anteil_pct: 100 };
+      } else if (
+        input.kind === "n.arbeitsmittel" &&
+        !workSharePct.safeParse(input.payload.beruflicher_anteil_pct).success
+      ) {
+        return {
+          values: {},
+          errors: {
+            payload: {
+              beruflicher_anteil_pct: { type: "required", message: "Gib eine ganze Zahl von 1 bis 100 ein." },
+            },
+          },
+        };
       } else if (input.kind === "n.homeoffice" && jahr === 2022) {
         const { kein_anderer_arbeitsplatz: _, ...payload } = input.payload ?? {};
         input.payload = payload;
@@ -142,22 +159,20 @@ export function EntryForm({
   register("documentId");
   const currentDocumentId = useWatch({ control, name: "documentId" });
   const herkunft = useWatch({ control, name: "herkunft" });
-  const [betragCent, ustPct, istComputer, datum] = useWatch({
+  const [betragCent, ustPct, istComputer, datum, sharePct] = useWatch({
     control,
-    name: ["payload.betrag_cent", "payload.ust_pct", "payload.ist_computer", "datum"],
+    name: ["payload.betrag_cent", "payload.ust_pct", "payload.ist_computer", "datum", "payload.beruflicher_anteil_pct"],
   });
+  const share = kind === "n.arbeitsmittel" ? workSharePct.safeParse(sharePct) : undefined;
   const gwg =
-    kind === "n.arbeitsmittel" &&
-    typeof betragCent === "number" &&
-    Number.isFinite(betragCent) &&
-    typeof ustPct === "number"
+    share?.success && typeof betragCent === "number" && Number.isFinite(betragCent) && typeof ustPct === "number"
       ? {
           ...arbeitsmittelGwg(jahr, datum, {
             betrag_cent: betragCent,
             ust_pct: ustPct,
             ist_computer: istComputer === true,
           }),
-          bruttoCent: betragCent,
+          shareCent: workShareCent(betragCent, share.data),
         }
       : undefined;
   const [staetteId, wohnortId] = useWatch({
@@ -422,7 +437,7 @@ export function EntryForm({
                       ? "Sofortabzug im Kaufjahr"
                       : "Abschreibung über die Nutzungsdauer"}
                 </span>
-                {gwg.sofort ? <span className="font-mono tabular-nums">{formatEuro(gwg.bruttoCent / 100)}</span> : null}
+                {gwg.sofort ? <span className="font-mono tabular-nums">{formatEuro(gwg.shareCent / 100)}</span> : null}
               </div>
             </div>
           ) : null}

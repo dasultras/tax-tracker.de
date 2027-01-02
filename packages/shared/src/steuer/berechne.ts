@@ -6,7 +6,7 @@ import { isYearQuestionOpen, kapChecks, type YearAngaben } from "../contracts/ta
 import { formatGermanDate } from "../german-date";
 import { bufaPlzHinweis, bundeslandAusBufa, bundeslandAusPlz } from "./bundesland";
 import type { RoundingMode } from "./felder";
-import { arbeitsmittelGwg, JAHRESWERTE, type Jahreswerte, type SupportedTaxYear } from "./jahreswerte";
+import { arbeitsmittelGwg, JAHRESWERTE, workShareCent, type Jahreswerte, type SupportedTaxYear } from "./jahreswerte";
 import { aktuelleAdresse, wohnortHinweis, findFahrtStrecke, type KalenderSumme } from "./kalender";
 
 export type TaxEntry<K extends Entry["kind"] = Entry["kind"]> = Extract<Entry, { kind: K }> & { id: string };
@@ -146,8 +146,9 @@ function afa(
 ): { cent: number; missingDuration: boolean } {
   const purchase = parseISO(datum);
   const purchaseYear = getYear(purchase);
+  const basis = workShareCent(payload.betrag_cent, payload.beruflicher_anteil_pct);
   if (arbeitsmittelGwg(jahr, datum, payload).sofort) {
-    return { cent: purchaseYear === jahr ? payload.betrag_cent : 0, missingDuration: false };
+    return { cent: purchaseYear === jahr ? basis : 0, missingDuration: false };
   }
   if (payload.nutzungsdauer_jahre === undefined) return { cent: 0, missingDuration: purchaseYear <= jahr };
   const totalMonths = payload.nutzungsdauer_jahre * 12;
@@ -155,9 +156,7 @@ function afa(
   const before = Math.min(totalMonths, Math.max(0, elapsed));
   const after = Math.min(totalMonths, Math.max(0, elapsed + 12));
   return {
-    cent:
-      Math.round((payload.betrag_cent * after) / totalMonths) -
-      Math.round((payload.betrag_cent * before) / totalMonths),
+    cent: Math.round((basis * after) / totalMonths) - Math.round((basis * before) / totalMonths),
     missingDuration: false,
   };
 }

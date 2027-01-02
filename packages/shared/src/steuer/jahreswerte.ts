@@ -133,6 +133,10 @@ export function steuerjahrAbgeschlossen(jahr: SupportedTaxYear): boolean {
   return jahr < Number(germanYear.format(new Date()));
 }
 
+export function workShareCent(grossCent: number, sharePct: number): number {
+  return Math.round((grossCent * sharePct) / 100);
+}
+
 export function arbeitsmittelGwg(
   jahr: SupportedTaxYear,
   datum: string | undefined,

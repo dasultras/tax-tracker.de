@@ -217,6 +217,20 @@ test("preserves sub-euro expenses and cent-to-euro sums without dropping Einz or
   expect(xml).toContain("<E0200201>0</E0200201>");
 });
 
+test("writes only the professional share of the annual depreciation to Anlage N", () => {
+  const desk: TaxEntry<"n.arbeitsmittel"> = {
+    ...meta,
+    id: "desk",
+    kind: "n.arbeitsmittel",
+    datum: "2024-07-01",
+    payload: { betrag_cent: 120_000, ust_pct: 19, beruflicher_anteil_pct: 50, nutzungsdauer_jahre: 3 },
+  };
+  const { eingaben } = berechne(2025, profile, { angaben }, [], [desk], keinKalender);
+  const { xml } = buildEst(2025, eingaben, ticket, "validiere");
+  expect(xml).toContain("<E0204402>200</E0204402>");
+  expect(xml).toContain("<E0204403>200</E0204403>");
+});
+
 test.each([99, 100])("preserves rounded Annex N totals and source IDs with %i items", (count) => {
   const rows = Array.from({ length: count }, (_, index) => ({
     ...meta,

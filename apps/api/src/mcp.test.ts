@@ -1416,7 +1416,12 @@ describe("MCP tools", () => {
     expect(await call("get_entry_schema", { kind: "lstb", jahr: 2027 })).toMatchObject({ isError: true });
     expect(await call("get_entry_schema", { kind: "n.arbeitsmittel", jahr })).toMatchObject({
       structuredContent: {
-        payloadSchema: { properties: { nutzungsdauer_jahre: { description: expect.stringContaining("netto") } } },
+        payloadSchema: {
+          properties: {
+            beruflicher_anteil_pct: { type: "integer", minimum: 1, maximum: 100, default: 100 },
+            nutzungsdauer_jahre: { description: expect.stringContaining("netto") },
+          },
+        },
         normen: expect.arrayContaining([expect.objectContaining({ norm: expect.stringContaining("22.02.2022") })]),
       },
     });
@@ -2314,8 +2319,7 @@ describe("MCP tools", () => {
       isError: true,
       structuredContent: {
         status: 422,
-        message:
-          'Fehlende Felder in payload: betrag_cent, ust_pct, beruflicher_anteil_pct. Rufe get_entry_schema("n.arbeitsmittel") auf.',
+        message: 'Fehlende Felder in payload: betrag_cent, ust_pct. Rufe get_entry_schema("n.arbeitsmittel") auf.',
       },
     });
     expect(

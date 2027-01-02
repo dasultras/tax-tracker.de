@@ -6,6 +6,9 @@ import { xmlText } from "./xml-text";
 export const HERKUNFT_EINGABE = ["beleg", "nutzer", "geschaetzt"] as const;
 export const HERKUNFT = [...HERKUNFT_EINGABE, "edaten"] as const;
 
+export const DEFAULT_WORK_SHARE_PCT = 100;
+export const workSharePct = z.int().min(1).max(100);
+
 const cent = z.int().nonnegative();
 const signedCent = z.int();
 const count = z.int().nonnegative();
@@ -113,7 +116,7 @@ export const EntrySchema = z.discriminatedUnion("kind", [
         ust_pct: z
           .literal([19, 7, 0])
           .describe("Enthaltener USt-Satz in Prozent (19, 7 oder 0) für die Netto-GWG-Prüfung"),
-        beruflicher_anteil_pct: z.literal(100),
+        beruflicher_anteil_pct: workSharePct.default(DEFAULT_WORK_SHARE_PCT),
         ist_computer: z.boolean().optional(),
         nutzungsdauer_jahre: z
           .int()
@@ -312,4 +315,5 @@ export const EntrySchema = z.discriminatedUnion("kind", [
   entry("offen", z.strictObject({ betrag_cent: cent.optional() })),
 ]);
 
+export type EntryInput = z.input<typeof EntrySchema>;
 export type Entry = z.infer<typeof EntrySchema>;

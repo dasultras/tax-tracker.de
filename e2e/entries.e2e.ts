@@ -159,6 +159,39 @@ test("erfasst Lohnsteuerbescheinigung, Arbeitswege und Arbeitsmittel", async ({ 
   expect((await page.request.put("/api/v1/profile", { data: { ...draft, staetten: [] } })).ok()).toBe(true);
 });
 
+test("berücksichtigt den beruflichen Anteil eines Arbeitsmittels in der Vorschau", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await login(page);
+  await page.goto("/app/belege?jahr=2024");
+  await page.getByRole("button", { name: "Eintrag erfassen" }).click();
+  const entry = page.getByRole("dialog");
+  await entry.getByLabel("Eintragsart").selectOption("n.arbeitsmittel");
+  await entry.getByLabel("Titel", { exact: true }).fill("Schreibtisch");
+  await entry.getByLabel("Kaufdatum").fill("2024-04-02");
+  await entry.getByLabel("Kaufpreis (brutto)").fill("595,00");
+  await entry.getByLabel("Umsatzsteuersatz").selectOption("19");
+  const share = entry.getByLabel("Beruflicher Anteil");
+  await expect(share).toHaveValue("100");
+  await share.fill("50");
+  const gwg = entry.getByRole("status", { name: "GWG-Prüfung" });
+  await expect(gwg).toContainText("Netto (ohne 19 % USt)500,00 €");
+  await expect(gwg).toContainText("Sofortabzug im Kaufjahr297,50 €");
+  await capturePrMedia(page, "arbeitsmittel-anteil");
+  await entry.getByRole("button", { name: "Fertig" }).click();
+  await page.getByRole("button", { name: "Schreibtisch bearbeiten" }).click();
+  await expect(share).toHaveValue("50");
+  await share.fill("101");
+  await entry.getByRole("button", { name: "Fertig" }).click();
+  await expect(share).toHaveAccessibleDescription(/ganze Zahl von 1 bis 100/);
+  await entry.getByRole("button", { name: "Verwerfen" }).click();
+  await page.goto("/app?jahr=2024");
+  await expect(page.getByText("297,50 €")).toBeVisible();
+  await page.goto("/app/belege?jahr=2024");
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Schreibtisch löschen" }).click();
+  await expect(page.getByRole("row").filter({ hasText: "Schreibtisch" })).toHaveCount(0);
+});
+
 test.describe("Jahresangaben auf dem Handy", () => {
   test.use({ viewport: { width: 360, height: 800 } });
 
