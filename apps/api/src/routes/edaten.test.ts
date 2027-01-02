@@ -304,6 +304,19 @@ test("leaves a transmitted year alone", async () => {
   expect(requests).toEqual([]);
 });
 
+test("prompts for church tax refunds in the web declaration after importing withholding", async () => {
+  const xml = lstbXml("50000.00").replace("<Kammerbeitrag>", "<ArbnKiSteuer>450.00</ArbnKiSteuer><Kammerbeitrag>");
+  const [wages] = await vorschau(lstb("wages", xml));
+  expect((await importieren(auswahl(wages!))).status).toBe(204);
+  const response = await request(`${year}/validation`, { headers: { cookie } });
+  expect(await response.json()).toHaveProperty(
+    "serverMeldungen.hinweise",
+    expect.arrayContaining([
+      expect.objectContaining({ code: "sa-kirchensteuer-erstattung", text: expect.stringMatching(/2025.*Bescheid/) }),
+    ]),
+  );
+});
+
 test("imports new receipts once and recognises them later", async () => {
   const [a, b] = await vorschau(lstb("a"), { id: "b", belegart: "VaSt_LErsL", xml: lerslXml });
   expect((await importieren(auswahl(a!), auswahl(b!))).status).toBe(204);

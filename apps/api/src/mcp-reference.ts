@@ -183,6 +183,7 @@ const entries: Record<Entry["kind"], EntryGuidance> = {
     ],
     rueckfragen: [
       "Welche Beträge stehen in den einzelnen Zeilen, insbesondere zu Fahrtzuschüssen und Sozialversicherung?",
+      "Bei einbehaltener Kirchensteuer ohne erfasste Erstattung nachfragen. Wurde dir im Steuerjahr Kirchensteuer aus früheren Bescheiden erstattet?",
     ],
     nachweise: ["Elektronische Lohnsteuerbescheinigung des Steuerjahres"],
     normen: [
