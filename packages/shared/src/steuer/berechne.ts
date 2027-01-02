@@ -275,6 +275,12 @@ export function berechne<P extends Profile | null>(
   const lohnersatzCent = sumBy(lohnersatz, ({ payload }) => payload.betrag_cent);
   const fremderLohnersatz = lohnersatz.filter(({ datum }) => datum && getYear(parseISO(datum)) !== jahr);
 
+  if (lohn.kistCent > 0 && !kistRefunds.length)
+    hinweise.push({
+      code: "sa-kirchensteuer-erstattung",
+      text: `Wurde dir ${jahr} Kirchensteuer aus früheren Bescheiden erstattet? Erfasse den Betrag unter „Kirchensteuer außerhalb der Lohnsteuerbescheinigung“ (sa.kirchensteuer, richtung: "erstattet").`,
+      ref: { entryIds: [] },
+    });
   if (paidKist.length && lohn.kistCent > 0)
     hinweise.push({
       code: "sa-kirchensteuer-doppelt",

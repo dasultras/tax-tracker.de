@@ -246,7 +246,12 @@ test("returns server plausibilities, the capped homeoffice days and calendar con
   const result = calculate(2022, baseEntries, [], kalender(2022, 244, 122));
   expect(result.fehler.map(({ code }) => code)).toEqual(["wege-km"]);
   expect(result.eingaben.hoRegulaer.map(({ payload }) => payload.tage)).toEqual([120]);
-  expect(result.hinweise.map(({ code }) => code)).toEqual(["steuerklasse", "religion-kist", "offen"]);
+  expect(result.hinweise.map(({ code }) => code)).toEqual([
+    "sa-kirchensteuer-erstattung",
+    "steuerklasse",
+    "religion-kist",
+    "offen",
+  ]);
   expect(calculate(2024, baseEntries, [], kalender(2024, 244, 122)).fehler.map(({ code }) => code)).toEqual([
     "wege-km",
   ]);
@@ -970,6 +975,24 @@ test.each(["5101", "9101", "2801", "1114", "3201"])(
     expect(months(rejoin, protestant, noReligion("2025-03-05"))).toEqual(converted);
   },
 );
+
+test("asks once about church tax refunds on wage withholding until a positive refund is recorded", () => {
+  const hintCode = "sa-kirchensteuer-erstattung";
+  const hints = (...entries: TaxEntry[]) =>
+    checkProfile(null, entries).hinweise.filter(({ code }) => code === hintCode);
+  const refunded: TaxEntry<"sa.kirchensteuer"> = {
+    ...meta,
+    id: "refund",
+    kind: "sa.kirchensteuer",
+    payload: { betrag_cent: 1, richtung: "erstattet" },
+  };
+  expect(hints(salary, { ...salary, id: "other" })).toHaveLength(1);
+  expect(hints({ ...salary, payload: { ...salary.payload, kist_cent: 0 } })).toBeEmpty();
+  expect(hints(certificate("bank", { kapest_cent: 5000, kist_cent: 450 }))).toBeEmpty();
+  expect(hints(salary, { ...refunded, payload: { ...refunded.payload, betrag_cent: 0 } })).toHaveLength(1);
+  expect(hints(salary, { ...refunded, payload: { ...refunded.payload, richtung: "gezahlt" } })).toHaveLength(1);
+  expect(hints(salary, refunded)).toBeEmpty();
+});
 
 test("previews net contributions and flags double counting and a church-tax refund surplus", () => {
   const paid: TaxEntry<"sa.kirchensteuer"> = {

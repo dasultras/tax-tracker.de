@@ -1409,6 +1409,11 @@ describe("MCP tools", () => {
         },
       });
       const schemaJson = JSON.stringify(schemaResult);
+      if (kind === "lstb")
+        expect(schemaResult.structuredContent).toHaveProperty(
+          "rueckfragen",
+          expect.arrayContaining([expect.stringMatching(/Kirchensteuer.*Bescheid.*erstattet/)]),
+        );
       if (kind === "n.wege") expect(schemaJson).toContain("Wohnort-ID der Strecke aus get_kalender.strecken.");
       expect(schemaJson).not.toContain("9007199254740991");
       expect(schemaJson).not.toContain("\\x20-\\x7E");
@@ -2094,7 +2099,7 @@ describe("MCP tools", () => {
         brutto_cent: 100_000,
         lohnsteuer_cent: 0,
         soli_cent: 0,
-        kist_cent: 0,
+        kist_cent: 100,
         rv_an_cent: 0,
         rv_ag_cent: 0,
         kv_an_cent: 0,
@@ -2104,6 +2109,14 @@ describe("MCP tools", () => {
     };
     const masked = { payload: { arbeitgeber_label: "[geschwärzt]" } };
     expect(await call("add_entry", payslip)).toMatchObject({ structuredContent: masked });
+    const status = await call("get_year_status", { jahr: payslip.jahr });
+    expect(status.structuredContent).toHaveProperty("serverMeldungen.hinweise", [
+      expect.objectContaining({
+        code: "sa-kirchensteuer-erstattung",
+        text: expect.stringMatching(/sa\.kirchensteuer.*erstattet/),
+      }),
+    ]);
+    expect(JSON.stringify(status)).not.toMatch(/religion/i);
     expect(await call("list_entries", { jahr: 2024 })).toMatchObject({ structuredContent: { entries: [masked] } });
     const payslipId = listEntries(owner.user.id, 2024)[0]!.id;
     expect(
