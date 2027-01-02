@@ -358,6 +358,8 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   await expect(testResult).toBeVisible();
   await card.scrollIntoViewIfNeeded();
   await expect(page.getByText(/^ettest[\da-f]+$/)).toBeVisible();
+  const assessmentNotice = page.getByText(/Bescheid in Mein ELSTER/);
+  await expect(assessmentNotice).toHaveCount(0);
   if (process.env.CAPTURE_PR_MEDIA === "1") await page.waitForTimeout(2000);
   await capturePrMedia(page, "elster-testuebermittlung", "viewport");
   await downloadProtocol(page, /^elster-protokoll-2023-sende_test-.+\.pdf$/);
@@ -442,10 +444,23 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   await send();
   await expect(page.getByText(rejected)).toBeVisible();
 
+  const submission = {
+    mode: "sende",
+    valid: false,
+    createdAt: new Date().toISOString(),
+    transferticket: "etrejected01",
+    meldungen: [],
+  };
+  await page.route(submit, (route) => route.fulfill({ json: { valid: false, submission } }), { times: 1 });
+  await send();
+  await expect(page.getByText("etrejected01")).toBeVisible();
+  await expect(assessmentNotice).toHaveCount(0);
+
   const unconfirmed = page.getByText("Die App hat keine Bestätigung erhalten. Prüfe den Übermittlungsstatus.");
   await page.route(submit, (route) => route.fulfill({ status: 500, body: "Internal Server Error" }), { times: 1 });
   await send();
   await expect(unconfirmed).toBeVisible();
+  await expect(assessmentNotice).toHaveCount(0);
   await page.reload();
   await page.getByRole("radio", { name: /Verbindlich an ELSTER senden/ }).check();
 
@@ -460,15 +475,30 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   await send();
   await expect(unconfirmed).toBeVisible();
   await capturePrMedia(page, "elster-verbindungsabbruch");
-  await expect(page.getByRole("heading", { name: "Übermittlungsbeleg" })).toBeVisible();
+  const submissionReceipt = page.getByRole("region", { name: "Übermittlungsbeleg" });
+  await expect(submissionReceipt.getByRole("heading", { name: "Erklärung 2024 an ELSTER übermittelt" })).toBeVisible();
   await page.reload();
   await expect(page.getByText("Übermittelt", { exact: true })).toBeVisible();
   await expect(page.getByText("Transferticket", { exact: true })).toBeVisible();
   await expect(page.getByText(/^etsende[\da-f]+$/)).toBeVisible();
   await expect(page.getByText("Telenummer", { exact: true })).toBeVisible();
   await expect(page.getByText("T-4711", { exact: true })).toBeVisible();
+  await expect(assessmentNotice).toContainText(/E-Mail.*dauerhaft Papierpost beantragen/);
+  await expect(assessmentNotice).not.toContainText("ab 2027");
+  const help = assessmentNotice.getByRole("link", { name: "ELSTER-Hilfe" });
+  await expect(help).toBeVisible();
+  await expect(help).toHaveAttribute("href", "https://www.elster.de/eportal/helpGlobal?themaGlobal=help_diva");
+  await expect(help).toHaveAttribute("rel", "noopener noreferrer");
   await expect(page.getByRole("button", { name: "PDF-Vorschau anzeigen" })).toHaveCount(0);
-  await capturePrMedia(page, "elster-uebermittlungsbeleg");
+  if (process.env.CAPTURE_PR_MEDIA === "1") {
+    await submissionReceipt.scrollIntoViewIfNeeded();
+    await capturePrMedia(page, "elster-uebermittlungsbeleg", "viewport");
+    await page.waitForTimeout(2000);
+    await page.setViewportSize({ width: 320, height: 640 });
+    await submissionReceipt.evaluate((element) => element.scrollIntoView({ behavior: "instant" }));
+    await capturePrMedia(page, "elster-uebermittlungsbeleg-320", "viewport");
+    await page.setViewportSize({ width: 1280, height: 720 });
+  }
   await downloadProtocol(page, /^elster-protokoll-2024-sende-.+\.pdf$/);
 
   await page.goto("/app/belege?jahr=2024");
@@ -654,6 +684,7 @@ test("klärt eine abgebrochene Übermittlung mit beiden Auswegen", async ({ page
 
   await send();
   await expect(question).toBeVisible();
+  await expect(page.getByText(/Bescheid in Mein ELSTER/)).toHaveCount(0);
   await expect(page.getByRole("region", { name: "An ELSTER übermitteln" })).toHaveCount(0);
   await capturePrMedia(page, "uebermittlung-unklar");
 
@@ -698,7 +729,8 @@ test("klärt eine abgebrochene Übermittlung mit beiden Auswegen", async ({ page
   await expect(receipt).toContainText("Du hast den Eingang bestätigt");
   await expect(receipt).toContainText("kein Transferticket und kein Übertragungsprotokoll");
   await expect(attempt).toBeVisible();
-  await expect(receipt.getByRole("link")).toHaveCount(0);
+  await expect(receipt.getByRole("link", { name: /Übertragungsprotokoll/ })).toHaveCount(0);
+  await expect(receipt.getByRole("link", { name: /ELSTER-Hilfe/ })).toBeVisible();
   await expect(page.getByText("Übermittelt", { exact: true })).toBeVisible();
   await expect(page.getByText("Dieses Steuerjahr wurde übermittelt und ist schreibgeschützt.")).toBeVisible();
   await page.reload();
