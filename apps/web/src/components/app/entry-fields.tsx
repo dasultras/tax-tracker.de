@@ -143,7 +143,7 @@ export function EntryField({
           ) : null}
         </FieldLabel>
         {spec.help && (
-          <span className="ml-auto flex group-disabled/locked:hidden">
+          <span className="flex group-disabled/locked:hidden">
             <InfoHint label={spec.label}>{spec.help}</InfoHint>
           </span>
         )}
