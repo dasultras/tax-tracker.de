@@ -4,6 +4,7 @@ import type { Profile } from "@tax-tracker/shared/contracts/profile";
 import { parseEuro } from "@tax-tracker/shared/euro";
 import { useId, useState } from "react";
 import { type Control, type FieldPath, useController } from "react-hook-form";
+import { InfoHint } from "@/components/app/info-hint";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { formatAmount } from "@/lib/format";
@@ -141,6 +142,11 @@ export function EntryField({
             <span className="text-xs font-normal text-muted-foreground group-disabled/locked:hidden">optional</span>
           ) : null}
         </FieldLabel>
+        {spec.help && (
+          <span className="ml-auto flex group-disabled/locked:hidden">
+            <InfoHint label={spec.label}>{spec.help}</InfoHint>
+          </span>
+        )}
       </div>
       {spec.type === "select" || spec.type === "kind" ? (
         <select

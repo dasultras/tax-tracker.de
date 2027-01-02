@@ -30,6 +30,7 @@ export type EntryFieldSpec = {
   label: string;
   nr?: string;
   section?: string;
+  help?: string;
   hint?: string;
   optional?: boolean;
   defaultValue?: string | number;
@@ -139,7 +140,7 @@ export const ENTRY_FIELDS = {
     },
     {
       ...number("payload.beruflicher_anteil_pct", "Beruflicher Anteil (%)", DEFAULT_WORK_SHARE_PCT),
-      hint: "Bei gemischter Nutzung muss die Aufteilung nachvollziehbar sein (H 9.12 LStH).",
+      help: "Bei gemischter Nutzung muss die Aufteilung nachvollziehbar sein (H 9.12 LStH).",
     },
     { name: "payload.ist_computer", label: "Computer, Zubehör oder Software", type: "checkbox" },
     { ...number("payload.nutzungsdauer_jahre", "Nutzungsdauer (Jahre)"), optional: true },
