@@ -464,20 +464,24 @@ export function ErklaerungView({
       ) : null}
 
       {transmission ? (
-        <Surface aria-labelledby="receipt-heading">
-          <SurfaceTitle id="receipt-heading">Übermittlungsbeleg</SurfaceTitle>
-          <TransmissionReceipt transmission={transmission} title={`Erklärung ${jahr} an ELSTER übermittelt`} />
-          <p className="mt-4 max-w-prose text-sm leading-relaxed text-muted-foreground">
-            Steuerbescheide, die ab 2027 erlassen werden, können digital in Mein ELSTER bereitstehen. Dann
-            benachrichtigt dich ELSTER per E-Mail. In deinem Mein-ELSTER-Konto kannst du die Zustellung dauerhaft per
-            Post beantragen.{" "}
+        <Surface aria-label="Übermittlungsbeleg" className="border-success/20 bg-success-subtle text-sm">
+          <SurfaceTitle className="flex items-center gap-2 text-success">
+            <CheckCircle2 aria-hidden="true" className="size-5 shrink-0" />
+            Erklärung {jahr} an ELSTER übermittelt
+          </SurfaceTitle>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <TransmissionReceipt transmission={transmission} />
+          </div>
+          <p className="mt-4 border-t border-success/20 pt-3 leading-relaxed">
+            Steht dein Bescheid in Mein ELSTER bereit, bekommst du eine E-Mail. Dort kannst du dauerhaft Papierpost
+            beantragen.{" "}
             <a
               href="https://www.elster.de/eportal/helpGlobal?themaGlobal=help_diva"
               target="_blank"
               rel="noopener noreferrer"
-              className="text-foreground underline underline-offset-4"
+              className="underline underline-offset-4 hover:text-success"
             >
-              ELSTER-Hilfe zum digitalen Steuerbescheid
+              ELSTER-Hilfe
             </a>
           </p>
         </Surface>

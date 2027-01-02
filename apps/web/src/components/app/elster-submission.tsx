@@ -6,6 +6,7 @@ import {
   type Certificate,
 } from "@tax-tracker/shared/contracts/certificate";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
+import { cn } from "cn";
 import { Download, Send } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -35,11 +36,10 @@ import { timestampFormat } from "@/lib/timestamp";
 type Transmission = NonNullable<Validation["transmission"]>;
 type Mode = "sende_test" | "sende";
 
-export function TransmissionReceipt({ transmission, title }: { transmission: Transmission; title: string }) {
+export function TransmissionReceipt({ transmission }: { transmission: Transmission }) {
   const { transferticket, telenummer, createdAt, protokollDocumentId, valid, meldungen } = transmission;
   return (
-    <div className="mt-4 space-y-3 rounded-lg bg-accent-subtle p-4 text-sm text-accent-subtle-foreground">
-      <p className="font-semibold">{title}</p>
+    <>
       <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[auto_minmax(0,1fr)]">
         <dt>Zeitpunkt</dt>
         <dd>
@@ -76,7 +76,7 @@ export function TransmissionReceipt({ transmission, title }: { transmission: Tra
           </a>
         </Button>
       ) : null}
-    </div>
+    </>
   );
 }
 
@@ -258,16 +258,23 @@ export function ElsterSubmission({
       )}
       {blocked ? <p className="mt-3 text-sm text-muted-foreground">{blocked}</p> : null}
       {shown ? (
-        <TransmissionReceipt
-          transmission={shown}
-          title={
-            !shown.valid
+        <div
+          className={cn(
+            "mt-4 space-y-3 rounded-lg p-4 text-sm",
+            shown.valid && shown.mode === "sende"
+              ? "bg-success-subtle text-success"
+              : "bg-accent-subtle text-accent-subtle-foreground",
+          )}
+        >
+          <p className="font-semibold">
+            {!shown.valid
               ? "ELSTER hat die Übermittlung nicht angenommen"
               : shown.mode === "sende"
                 ? "Erklärung übermittelt"
-                : testTransmissionHint(shown.stale)
-          }
-        />
+                : testTransmissionHint(shown.stale)}
+          </p>
+          <TransmissionReceipt transmission={shown} />
+        </div>
       ) : null}
     </Surface>
   );

@@ -358,7 +358,7 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   await expect(testResult).toBeVisible();
   await card.scrollIntoViewIfNeeded();
   await expect(page.getByText(/^ettest[\da-f]+$/)).toBeVisible();
-  const assessmentNotice = page.getByText(/Steuerbescheide, die ab 2027 erlassen werden/);
+  const assessmentNotice = page.getByText(/Bescheid in Mein ELSTER/);
   await expect(assessmentNotice).toHaveCount(0);
   if (process.env.CAPTURE_PR_MEDIA === "1") await page.waitForTimeout(2000);
   await capturePrMedia(page, "elster-testuebermittlung", "viewport");
@@ -475,23 +475,29 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   await send();
   await expect(unconfirmed).toBeVisible();
   await capturePrMedia(page, "elster-verbindungsabbruch");
-  await expect(page.getByRole("heading", { name: "Übermittlungsbeleg" })).toBeVisible();
+  const submissionReceipt = page.getByRole("region", { name: "Übermittlungsbeleg" });
+  await expect(submissionReceipt.getByRole("heading", { name: "Erklärung 2024 an ELSTER übermittelt" })).toBeVisible();
   await page.reload();
   await expect(page.getByText("Übermittelt", { exact: true })).toBeVisible();
   await expect(page.getByText("Transferticket", { exact: true })).toBeVisible();
   await expect(page.getByText(/^etsende[\da-f]+$/)).toBeVisible();
   await expect(page.getByText("Telenummer", { exact: true })).toBeVisible();
   await expect(page.getByText("T-4711", { exact: true })).toBeVisible();
-  await expect(assessmentNotice).toBeVisible();
-  await expect(assessmentNotice).toContainText(/Mein ELSTER.*E-Mail.*dauerhaft.*Post.*beantragen/);
-  const help = assessmentNotice.getByRole("link", { name: /ELSTER-Hilfe/ });
+  await expect(assessmentNotice).toContainText(/E-Mail.*dauerhaft Papierpost beantragen/);
+  await expect(assessmentNotice).not.toContainText("ab 2027");
+  const help = assessmentNotice.getByRole("link", { name: "ELSTER-Hilfe" });
+  await expect(help).toBeVisible();
   await expect(help).toHaveAttribute("href", "https://www.elster.de/eportal/helpGlobal?themaGlobal=help_diva");
   await expect(help).toHaveAttribute("rel", "noopener noreferrer");
   await expect(page.getByRole("button", { name: "PDF-Vorschau anzeigen" })).toHaveCount(0);
   if (process.env.CAPTURE_PR_MEDIA === "1") {
-    await assessmentNotice.scrollIntoViewIfNeeded();
+    await submissionReceipt.scrollIntoViewIfNeeded();
     await capturePrMedia(page, "elster-uebermittlungsbeleg", "viewport");
     await page.waitForTimeout(2000);
+    await page.setViewportSize({ width: 320, height: 640 });
+    await submissionReceipt.evaluate((element) => element.scrollIntoView({ behavior: "instant" }));
+    await capturePrMedia(page, "elster-uebermittlungsbeleg-320", "viewport");
+    await page.setViewportSize({ width: 1280, height: 720 });
   }
   await downloadProtocol(page, /^elster-protokoll-2024-sende-.+\.pdf$/);
 
@@ -678,7 +684,7 @@ test("klärt eine abgebrochene Übermittlung mit beiden Auswegen", async ({ page
 
   await send();
   await expect(question).toBeVisible();
-  await expect(page.getByText(/Steuerbescheide, die ab 2027 erlassen werden/)).toHaveCount(0);
+  await expect(page.getByText(/Bescheid in Mein ELSTER/)).toHaveCount(0);
   await expect(page.getByRole("region", { name: "An ELSTER übermitteln" })).toHaveCount(0);
   await capturePrMedia(page, "uebermittlung-unklar");
 
