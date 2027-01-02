@@ -13,6 +13,7 @@ import {
   type CallToolResult,
 } from "@modelcontextprotocol/server";
 import { receiptsPath, setupPath } from "@tax-tracker/shared/contracts/cards";
+import { testTransmissionHint } from "@tax-tracker/shared/contracts/certificate";
 import { EntrySchema, type Entry } from "@tax-tracker/shared/contracts/entry";
 import { healthSchema, mcpStatusScope, mcpTaxReadScope, mcpTaxWriteScope } from "@tax-tracker/shared/contracts/health";
 import {
@@ -516,7 +517,7 @@ function registerTaxReadTools(server: McpServer, userId: string, canWrite: boole
       _meta: { ui: cardUi },
       title: "Steuerjahr, Vorschau und Versandstatus",
       description:
-        "Öffne mit jahr die Jahreskarte. Unter „Offene Angaben klären“ kann der Nutzer Beruf, Freibetrag, Verluste, Anträge und Anlage KAP prüfen und als Entwurf speichern. Nicht erneut schreiben. Ohne Karte nutze jahrescheck und nach Bestätigung update_year_angaben. submission zeigt die Prüfung, versand den Versandstatus. Für Freitext und Krypto-Jahresangaben zeige yearUrl, für PDF, Versand und Protokoll declarationUrl. Nur der Nutzer öffnet Links und sendet. Nie den Browser steuern.",
+        "Öffne mit jahr die Jahreskarte. Unter „Offene Angaben klären“ kann der Nutzer Beruf, Freibetrag, Verluste, Anträge und Anlage KAP prüfen und als Entwurf speichern. Nicht erneut schreiben. Ohne Karte nutze jahrescheck und nach Bestätigung update_year_angaben. submission zeigt die Prüfung, versand den Versandstatus. Gib versand.hinweis nach einer Testübermittlung weiter. Für Freitext und Krypto-Jahresangaben zeige yearUrl, für PDF, Versand und Protokoll declarationUrl. Nur der Nutzer öffnet Links und sendet. Nie den Browser steuern.",
       inputSchema: mcpInput(mcpOptionalYearInput),
       annotations: readOnly,
     },
@@ -536,6 +537,7 @@ function registerTaxReadTools(server: McpServer, userId: string, canWrite: boole
           serverMeldungen,
           submission,
           transmission,
+          testTransmission,
           unconfirmedTransmission,
         } = view;
         return {
@@ -547,6 +549,10 @@ function registerTaxReadTools(server: McpServer, userId: string, canWrite: boole
           versand: {
             status: transmission ? "uebermittelt" : unconfirmedTransmission ? "unklar" : "offen",
             am: transmission?.createdAt ?? unconfirmedTransmission?.createdAt ?? null,
+            hinweis:
+              !transmission && !unconfirmedTransmission && testTransmission?.valid
+                ? testTransmissionHint(testTransmission.stale)
+                : undefined,
           },
           summary: yearSummary(entries, vorschau),
           status,

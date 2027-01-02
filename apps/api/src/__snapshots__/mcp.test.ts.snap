@@ -271,7 +271,7 @@ exports[`isolates account data and keeps Class B plaintext out of every MCP tool
       "openWorldHint": false,
       "readOnlyHint": true,
     },
-    "description": "Öffne mit jahr die Jahreskarte. Unter „Offene Angaben klären“ kann der Nutzer Beruf, Freibetrag, Verluste, Anträge und Anlage KAP prüfen und als Entwurf speichern. Nicht erneut schreiben. Ohne Karte nutze jahrescheck und nach Bestätigung update_year_angaben. submission zeigt die Prüfung, versand den Versandstatus. Für Freitext und Krypto-Jahresangaben zeige yearUrl, für PDF, Versand und Protokoll declarationUrl. Nur der Nutzer öffnet Links und sendet. Nie den Browser steuern.",
+    "description": "Öffne mit jahr die Jahreskarte. Unter „Offene Angaben klären“ kann der Nutzer Beruf, Freibetrag, Verluste, Anträge und Anlage KAP prüfen und als Entwurf speichern. Nicht erneut schreiben. Ohne Karte nutze jahrescheck und nach Bestätigung update_year_angaben. submission zeigt die Prüfung, versand den Versandstatus. Gib versand.hinweis nach einer Testübermittlung weiter. Für Freitext und Krypto-Jahresangaben zeige yearUrl, für PDF, Versand und Protokoll declarationUrl. Nur der Nutzer öffnet Links und sendet. Nie den Browser steuern.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,

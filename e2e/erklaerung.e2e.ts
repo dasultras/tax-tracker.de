@@ -344,10 +344,22 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   await page.getByLabel("Zertifikat", { exact: true }).selectOption({ label: "ELSTER-Test (Test)" });
   await page.getByRole("button", { name: "Testübermittlung starten …" }).click();
   await page.getByLabel("Passwort des Zertifikats").fill(fixturePin);
+  const testRequest = page.waitForRequest("**/api/v1/years/2023/submit");
   await page.getByRole("button", { name: "Test senden" }).click();
-  await expect(page.getByText("Letzte Testübermittlung", { exact: true })).toBeVisible();
+  const card = page.getByRole("region", { name: "An ELSTER übermitteln" });
+  const testResult = card.getByText("Testübermittlung erfolgreich. Noch nicht abgegeben.", { exact: true });
+  await expect(testResult).toBeVisible();
+  const request = await testRequest;
+  const otherTab = await page.request.post(request.url(), { data: request.postDataJSON() });
+  expect(otherTab.ok()).toBe(true);
+  await page.getByRole("button", { name: "Jetzt mit ELSTER prüfen" }).click();
+  await expect(card).toContainText((await otherTab.json()).submission.transferticket);
+  await page.reload();
+  await expect(testResult).toBeVisible();
+  await card.scrollIntoViewIfNeeded();
   await expect(page.getByText(/^ettest[\da-f]+$/)).toBeVisible();
-  await capturePrMedia(page, "elster-testuebermittlung");
+  if (process.env.CAPTURE_PR_MEDIA === "1") await page.waitForTimeout(2000);
+  await capturePrMedia(page, "elster-testuebermittlung", "viewport");
   await downloadProtocol(page, /^elster-protokoll-2023-sende_test-.+\.pdf$/);
 
   await page.goto("/app/belege?jahr=2023");
@@ -360,6 +372,8 @@ test("verwaltet Zertifikate und übermittelt eine Erklärung mit und ohne Testme
   const created = await page.request.post(testEntries, { data: entry });
   expect(created.ok()).toBe(true);
   await page.goto("/app/erklaerung?jahr=2023");
+  await expect(card).toContainText("Testübermittlung für einen früheren Stand. Noch nicht abgegeben.");
+  await expect(testResult).toHaveCount(0);
   await page.getByLabel("Zertifikat", { exact: true }).selectOption({ label: "Mein Zertifikat" });
   await expect(page.getByRole("button", { name: "Testübermittlung starten …" })).toBeEnabled();
   await page.getByRole("radio", { name: /Verbindlich an ELSTER senden/ }).check();

@@ -33,6 +33,12 @@ export const SubmitInputSchema = z.object({
 });
 export type SubmitInput = z.infer<typeof SubmitInputSchema>;
 
+export function testTransmissionHint(stale: boolean): string {
+  return stale
+    ? "Testübermittlung für einen früheren Stand. Noch nicht abgegeben."
+    : "Testübermittlung erfolgreich. Noch nicht abgegeben.";
+}
+
 // INVARIANT: native ERiC codes are non-negative.
 export const UNCONFIRMED_ERIC_CODE = -1;
 export const USER_NOT_RECEIVED_ERIC_CODE = -2;

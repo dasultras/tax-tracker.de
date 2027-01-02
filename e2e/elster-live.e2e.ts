@@ -74,7 +74,10 @@ test("übermittelt eine Neuaufnahme ohne Steuernummer mit Testmerker an den ELST
   await page.getByRole("button", { name: "Testübermittlung starten …" }).click();
   await page.getByLabel("Passwort des Zertifikats").fill(testPin);
   await page.getByRole("button", { name: "Test senden" }).click();
-  await expect(page.getByText("Letzte Testübermittlung", { exact: true })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("region", { name: "An ELSTER übermitteln" })).toContainText(
+    "Testübermittlung erfolgreich. Noch nicht abgegeben.",
+    { timeout: 60_000 },
+  );
 
   const { testTransmission } = await (await page.request.get(`/api/v1/years/${jahr}/validation`)).json();
   expect(testTransmission).toMatchObject({ mode: "sende_test", ericCode: 0 });

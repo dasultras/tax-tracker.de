@@ -1,6 +1,10 @@
 "use client";
 
-import { USER_CONFIRMED_ERIC_CODE, type Certificate } from "@tax-tracker/shared/contracts/certificate";
+import {
+  testTransmissionHint,
+  USER_CONFIRMED_ERIC_CODE,
+  type Certificate,
+} from "@tax-tracker/shared/contracts/certificate";
 import type { SupportedTaxYear } from "@tax-tracker/shared/steuer/jahreswerte";
 import { Download, Send } from "lucide-react";
 import Link from "next/link";
@@ -120,13 +124,13 @@ export function ElsterSubmission({
           // UPSTREAM: Eden wraps a failed fetch as 503 with the original Error, and the Next.js proxy answers a lost API connection with a plain 500.
           if (error && error.status >= 500 && (value instanceof Error || message === null)) throw error;
           toast.error(message ?? "Die Übermittlung konnte nicht abgeschlossen werden.");
-          if (error?.status === 409) router.refresh();
+          if (error?.status === 409 || error?.status === 502) router.refresh();
           return;
         }
-        setResult(data.submission);
+        setResult(mode === "sende" ? data.submission : null);
         if (!data.valid) toast.error("ELSTER hat die Übermittlung nicht angenommen.");
         else if (mode === "sende") toast.success("Erklärung an ELSTER übermittelt.");
-        else toast.success("Testübermittlung abgeschlossen.");
+        else toast.success(testTransmissionHint(data.submission.stale));
         router.refresh();
       } catch {
         toast.error("Die App hat keine Bestätigung erhalten. Prüfe den Übermittlungsstatus.");
@@ -261,7 +265,7 @@ export function ElsterSubmission({
               ? "ELSTER hat die Übermittlung nicht angenommen"
               : shown.mode === "sende"
                 ? "Erklärung übermittelt"
-                : "Letzte Testübermittlung"
+                : testTransmissionHint(shown.stale)
           }
         />
       ) : null}
