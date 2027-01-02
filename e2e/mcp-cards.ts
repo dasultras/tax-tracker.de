@@ -459,13 +459,14 @@ export async function testCards(
     payload: {
       betrag_cent: 18900,
       ust_pct: 19,
-      beruflicher_anteil_pct: 100,
+      beruflicher_anteil_pct: 50,
       ist_computer: false,
       nutzungsdauer_jahre: 3,
     },
   });
   await expect(control("Bearbeiten")).toBeVisible();
-  await expectYear("3 von 4", "1.906,00 €", "676,00 €");
+  await expect(frame.getByText("50 %", { exact: true })).toBeVisible();
+  await expectYear("3 von 4", "1.811,50 €", "581,50 €");
   await fit(390);
   await capturePrMedia(page, "entry-mobile");
   await control("Bearbeiten").press("Enter");
@@ -473,7 +474,7 @@ export async function testCards(
   await frame.getByLabel("Kaufpreis").fill("199,99");
   await control("Speichern").click();
   await expect(frame.getByText("199,99 €")).toBeVisible();
-  await expectYear("3 von 4", "1.916,99 €", "686,99 €");
+  await expectYear("3 von 4", "1.817,00 €", "587,00 €");
   await remount("list_entries");
   await expect(frame.getByText("Stand im Chat")).toBeVisible();
   await expect(frame.getByText("189,00 €")).toBeVisible();
@@ -491,8 +492,8 @@ export async function testCards(
   await expect(control("Bearbeiten")).toBeVisible();
   expect(calls).not.toContain("delete_entry");
   expect(await callTool("get_year_status", { jahr })).toMatchObject({
-    summary: { entryCount: 4, offenCount: 1, werbungskostenCent: 191_699 },
-    vorschau: { ueberPauschbetragCent: 68_699 },
+    summary: { entryCount: 4, offenCount: 1, werbungskostenCent: 181_700 },
+    vorschau: { ueberPauschbetragCent: 58_700 },
   });
   await control("Löschen").click();
   await control("Ja, löschen").click();

@@ -1,4 +1,5 @@
 import { EntrySchema, type Entry } from "@tax-tracker/shared/contracts/entry";
+import { WORK_SHARE_HELP } from "@tax-tracker/shared/entry-fields";
 import {
   JAHRESWERTE,
   SUPPORTED_TAX_YEARS as years,
@@ -265,11 +266,12 @@ const entries: Record<Entry["kind"], EntryGuidance> = {
       (rates) =>
         `Für selbständig nutzbare geringwertige Wirtschaftsgüter gilt eine Grenze von ${euro(rates.gwg_netto_cent)} netto. Darüber nutzungsdauer_jahre für die monatsgenaue lineare AfA erfragen, außer bei ist_computer=true.`,
       "Für gelistete Computerhardware und Software erlaubt das BMF ein Jahr Nutzungsdauer und akzeptiert die volle AfA im Kaufjahr. Tax-Tracker rechnet so bei ist_computer=true. Smartphones stehen nicht auf der Liste.",
-      "Kaufdatum als datum außerhalb des payload angeben. Tax-Tracker unterstützt nur 100 % berufliche Nutzung. Private Mitbenutzung bis etwa 10 % ist unschädlich, darüber sind die Kosten aufzuteilen.",
+      "Kaufdatum als datum außerhalb des payload angeben. Für die GWG-Grenze zählt der volle Nettokaufpreis.",
+      WORK_SHARE_HELP,
     ],
     rueckfragen: [
       "Wann wurde welcher Gegenstand zu welchem Bruttopreis und USt-Satz gekauft?",
-      "Wie hoch ist der berufliche Anteil und welche Nutzungsdauer ist bekannt?",
+      "Wie hoch ist der berufliche Anteil in ganzen Prozent und welche Nutzungsdauer ist bekannt?",
     ],
     nachweise: ["Rechnung mit Kaufdatum und Umsatzsteuer", "Angaben zur beruflichen Nutzung"],
     normen: [
@@ -285,7 +287,7 @@ const entries: Record<Entry["kind"], EntryGuidance> = {
     beispielPayload: () => ({
       betrag_cent: 119000,
       ust_pct: 19,
-      beruflicher_anteil_pct: 100,
+      beruflicher_anteil_pct: 50,
       ist_computer: false,
       nutzungsdauer_jahre: 5,
     }),

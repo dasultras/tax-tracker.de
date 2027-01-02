@@ -30,6 +30,7 @@ export type EntryFieldSpec = {
   label: string;
   nr?: string;
   section?: string;
+  help?: string;
   hint?: string;
   optional?: boolean;
   defaultValue?: string | number;
@@ -56,6 +57,9 @@ const number = (name: EntryPath, label: string, defaultValue?: number): EntryFie
   type: "number",
   defaultValue,
 });
+
+export const WORK_SHARE_HELP =
+  "Bei gemischter Nutzung muss die Aufteilung nachvollziehbar sein. Bei PCs sind bis zu etwa 10\u00a0% Privatnutzung unschädlich (H 9.12 LStH).";
 
 export const ENTRY_FIELDS = {
   lstb: [
@@ -126,10 +130,7 @@ export const ENTRY_FIELDS = {
     },
   ],
   "n.arbeitsmittel": [
-    {
-      ...euro("payload.betrag_cent", "Kaufpreis (brutto)"),
-      hint: "Gilt für Geräte, die du höchstens zu etwa 10\u00a0% privat nutzt. Einen beruflichen Anteil kann Tax-Tracker noch nicht herausrechnen.",
-    },
+    euro("payload.betrag_cent", "Kaufpreis (brutto)"),
     {
       name: "payload.ust_pct",
       label: "Umsatzsteuersatz",
@@ -139,6 +140,10 @@ export const ENTRY_FIELDS = {
         [7, "7 %"],
         [0, "0 %"],
       ],
+    },
+    {
+      ...number("payload.beruflicher_anteil_pct", "Beruflicher Anteil (%)", 100),
+      help: WORK_SHARE_HELP,
     },
     { name: "payload.ist_computer", label: "Computer, Zubehör oder Software", type: "checkbox" },
     { ...number("payload.nutzungsdauer_jahre", "Nutzungsdauer (Jahre)"), optional: true },

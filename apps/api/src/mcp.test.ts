@@ -1421,7 +1421,12 @@ describe("MCP tools", () => {
     expect(await call("get_entry_schema", { kind: "lstb", jahr: 2027 })).toMatchObject({ isError: true });
     expect(await call("get_entry_schema", { kind: "n.arbeitsmittel", jahr })).toMatchObject({
       structuredContent: {
-        payloadSchema: { properties: { nutzungsdauer_jahre: { description: expect.stringContaining("netto") } } },
+        payloadSchema: {
+          properties: {
+            beruflicher_anteil_pct: { type: "integer", minimum: 1, maximum: 100 },
+            nutzungsdauer_jahre: { description: expect.stringContaining("netto") },
+          },
+        },
         normen: expect.arrayContaining([expect.objectContaining({ norm: expect.stringContaining("22.02.2022") })]),
       },
     });
@@ -2306,6 +2311,22 @@ describe("MCP tools", () => {
     expect(errors.map((line) => JSON.parse(line))).toEqual([
       { time: expect.any(String), level: "error", event: "mcp_tool_failed", code: "Error" },
     ]);
+  });
+
+  test("rejects an equipment update without the work share and preserves the original share", async () => {
+    const monitor = { ...entry, idempotency_key: "shared-monitor" };
+    const added = await call("add_entry", { ...monitor, payload: { ...entry.payload, beruflicher_anteil_pct: 50 } });
+    const id = resultField(added, "id");
+    const { betrag_cent, ust_pct } = entry.payload;
+    const update = await call("update_entry", { ...monitor, id, titel: "Monitor", payload: { betrag_cent, ust_pct } });
+    expect(update).toMatchObject({
+      isError: true,
+      structuredContent: { status: 422, message: expect.stringContaining("beruflicher_anteil_pct") },
+    });
+    expect(listEntries(owner.user.id, jahr).find((row) => row.id === id)?.payload).toMatchObject({
+      beruflicher_anteil_pct: 50,
+    });
+    await call("delete_entry", { jahr, id });
   });
 
   test("rejects invalid entries without echoing private input", async () => {

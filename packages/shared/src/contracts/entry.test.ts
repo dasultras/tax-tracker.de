@@ -26,12 +26,26 @@ test("rejects n.wege when the km split does not add up or days come from the ent
   expect(EntrySchema.safeParse({ ...meta, kind: "n.homeoffice", payload: { tage: 20 } }).success).toBe(false);
 });
 
+test("requires a whole work percentage from 1 to 100", () => {
+  const item = { ...meta, kind: "n.arbeitsmittel", datum: "2024-03-15" };
+  const payload = { betrag_cent: 95_200, ust_pct: 19 };
+  expect(EntrySchema.safeParse({ ...item, payload }).success).toBe(false);
+  for (const beruflicher_anteil_pct of [1, 50, 100]) {
+    const input = { ...payload, beruflicher_anteil_pct };
+    expect(EntrySchema.parse({ ...item, payload: input }).payload).toEqual(input);
+  }
+  for (const beruflicher_anteil_pct of [0, 101, 50.5]) {
+    const result = EntrySchema.safeParse({ ...item, payload: { ...payload, beruflicher_anteil_pct } });
+    expect(result.error?.issues[0]?.path).toEqual(["payload", "beruflicher_anteil_pct"]);
+  }
+});
+
 test("requires datum and nutzungsdauer_jahre above GWG for non-computer n.arbeitsmittel", () => {
   expect(EntrySchema.safeParse({ ...meta, kind: "n.arbeitsmittel", payload: arbeitsmittel }).success).toBe(false);
   expect(
     EntrySchema.safeParse({ ...meta, kind: "n.arbeitsmittel", datum: "2024-03-15", payload: arbeitsmittel }).success,
   ).toBe(true);
-  const desk = { betrag_cent: 130_000, ust_pct: 19 as const, beruflicher_anteil_pct: 100 as const };
+  const desk = { betrag_cent: 130_000, ust_pct: 19 as const, beruflicher_anteil_pct: 50 };
   expect(EntrySchema.safeParse({ ...meta, kind: "n.arbeitsmittel", datum: "2024-01-15", payload: desk }).success).toBe(
     false,
   );

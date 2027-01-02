@@ -99,6 +99,19 @@ test("deducts gross GWG and computers once, and assigns linear AfA by month down
   expect(missingResult.fehler.map(({ code }) => code)).toEqual(["arbeitsmittel-nutzungsdauer"]);
 });
 
+test("checks GWG at full net price and rounds the work share before allocating monthly AfA", () => {
+  const payload = { ...device.payload, beruflicher_anteil_pct: 50, betrag_cent: 95_201 };
+  const desk = { ...device, payload };
+  const gwg = { ...device, payload: { ...payload, betrag_cent: 95_200 } };
+  const computer = { ...device, payload: { ...payload, ist_computer: true, beruflicher_anteil_pct: 1 } };
+  expect(calculate(2022, [], [gwg]).vorschau.werbungskosten.arbeitsmittelCent).toBe(47_600);
+  expect(calculate(2022, [], [computer]).vorschau.werbungskosten.arbeitsmittelCent).toBe(952);
+  const amounts = ([2022, 2023, 2024, 2025] as const).map(
+    (jahr) => calculate(jahr, [], [desk]).vorschau.werbungskosten.arbeitsmittelCent,
+  );
+  expect(amounts).toEqual([3967, 15_867, 15_867, 11_900]);
+});
+
 test("excludes Sammelbeförderung, caps non-car km and compares transit costs against total annual allowance", () => {
   const mixed: TaxEntry<"n.wege"> = {
     ...route,
